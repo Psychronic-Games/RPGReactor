@@ -10,7 +10,8 @@
 // Just before such an enemy acts:
 //   1. Its moves are the action pattern rows whose conditions hold now, each
 //      with every target it could be aimed at. A row rated 9 is always taken
-//      when it holds; the others only decide between moves that look alike.
+//      when it holds, even one that came to hold in the middle of the round;
+//      the others only decide between moves that look alike.
 //   2. What each move would do is asked of the game's own rules (hit chance,
 //      critical chance, damage), so whatever a plugin adds to those counts.
 //   3. Those answers are corrected by what the battle has shown so far.
@@ -675,30 +676,41 @@
         try { return ask(); } finally { delete enemy.turnCount; }
     }
 
-    /** The moves open to the enemy now, each with every target it may be aimed at. Null: nothing to choose between. */
-    R.options = function(enemy, board) {
-        const own = board.all.indexOf(enemy);
-        if (own < 0) return null;
-        let rows = inThisTurn(enemy, () => enemy.rrActionPatterns().filter(pattern => enemy.isActionValid(pattern)));
+    /**
+     * The pattern rows that hold at this moment; only those rated 9 where there are any.
+     * Asked at the enemy's own action, because one may have come to hold since the round
+     * began: the attack a charge was for, after the charge.
+     */
+    R.rows = function(enemy) {
+        const rows = inThisTurn(enemy, () => enemy.rrActionPatterns().filter(pattern => enemy.rrPatternObject(pattern) && enemy.isActionValid(pattern)));
         const always = rows.filter(row => row.rating >= R.ALWAYS);
-        if (always.length) rows = always;
-        const options = [];
+        return always.length ? always : rows;
+    };
+
+    const actionFor = (enemy, row) => {
+        const action = new Game_Action(enemy);
+        action.setEnemyAction(row);
+        return action;
+    };
+
+    /** The moves open to the enemy now, each with every target it may be aimed at. */
+    R.options = function(enemy, board, rows) {
+        const own = board.all.indexOf(enemy), options = [];
+        if (own < 0) return options;
         for (const row of rows) {
             const object = enemy.rrPatternObject(row), move = board.moves[own].find(entry => entry.object === object);
             if (!move || options.some(option => option.move === move)) continue;
             if (!move.aimed) { options.push({ move, target: -1, row, sum: 0, fights: 0 }); continue; }
-            const action = new Game_Action(enemy);
-            if (move.isItem) action.setItem(object.id); else action.setSkill(object.id);
             // Asked of the action, so a plugin's own targeting conditions hold.
             const sides = new Set();
-            for (const target of action.itemTargetCandidates()) {
+            for (const target of actionFor(enemy, row).itemTargetCandidates()) {
                 const index = board.all.indexOf(target);
                 if (index < 0 || (move.all && sides.has(target.isActor()))) continue;
                 sides.add(target.isActor());
                 options.push({ move, target: index, row, sum: 0, fights: 0 });
             }
         }
-        return options.length > 1 ? options : null;
+        return options;
     };
 
     /** Who acts from here on, by place on the board: this turn from the thinking enemy, and the next where a plugin already knows it. */
@@ -716,9 +728,16 @@
     R.standing = option => (option.fights ? option.sum / option.fights : -1) + option.row.rating * R.RATING_POINT;
 
     function* think(enemy, hurried) {
+        const rows = R.rows(enemy);
+        // One move and nobody to aim it at: used as it is, with nothing to work out.
+        if (rows.length === 1 && !actionFor(enemy, rows[0]).needsSelection()) {
+            const only = { move: { object: enemy.rrPatternObject(rows[0]) }, target: -1, row: rows[0], sum: 0, fights: 0 };
+            return { board: null, chosen: only, options: [only] };
+        }
+        if (!rows.length) return null;
         const board = yield* boardOf();
-        let options = R.options(enemy, board);
-        if (!options) return null;
+        let options = R.options(enemy, board, rows);
+        if (!options.length) return null;
         const all = options.slice(), orders = ordersFrom(enemy, board), start = stateOf(board), state = stateOf(board);
         const stages = Math.ceil(Math.log2(options.length));
         // Each stage gives the moves still in it an equal share, and drops the worse half.
@@ -763,6 +782,13 @@
         if (target >= 0) action.setTargetBattler(decision.board.all[target]);
     }
 
+    /** An action it does not think about: still a move rated 9 where one holds now. */
+    function keepSetPiece(enemy, action) {
+        const rows = R.rows(enemy);
+        if (!rows.length || rows[0].rating < R.ALWAYS || rows.some(row => enemy.rrPatternObject(row) === action.item())) return;
+        take(action, { board: null, chosen: { row: rows[Math.randomInt(rows.length)], target: -1 } });
+    }
+
     let job = null, ready = null;
 
     /** At an enemy's turn: true while the battle must wait for its decision. Each action is thought about once. */
@@ -771,7 +797,16 @@
         const action = subject.currentAction();
         if (!action || !action.item() || action._forcing || action._forceAction || action._rrForesight || subject.isConfused() || !subject.canMove()) return false;
         if (!job || job.action !== action) {
-            if (Math.random() * 100 >= R.strength(subject)) { action._rrForesight = true; return false; }
+            const strength = R.strength(subject);
+            if (Math.random() * 100 >= strength) {
+                action._rrForesight = true;
+                try {
+                    if (strength > 0) keepSetPiece(subject, action);
+                } catch (error) {
+                    console.error("Enemies Think Ahead: the enemy keeps its ordinary action.", error);
+                }
+                return false;
+            }
             const started = now();
             job = { action, steps: think(subject, () => now() - started > R.HURRY_AFTER_MS), started, frames: 0, worked: 0 };
         }
@@ -793,7 +828,7 @@
             action: action.item() ? action.item().name : "",
             options: result ? result.options.map(option => ({
                 name: option.move.object.name, target: option.target < 0 ? "" : result.board.all[option.target].name(),
-                worth: option.sum / option.fights, fights: option.fights
+                worth: option.fights ? option.sum / option.fights : 0, fights: option.fights
             })) : []
         };
         action._rrForesight = true;

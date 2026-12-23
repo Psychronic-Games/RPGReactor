@@ -108,9 +108,29 @@ test('its moves are the patterns that hold now, once for every target', () => {
     assert.ok(options().includes('5@0'));
 });
 
-test('a row rated 9 is no choice, and one move with one target is none either', () => {
+test('a row rated 9 is no choice: it is used without playing anything out', () => {
     const w = world({ skills: { 3: { scope: 2 }, 4: HIT('9999') }, actions: [row(3, 9), row(4)] });
-    assert.equal(w.R.decide(w.enemy), null, 'nothing to choose, so the ordinary action stands');
+    const answer = w.R.decide(w.enemy);
+    assert.equal(answer.chosen.move.object.id, 3);
+    assert.equal(answer.chosen.fights, 0);
+    w.$dataEnemies[1].actions = [];
+    assert.equal(w.R.decide(w.enemy), null, 'nothing holds, so the ordinary action stands');
+});
+
+test('a charge and its big attack: the attack follows in the same round, at any strength', () => {
+    const charged = { conditionType: 4, conditionParam1: 2 };
+    for (const strength of [100, 1]) {
+        const w = world({ strength, skills: { 3: { scope: 2 }, 4: HIT('9999') }, actions: [row(1), row(3, 9, charged), row(4)] });
+        w.$dataStates[2] = Object.assign({}, w.$dataStates[1], { id: 2, name: 'Charged', restriction: 0 });
+        const play = () => { const action = atTurn(w); while (w.R.holds(w.enemy)); return action.item().id; };
+        assert.notEqual(play(), 3, 'not charged yet');
+        w.enemy.addState(2);
+        for (let i = 0; i < 20; i++) assert.equal(play(), 3, 'chosen as Attack when the round began, the big attack now');
+    }
+    const w = world({ strength: 0, skills: { 3: { scope: 2 } }, actions: [row(1), row(3, 9)] });
+    atTurn(w);
+    assert.equal(w.R.holds(w.enemy), false);
+    assert.equal(w.enemy.currentAction().item().id, 1, 'at 0 it is left to the game');
 });
 
 test('a turn condition is read for the turn being played', () => {
