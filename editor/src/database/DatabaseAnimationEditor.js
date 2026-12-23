@@ -499,6 +499,50 @@ class DatabaseAnimationEditor {
         this._detailCleanups.push(fn);
     }
 
+    /**
+     * The Effekseer preview's canvas, WebGL context and Effekseer context, kept
+     * from the last animation shown. Making the three compiles every shader of
+     * Effekseer, which was two thirds of the wait at each step through the
+     * animation list. Null where there is none, or it cannot be used here.
+     */
+    _takeEffekseerStage(doc) {
+        const stage = this._parkedEffekseerStage;
+        if (!stage) return null;
+        clearTimeout(stage.timer);
+        this._parkedEffekseerStage = null;
+        // A lost context cannot draw again; a canvas of another window belongs to its page.
+        if (stage.canvas.ownerDocument === doc && !stage.gl.isContextLost() && stage.context.nativeptr !== null) return stage;
+        this._releaseEffekseerStage(stage);
+        return null;
+    }
+
+    /** Keeps the preview's contexts for the next animation, and frees them when none came. */
+    _parkEffekseerStage(stage) {
+        if (this._parkedEffekseerStage) this._releaseEffekseerStage(this._parkedEffekseerStage);
+        this._parkedEffekseerStage = null;
+        if (!DatabaseAnimationEditor.KEEP_EFFEKSEER_STAGE || stage.gl.isContextLost()) {
+            this._releaseEffekseerStage(stage);
+            return;
+        }
+        try { stage.context.stopAll(); } catch (e) {}
+        // The HDR light buffers are large and the next effect may need none.
+        RRHdrPreview.release(stage.gl);
+        this._parkedEffekseerStage = stage;
+        stage.timer = setTimeout(() => {
+            if (this._parkedEffekseerStage !== stage) return;
+            this._parkedEffekseerStage = null;
+            this._releaseEffekseerStage(stage);
+        }, DatabaseAnimationEditor.EFFEKSEER_STAGE_MS);
+    }
+
+    _releaseEffekseerStage({ gl, context: effekseerContext }) {
+        try { effekseer.releaseContext(effekseerContext); } catch (e) {}
+        if (!gl.getExtension) return;
+        RRHdrPreview.release(gl);
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) { try { lose.loseContext(); } catch (e) {} }
+    }
+
     _runDetailCleanups() {
         const fns = this._detailCleanups || [];
         this._detailCleanups = [];
@@ -4557,9 +4601,12 @@ class DatabaseAnimationEditor {
         bgCanvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; image-rendering: pixelated;';
         wrapper.appendChild(bgCanvas);
 
-        // WebGL canvas on top (transparent so background shows through)
-        const canvas = document.createElement('canvas');
+        // WebGL canvas on top (transparent so background shows through): the
+        // last Effekseer animation's, with its context, where it still stands.
+        const kept = this._takeEffekseerStage(document);
+        const canvas = kept?.canvas || document.createElement('canvas');
         canvas.id = 'effekseer-preview-canvas';
+        // Also clears what a kept canvas last showed.
         canvas.width = 960;
         canvas.height = 540;
         canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%;';
@@ -4623,6 +4670,12 @@ class DatabaseAnimationEditor {
 
         // Initialize WebGL context
         const initWebGL = () => {
+            if (kept) {
+                gl = kept.gl;
+                effekseerContext = kept.context;
+                effekseerContext._makeContextCurrent?.();
+                return true;
+            }
             try {
                 gl = canvas.getContext('webgl', { premultipliedAlpha: false, alpha: true }) ||
                      canvas.getContext('experimental-webgl', { premultipliedAlpha: false, alpha: true });
@@ -5239,9 +5292,10 @@ class DatabaseAnimationEditor {
 
         // Initialize and load effect
         if (initWebGL()) {
-            // Release the context pair on animation switch — WebGL contexts
+            // Give the context pair back on animation switch — WebGL contexts
             // are capped per page (~16 in Chromium) and are not reclaimed
-            // just because their canvas left the DOM.
+            // just because their canvas left the DOM. The next Effekseer
+            // animation takes the same pair (_parkEffekseerStage).
             this._registerDetailCleanup(() => {
                 effekseerContext?._makeContextCurrent?.();
                 try { if (handle) handle.stop(); } catch (e) {}
@@ -5258,15 +5312,10 @@ class DatabaseAnimationEditor {
                 editorSelf._resetPreviewFlash();
                 if (effekseerContext) {
                     try { if (effect) effekseerContext.releaseEffect(effect); } catch (e) {}
-                    try { effekseer.releaseContext(effekseerContext); } catch (e) {}
+                    editorSelf._parkEffekseerStage({ canvas, gl, context: effekseerContext });
                     effekseerContext = null;
                     effect = null;
                     handle = null;
-                }
-                if (gl && gl.getExtension) {
-                    RRHdrPreview.release(gl);
-                    const lose = gl.getExtension('WEBGL_lose_context');
-                    if (lose) { try { lose.loseContext(); } catch (e) {} }
                     gl = null;
                 }
             });
@@ -6232,6 +6281,12 @@ class DatabaseAnimationEditor {
         });
     }
 }
+
+/** False makes the Effekseer preview's contexts anew for every animation. */
+DatabaseAnimationEditor.KEEP_EFFEKSEER_STAGE = true;
+
+/** How long the contexts wait for the next Effekseer animation before they are freed, ms. */
+DatabaseAnimationEditor.EFFEKSEER_STAGE_MS = 15000;
 
 // Export
 if (typeof module !== 'undefined' && module.exports) {
