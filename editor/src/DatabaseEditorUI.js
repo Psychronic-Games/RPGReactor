@@ -65,6 +65,8 @@ class DatabaseEditorUI {
         this.steamEditor = typeof DatabaseSteamEditor !== 'undefined' ? new DatabaseSteamEditor(databaseManager) : null;
         this.characterCreationEditor = typeof DatabaseCharacterCreationEditor !== 'undefined' ? new DatabaseCharacterCreationEditor(databaseManager) : null;
         this.system2Editor = new DatabaseSystem2Editor(databaseManager, { getCurrentProject: () => this.currentProject }, this.commonUI, this);
+        this.elementsEditor = typeof DatabaseElementsEditor !== 'undefined'
+            ? new DatabaseElementsEditor(databaseManager, { getCurrentProject: () => this.currentProject }, this.commonUI) : null;
         this.featuresEditor = typeof DatabaseFeaturesEditor !== 'undefined'
             ? new DatabaseFeaturesEditor(databaseManager, { getCurrentProject: () => this.currentProject }, this.commonUI, this) : null;
         this.controlsEditor = typeof DatabaseControlsEditor !== 'undefined' ? new DatabaseControlsEditor(databaseManager, { getCurrentProject: () => this.currentProject }, this.commonUI, this) : null;
@@ -166,7 +168,7 @@ class DatabaseEditorUI {
      * tab keeps the name as typed.
      */
     paintDatabaseListName(span, text, type) {
-        if (type === 'quests' && window.RRIconCodes) window.RRIconCodes.paint(span, text);
+        if ((type === 'quests' || type === 'elements') && window.RRIconCodes) window.RRIconCodes.paint(span, text);
         else span.textContent = text;
     }
 
@@ -1054,6 +1056,12 @@ class DatabaseEditorUI {
                 this.refreshDatabaseSections();
                 return;
             }
+            case 'elements': {
+                const { detailEl } = this.prepareDatabaseSection('elements', this._dbTitle('elements', 'Elements'), { showListPanel: false });
+                this.elementsEditor?.show(detailEl, { select });
+                this.refreshDatabaseSections();
+                return;
+            }
             case 'types': {
                 this.prepareDatabaseSection('types', this._dbTitle('types', 'Types'), { showListPanel: false });
                 // Types editor uses System.json - delegate to callback
@@ -1898,7 +1906,7 @@ class DatabaseEditorUI {
         const totalRefs = references.length + mapReferences.length;
         // Group order follows the database navigation, so the modal reads in
         // the same order as the sidebar the rows jump into.
-        const order = [...DatabaseReferenceFinder.targetTypes, 'system'];
+        const order = [...DatabaseReferenceFinder.targetTypes, 'elements', 'system'];
         references.sort((a, b) => (order.indexOf(a.type) - order.indexOf(b.type)) || (a.id - b.id));
 
         const overlay = document.createElement('div');
@@ -2001,7 +2009,9 @@ class DatabaseEditorUI {
 
     /** One clickable row of the Referenced by list. */
     _referenceRow(reference, translateWhere, close) {
-        const source = this.databaseManager.data?.[reference.type]?.[reference.id] || null;
+        // An element is a name in System.json's list, not a record.
+        const source = reference.type === 'elements' ? { id: reference.id, name: this.databaseManager.getSystem?.()?.elements?.[reference.id] || '' }
+            : this.databaseManager.data?.[reference.type]?.[reference.id] || null;
         const row = document.createElement('div');
         row.className = 'database-list-item rr-reference-row';
         row.style.cssText = 'border-bottom: 1px solid var(--color-bg-menubar); border-radius: 3px;';
@@ -2654,7 +2664,7 @@ class DatabaseEditorUI {
                 { name: 'Actors', type: 'actors' }, { name: 'Classes', type: 'classes' }, { name: 'Skills', type: 'skills' },
                 { name: 'Items', type: 'items' }, { name: 'Weapons', type: 'weapons' }, { name: 'Armors', type: 'armors' }] },
             { name: 'Battle', pages: [
-                { name: 'Enemies', type: 'enemies' }, { name: 'Troops', type: 'troops' }, { name: 'States', type: 'states' },
+                { name: 'Enemies', type: 'enemies' }, { name: 'Troops', type: 'troops' }, { name: 'States', type: 'states' }, { name: 'Elements', type: 'elements', feature: 'hitAnimations' },
                 { name: 'Animations', type: 'animations' }, { name: 'Action Sequences', type: 'actionSequences' }] },
             { name: 'World', pages: [
                 { name: 'Tilesets', type: 'tilesets' }, { name: '3D Models', type: 'reactor3d' },
@@ -4579,6 +4589,7 @@ class DatabaseEditorUI {
         for (let index = oldLength; index < data.length; index++) {
             data[index] = '';
         }
+        if (category === 'elements' && typeof DatabaseElementsEditor !== 'undefined') DatabaseElementsEditor.trim(system);
         return true;
     }
 

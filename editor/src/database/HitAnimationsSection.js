@@ -8,8 +8,8 @@
  *   rrHitAnimations: { hit?, critical?, drain?, absorb?, barrier?, attackCritical? }
  *
  * animation ids, only those that are set; with none set the record has no such key. An unset one falls to the next in
- * line: the skill or item, the enemy, the weapon, the project's. A skill or an item has no `attackCritical`: it is
- * the attack animation of whoever attacks.
+ * line: the skill or item, the enemy, the weapon, the element (Database › Elements), the project's. A skill, an item
+ * or an element has no `attackCritical`: it is the attack animation of whoever attacks.
  *
  * The pure half (keys, read, write, references) has no DOM and is what the tests drive; createSection builds the section.
  */
@@ -24,9 +24,9 @@
     const KEYS = Object.freeze(Object.keys(LABELS));
     const UPDATE = Object.freeze({ skill: 'updateSkill', item: 'updateItem', weapon: 'updateWeapon', enemy: 'updateEnemy' });
 
-    /** The keys a kind of record offers ('skill', 'item', 'weapon', 'enemy' or 'system'). */
+    /** The keys a kind of record offers ('skill', 'item', 'weapon', 'enemy', 'element' or 'system'). */
     function keys(kind) {
-        return kind === 'skill' || kind === 'item' ? KEYS.filter(key => key !== 'attackCritical') : KEYS.slice();
+        return ['skill', 'item', 'element'].includes(kind) ? KEYS.filter(key => key !== 'attackCritical') : KEYS.slice();
     }
 
     /** The animations a record sets, by key. */
@@ -58,8 +58,8 @@
         const animations = () => (manager.getAnimations ? manager.getAnimations() : []).filter(Boolean);
         const label = id => (id ? root.AnimationPickerModal.label(animations(), id) : tt(kind === 'system' ? 'None' : 'Default'));
         const help = kind === 'system'
-            ? 'Plays on the target when a hit lands. Used when the skill, item, enemy and weapon set none.'
-            : 'Plays on the target when a hit lands. Default: the first set of skill or item, enemy, weapon and System 1.';
+            ? 'Plays on the target when a hit lands. Used when the skill, item, enemy, weapon and element set none.'
+            : 'Plays on the target when a hit lands. Default: the first set of skill or item, enemy, weapon, element and System 1.';
         const section = document.createElement('div');
         section.className = 'database-section rr-hit-animations-section';
         section.innerHTML = `

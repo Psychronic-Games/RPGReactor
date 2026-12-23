@@ -31,7 +31,39 @@ function world({ core = true, on = true } = {}) {
         $dataAnimations[${MARKED}] = { id: ${MARKED}, rrHitFrames: [6, 14, 22] };
         $dataAnimations[${PLAIN}] = { id: ${PLAIN} };
         $dataAnimations[${SHEET}] = { id: ${SHEET}, frames: new Array(10).fill([]), rrHitFrames: [2] };
-        var $gameTemp = { _animationQueue: [] };
+        var Utils = { extractFileName: name => name };
+        function Game_Temp() { this._animationQueue = []; }
+        Game_Temp.prototype.requestAnimation = function(targets, id) { this._animationQueue.push({ targets, animationId: id }); if (${core}) spriteset.make(this._animationQueue.shift()); };
+        var $gameTemp = new Game_Temp();
+        // The interpreter's own loop (reactor_objects_interpreter.js), with the steps of a sequence as its commands.
+        function Game_Interpreter(list) { this._list = list; this._index = 0; this._waitCount = 0; this._waitMode = ""; this.done = -1; }
+        Game_Interpreter.prototype = {
+            currentCommand() { return this._list[this._index]; },
+            wait(n) { this._waitCount = n; },
+            setWaitMode(mode) { this._waitMode = mode; },
+            updateWaitCount() { if (this._waitCount > 0) { this._waitCount--; return true; } return false; },
+            updateWaitMode() {
+                const waiting = this._waitMode === "battleAnimation" ? spriteset.isAnimationPlaying() : this._waitMode === "battlelog" ? log.isBusy() : false;
+                if (!waiting) this._waitMode = "";
+                return waiting;
+            },
+            updateWait() { return this.updateWaitCount() || this.updateWaitMode(); },
+            executeCommand() {
+                const { code, parameters } = this.currentCommand();
+                if (code === 230) this.wait(parameters[0]);
+                if (code === 357) this.steps[parameters[1]].call(this, parameters[3]);
+                if (code === 0) this.done = frame;
+                this._index++;
+                return true;
+            },
+            update() { while (this._index < this._list.length) if (this.updateWait() || !this.executeCommand()) break; },
+            steps: {
+                ActSeq_Animation_ShowAnimation(args) { $gameTemp.requestAnimation(args.targets, args.id); },
+                ActSeq_Animation_WaitForAnimation() { this.setWaitMode("battleAnimation"); },
+                ActSeq_Motion_MotionType() { hits.push("motion"); },
+                ActSeq_Mechanics_ActionEffect(args) { for (const target of args.targets) log.push("actionEffect", "hero", target); this.setWaitMode("battlelog"); }
+            }
+        };
         var $gameMessage = { isBusy: () => false };
         function Scene_Battle() {}
         var SceneManager = { _scene: new Scene_Battle() };
@@ -66,6 +98,7 @@ function world({ core = true, on = true } = {}) {
             showAnimation(subject, targets, id) { $gameTemp._animationQueue.push({ targets, animationId: id }); if (${core}) spriteset.make($gameTemp._animationQueue.shift()); },
             waitForAnimation() { this.setWaitMode("animation"); },
             waitCount(n) { this._waitCount = n; },
+            isCustomActionSequence: action => !!action.authored,
             performAction() {}, finish() { hits.push("finish"); }
         };
         if (${core}) Window_BattleLog.prototype.actionEffect = function(subject, target) { hit(target); this.callNextMethod(); };
@@ -213,4 +246,95 @@ test('the page mounts it above the timings, only with the feature on', () => {
     assert.equal(RRHitFrames.mount({}, { animation: {}, databaseManager: { getSystem: () => ({}) }, base: 0 }), null);
     assert.match(read('editor/src/database/DatabaseAnimationEditor.js'), /RRHitFrames\?\.mount\(container\.querySelector\('#timings-list'\)/);
     assert.match(read('editor/index.html'), /<script src="src\/database\/HitFramesField\.js"><\/script>/);
+});
+
+// ---- VisuStella action sequences ----
+
+const show = (id, targets = ['a']) => ({ code: 357, parameters: ['VisuMZ_1_BattleCore', 'ActSeq_Animation_ShowAnimation', '', { id, targets }] });
+const effect = (targets = ['a']) => ({ code: 357, parameters: ['VisuMZ_1_BattleCore', 'ActSeq_Mechanics_ActionEffect', '', { targets }] });
+const animationWait = { code: 357, parameters: ['VisuMZ_1_BattleCore', 'ActSeq_Animation_WaitForAnimation', '', {}] };
+const motion = { code: 357, parameters: ['VisuMZ_1_BattleCore', 'ActSeq_Motion_MotionType', '', {}] };
+const wait = frames => ({ code: 230, parameters: [frames] });
+
+/** Runs a sequence; the hits, and the frame its last step ran on. */
+function sequence(list, { animation = true, on = true, frames = 200 } = {}) {
+    const w = world({ on });
+    if (animation) w.$dataSystem.rrSequenceHits = 'animation';
+    w.BattleManager._action.authored = true;
+    w.list = [...list, { code: 0, parameters: [] }];
+    return vm.runInContext(`
+        const interpreter = new Game_Interpreter(list);
+        for (; frame < ${frames}; frame++) { interpreter.update(); log.update(); spriteset.update(); }
+        ({ hits: hits.slice(), end: interpreter.done });
+    `, w);
+}
+const frames = result => [...result.hits].filter(hit => hit !== 'motion').map(hit => Number(hit.split('@')[1]));
+/** Each hit within a frame of its mark: the interpreter reaches the battle log's queue on the next one. */
+const lands = (result, marks) => {
+    const got = frames(result);
+    assert.equal(got.length, marks.length);
+    got.forEach((frame, i) => assert.ok(Math.abs(frame - marks[i]) <= 1, `${got} against ${marks}`));
+};
+
+test('a sequence keeps its own timing until the project says otherwise', () => {
+    const steps = [show(MARKED), wait(5), effect(), wait(12), effect(), wait(12), effect()];
+    const off = sequence(steps, { on: false }), own = sequence(steps, { animation: false });
+    assert.deepEqual([...own.hits], [...off.hits]);
+    assert.equal(own.end, off.end);
+    // Its Action Set steps queue what an ordinary action does.
+    const w = world();
+    w.BattleManager._action.authored = true;
+    whole(w, MARKED, ['a'], ['a']);
+    assert.equal([...w.run(120)][0], 'a@end');
+});
+
+test('with the animation deciding, each Action Effect lands on its frame, held back or brought forward', () => {
+    lands(sequence([show(MARKED), effect(), effect(), effect()]), [6, 14, 22]);
+    lands(sequence([show(MARKED), wait(20), effect(), wait(20), effect(), wait(20), effect()]), [6, 14, 22]);
+    lands(sequence([show(MARKED), animationWait, effect(), effect(), effect()]), [6, 14, 22]);
+    lands(sequence([show(MARKED, ['a', 'b']), wait(9), effect(['a', 'b']), wait(3), effect(['a', 'b'])]), [6, 6, 14, 14]);
+});
+
+test('what follows the hits starts no sooner than the sequence had it', () => {
+    for (const steps of [
+        [show(MARKED), animationWait, effect(), effect(), motion],
+        [show(MARKED), wait(20), effect(), wait(20), effect(), motion],
+        [show(MARKED), wait(40), effect(), wait(5), motion]
+    ]) {
+        const led = sequence(steps), own = sequence(steps, { animation: false });
+        assert.equal(led.hits.length, own.hits.length);
+        assert.equal(led.hits.at(-1), 'motion');
+        assert.ok(led.end >= own.end - 2, `${led.end} against ${own.end}`);
+    }
+});
+
+test('hits past the last frame, and hits after an unmarked animation, keep the sequence\'s timing', () => {
+    const four = [show(MARKED), effect(), effect(), effect(), wait(4), effect()];
+    const got = frames(sequence(four));
+    assert.ok(got[3] >= got[2] + 4, String(got));
+    const plain = [show(PLAIN), wait(9), effect(), wait(9), effect()];
+    assert.deepEqual([...sequence(plain).hits], [...sequence(plain, { on: false }).hits]);
+    // Another animation on the same target takes over from the marked one.
+    const over = [show(MARKED), show(PLAIN), wait(9), effect()];
+    assert.deepEqual([...sequence(over).hits], [...sequence(over, { on: false }).hits]);
+});
+
+test('a wait is not cut across a branch, a loop or another animation', () => {
+    const branch = { code: 111, parameters: [] };
+    for (const between of [branch, show(PLAIN, ['z']), wait(1)]) {
+        const steps = [show(MARKED), wait(25), between, effect()];
+        assert.ok(frames(sequence(steps))[0] >= 24, JSON.stringify(between));
+    }
+});
+
+test('the setting is stored only while it is not the default', () => {
+    const system = {};
+    assert.equal(Features.choiceOf('hitFrames', system), 'sequence');
+    assert.ok(Features.choose('hitFrames', 'animation', system));
+    assert.deepEqual(system, { rrSequenceHits: 'animation' });
+    assert.ok(!Features.choose('hitFrames', 'animation', system));
+    assert.ok(!Features.choose('hitFrames', 'other', system));
+    assert.ok(Features.choose('hitFrames', 'sequence', system));
+    assert.deepEqual(system, {});
+    assert.equal(Features.choiceOf('hitFrames', { rrSequenceHits: 'nonsense' }), 'sequence');
 });

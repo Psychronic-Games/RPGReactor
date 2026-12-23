@@ -15,10 +15,17 @@
 //
 //   rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }
 //
+// An element has one too, in System.json beside the list of names, which
+// stays a plain list because plugins read it (an element has no
+// attackCritical):
+//
+//   rrElements: { "2": { rrHitAnimations: { absorb: 58 } } }
+//
 // The first that names an animation wins: the skill or item, then the enemy,
-// then the weapon, then the project's. A weapon counts only for an action
-// that shows the normal attack's animation. Battles on the battle screen
-// only. docs/BATTLE-PRESENTATION.md, "Animations by the result of a hit".
+// then the weapon, then the element of the action, then the project's. A
+// weapon counts only for an action that shows the normal attack's animation.
+// Battles on the battle screen only. docs/BATTLE-PRESENTATION.md,
+// "Animations by the result of a hit".
 //
 // Why the critical is rolled early: an attack's animation plays before the
 // hit is decided, so for a critical to look different it has to be known by
@@ -77,13 +84,40 @@
         return result.critical ? "critical" : "hit";
     };
 
-    HA.outcomeAnimationId = function(action, outcome) {
+    /** An element's settings, or null. */
+    HA.elementRecord = function(elementId) {
+        return ($dataSystem.rrElements && $dataSystem.rrElements[elementId]) || null;
+    };
+
+    /**
+     * The settings of an action's elements, the one that counted most on the target first. A hit the target
+     * absorbed goes by an element it absorbs, any other by the element it takes most from; between equals the
+     * action's own order stands. An element plugin's elements count, as elements() is what it replaces.
+     */
+    HA.elementRecords = function(action, target, outcome) {
+        if (!$dataSystem.rrElements || !action.elements) return [];
+        const absorbed = target.getAbsorbedElements ? target.getAbsorbedElements() : []; // VisuStella's own
+        const weight = id => {
+            const rate = target.elementRate(id);
+            const taken = absorbed.includes(id) ? -Math.abs(rate) : rate;
+            return outcome === "absorb" ? -taken : taken;
+        };
+        return [...new Set(action.elements())]
+            .map(id => ({ record: HA.elementRecord(id), id }))
+            .filter(entry => entry.record)
+            .map(entry => ({ record: entry.record, weight: weight(entry.id) }))
+            .sort((a, b) => b.weight - a.weight)
+            .map(entry => entry.record);
+    };
+
+    HA.outcomeAnimationId = function(action, outcome, target) {
         const subject = action.subject();
         const item = action.item();
         const sources = [
             item,
             subject.isEnemy() ? subject.enemy() : null,
             item.animationId < 0 ? HA.weaponOf(subject) : null,
+            ...HA.elementRecords(action, target, outcome),
             $dataSystem
         ];
         for (let key = outcome; key; key = ELSE[key]) {
@@ -110,7 +144,7 @@
     HA.onActionApplied = function(event) {
         if (!HA.on() || !(SceneManager._scene instanceof Scene_Battle) || !event.action.item()) return;
         const outcome = HA.outcomeOf(event.action, event.target, event.result);
-        const id = outcome ? HA.outcomeAnimationId(event.action, outcome) : 0;
+        const id = outcome ? HA.outcomeAnimationId(event.action, outcome, event.target) : 0;
         if (id) HA.playOn(event.target, id);
     };
 
@@ -157,6 +191,20 @@
     //-------------------------------------------------------------------------
     // Preload
 
+    /** The elements the battle's actions carry: their own, a plugin's note tags' and the battlers' attack elements. */
+    function elementsOf(records) {
+        const elements = new Set();
+        for (const battler of [...$gameParty.battleMembers(), ...$gameTroop.members()]) {
+            for (const id of battler.attackElements()) elements.add(id);
+        }
+        for (const record of records) {
+            if (!record || !record.damage) continue;
+            const tagged = DataManager.getActionObjectElements ? DataManager.getActionObjectElements(record) : [];
+            for (const id of [record.damage.elementId, ...(record.damage.elementIds || []), ...tagged]) elements.add(id);
+        }
+        return elements;
+    }
+
     /** Every animation this can show in the battle about to start (EffectManager.battleAnimationIds). */
     HA.battleAnimationIds = function() {
         if (!HA.on()) return [];
@@ -171,6 +219,7 @@
             for (const weapon of enemy.weapons ? enemy.weapons() : []) records.add(weapon);
             for (const row of data.actions) records.add($dataSkills[row.skillId]);
         }
+        for (const id of elementsOf(records)) records.add(HA.elementRecord(id));
         const ids = new Set();
         for (const record of records) {
             for (const key of [...HA.OUTCOMES, "attackCritical"]) ids.add(HA.idOf(record, key));

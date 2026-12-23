@@ -123,6 +123,7 @@ class DatabaseReferenceFinder {
         };
         for (const type of ['skills', 'items', 'weapons', 'enemies']) this._records(type).forEach(entry => hitAnimations(type, entry.id, entry));
         hitAnimations('system', 0, this.databaseManager?.getSystem?.());
+        for (const [id, record] of Object.entries(this.databaseManager?.getSystem?.()?.rrElements || {})) hitAnimations('elements', Number(id), record);
 
         this._records('actors').forEach(actor => {
             emit('actors', actor.id, 'classes', actor.classId, 'Class');
@@ -614,7 +615,7 @@ class DatabaseReferenceFinder {
         });
 
         const hitAnimationRecords = ['skills', 'items', 'weapons', 'enemies'].flatMap(type => this._records(type));
-        for (const record of [...hitAnimationRecords, this.databaseManager?.getSystem?.()]) {
+        for (const record of [...hitAnimationRecords, this.databaseManager?.getSystem?.(), ...Object.values(this.databaseManager?.getSystem?.()?.rrElements || {})]) {
             for (const key of Object.keys(record?.rrHitAnimations || {})) touchObj('animations', record.rrHitAnimations, key);
         }
 

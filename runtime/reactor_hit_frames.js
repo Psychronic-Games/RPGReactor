@@ -10,15 +10,17 @@
 //
 // An action whose animation has no marks keeps its timing exactly, and so
 // does an authored one (a VisuStella action sequence, a Reactor Action
-// Sequence): there the author's own steps say when the hit falls.
+// Sequence): there the author's own steps say when the hit falls. The project
+// can let the marks decide in VisuStella's instead (System.json,
+// `rrSequenceHits: "animation"`): see "Action sequences" below.
 //
 // Two ways a battle gets from the animation to the hits, both met here:
 //
 //   VisuStella Battle Core  queues them in the battle log: showAnimation, a
 //       wait, then an actionEffect for each hit. Once the animation is asked
 //       for, that stretch of the queue is replaced by `rrLandHits`, which
-//       gives each actionEffect back to the queue on its frame. An authored
-//       sequence never queues that stretch, so it is never touched.
+//       gives each actionEffect back to the queue on its frame. Only an
+//       authored sequence's Action Set steps queue that stretch as well.
 //   The engine's own  applies the next target whenever the battle is not
 //       busy, and an animation playing keeps it busy. While hits are due on
 //       marks, the marks are what it waits for.
@@ -33,6 +35,11 @@
 
     HF.on = function() {
         return typeof ReactorFeatures !== "undefined" && ReactorFeatures.on("hitFrames");
+    };
+
+    /** Whether the marks, and not the steps, say when an authored sequence's hits land. */
+    HF.marksLeadSequences = function() {
+        return $dataSystem.rrSequenceHits === "animation";
     };
 
     /** An animation's marked frames, ascending; empty when it has none. */
@@ -138,7 +145,7 @@
 
         const showAnimation = Log.showAnimation;
         Log.showAnimation = function() {
-            const battle = HF.on() && SceneManager._scene instanceof Scene_Battle;
+            const battle = HF.on() && SceneManager._scene instanceof Scene_Battle && (HF.marksLeadSequences() || !inSequence());
             if (!battle || !this._spriteset || !this._spriteset._animationSprites) return showAnimation.apply(this, arguments);
             const swing = HF.startSwing(this._spriteset, () => showAnimation.apply(this, arguments));
             const marked = !!swing && [...swing.ids].some(id => HF.marksOf($dataAnimations[id]).length > 0);
@@ -172,6 +179,136 @@
             this._waitMode = "";
             this._rrHitWait = null;
             return false;
+        };
+    }
+
+    //-------------------------------------------------------------------------
+    // Action sequences (VisuStella Battle Core), when the marks lead them
+    //
+    // The sequence still runs its own steps, once each and in order. Of an
+    // Action Effect after a marked animation, a target's first hit waits for
+    // the first mark, the second for the second; the wait step right before
+    // an Action Effect ends early when that mark comes first, and what it had
+    // left is waited after the last hit, so the rest starts no sooner than it
+    // did. A hit the sequence reaches after its mark lands at once; hits past
+    // the last mark land where the sequence has them.
+
+    const BATTLE_CORE = "VisuMZ_1_BattleCore";
+    const ACTION_EFFECT = "ActSeq_Mechanics_ActionEffect";
+    // Steps a wait is never cut across: control flow and the end of the list by code, others by what they do.
+    const CONTROL = new Set([0, 111, 112, 113, 115, 117, 118, 119, 411, 412, 413]);
+    const APART = /^ActSeq_(Set_|Animation_|Projectile_)|WaitFor/;
+
+    let sequence = null; // the marked animation a sequence showed last: { swing, action, interpreter, owed, ownWait, issued }
+    let step = null; // the interpreter whose command is running
+
+    /** Whether the action under way is an authored sequence. */
+    function inSequence() {
+        const log = BattleManager._logWindow;
+        return !!log && !!log.isCustomActionSequence && log.isCustomActionSequence(BattleManager._action);
+    }
+
+    function currentSequence() {
+        if (sequence && sequence.action !== BattleManager._action) sequence = null;
+        return sequence;
+    }
+
+    /** Whether an Action Effect comes next in the list; `pastWaits`: or after more waits. */
+    function effectAhead(interpreter, pastWaits) {
+        for (let i = interpreter._index; interpreter._list && i < interpreter._list.length; i++) {
+            const { code, parameters } = interpreter._list[i];
+            if (CONTROL.has(code)) return false;
+            if (code === 230 && !pastWaits) return false;
+            if (code !== 357) continue;
+            if (parameters[1] === ACTION_EFFECT && Utils.extractFileName(parameters[0]) === BATTLE_CORE) return true;
+            if (APART.test(parameters[1]) && !(pastWaits && /WaitFor/.test(parameters[1]))) return false;
+        }
+        return false;
+    }
+
+    /** Whether a target's next hit has a mark of its own, and it has come. */
+    function markCame(swing) {
+        return swing.targets.some(target => {
+            const index = swing.hit.get(target) || 0;
+            return index < swing.marks && HF.isDue(swing, target, index);
+        });
+    }
+
+    /** Puts the hits an Action Effect step just queued behind `rrLandHits`, those that have a mark of their own. */
+    function holdHits(log, queued) {
+        const { swing } = sequence;
+        const methods = log._methods.splice(queued);
+        const hits = [];
+        for (const method of methods) {
+            const target = method.params[1], index = swing.hit.get(target) || 0;
+            swing.hit.set(target, index + 1);
+            if (method.name === "actionEffect" && index < swing.marks) hits.push({ method, target, index });
+            else log._methods.push(method);
+        }
+        if (hits.length > 0) log._methods.push({ name: "rrLandHits", params: [swing, hits] });
+        sequence.issued = true;
+    }
+
+    function installSequences() {
+        const Interpreter = Game_Interpreter.prototype;
+
+        const executeCommand = Interpreter.executeCommand;
+        Interpreter.executeCommand = function() {
+            if (!HF.on() || !HF.marksLeadSequences() || !(SceneManager._scene instanceof Scene_Battle) || !inSequence()) {
+                return executeCommand.apply(this, arguments);
+            }
+            const outer = step, log = BattleManager._logWindow, command = this.currentCommand();
+            const effect = !!command && command.code === 357 && command.parameters[1] === ACTION_EFFECT;
+            const queued = log._methods.length;
+            step = this;
+            try {
+                return executeCommand.apply(this, arguments);
+            } finally {
+                step = outer;
+                if (effect && currentSequence() && log._methods.length > queued) holdHits(log, queued);
+            }
+        };
+
+        // Only an animation a step asks for counts: plugins show some of their own when a hit lands.
+        const requestAnimation = Game_Temp.prototype.requestAnimation;
+        Game_Temp.prototype.requestAnimation = function(targets) {
+            const spriteset = step ? BattleManager._spriteset : null;
+            if (!spriteset || !spriteset._animationSprites) return requestAnimation.apply(this, arguments);
+            const swing = HF.startSwing(spriteset, () => requestAnimation.apply(this, arguments));
+            if (!swing) return;
+            swing.marks = Math.max(0, ...[...swing.ids].map(id => HF.marksOf($dataAnimations[id]).length));
+            if (swing.marks > 0) {
+                swing.targets = targets.slice();
+                sequence = { swing, action: BattleManager._action, interpreter: step, owed: 0, ownWait: false, issued: false };
+            } else if (sequence && sequence.swing.targets.some(target => targets.includes(target))) {
+                sequence = null; // An unmarked one on the same targets: the steps say when again.
+            }
+        };
+
+        const updateWait = Interpreter.updateWait;
+        Interpreter.updateWait = function() {
+            const own = sequence && currentSequence();
+            if (!own || own.interpreter !== this) return updateWait.apply(this, arguments);
+            const forAnimation = this._waitMode === "battleAnimation";
+            if ((this._waitCount > 0 || forAnimation) && !own.repaying) {
+                if (markCame(own.swing) && effectAhead(this, false)) {
+                    own.owed += this._waitCount;
+                    own.ownWait = own.ownWait || forAnimation;
+                    this._waitCount = 0;
+                    if (forAnimation) this._waitMode = "";
+                }
+            }
+            if (updateWait.apply(this, arguments)) return true;
+            if (!own.issued) return false;
+            own.issued = false;
+            if ((!own.owed && !own.ownWait) || effectAhead(this, true)) return false;
+            // The last hit has landed: what was cut from the waits before it.
+            own.repaying = true;
+            if (own.owed > 0) this.wait(own.owed);
+            if (own.ownWait) this.setWaitMode("battleAnimation");
+            own.owed = 0;
+            own.ownWait = false;
+            return updateWait.apply(this, arguments);
         };
     }
 
@@ -229,6 +366,7 @@
         if (HF._installed) return;
         HF._installed = true;
         installLog();
-        if (!Window_BattleLog.prototype.actionEffect) installStock();
+        if (Window_BattleLog.prototype.actionEffect) installSequences();
+        else installStock();
     };
 })(typeof globalThis !== "undefined" ? globalThis : window);

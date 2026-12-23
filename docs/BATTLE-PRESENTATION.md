@@ -320,7 +320,9 @@ Off by default: tick **Hit Animations** in **Database › Reactor Features**. Sk
 | **Absorbed Hit** | the damage heals the target instead, as an absorbed element does |
 | **Blocked by a Barrier** | a barrier plugin's barrier (VisuStella Anti-Damage Barriers) takes all of the damage |
 
-They play on the frame the damage lands and the battle does not wait for them. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
+They play on the frame the damage lands and the battle does not wait for them. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, the element, **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
+
+**Database › Elements** (shown while Hit Animations is on) gives each element the same five animations, so a Fire hit or an absorbed Ice hit can look the same whichever skill it comes from. Names stay on **Database › Types**. It goes by the elements the action carries: the skill's own, the attacker's for **Normal Attack**, several at once, and those VisuStella's Element Core adds with its note tags or in an action sequence. With several, an absorbed hit uses the first element the target absorbs that sets one; any other hit uses the element the target takes most damage from. An action with no element goes on to System 1.
 
 **Critical Attack** (Weapons, Enemies and System 1) is shown in place of the attack animation when the attack is going to be critical. It needs an action whose animation is **Normal Attack**. The critical is rolled just before the animation, with the same chance as always, and the hit uses that roll.
 
@@ -330,10 +332,10 @@ Limits:
 - A battler that takes the hit for another, or counters it, has its critical rolled again.
 - When one animation covers several hits on the same target, the first hit goes by the roll the animation showed; the others roll on their own.
 - An enemy whose own attack animation differs from its weapon's does not show the weapon's Critical Attack.
-- An assigned Action Sequence plays the animations in its own steps, so Critical Attack does not apply to it. The hit's own animations do.
+- An assigned Action Sequence plays the animations in its own steps, so Critical Attack does not apply to it. Nor does it to the animation steps of a VisuStella action sequence, except its Action Set steps. The hit's own animations play in both.
 - Battles on the battle screen only, not battles on the map.
 
-They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }`, animation ids, on the record or in `System.json`. Only what is set is stored.
+They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }`, animation ids, on the record or in `System.json`; an element's are in `System.json` under `rrElements: { "2": { rrHitAnimations: {…} } }`, by element id. Only what is set is stored.
 
 ## Hit frames
 
@@ -345,7 +347,13 @@ Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Data
 - An animation with an empty box keeps its timing exactly.
 - An action whose animation plays once still ends when it did before, so an early hit does not start the next action early.
 
-With VisuStella Battle Core, a skill with its own action sequence keeps its timing: its **Action Effect** steps say when each hit falls. So does a Reactor Action Sequence. Without Battle Core, the battle log shows each result before the next hit, so frames close together are stretched.
+With VisuStella Battle Core, a skill with its own action sequence keeps its timing: its **Action Effect** steps say when each hit falls. So does a Reactor Action Sequence. **Database › Reactor Features › Hit Frames** can let the animation decide in VisuStella's instead (`rrSequenceHits: "animation"` in `System.json`):
+
+- After an animation step whose animation has hit frames, a target's first Action Effect lands on the first frame, its second on the second. Every step still runs once and in order.
+- A wait step right before an Action Effect ends early if its frame comes first. The time cut is waited after the last hit, so what follows starts no sooner than before.
+- An Action Effect the sequence reaches after its frame lands at once. Those past the last frame keep the sequence's timing, and so do those after an animation without hit frames, or one shown at a point of the screen.
+
+Without Battle Core, the battle log shows each result before the next hit, so frames close together are stretched.
 
 They time the battle screen only, not battles on the map. They are stored as `rrHitFrames` on the animation in `Animations.json`, ascending and counted from 0.
 

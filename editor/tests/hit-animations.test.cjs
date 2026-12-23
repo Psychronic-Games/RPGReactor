@@ -13,6 +13,7 @@ const repoRoot = path.resolve(editorRoot, '..');
 const { fightWorld } = require('./helpers/fight-world.cjs');
 const Features = require('../src/ReactorFeatures.js');
 const RRHitAnimations = require('../src/database/HitAnimationsSection.js');
+const DatabaseElementsEditor = require('../src/database/DatabaseElementsEditor.js');
 const DatabaseReferenceFinder = require('../src/database/DatabaseReferenceFinder.js');
 
 const read = rel => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -131,7 +132,7 @@ test('the skill comes first, then the enemy, its weapon and the project; a weapo
     criticalChance(w, 0);
     const weapon = { id: 5, animationId: 3, traits: [], params: [0, 0, 0, 0, 0, 0, 0, 0], rrHitAnimations: { hit: 21 } };
     w.enemy.weapons = () => [weapon];
-    const id = options => w.ReactorHitAnimations.outcomeAnimationId(action(w, w.enemy, options), 'hit');
+    const id = options => w.ReactorHitAnimations.outcomeAnimationId(action(w, w.enemy, options), 'hit', w.hero);
     w.$dataSystem.rrHitAnimations = { hit: 23 };
     assert.equal(id({ own: { hit: 20 } }), 20);
     assert.equal(id(), 21);
@@ -139,6 +140,49 @@ test('the skill comes first, then the enemy, its weapon and the project; a weapo
     w.$dataEnemies[1].rrHitAnimations = { hit: 22 };
     assert.equal(id(), 22);
     delete w.$dataEnemies[1].rrHitAnimations;
+});
+
+test('an element\'s animation comes before the project\'s and after the skill\'s own', () => {
+    const w = world();
+    criticalChance(w, 0);
+    const FIRE = 2, ICE = 3;
+    w.$dataSystem.rrHitAnimations = { hit: HIT, critical: CRITICAL, absorb: ABSORB };
+    w.$dataSystem.rrElements = { [FIRE]: { rrHitAnimations: { hit: 21, absorb: 22 } }, [ICE]: { rrHitAnimations: { hit: 23, absorb: 24 } } };
+    const rates = { [FIRE]: 1, [ICE]: 1 };
+    w.hero.elementRate = id => rates[id] ?? 1;
+    const id = (elements, outcome = 'hit', own) => {
+        const a = action(w, w.enemy, { own });
+        a.elements = () => elements;
+        return w.ReactorHitAnimations.outcomeAnimationId(a, outcome, w.hero);
+    };
+    assert.equal(id([FIRE]), 21);
+    assert.equal(id([FIRE], 'hit', { hit: 20 }), 20);
+    assert.equal(id([]), HIT, 'no element');
+    assert.equal(id([0]), HIT, 'None');
+    assert.equal(id([7]), HIT, 'an element that sets none');
+    assert.equal(id([FIRE], 'critical'), CRITICAL, 'a critical of the project\'s before a hit of the element\'s');
+
+    // Several: the one that counted, whatever its place in the list.
+    assert.equal(id([FIRE, ICE]), 21, 'equal: the action\'s order');
+    rates[ICE] = 2;
+    assert.equal(id([FIRE, ICE]), 23, 'the target takes more from it');
+    assert.equal(id([7, ICE]), 23, 'one that sets none is passed over');
+    rates[FIRE] = -1;
+    assert.equal(id([ICE, FIRE], 'absorb'), 22, 'a rate below zero is absorbed');
+    rates[FIRE] = 1;
+    w.hero.getAbsorbedElements = () => [FIRE];
+    assert.equal(id([ICE, FIRE], 'absorb'), 22, 'VisuStella keeps the rate and lists the element');
+    assert.equal(id([FIRE, ICE]), 23);
+});
+
+test('the elements the battle\'s actions carry are preloaded, the others are not', () => {
+    const w = world();
+    const before = w.$dataSkills[1].damage;
+    w.$dataSkills[1].damage = { type: 1, elementId: 2, elementIds: [2, 4] };
+    w.$dataSystem.rrElements = { 2: { rrHitAnimations: { hit: 21 } }, 4: { rrHitAnimations: { absorb: 22 } }, 5: { rrHitAnimations: { hit: 23 } } };
+    const ids = [...w.ReactorHitAnimations.battleAnimationIds()];
+    w.$dataSkills[1].damage = before;
+    assert.ok(ids.includes(21) && ids.includes(22) && !ids.includes(23), String(ids));
 });
 
 test('a critical attack shows its animation, and the hit goes by the same roll', () => {
@@ -256,4 +300,32 @@ test('its animations are found as references and follow a renumbering', () => {
     finder.remapReferences('animations', 2, 5);
     assert.equal(system.rrHitAnimations.hit, 5);
     assert.deepEqual(weapon.rrHitAnimations, { critical: 5, attackCritical: 1 });
+});
+
+test('an element keeps only what is set, beside the list of names', () => {
+    const system = { elements: ['', 'Physical', 'Fire', 'Ice'] };
+    DatabaseElementsEditor.write(system, 2, 'absorb', 58);
+    DatabaseElementsEditor.write(system, 3, 'hit', 40);
+    DatabaseElementsEditor.write(system, 2, 'attackCritical', 9);
+    DatabaseElementsEditor.write(system, 0, 'hit', 9);
+    assert.deepEqual(system.rrElements, { 2: { rrHitAnimations: { absorb: 58 } }, 3: { rrHitAnimations: { hit: 40 } } });
+    assert.deepEqual(system.elements, ['', 'Physical', 'Fire', 'Ice']);
+    assert.deepEqual(DatabaseElementsEditor.read(system, 2), { absorb: 58 });
+    assert.deepEqual(DatabaseElementsEditor.read(system, 1), {});
+    // A smaller Maximum on Database > Types takes the settings of the elements it removes.
+    system.elements.length = 3;
+    DatabaseElementsEditor.trim(system);
+    assert.deepEqual(Object.keys(system.rrElements), ['2']);
+    DatabaseElementsEditor.write(system, 2, 'absorb', 0);
+    assert.ok(!('rrElements' in system));
+    assert.match(read('editor/index.html'), /<script src="src\/database\/DatabaseElementsEditor\.js"><\/script>/);
+    assert.match(read('editor/src/DatabaseEditorUI.js'), /type: 'elements', feature: 'hitAnimations'/);
+});
+
+test('an element\'s animations are found as references and follow a renumbering', () => {
+    const system = { elements: ['', 'Physical', 'Fire'], rrElements: { 2: { rrHitAnimations: { absorb: 2 } } } };
+    const finder = new DatabaseReferenceFinder({ getSystem: () => system, data: { system, animations: [null, { id: 1 }, { id: 2 }] } });
+    assert.deepEqual(finder.findReferences('animations', 2).map(r => `${r.type}#${r.id} ${r.where}`), ['elements#2 Hit Animations']);
+    finder.remapReferences('animations', 2, 5);
+    assert.equal(system.rrElements[2].rrHitAnimations.absorb, 5);
 });
