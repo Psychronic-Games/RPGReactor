@@ -5526,12 +5526,16 @@ Bitmap.prototype._finishLoad = function(decoded) {
 // (Tilemap.Layer._paintV8Atlas) and let go; `image` stays
 // the <img>, so drawing from it, later uploads and plugins see no difference.
 // No worker, a picture already in the browser's memory, an animated, vector,
-// small or oversized one, a 3D map or a full budget: loaded as before.
+// small or oversized one, a 3D map, a battle being set up, a one-core machine
+// or a full budget: loaded as before.
 
 /** False unpacks every picture in its first draw, as before. */
 Bitmap.BACKGROUND_DECODE = true;
 // A smaller picture unpacks in a fraction of a millisecond.
 Bitmap.DECODE_MIN_PIXELS = 128 * 128;
+// In a running scene nothing waits for a picture and it shows a frame or two later (a character's running sheet
+// went missing for them): only one whose unpacking would hold the game up is worth that.
+Bitmap.DECODE_MIN_PIXELS_RUNNING = 1024 * 512;
 // A picture the worker has not answered for by then is loaded without it.
 Bitmap.DECODE_PATIENCE_MS = 1000;
 // Unpacked pixels in memory at once, being made or waiting for their first draw, and how long they wait for it.
@@ -5556,8 +5560,13 @@ Bitmap.prototype._canDecodeInBackground = function() {
     if (typeof window !== "undefined" && window.reactor && window.reactor.projectController) return false;
     // On a 3D map the pictures go to the 3D renderer, which unpacks its own.
     if (typeof $dataMap !== "undefined" && $dataMap && Reactor3D.isMap3D && Reactor3D.isMap3D($dataMap)) return false;
+    // With one core there is no other to unpack on: the pictures only came later (a map change 1.6 s for 1.25).
+    if (typeof navigator !== "undefined" && navigator.hardwareConcurrency === 1) return false;
+    const waits = Bitmap._sceneWaitsForPictures();
+    // A battle uses few of the pictures it asks for as it starts, and its first frame gained nothing.
+    if (waits && typeof Scene_Battle === "function" && SceneManager._scene instanceof Scene_Battle) return false;
     const width = image.naturalWidth, height = image.naturalHeight, side = Math.max(width, height);
-    if (!(width * height >= Bitmap.DECODE_MIN_PIXELS) || (side > 2048 && side > Bitmap.textureLimit())) return false;
+    if (!(width * height >= (waits ? Bitmap.DECODE_MIN_PIXELS : Bitmap.DECODE_MIN_PIXELS_RUNNING)) || (side > 2048 && side > Bitmap.textureLimit())) return false;
     const low = typeof Reactor3D.lowMemory === "function" && Reactor3D.lowMemory();
     return Bitmap._decodeBytes + width * height * 4 <= (low ? Bitmap.DECODE_HELD_BYTES_LOW_MEMORY : Bitmap.DECODE_HELD_BYTES);
 };

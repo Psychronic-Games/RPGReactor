@@ -26,7 +26,7 @@ function game() {
             isMap3D: map => !!map.flat3d,
             ImageWorker: { bitmap: (image, options) => new Promise((resolve, reject) => jobs.push({ image, options, resolve, reject })) }
         },
-        SceneManager: { _scene: null }, $dataMap: null, _isV8Pixi: true, uploads: [],
+        SceneManager: { _scene: { isStarted: () => false } }, navigator: { hardwareConcurrency: 4 }, Scene_Battle: class { isStarted() { return this.started; } }, $dataMap: null, _isV8Pixi: true, uploads: [],
         Bitmap: function() {}
     };
     vm.createContext(context);
@@ -122,7 +122,20 @@ test('what is not worth it or not safe loads at once: small, vector, oversized, 
     B.prototype._onLoad = function() { own.call(this); this.after = this._baseTexture.source; };
     assert.ok(load().after);
     B.prototype._onLoad = own;
+    context.navigator.hardwareConcurrency = 1;
+    load();
+    context.navigator.hardwareConcurrency = 2;
+    const scene = context.SceneManager._scene;
+    context.SceneManager._scene = new context.Scene_Battle();
+    load();
     assert.equal(jobs.length, 0);
+    context.SceneManager._scene.started = true;
+    load(1024, 511);
+    assert.equal(jobs.length, 0, 'a running scene keeps a smaller picture on time');
+    load();
+    assert.equal(jobs.length, 1, 'a large picture shown in the middle of a battle');
+    jobs.length = 0;
+    context.SceneManager._scene = scene;
     load();
     assert.equal(jobs.length, 1);
 });
