@@ -4421,3 +4421,94 @@
     proto.__rrDeferVisibility = true;
 })();
 
+/*
+ * A picture does not keep alive the textures cut from it.
+ * Every PIXI 8 Texture listens to its source's "resize", in one list on the source. RPG Maker's plugins make windows
+ * that are never put in a scene, to measure text with (VisuMZ_1_MessageCore one for each picture sprite, VisuMZ_1_
+ * EventsMoveCore, DA_MapNameDisplay), and drop them without destroy(), as RPG Maker MZ allows. The window image lives
+ * for the whole game, and its list kept every such window and all its parts: about 100 windows and 2,900 textures a
+ * map in a game with 134 plugins. Each destroy() then looked through the list from end to end, so every map change
+ * took longer than the one before (169 ms for the first, 660 ms for the 24th; 2026-12-23).
+ * The source now listens once and holds its textures weakly, in a set: a dropped texture can be collected, and taking
+ * one out costs the same however many there are. The textures still hear a resize in the order they came.
+ * `PIXI.rrWeakTextureLists = false` (before a texture is made) keeps the list as PIXI does.
+ */
+(function() {
+    if (typeof PIXI === "undefined" || !PIXI.TextureSource || !PIXI.Texture || typeof WeakRef !== "function" ||
+        typeof FinalizationRegistry !== "function") return;
+    const proto = PIXI.TextureSource.prototype;
+    if (proto.__rrWeakTextures || typeof proto.on !== "function" || typeof proto.removeAllListeners !== "function") return;
+    const on = proto.on, off = proto.off, removeAll = proto.removeAllListeners;
+    PIXI.rrWeakTextureLists = true;
+    // texture -> its place in the one list it is in, and source -> the list.
+    const places = new WeakMap();
+    const lists = new WeakMap();
+    const dropped = new FinalizationRegistry(place => { place.list.delete(place); });
+    const tell = function() {
+        const list = lists.get(this);
+        if (!list) return;
+        for (const place of [...list]) {
+            const texture = place.ref.deref();
+            // One taken out by the texture before it is told nothing more.
+            if (texture && list.has(place)) place.fn.call(texture);
+        }
+    };
+    const leave = function(place) {
+        place.list.delete(place);
+        dropped.unregister(place);
+    };
+    const own = {
+        on(event, fn, context) {
+            if (event !== "resize" || !PIXI.rrWeakTextureLists || !(context instanceof PIXI.Texture) || places.has(context)) {
+                return on.apply(this, arguments);
+            }
+            let list = lists.get(this);
+            if (!list) {
+                lists.set(this, list = new Set());
+                on.call(this, "resize", tell, this);
+            }
+            const place = { list, fn, ref: new WeakRef(context) };
+            list.add(place);
+            places.set(context, place);
+            dropped.register(context, place, place);
+            return this;
+        },
+        off(event, fn, context) {
+            if (event === "resize") {
+                const place = context && places.get(context);
+                if (place && place.list === lists.get(this)) {
+                    // A texture has one place, whichever `update` it came with.
+                    leave(place);
+                    places.delete(context);
+                    return this;
+                }
+                if (!fn) forget(this);
+            }
+            return off.apply(this, arguments);
+        },
+        removeAllListeners(event) {
+            if (!event || event === "resize") forget(this);
+            return removeAll.apply(this, arguments);
+        }
+    };
+    const forget = function(source) {
+        const list = lists.get(source);
+        if (!list) return;
+        lists.delete(source);
+        for (const place of list) {
+            const texture = place.ref.deref();
+            if (texture) places.delete(texture);
+            dropped.unregister(place);
+        }
+        list.clear();
+    };
+    const add = (name, value) => Object.defineProperty(proto, name, { value, writable: true, configurable: true });
+    add("on", own.on);
+    add("addListener", own.on);
+    add("off", own.off);
+    add("removeListener", own.off);
+    add("removeAllListeners", own.removeAllListeners);
+    // How many textures a source keeps in its list: for tests and leak hunts.
+    PIXI.rrTexturesOf = source => (lists.get(source) || []).size || 0;
+    proto.__rrWeakTextures = true;
+})();
