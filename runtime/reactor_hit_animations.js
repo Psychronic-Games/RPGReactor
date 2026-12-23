@@ -15,14 +15,13 @@
 //
 //   rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }
 //
-// An element has one too, in System.json beside the list of names, which
-// stays a plain list because plugins read it (an element has no
-// attackCritical):
+// An element has one for the hits a target absorbs, in System.json beside the
+// list of names, which stays a plain list because plugins read it:
 //
 //   rrElements: { "2": { rrHitAnimations: { absorb: 58 } } }
 //
 // The first that names an animation wins: the skill or item, then the enemy,
-// then the weapon, then the element of the action, then the project's. A
+// then the weapon, then (an absorbed hit) the element, then the project's. A
 // weapon counts only for an action that shows the normal attack's animation.
 // Battles on the battle screen only. docs/BATTLE-PRESENTATION.md,
 // "Animations by the result of a hit".
@@ -90,23 +89,21 @@
     };
 
     /**
-     * The settings of an action's elements, the one that counted most on the target first. A hit the target
-     * absorbed goes by an element it absorbs, any other by the element it takes most from; between equals the
-     * action's own order stands. An element plugin's elements count, as elements() is what it replaces.
+     * The settings of the elements of a hit the target absorbed, the one it absorbs most first; between equals
+     * the action's own order stands. An element plugin's elements count, as elements() is what it replaces.
      */
-    HA.elementRecords = function(action, target, outcome) {
+    HA.absorbedElementRecords = function(action, target) {
         if (!$dataSystem.rrElements || !action.elements) return [];
         const absorbed = target.getAbsorbedElements ? target.getAbsorbedElements() : []; // VisuStella's own
-        const weight = id => {
+        const taken = id => {
             const rate = target.elementRate(id);
-            const taken = absorbed.includes(id) ? -Math.abs(rate) : rate;
-            return outcome === "absorb" ? -taken : taken;
+            return absorbed.includes(id) ? -Math.abs(rate) : rate;
         };
         return [...new Set(action.elements())]
             .map(id => ({ record: HA.elementRecord(id), id }))
             .filter(entry => entry.record)
-            .map(entry => ({ record: entry.record, weight: weight(entry.id) }))
-            .sort((a, b) => b.weight - a.weight)
+            .map(entry => ({ record: entry.record, taken: taken(entry.id) }))
+            .sort((a, b) => a.taken - b.taken)
             .map(entry => entry.record);
     };
 
@@ -117,7 +114,7 @@
             item,
             subject.isEnemy() ? subject.enemy() : null,
             item.animationId < 0 ? HA.weaponOf(subject) : null,
-            ...HA.elementRecords(action, target, outcome),
+            ...(outcome === "absorb" ? HA.absorbedElementRecords(action, target) : []),
             $dataSystem
         ];
         for (let key = outcome; key; key = ELSE[key]) {

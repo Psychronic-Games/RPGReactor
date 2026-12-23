@@ -8,8 +8,8 @@
  *   rrHitAnimations: { hit?, critical?, drain?, absorb?, barrier?, attackCritical? }
  *
  * animation ids, only those that are set; with none set the record has no such key. An unset one falls to the next in
- * line: the skill or item, the enemy, the weapon, the element (Database › Elements), the project's. A skill, an item
- * or an element has no `attackCritical`: it is the attack animation of whoever attacks.
+ * line: the skill or item, the enemy, the weapon, the element (Database › Elements), the project's. A skill or an item
+ * has no `attackCritical`: it is the attack animation of whoever attacks. An element has only `absorb`.
  *
  * The pure half (keys, read, write, references) has no DOM and is what the tests drive; createSection builds the section.
  */
@@ -26,7 +26,8 @@
 
     /** The keys a kind of record offers ('skill', 'item', 'weapon', 'enemy', 'element' or 'system'). */
     function keys(kind) {
-        return ['skill', 'item', 'element'].includes(kind) ? KEYS.filter(key => key !== 'attackCritical') : KEYS.slice();
+        if (kind === 'element') return ['absorb'];
+        return ['skill', 'item'].includes(kind) ? KEYS.filter(key => key !== 'attackCritical') : KEYS.slice();
     }
 
     /** The animations a record sets, by key. */

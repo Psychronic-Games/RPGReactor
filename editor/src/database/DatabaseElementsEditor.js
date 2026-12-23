@@ -1,8 +1,8 @@
 /**
  * DatabaseElementsEditor - Database › Elements: what each element brings to an action that carries it.
  *
- * For now its Hit Animations (Database › Reactor Features › Hit Animations; the page shows while that is on): one row
- * an element, one column a result. Used when the skill or item, the enemy and the weapon set none, before System 1's
+ * For now the animation of a hit the target absorbed (Database › Reactor Features › Hit Animations; the page shows
+ * while that is on). Used when the skill or item, the enemy and the weapon set none, before System 1's
  * (runtime/reactor_hit_animations.js). Kept in System.json beside the list of names, only for what is set:
  *
  *   rrElements: { "2": { rrHitAnimations: { absorb: 58 } } }
@@ -59,15 +59,15 @@ class DatabaseElementsEditor {
                 <div class="database-section">
                     <div class="database-section-header" data-section-key="elementHitAnimations">${rrEscapeHtml(tt('Hit Animations'))}</div>
                     <div class="database-section-content">
-                        <div class="rr-elements-note">${rrEscapeHtml(tt('Plays on the target when a hit of this element lands, unless the skill, item, enemy or weapon sets its own. Empty: System 1.'))}</div>
-                        ${names.length > 1 ? `<div class="rr-elements-scroll"><table class="rr-elements-table">
+                        <div class="rr-elements-note">${rrEscapeHtml(tt('Plays on the target when it absorbs a hit of this element, unless the skill, item, enemy or weapon sets its own. Empty: System 1.'))}</div>
+                        ${names.length > 1 ? `<table class="rr-elements-table">
                             <thead><tr><th scope="col">${rrEscapeHtml(tt('Elements'))}</th>${keys.map(key => `<th scope="col">${rrEscapeHtml(tt(hitAnimations.LABELS[key]))}</th>`).join('')}</tr></thead>
                             <tbody data-rr-i18n-skip>${names.slice(1).map((name, offset) => `
                                 <tr data-element="${offset + 1}">
                                     <th scope="row"><span class="rr-elements-id">${String(offset + 1).padStart(2, '0')}</span>${this.commonUI.nameHtml(name || '', { size: 16 })}</th>
                                     ${keys.map(key => `<td><button type="button" class="database-field-value rr-element-animation" data-hit="${key}"></button></td>`).join('')}
                                 </tr>`).join('')}</tbody>
-                        </table></div>` : `<div class="rr-elements-note">${rrEscapeHtml(tt('No elements are named in Database › Types.'))}</div>`}
+                        </table>` : `<div class="rr-elements-note">${rrEscapeHtml(tt('No elements are named in Database › Types.'))}</div>`}
                     </div>
                 </div>
             </div>`;

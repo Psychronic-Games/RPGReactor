@@ -142,7 +142,7 @@ test('the skill comes first, then the enemy, its weapon and the project; a weapo
     delete w.$dataEnemies[1].rrHitAnimations;
 });
 
-test('an element\'s animation comes before the project\'s and after the skill\'s own', () => {
+test('an element\'s absorb animation comes before the project\'s and after the skill\'s own', () => {
     const w = world();
     criticalChance(w, 0);
     const FIRE = 2, ICE = 3;
@@ -150,36 +150,36 @@ test('an element\'s animation comes before the project\'s and after the skill\'s
     w.$dataSystem.rrElements = { [FIRE]: { rrHitAnimations: { hit: 21, absorb: 22 } }, [ICE]: { rrHitAnimations: { hit: 23, absorb: 24 } } };
     const rates = { [FIRE]: 1, [ICE]: 1 };
     w.hero.elementRate = id => rates[id] ?? 1;
-    const id = (elements, outcome = 'hit', own) => {
+    const id = (elements, own, outcome = 'absorb') => {
         const a = action(w, w.enemy, { own });
         a.elements = () => elements;
         return w.ReactorHitAnimations.outcomeAnimationId(a, outcome, w.hero);
     };
-    assert.equal(id([FIRE]), 21);
-    assert.equal(id([FIRE], 'hit', { hit: 20 }), 20);
-    assert.equal(id([]), HIT, 'no element');
-    assert.equal(id([0]), HIT, 'None');
-    assert.equal(id([7]), HIT, 'an element that sets none');
-    assert.equal(id([FIRE], 'critical'), CRITICAL, 'a critical of the project\'s before a hit of the element\'s');
-
-    // Several: the one that counted, whatever its place in the list.
-    assert.equal(id([FIRE, ICE]), 21, 'equal: the action\'s order');
-    rates[ICE] = 2;
-    assert.equal(id([FIRE, ICE]), 23, 'the target takes more from it');
-    assert.equal(id([7, ICE]), 23, 'one that sets none is passed over');
     rates[FIRE] = -1;
-    assert.equal(id([ICE, FIRE], 'absorb'), 22, 'a rate below zero is absorbed');
-    rates[FIRE] = 1;
+    assert.equal(id([FIRE]), 22);
+    assert.equal(id([FIRE], { absorb: 20 }), 20);
+    assert.equal(id([]), ABSORB, 'no element');
+    assert.equal(id([0]), ABSORB, 'None');
+    assert.equal(id([7]), ABSORB, 'an element that sets none');
+    assert.equal(id([FIRE], undefined, 'hit'), HIT, 'an element has an animation for absorbed hits only');
+
+    // Several: one it absorbs, whatever its place in the list.
+    assert.equal(id([ICE, FIRE]), 22, 'the target takes damage from Ice');
+    assert.equal(id([7, FIRE]), 22, 'one that sets none is passed over');
+    rates[ICE] = -1;
+    assert.equal(id([ICE, FIRE]), 24, 'equal: the action\'s order');
+    rates[FIRE] = -2;
+    assert.equal(id([ICE, FIRE]), 22, 'the one it absorbs most');
+    rates[FIRE] = rates[ICE] = 1;
     w.hero.getAbsorbedElements = () => [FIRE];
-    assert.equal(id([ICE, FIRE], 'absorb'), 22, 'VisuStella keeps the rate and lists the element');
-    assert.equal(id([FIRE, ICE]), 23);
+    assert.equal(id([ICE, FIRE]), 22, 'VisuStella keeps the rate and lists the element');
 });
 
 test('the elements the battle\'s actions carry are preloaded, the others are not', () => {
     const w = world();
     const before = w.$dataSkills[1].damage;
     w.$dataSkills[1].damage = { type: 1, elementId: 2, elementIds: [2, 4] };
-    w.$dataSystem.rrElements = { 2: { rrHitAnimations: { hit: 21 } }, 4: { rrHitAnimations: { absorb: 22 } }, 5: { rrHitAnimations: { hit: 23 } } };
+    w.$dataSystem.rrElements = { 2: { rrHitAnimations: { absorb: 21 } }, 4: { rrHitAnimations: { absorb: 22 } }, 5: { rrHitAnimations: { absorb: 23 } } };
     const ids = [...w.ReactorHitAnimations.battleAnimationIds()];
     w.$dataSkills[1].damage = before;
     assert.ok(ids.includes(21) && ids.includes(22) && !ids.includes(23), String(ids));
@@ -305,10 +305,11 @@ test('its animations are found as references and follow a renumbering', () => {
 test('an element keeps only what is set, beside the list of names', () => {
     const system = { elements: ['', 'Physical', 'Fire', 'Ice'] };
     DatabaseElementsEditor.write(system, 2, 'absorb', 58);
-    DatabaseElementsEditor.write(system, 3, 'hit', 40);
+    DatabaseElementsEditor.write(system, 3, 'absorb', 40);
+    DatabaseElementsEditor.write(system, 3, 'hit', 9);
     DatabaseElementsEditor.write(system, 2, 'attackCritical', 9);
     DatabaseElementsEditor.write(system, 0, 'hit', 9);
-    assert.deepEqual(system.rrElements, { 2: { rrHitAnimations: { absorb: 58 } }, 3: { rrHitAnimations: { hit: 40 } } });
+    assert.deepEqual(system.rrElements, { 2: { rrHitAnimations: { absorb: 58 } }, 3: { rrHitAnimations: { absorb: 40 } } });
     assert.deepEqual(system.elements, ['', 'Physical', 'Fire', 'Ice']);
     assert.deepEqual(DatabaseElementsEditor.read(system, 2), { absorb: 58 });
     assert.deepEqual(DatabaseElementsEditor.read(system, 1), {});
