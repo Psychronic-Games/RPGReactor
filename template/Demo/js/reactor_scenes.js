@@ -340,6 +340,10 @@ Scene_Boot.prototype.start = function() {
     Game_Enemy.installItemPatternShim();
     // ...and turned tiles block on their turned sides, whoever replaced the passage check.
     Game_Map.installTurnedTileShim();
+    // ...and a trigger plugin's passes can read a skill's tag before its cost.
+    Game_Battler.installAutoTriggerTagFirst();
+    // ...and closed windows can rest, with whatever a plugin added to their update.
+    Window_Base.installClosedWindowRest();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();
