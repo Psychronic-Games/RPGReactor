@@ -485,9 +485,7 @@ class DatabaseEditorUI {
         const detailEl = document.getElementById('database-detail');
         const showListPanel = options.showListPanel !== false;
 
-        if (navEl && navEl.children.length === 0) {
-            this.setupDatabaseNavigation();
-        }
+        if (navEl) this.syncDatabaseNavigation(navEl);
 
         this.cleanupDatabaseListChrome();
         this.setActiveDatabaseNav(type);
@@ -1105,7 +1103,7 @@ class DatabaseEditorUI {
         let selectionAnchorId = null;
         let focusedId = null;
 
-        if (navEl && navEl.children.length === 0) this.setupDatabaseNavigation();
+        if (navEl) this.syncDatabaseNavigation(navEl);
         this._databasePage = type;
         navEl?.querySelectorAll('.database-nav-item').forEach(item => {
             item.classList.toggle('active', item.dataset.type === type);
@@ -2679,6 +2677,21 @@ class DatabaseEditorUI {
         ];
     }
 
+    /** The pages the sidebar has now: one of a feature turned off in Database › Reactor Features is left out (its data is kept). */
+    databaseNavigationPages() {
+        return DatabaseEditorUI.NAV_SECTIONS.flatMap(section => section.pages)
+            .filter(page => !page.feature || this.featureOn(page.feature)).map(page => page.type);
+    }
+
+    /**
+     * The sidebar is first drawn before a project is open, when no project has answered which features are on:
+     * it is drawn again when its pages are not the ones of the project open now.
+     */
+    syncDatabaseNavigation(navEl) {
+        const drawn = Array.from(navEl.querySelectorAll('.database-nav-item'), item => item.dataset.type);
+        if (drawn.join() !== this.databaseNavigationPages().join()) this.setupDatabaseNavigation();
+    }
+
     /**
      * Setup the database navigation sidebar
      */
@@ -2689,6 +2702,7 @@ class DatabaseEditorUI {
         const activeType = navEl.querySelector('.database-nav-item.active')?.dataset.type;
         navEl.innerHTML = '';
 
+        const pages = this.databaseNavigationPages();
         // The sidebar in sections; the editor's Database menu lists the same sections (index.html).
         for (const section of DatabaseEditorUI.NAV_SECTIONS) {
             const heading = document.createElement('div');
@@ -2700,8 +2714,7 @@ class DatabaseEditorUI {
             heading.textContent = this._tt(title);
             navEl.appendChild(heading);
             for (const category of section.pages) {
-                // A page of a feature turned off in Database › Reactor Features is left out (its data is kept).
-                if (category.feature && !this.featureOn(category.feature)) continue;
+                if (!pages.includes(category.type)) continue;
                 const item = document.createElement('div');
                 item.className = 'database-nav-item';
                 if (category.type === activeType) item.classList.add('active');
