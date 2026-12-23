@@ -2510,7 +2510,12 @@ Tilemap.Layer._paintV8Atlas = function(entry) {
     context.clearRect(0, 0, entry.width, entry.height);
     const images = this._v8AtlasImages(entry.bitmaps);
     for (let i = 0; i < images.length; i++) {
-        if (images[i]) context.drawImage(images[i].image, entry.ox[i], entry.oy[i]);
+        if (!images[i]) continue;
+        // A sheet unpacked in the background (Bitmap._decodeInBackground) is drawn from those pixels, then lets them go.
+        const source = entry.bitmaps[i]._baseTexture ? entry.bitmaps[i]._baseTexture.source : null;
+        const held = source && source.__rrDecoded;
+        context.drawImage(held ? held.decoded : images[i].image, entry.ox[i], entry.oy[i]);
+        if (held) Bitmap.releaseDecoded(source, true);
     }
     context.fillStyle = "rgba(0,0,0,0.5)";
     context.fillRect(entry.shadowX, entry.shadowY, 2, 2);

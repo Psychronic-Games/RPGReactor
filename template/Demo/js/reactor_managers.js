@@ -914,12 +914,188 @@ StorageManager.isLocalMode = function() {
 };
 
 StorageManager.saveObject = function(saveName, object) {
-    return this.objectToJson(object)
-        .then(json => this.jsonToZip(json))
-        .then(zip => this.saveZip(saveName, zip));
+    return this.objectToJson(object).then(json =>
+        Promise.resolve(this.savesInBackground()).then(background =>
+            background
+                ? this.saveJsonInBackground(saveName, json)
+                : this.jsonToZip(json).then(zip => this.saveZip(saveName, zip))));
+};
+
+/**
+ * Desktop saves are compressed and written on Node's own threads, so the game keeps drawing meanwhile. Only the
+ * collecting of the data (objectToJson) and the last step, putting the finished file in place of the old one, run
+ * between frames. What a save promises is unchanged: it is done when its promise resolves, a write that fails or is
+ * cut short leaves the last save as it was, and saves land in the order they were asked for. Whatever cannot wait (a
+ * load, a delete, the game closing) finishes the open saves first, on the spot (finishSaves).
+ *
+ * False compresses and writes in one go, as before. A game whose plugin replaces one of the steps below, or an MV
+ * game with its own format, is saved that way too, through the replaced step. A plugin that only writes jsonToZip
+ * out again (VisuStella's Core Engine does) is recognised by what it gives (compressesAsEngine).
+ */
+StorageManager.BACKGROUND_SAVES = true;
+// A background save not done after this long is finished on the spot.
+StorageManager.BACKGROUND_SAVE_PATIENCE_MS = 5000;
+StorageManager._pendingSaves = [];
+StorageManager._backgroundTemps = new Set();
+StorageManager._closingSaves = false;
+
+StorageManager.savesInBackground = function() {
+    if (!this.BACKGROUND_SAVES || this._closingSaves || !this.isLocalMode()) return false;
+    const steps = this._ownSaveSteps;
+    if (!steps || !Object.keys(steps).every(name => this[name] === steps[name])) return false;
+    return this.jsonToZip === this._ownJsonToZip || this.compressesAsEngine(this.jsonToZip);
+};
+
+/**
+ * Whether a plugin's jsonToZip does the engine's work and nothing else: it calls pako.deflate itself (one that wraps
+ * another function may be there to copy, count or encrypt saves), reaches for nothing outside, and gives the same
+ * text for a sample. A promise the first time, then the answer.
+ */
+StorageManager.compressesAsEngine = function(step) {
+    const known = this._compressSteps || (this._compressSteps = new Map());
+    if (known.has(step)) return known.get(step);
+    let answer = false;
+    try {
+        const source = Function.prototype.toString.call(step);
+        if (/\bpako\b/.test(source) && /\bdeflate\b/.test(source) && source.length < 1500
+            && !/require|fetch|XMLHttp|localforage|localStorage|StorageManager|\bthis\b|\bcall\b|\bapply\b/.test(source)) {
+            const sample = JSON.stringify({ sample: ["a", 1, null, "é漢😀"], text: "save ".repeat(40) });
+            answer = Promise.resolve(step.call(this, sample))
+                .then(zip => zip === pako.deflate(sample, { to: "string", level: 1 }), () => false)
+                .then(same => {
+                    known.set(step, same);
+                    return same;
+                });
+        }
+    } catch (error) {
+        answer = false;
+    }
+    known.set(step, answer);
+    return answer;
+};
+
+StorageManager.saveJsonInBackground = function(saveName, json) {
+    this._watchForClose();
+    return new Promise((resolve, reject) => {
+        this._pendingSaves.push({ saveName, json, resolve, reject, done: false, timer: null });
+        if (this._pendingSaves.length === 1) this._startPendingSave();
+    });
+};
+
+StorageManager._startPendingSave = function() {
+    const save = this._pendingSaves[0];
+    if (!save) return;
+    // Anything that goes wrong off the main thread is tried once more the plain way, whose own error is the answer.
+    const plainly = error => {
+        if (save.done) return;
+        console.warn(`${save.saveName} could not be saved in the background; saving it directly.`, error);
+        this._finishSaveNow(save);
+        this._startPendingSave();
+    };
+    try {
+        const fs = require("fs");
+        const { Buffer } = require("buffer");
+        this.fsMkdir(this.fileDirectoryPath());
+        const base = this.localSavePaths(save.saveName).filePath;
+        if (typeof setTimeout === "function") {
+            save.timer = setTimeout(() => plainly(new Error("no answer")), this.BACKGROUND_SAVE_PATIENCE_MS);
+        }
+        // The format pako.deflate(json, { to: "string", level: 1 }) gives: each compressed byte a character.
+        require("zlib").deflate(Buffer.from(save.json, "utf8"), { level: 1 }, (error, bytes) => {
+            if (save.done) return;
+            if (error) return plainly(error);
+            // A name no write still under way is using: one overtaken by finishSaves may not have ended yet.
+            let number = 1;
+            while (this._backgroundTemps.has(`${base}.${number}.tmp`)) number++;
+            const tempPath = `${base}.${number}.tmp`;
+            this._backgroundTemps.add(tempPath);
+            const drop = () => fs.unlink(tempPath, () => this._backgroundTemps.delete(tempPath));
+            fs.open(tempPath, "w", (openError, fd) => {
+                if (openError) {
+                    this._backgroundTemps.delete(tempPath);
+                    return plainly(openError);
+                }
+                const close = writeError => fs.close(fd, closeError => {
+                    if (save.done) return drop();
+                    if (writeError || closeError) {
+                        drop();
+                        return plainly(writeError || closeError);
+                    }
+                    try {
+                        this.placeLocalSave(this.localSavePaths(save.saveName), tempPath);
+                    } catch (placeError) {
+                        this._backgroundTemps.delete(tempPath);
+                        return plainly(placeError);
+                    }
+                    this._backgroundTemps.delete(tempPath);
+                    this._settleSave(save);
+                    save.resolve();
+                    this._startPendingSave();
+                });
+                fs.writeFile(fd, bytes.toString("latin1"), "utf8", writeError =>
+                    writeError ? close(writeError) : fs.fsync(fd, close));
+            });
+        });
+    } catch (error) {
+        plainly(error);
+    }
+};
+
+StorageManager._settleSave = function(save) {
+    save.done = true;
+    if (save.timer !== null) clearTimeout(save.timer);
+    const at = this._pendingSaves.indexOf(save);
+    if (at >= 0) this._pendingSaves.splice(at, 1);
+};
+
+/** Compresses and writes a pending save here and now; what its background work still does is thrown away. */
+StorageManager._finishSaveNow = function(save) {
+    this._settleSave(save);
+    try {
+        save.resolve(this.saveToLocalFile(save.saveName, pako.deflate(save.json, { to: "string", level: 1 })));
+    } catch (error) {
+        save.reject(error);
+    }
+};
+
+/** Every save still under way is on the disk (or has failed) when this returns. */
+StorageManager.finishSaves = function() {
+    while (this._pendingSaves.length > 0) this._finishSaveNow(this._pendingSaves[0]);
+};
+
+/** The game is closing: open saves are finished, and any that follow are written on the spot. */
+StorageManager.closeSaves = function() {
+    this._closingSaves = true;
+    this.finishSaves();
+};
+
+StorageManager.isSavePending = function(saveName) {
+    return this._pendingSaves.some(save => save.saveName === saveName);
+};
+
+/** From the first background save on: a reload, a closed window and a quit from anywhere wait for the open saves. */
+StorageManager._watchForClose = function() {
+    if (this._watchesClose) return;
+    this._watchesClose = true;
+    if (typeof window !== "undefined" && window.addEventListener) {
+        window.addEventListener("pagehide", () => this.closeSaves());
+    }
+    try {
+        // A plugin's own Exit command calls nw.App.quit itself, which tells the page nothing.
+        if (typeof nw === "object" && nw.App && nw.App.quit) {
+            const quit = nw.App.quit;
+            nw.App.quit = function() {
+                StorageManager.closeSaves();
+                return quit.apply(this, arguments);
+            };
+        }
+    } catch (error) {
+        // Not replaceable here: the game's own ways out (SceneManager.terminate, the window's close) still wait.
+    }
 };
 
 StorageManager.loadObject = function(saveName) {
+    this.finishSaves();
     return this.loadZip(saveName)
         .then(zip => this.zipToJson(zip))
         .then(json => this.jsonToObject(json))
@@ -1045,16 +1221,49 @@ StorageManager.remove = function(saveName) {
     }
 };
 
-StorageManager.saveToLocalFile = function(saveName, zip) {
-    const dirPath = this.fileDirectoryPath();
+/** Where a save is written, and the older file it replaces, if that is still under RPG Maker MZ's name. */
+StorageManager.localSavePaths = function(saveName) {
     // A save still under RPG Maker MZ's name (filePath reads it while it is the only copy) is written under
     // RPG Reactor's name, and the old file goes once the new one is written.
     const readPath = this.filePath(saveName);
     // Only when the runtime chose that name: a plugin's own filePath may keep MZ's names on purpose.
     const legacyPath = this.filePath.__reactorSaveNames && this.isLegacySavePath(readPath) ? readPath : "";
     const filePath = legacyPath ? readPath.slice(0, -this.LEGACY_SAVE_EXTENSION.length) + this.SAVE_EXTENSION : readPath;
-    const backupFilePath = filePath + "_";
-    const tempFilePath = filePath + ".tmp";
+    return { filePath, legacyPath, backupFilePath: filePath + "_" };
+};
+
+/** Puts a save written whole at `tempFilePath` in its place; on an error the last save is back where it was. */
+StorageManager.placeLocalSave = function(paths, tempFilePath) {
+    const { filePath, legacyPath, backupFilePath } = paths;
+    try {
+        this.fsUnlink(backupFilePath);
+        this.fsRename(filePath, backupFilePath);
+        this.fsRename(tempFilePath, filePath);
+        if (legacyPath) this.fsUnlink(legacyPath);
+    } catch (e) {
+        this.undoLocalSave(paths, tempFilePath);
+        throw e;
+    }
+};
+
+StorageManager.undoLocalSave = function(paths, tempFilePath) {
+    try {
+        this.fsUnlink(tempFilePath);
+    } catch (e) {
+        //
+    }
+    try {
+        const fs = require("fs");
+        if (!fs.existsSync(paths.filePath) && fs.existsSync(paths.backupFilePath)) this.fsRename(paths.backupFilePath, paths.filePath);
+    } catch (e) {
+        //
+    }
+};
+
+StorageManager.saveToLocalFile = function(saveName, zip) {
+    const dirPath = this.fileDirectoryPath();
+    const paths = this.localSavePaths(saveName);
+    const tempFilePath = paths.filePath + ".tmp";
     // The new save is written whole beside the old one and flushed to the disk, then put in its place: a crash,
     // a power cut or a full disk mid-write leaves the last save as it was (MZ wrote over it unflushed and an
     // emptied file came back after a power cut). The save it replaces stays as <name>_ until the next save of
@@ -1064,19 +1273,10 @@ StorageManager.saveToLocalFile = function(saveName, zip) {
             this.fsMkdir(dirPath);
             this.fsWriteFile(tempFilePath, zip);
             this.fsFlush(tempFilePath);
-            this.fsUnlink(backupFilePath);
-            this.fsRename(filePath, backupFilePath);
-            this.fsRename(tempFilePath, filePath);
-            if (legacyPath) this.fsUnlink(legacyPath);
+            this.placeLocalSave(paths, tempFilePath);
             resolve();
         } catch (e) {
-            try {
-                this.fsUnlink(tempFilePath);
-                const fs = require("fs");
-                if (!fs.existsSync(filePath) && fs.existsSync(backupFilePath)) this.fsRename(backupFilePath, filePath);
-            } catch (e2) {
-                //
-            }
+            this.undoLocalSave(paths, tempFilePath);
             reject(e);
         }
     });
@@ -1108,10 +1308,14 @@ StorageManager.loadFromLocalFile = function(saveName) {
 
 StorageManager.localFileExists = function(saveName) {
     const fs = require("fs");
+    if (fs.existsSync(this.filePath(saveName))) return true;
+    if (!this.isSavePending(saveName)) return false;
+    this.finishSaves();
     return fs.existsSync(this.filePath(saveName));
 };
 
 StorageManager.removeLocalFile = function(saveName) {
+    this.finishSaves();
     this.fsUnlink(this.filePath(saveName));
     // An old copy under RPG Maker MZ's name, which would otherwise come back as the save.
     this.fsUnlink(this.fileDirectoryPath() + saveName + this.LEGACY_SAVE_EXTENSION);
@@ -1185,6 +1389,8 @@ StorageManager.fsUnlink = function(path) {
 };
 
 StorageManager.fsReadFile = function(path) {
+    // A plugin that reads a file straight after saving it gets what was saved.
+    this.finishSaves();
     const fs = require("fs");
     if (fs.existsSync(path)) {
         return fs.readFileSync(path, { encoding: "utf8" });
@@ -1196,6 +1402,18 @@ StorageManager.fsReadFile = function(path) {
 StorageManager.fsWriteFile = function(path, data) {
     const fs = require("fs");
     fs.writeFileSync(path, data);
+};
+
+// The engine's own save steps: a plugin's replacement of any of them is found by comparing (savesInBackground).
+StorageManager._ownJsonToZip = StorageManager.jsonToZip;
+StorageManager._ownSaveSteps = {
+    saveZip: StorageManager.saveZip,
+    saveToLocalFile: StorageManager.saveToLocalFile,
+    fsMkdir: StorageManager.fsMkdir,
+    fsWriteFile: StorageManager.fsWriteFile,
+    fsFlush: StorageManager.fsFlush,
+    fsRename: StorageManager.fsRename,
+    fsUnlink: StorageManager.fsUnlink
 };
 
 StorageManager.fileDirectoryPath = function() {
@@ -4677,6 +4895,7 @@ SceneManager.determineRepeatNumber = function(deltaTime) {
 
 SceneManager.terminate = function() {
     if (Utils.isNwjs()) {
+        StorageManager.closeSaves();
         nw.App.quit();
     }
 };

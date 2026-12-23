@@ -4518,6 +4518,7 @@ Bitmap.prototype.destroy = function() {
     this._revokeObjectUrl();
     this._animation = null;
     if (this._baseTexture) {
+        Bitmap.releaseDecoded(this._baseTexture.source, false);
         this._baseTexture.destroy();
         this._baseTexture = null;
     }
@@ -5497,10 +5498,141 @@ Bitmap.prototype._onLoad = function() {
         this._requestBytes(this._url);
         return;
     }
+    if (this._decodeInBackground()) return;
+    this._finishLoad(null);
+};
+// A plugin that wraps _onLoad may use the texture as soon as the original returns: then nothing is held back.
+Bitmap._ownOnLoad = Bitmap.prototype._onLoad;
+
+/** The picture is ready to draw; `decoded` is its pixels already unpacked (an ImageBitmap), or null. */
+Bitmap.prototype._finishLoad = function(decoded) {
     this._revokeObjectUrl();
     this._loadingState = "loaded";
     this._createBaseTexture(this._image);
+    if (decoded) Bitmap._holdDecoded(this._baseTexture.source, decoded);
     this._callLoadListeners();
+};
+
+//-----------------------------------------------------------------------------
+// Pictures unpacked in the background.
+//
+// A loaded <img> still holds its file packed. The browser unpacks it on the
+// main thread, inside the first draw that sends it to the graphics card: a
+// 2048 x 1024 picture held one frame for 40 ms (i7-6700K, GTX 1080). The image
+// worker (Reactor3D.ImageWorker) unpacks it instead, and the bitmap counts as
+// loading until that is done, so a scene that waits for its pictures waits for
+// this too. The unpacked pixels are kept beside the texture source, used by
+// its first upload (pixi_compat's image uploader) or by the tile atlas
+// (Tilemap.Layer._paintV8Atlas) and let go; `image` stays
+// the <img>, so drawing from it, later uploads and plugins see no difference.
+// No worker, a picture already in the browser's memory, an animated, vector,
+// small or oversized one, a 3D map or a full budget: loaded as before.
+
+/** False unpacks every picture in its first draw, as before. */
+Bitmap.BACKGROUND_DECODE = true;
+// A smaller picture unpacks in a fraction of a millisecond.
+Bitmap.DECODE_MIN_PIXELS = 128 * 128;
+// A picture the worker has not answered for by then is loaded without it.
+Bitmap.DECODE_PATIENCE_MS = 1000;
+// Unpacked pixels in memory at once, being made or waiting for their first draw, and how long they wait for it.
+Bitmap.DECODE_HELD_BYTES = 256 * 1024 * 1024;
+Bitmap.DECODE_HELD_BYTES_LOW_MEMORY = 64 * 1024 * 1024;
+Bitmap.DECODE_HELD_MS = 10000;
+Bitmap.decodeStats = { asked: 0, used: 0, unused: 0, failed: 0 };
+Bitmap._decodeBytes = 0;
+Bitmap._decodedHeld = new Set();
+Bitmap._decodedTimer = null;
+
+Bitmap.prototype._canDecodeInBackground = function() {
+    const image = this._image;
+    if (!Bitmap.BACKGROUND_DECODE || Bitmap.prototype._onLoad !== Bitmap._ownOnLoad) return false;
+    if (!image || this._animation || Bitmap._mimeType(this._url) === "image/svg+xml") return false;
+    // _startLoading takes the handler away when the browser still had the file: whoever asked finds the picture
+    // ready at once, so none is late in a running scene. A scene being set up waits for all its pictures anyway,
+    // and most of a map's come this way after the first visit.
+    if (!image.onload && !Bitmap._sceneWaitsForPictures()) return false;
+    if (typeof PIXI === "undefined" || !PIXI.TextureSource || !PIXI.glUploadImageResource || !PIXI.glUploadImageResource.__reactorDecoded) return false;
+    if (typeof Reactor3D === "undefined" || !Reactor3D.ImageWorker) return false;
+    if (typeof window !== "undefined" && window.reactor && window.reactor.projectController) return false;
+    // On a 3D map the pictures go to the 3D renderer, which unpacks its own.
+    if (typeof $dataMap !== "undefined" && $dataMap && Reactor3D.isMap3D && Reactor3D.isMap3D($dataMap)) return false;
+    const width = image.naturalWidth, height = image.naturalHeight, side = Math.max(width, height);
+    if (!(width * height >= Bitmap.DECODE_MIN_PIXELS) || (side > 2048 && side > Bitmap.textureLimit())) return false;
+    const low = typeof Reactor3D.lowMemory === "function" && Reactor3D.lowMemory();
+    return Bitmap._decodeBytes + width * height * 4 <= (low ? Bitmap.DECODE_HELD_BYTES_LOW_MEMORY : Bitmap.DECODE_HELD_BYTES);
+};
+
+Bitmap._sceneWaitsForPictures = function() {
+    const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+    return !!scene && typeof scene.isStarted === "function" && !scene.isStarted();
+};
+
+/** Has the image worker unpack this loaded picture and finishes the load afterwards; false when it is not to. */
+Bitmap.prototype._decodeInBackground = function() {
+    if (!this._canDecodeInBackground()) return false;
+    const image = this._image, handler = image.onload, bytes = image.naturalWidth * image.naturalHeight * 4;
+    // Alpha as the graphics card wants it: the upload is then a plain copy.
+    const job = Reactor3D.ImageWorker.bitmap(image, { premultiplyAlpha: "premultiply" });
+    if (!job) return false;
+    Bitmap.decodeStats.asked++;
+    Bitmap._decodeBytes += bytes;
+    let settled = false;
+    const settle = decoded => {
+        if (settled) {
+            if (decoded) decoded.close();
+            return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        Bitmap._decodeBytes -= bytes;
+        if (decoded && (decoded.width !== image.naturalWidth || decoded.height !== image.naturalHeight)) {
+            decoded.close();
+            decoded = null;
+        }
+        if (!decoded) Bitmap.decodeStats.failed++;
+        // Loaded again meanwhile, or given up (its handler taken away).
+        if (this._image !== image || image.onload !== handler || this._loadingState !== "loading") {
+            if (decoded) decoded.close();
+            return;
+        }
+        this._finishLoad(decoded);
+    };
+    const timer = setTimeout(() => settle(null), Bitmap.DECODE_PATIENCE_MS);
+    job.then(settle, () => settle(null));
+    return true;
+};
+
+Bitmap._holdDecoded = function(source, decoded) {
+    if (!source) {
+        decoded.close();
+        return;
+    }
+    const held = { source, decoded, bytes: decoded.width * decoded.height * 4, until: performance.now() + Bitmap.DECODE_HELD_MS };
+    source.__rrDecoded = held;
+    Bitmap._decodedHeld.add(held);
+    Bitmap._decodeBytes += held.bytes;
+    if (Bitmap._decodedTimer === null) Bitmap._decodedTimer = setTimeout(Bitmap._sweepDecoded, Bitmap.DECODE_HELD_MS);
+};
+
+/** Lets a source's unpacked pixels go: after its first upload (`used`), or when nothing drew it. */
+Bitmap.releaseDecoded = function(source, used) {
+    const held = source && source.__rrDecoded;
+    if (!held) return;
+    source.__rrDecoded = null;
+    Bitmap._decodedHeld.delete(held);
+    Bitmap._decodeBytes -= held.bytes;
+    Bitmap.decodeStats[used ? "used" : "unused"]++;
+    held.decoded.close();
+};
+
+Bitmap._sweepDecoded = function() {
+    const now = performance.now();
+    let next = Infinity;
+    for (const held of [...Bitmap._decodedHeld]) {
+        if (held.until <= now) Bitmap.releaseDecoded(held.source, false);
+        else next = Math.min(next, held.until);
+    }
+    Bitmap._decodedTimer = next < Infinity ? setTimeout(Bitmap._sweepDecoded, next - now + 1) : null;
 };
 
 Bitmap._mimeType = function(url) {
