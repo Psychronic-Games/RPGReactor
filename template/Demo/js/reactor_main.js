@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.7
-// RPG Reactor runtime revision: 20261221.2
+// RPG Reactor runtime revision: 20261223.20
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261221.2";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261223.20";
 //=============================================================================
 
 const scriptUrls = [
@@ -68,6 +68,7 @@ const scriptUrls = [
     "js/reactor_mv_compat.js",
     "js/reactor_battle_presentation.js",
     "js/reactor_battle_events.js",
+    "js/reactor_enemy_foresight.js",
     "js/reactor_fight_look.js",
     "js/reactor_fight.js",
     "js/reactor_fight_flow.js",

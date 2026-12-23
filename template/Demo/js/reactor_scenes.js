@@ -340,6 +340,8 @@ Scene_Boot.prototype.start = function() {
     Game_Enemy.installItemPatternShim();
     // ...and turned tiles block on their turned sides, whoever replaced the passage check.
     Game_Map.installTurnedTileShim();
+    // ...and an enemy that thinks ahead does so over whichever plugin runs the turns.
+    if (typeof ReactorForesight !== "undefined") ReactorForesight.install();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();
