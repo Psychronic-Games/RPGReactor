@@ -134,6 +134,48 @@ test('closing the game finishes the open saves, whichever step they are at', asy
     }
 });
 
+test('a save asked for in the same instant as a close, a reload or a load is there, with its list entry', async () => {
+    for (const way of ['quit', 'reload', 'load']) {
+        await withDir(async dir => {
+            const left = [];
+            const nw = { App: { quit: () => left.push('quit') } }, chrome = { runtime: { reload: () => left.push('reload') } };
+            const { SM, context } = loadStorage(dir, {}, { nw, chrome });
+            // As in a VisuStella game: the step is known to be the engine's from the first read on.
+            vm.runInContext('StorageManager.jsonToZip = function(json) { return new Promise(resolve => resolve(pako.deflate(json, { to: "string", level: 1 }))); };', context);
+            await SM.loadObject('config').catch(() => null);
+            await SM.saveObject('file1', big(1));
+            const saving = SM.saveObject('file1', big(2)).then(() => SM.saveObject('global', [2]));
+            if (way === 'load') {
+                assert.deepEqual(await SM.loadObject('file1'), big(2));
+                await saving;
+                return;
+            }
+            if (way === 'quit') nw.App.quit(); else chrome.runtime.reload();
+            assert.deepEqual(left, [way]);
+            assert.deepEqual(await read(dir, 'file1'), big(2), way);
+            await saving;
+            assert.deepEqual(await read(dir, 'global'), [2], way);
+        });
+    }
+});
+
+test('reloading the game finishes open saves, and lets the save list follow, before it goes', () => {
+    const managers = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_managers.js'), 'utf8');
+    const start = managers.indexOf('SceneManager.reloadGame = function');
+    const steps = [], timers = [];
+    let open = true;
+    const context = { SceneManager: {}, Utils: { isNwjs: () => true }, chrome: { runtime: { reload: () => steps.push('reload') } },
+        StorageManager: { closeSaves: () => { steps.push('close'); return open; } }, setTimeout: run => timers.push(run) };
+    vm.runInNewContext(managers.slice(start, managers.indexOf('SceneManager.showDevTools', start)), context);
+    context.SceneManager.reloadGame();
+    assert.deepEqual(steps, ['close']);
+    timers[0]();
+    assert.deepEqual(steps, ['close', 'reload']);
+    open = false;
+    context.SceneManager.reloadGame();
+    assert.deepEqual(steps, ['close', 'reload', 'close', 'reload']);
+});
+
 test('a background step that fails is made up for on the spot; when that fails too the last save stands', async () => {
     const fails = (...args) => args[args.length - 1](new Error('disk trouble'));
     for (const step of ['open', 'writeFile', 'fsync']) {
