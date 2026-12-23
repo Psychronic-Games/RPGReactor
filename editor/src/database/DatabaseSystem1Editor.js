@@ -543,6 +543,8 @@ class DatabaseSystem1Editor {
         for (const section of this.poolsAndTraitsSections(system, tt, optionsSection)) column.appendChild(section);
         const hooksSection = this.commonEventHooksSection(system, tt);
         if (hooksSection) column.appendChild(hooksSection);
+        const hitAnimationsSection = globalThis.RRHitAnimations?.createSection({ kind: 'system', record: system, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) column.appendChild(hitAnimationsSection);
 
         return column;
     }

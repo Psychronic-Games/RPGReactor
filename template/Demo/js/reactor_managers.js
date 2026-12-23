@@ -2069,6 +2069,7 @@ EffectManager.battleAnimationIds = function() {
             }
         }
     }
+    if (typeof ReactorHitAnimations !== "undefined") for (const id of ReactorHitAnimations.battleAnimationIds()) ids.add(id);
     ids.delete(0); ids.delete(-1);
     return ids;
 };

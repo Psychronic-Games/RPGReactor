@@ -301,6 +301,13 @@ class DatabaseEnemyEditor {
             wrapper.appendChild(tacticsSection);
         }
 
+        // Hit Animations (Database › Reactor Features): what plays on the target, by how the hit went.
+        const hitAnimationsSection = window.RRHitAnimations?.createSection({ kind: 'enemy', record: enemy, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) {
+            hitAnimationsSection.style.marginBottom = '16px';
+            wrapper.appendChild(hitAnimationsSection);
+        }
+
         // Traits + Note row (side by side)
         const traitsNoteRow = document.createElement('div');
         traitsNoteRow.className = 'database-enemy-bottom-row';
