@@ -60,6 +60,12 @@
             plugins: []
         },
         {
+            id: 'enemyForesight', tier: 'basic', flag: 'rrFeatures.enemyForesight', default: false,
+            label: 'Enemies Think Ahead',
+            description: 'Enemies you choose try out the next turns before they pick an action.',
+            plugins: []
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',

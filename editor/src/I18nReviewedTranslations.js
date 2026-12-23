@@ -18651,3 +18651,32 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Character3D upgrade translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+{
+ const keys=[
+  "Enemies Think Ahead",
+  "Enemies you choose try out the next turns before they pick an action.",
+  "Thinks Ahead %",
+  "How often this enemy tries out the next turns before it acts (0 = never, 100 = always). A pattern rated 9 is still always used."
+ ];
+ const rows={
+  "ja":["先読みする敵","選んだ敵が、行動を決める前に次の数ターンを試算します。","先読み %","この敵が行動前に次の数ターンを試算する頻度（0 = しない、100 = 毎回）。レーティング9の行動パターンはこれまでどおり必ず使われます。"],
+  "zh-Hant":["敵人會預想","您選擇的敵人在決定行動前，會先試算接下來的幾個回合。","預想 %","此敵人在行動前試算接下來幾個回合的頻率（0 = 從不，100 = 每次）。優先度為 9 的行動模式仍一定會使用。"],
+  "zh-Hans":["敌人会预想","您选择的敌人在决定行动前，会先试算接下来的几个回合。","预想 %","此敌人在行动前试算接下来几个回合的频率（0 = 从不，100 = 每次）。优先度为 9 的行动模式仍一定会使用。"],
+  "ko":["앞을 내다보는 적","선택한 적이 행동을 고르기 전에 다음 몇 턴을 미리 계산해 봅니다.","앞을 내다봄 %","이 적이 행동하기 전에 다음 몇 턴을 미리 계산해 보는 빈도입니다(0 = 안 함, 100 = 항상). 우선도 9인 행동 패턴은 여전히 항상 사용됩니다."],
+  "es":["Enemigos que piensan por adelantado","Los enemigos que elijas prueban los próximos turnos antes de decidir su acción.","Piensa por adelantado %","Con qué frecuencia este enemigo prueba los próximos turnos antes de actuar (0 = nunca, 100 = siempre). Un patrón con prioridad 9 se sigue usando siempre."],
+  "pt":["Inimigos que pensam à frente","Os inimigos que você escolher testam os próximos turnos antes de decidir a ação.","Pensa à frente %","Com que frequência este inimigo testa os próximos turnos antes de agir (0 = nunca, 100 = sempre). Um padrão com prioridade 9 continua sendo sempre usado."],
+  "fr":["Ennemis prévoyants","Les ennemis choisis essaient les prochains tours avant de choisir leur action.","Prévoyance %","Fréquence à laquelle cet ennemi essaie les prochains tours avant d'agir (0 = jamais, 100 = toujours). Un comportement de priorité 9 est toujours utilisé."],
+  "it":["Nemici che pensano in anticipo","I nemici che scegli provano i turni successivi prima di decidere l'azione.","Pensa in anticipo %","Quanto spesso questo nemico prova i turni successivi prima di agire (0 = mai, 100 = sempre). Uno schema con priorità 9 viene comunque sempre usato."],
+  "de":["Vorausdenkende Gegner","Ausgewählte Gegner spielen die nächsten Runden durch, bevor sie eine Aktion wählen.","Denkt voraus %","Wie oft dieser Gegner vor seiner Aktion die nächsten Runden durchspielt (0 = nie, 100 = immer). Ein Muster mit Priorität 9 wird weiterhin immer verwendet."],
+  "ru":["Враги думают наперёд","Выбранные враги просчитывают следующие ходы, прежде чем выбрать действие.","Думает наперёд %","Как часто этот враг просчитывает следующие ходы перед действием (0 = никогда, 100 = всегда). Шаблон с приоритетом 9 по-прежнему используется всегда."],
+  "pl":["Wrogowie myślą naprzód","Wybrani wrogowie sprawdzają kolejne tury, zanim wybiorą akcję.","Myśli naprzód %","Jak często ten wróg sprawdza kolejne tury przed działaniem (0 = nigdy, 100 = zawsze). Wzorzec o priorytecie 9 nadal jest zawsze używany."],
+  "el":["Εχθροί που σκέφτονται μπροστά","Οι εχθροί που επιλέγετε δοκιμάζουν τους επόμενους γύρους πριν διαλέξουν ενέργεια.","Σκέφτεται μπροστά %","Πόσο συχνά αυτός ο εχθρός δοκιμάζει τους επόμενους γύρους πριν ενεργήσει (0 = ποτέ, 100 = πάντα). Ένα μοτίβο με προτεραιότητα 9 χρησιμοποιείται και πάλι πάντα."],
+  "ar":["أعداء يفكرون مسبقًا","يجرّب الأعداء الذين تختارهم الأدوار التالية قبل اختيار الفعل.","يفكر مسبقًا %","عدد المرات التي يجرّب فيها هذا العدو الأدوار التالية قبل أن يتصرف (0 = أبدًا، 100 = دائمًا). النمط ذو الأولوية 9 يُستخدم دائمًا كما كان."],
+  "tr":["İleriyi Düşünen Düşmanlar","Seçtiğiniz düşmanlar eylem seçmeden önce sonraki turları dener.","İleriyi Düşünme %","Bu düşmanın harekete geçmeden önce sonraki turları ne sıklıkla denediği (0 = hiç, 100 = her zaman). Önceliği 9 olan bir düzen yine her zaman kullanılır."],
+  "id":["Musuh Berpikir ke Depan","Musuh yang Anda pilih mencoba beberapa giliran berikutnya sebelum memilih aksi.","Berpikir ke Depan %","Seberapa sering musuh ini mencoba giliran berikutnya sebelum bertindak (0 = tidak pernah, 100 = selalu). Pola dengan prioritas 9 tetap selalu digunakan."],
+  "vi":["Kẻ địch tính trước","Những kẻ địch bạn chọn sẽ thử các lượt tiếp theo trước khi chọn hành động.","Tính trước %","Tần suất kẻ địch này thử các lượt tiếp theo trước khi hành động (0 = không bao giờ, 100 = luôn luôn). Mẫu có độ ưu tiên 9 vẫn luôn được dùng."],
+  "th":["ศัตรูคิดล่วงหน้า","ศัตรูที่คุณเลือกจะลองเทิร์นถัดไปก่อนเลือกการกระทำ","คิดล่วงหน้า %","ความถี่ที่ศัตรูนี้ลองเทิร์นถัดไปก่อนลงมือ (0 = ไม่เคย, 100 = เสมอ) รูปแบบที่มีความสำคัญ 9 ยังคงถูกใช้เสมอ"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Enemies Think Ahead translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}

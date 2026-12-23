@@ -68,6 +68,7 @@ const scriptUrls = [
     "js/reactor_mv_compat.js",
     "js/reactor_battle_presentation.js",
     "js/reactor_battle_events.js",
+    "js/reactor_enemy_foresight.js",
     "js/reactor_fight_look.js",
     "js/reactor_fight.js",
     "js/reactor_fight_flow.js",

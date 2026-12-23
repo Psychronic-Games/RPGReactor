@@ -344,6 +344,8 @@ Scene_Boot.prototype.start = function() {
     Game_Battler.installAutoTriggerTagFirst();
     // ...and closed windows can rest, with whatever a plugin added to their update.
     Window_Base.installClosedWindowRest();
+    // ...and an enemy that thinks ahead does so over whichever plugin runs the turns.
+    if (typeof ReactorForesight !== "undefined") ReactorForesight.install();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();
