@@ -37,7 +37,7 @@ function normalizeI18nLanguage(language) {
     return RR_LANGUAGES.find(candidate => candidate.id.toLowerCase() === normalized)?.id || 'en';
 }
 
-const RR_APP_VERSION = '0.99.8.6';
+const RR_APP_VERSION = '0.99.8.7';
 
 const RR_DB_TYPE_KEYS = {
     actors: 'menu.actors', classes: 'menu.classes', skills: 'menu.skills', items: 'menu.items',
@@ -17342,7 +17342,7 @@ Object.assign(RR_I18N_STRINGS.tr, {
 });
 
 // Lighting tool (hand-written).
-Object.assign(RR_I18N_STRINGS['en'], { "toolbar.title.lighting": "Lighting Tool", "toolbar.title.lightingPreview": "Show lighting in the editor only", "workspace.lightingPreview": "Lighting", "lit.fog": "Fog", "lit.fogNone": "None", "lit.fogLinear": "Linear", "lit.fogExponential": "Exponential", "lit.fogNear": "Start (tiles)", "lit.fogFar": "End (tiles)", "lit.fogDensity": "Density", "lit.title": "Lighting", "lit.ambient": "Ambient Light", "lit.brightness": "Brightness", "lit.color": "Color", "lit.day": "Day", "lit.dusk": "Dusk", "lit.night": "Night", "lit.indoor": "Indoor", "lit.addPoint": "+ Point Light", "lit.addSpot": "+ Spotlight", "lit.empty": "No lights on this map yet: add one above, then click the map to place it.", "lit.point": "Point", "lit.spot": "Spot", "lit.type": "Type", "lit.intensity": "Intensity", "lit.radius": "Radius (tiles)", "lit.height": "Height (tiles)", "lit.yaw": "Direction", "lit.pitch": "Pitch (tilt)", "lit.angle": "Cone Angle", "lit.flicker": "Flicker", "lit.pulse": "Pulse", "lit.pulseMin": "Pulse Min", "lit.pulseMax": "Pulse Max", "lit.pulsePeriod": "Pulse Period", "lit.tag": "Tag", "lit.attach": "Attach To", "lit.attachNone": "Map", "lit.attachPlayer": "Player", "lit.on": "On", "lit.occlude": "Blocked by walls", "lit.shadow": "Casts shadows", "lit.duplicate": "Duplicate", "lit.delete": "Delete", "lit.placing": "Click the map to place — Shift keeps placing, Esc cancels", "lit.preset.candle": "Candle", "lit.preset.lamp": "Lamp", "lit.preset.neon": "Neon", "lit.preset.alarm": "Alarm", "lit.preset.screen": "Screen", "lit.preset.torch": "Torch", "lit.preset.streetlamp": "Streetlamp", "lit.pickFirst": "Pick a light from the tray first — or drag one straight onto the map", "lit.diskNewer": "The map file on disk has lights this session hasn't loaded.", "lit.reload": "Load lights from disk" });
+Object.assign(RR_I18N_STRINGS['en'], { "toolbar.title.lighting": "Lighting Tool", "toolbar.title.lightingPreview": "Show lighting and fog in the editor only", "workspace.lightingPreview": "Lighting", "lit.fog": "Fog", "lit.fogNone": "None", "lit.fogLinear": "Linear", "lit.fogExponential": "Exponential", "lit.fogNear": "Start (tiles)", "lit.fogFar": "End (tiles)", "lit.fogDensity": "Density", "lit.title": "Lighting", "lit.ambient": "Ambient Light", "lit.brightness": "Brightness", "lit.color": "Color", "lit.day": "Day", "lit.dusk": "Dusk", "lit.night": "Night", "lit.indoor": "Indoor", "lit.addPoint": "+ Point Light", "lit.addSpot": "+ Spotlight", "lit.empty": "No lights on this map yet: add one above, then click the map to place it.", "lit.point": "Point", "lit.spot": "Spot", "lit.type": "Type", "lit.intensity": "Intensity", "lit.radius": "Radius (tiles)", "lit.height": "Height (tiles)", "lit.yaw": "Direction", "lit.pitch": "Pitch (tilt)", "lit.angle": "Cone Angle", "lit.flicker": "Flicker", "lit.pulse": "Pulse", "lit.pulseMin": "Pulse Min", "lit.pulseMax": "Pulse Max", "lit.pulsePeriod": "Pulse Period", "lit.tag": "Tag", "lit.attach": "Attach To", "lit.attachNone": "Map", "lit.attachPlayer": "Player", "lit.on": "On", "lit.occlude": "Blocked by walls", "lit.shadow": "Casts shadows", "lit.duplicate": "Duplicate", "lit.delete": "Delete", "lit.placing": "Click the map to place — Shift keeps placing, Esc cancels", "lit.preset.candle": "Candle", "lit.preset.lamp": "Lamp", "lit.preset.neon": "Neon", "lit.preset.alarm": "Alarm", "lit.preset.screen": "Screen", "lit.preset.torch": "Torch", "lit.preset.streetlamp": "Streetlamp", "lit.pickFirst": "Pick a light from the tray first — or drag one straight onto the map", "lit.diskNewer": "The map file on disk has lights this session hasn't loaded.", "lit.reload": "Load lights from disk" });
 Object.assign(RR_I18N_STRINGS['ja'], { "toolbar.title.lighting": "照明ツール", "lit.title": "照明", "lit.ambient": "環境光", "lit.brightness": "明るさ", "lit.color": "色", "lit.day": "昼", "lit.dusk": "夕暮れ", "lit.night": "夜", "lit.indoor": "屋内", "lit.addPoint": "＋ポイントライト", "lit.addSpot": "＋スポットライト", "lit.empty": "このマップにはまだ照明がありません。上のボタンで追加し、マップをクリックして配置します。", "lit.point": "ポイント", "lit.spot": "スポット", "lit.type": "タイプ", "lit.intensity": "強さ", "lit.radius": "半径（タイル）", "lit.height": "高さ（タイル）", "lit.yaw": "向き", "lit.pitch": "仰角", "lit.angle": "照射角", "lit.flicker": "ちらつき", "lit.pulse": "脈動", "lit.pulseMin": "脈動の最小", "lit.pulseMax": "脈動の最大", "lit.pulsePeriod": "脈動の周期", "lit.tag": "タグ", "lit.attach": "取り付け先", "lit.attachNone": "マップ", "lit.attachPlayer": "プレイヤー", "lit.on": "オン", "lit.occlude": "壁で遮られる", "lit.shadow": "影を落とす", "lit.duplicate": "複製", "lit.delete": "削除", "lit.placing": "マップをクリックして配置 — Shiftで連続配置、Escで解除", "lit.preset.candle": "ろうそく", "lit.preset.lamp": "ランプ", "lit.preset.neon": "ネオン", "lit.preset.alarm": "警報", "lit.preset.screen": "画面の光", "lit.preset.torch": "たいまつ", "lit.preset.streetlamp": "街灯", "lit.pickFirst": "まずトレイからライトを選ぶか、マップへ直接ドラッグしてください", "lit.diskNewer": "マップファイルには、このセッションに未読み込みのライトがあります。", "lit.reload": "ディスクからライトを読み込む" });
 Object.assign(RR_I18N_STRINGS['es'], { "toolbar.title.lighting": "Herramienta de iluminación", "lit.title": "Iluminación", "lit.ambient": "Luz ambiental", "lit.brightness": "Brillo", "lit.color": "Color", "lit.day": "Día", "lit.dusk": "Atardecer", "lit.night": "Noche", "lit.indoor": "Interior", "lit.addPoint": "+ Luz puntual", "lit.addSpot": "+ Foco", "lit.empty": "Este mapa aún no tiene luces: añade una arriba y haz clic en el mapa para colocarla.", "lit.point": "Puntual", "lit.spot": "Foco", "lit.type": "Tipo", "lit.intensity": "Intensidad", "lit.radius": "Radio (casillas)", "lit.height": "Altura (casillas)", "lit.yaw": "Dirección", "lit.pitch": "Inclinación", "lit.angle": "Ángulo del cono", "lit.flicker": "Parpadeo", "lit.pulse": "Pulso", "lit.pulseMin": "Pulso mín.", "lit.pulseMax": "Pulso máx.", "lit.pulsePeriod": "Periodo del pulso", "lit.tag": "Etiqueta", "lit.attach": "Fijar a", "lit.attachNone": "Mapa", "lit.attachPlayer": "Jugador", "lit.on": "Activada", "lit.occlude": "Bloqueada por muros", "lit.shadow": "Proyecta sombras", "lit.duplicate": "Duplicar", "lit.delete": "Eliminar", "lit.placing": "Haz clic en el mapa para colocar — Shift coloca varias, Esc cancela", "lit.preset.candle": "Vela", "lit.preset.lamp": "Lámpara", "lit.preset.neon": "Neón", "lit.preset.alarm": "Alarma", "lit.preset.screen": "Pantalla", "lit.preset.torch": "Antorcha", "lit.preset.streetlamp": "Farola", "lit.pickFirst": "Elige primero una luz de la bandeja, o arrástrala directamente al mapa", "lit.diskNewer": "El archivo del mapa tiene luces que esta sesión aún no ha cargado.", "lit.reload": "Cargar luces del disco" });
 Object.assign(RR_I18N_STRINGS['zh-Hant'], { "toolbar.title.lighting": "照明工具", "lit.title": "照明", "lit.ambient": "環境光", "lit.brightness": "亮度", "lit.color": "顏色", "lit.day": "白天", "lit.dusk": "黃昏", "lit.night": "夜晚", "lit.indoor": "室內", "lit.addPoint": "＋點光源", "lit.addSpot": "＋聚光燈", "lit.empty": "此地圖尚無燈光。先在上方新增，再點擊地圖放置。", "lit.point": "點光源", "lit.spot": "聚光燈", "lit.type": "類型", "lit.intensity": "強度", "lit.radius": "半徑（格）", "lit.height": "高度（格）", "lit.yaw": "方向", "lit.pitch": "俯仰角", "lit.angle": "光錐角度", "lit.flicker": "閃爍", "lit.pulse": "脈動", "lit.pulseMin": "脈動最小", "lit.pulseMax": "脈動最大", "lit.pulsePeriod": "脈動週期", "lit.tag": "標籤", "lit.attach": "附加到", "lit.attachNone": "地圖", "lit.attachPlayer": "玩家", "lit.on": "開啟", "lit.occlude": "被牆壁遮擋", "lit.shadow": "投射陰影", "lit.duplicate": "複製", "lit.delete": "刪除", "lit.placing": "點擊地圖以放置 — 按住 Shift 連續放置，Esc 取消", "lit.preset.candle": "蠟燭", "lit.preset.lamp": "燈", "lit.preset.neon": "霓虹", "lit.preset.alarm": "警報", "lit.preset.screen": "螢幕光", "lit.preset.torch": "火把", "lit.preset.streetlamp": "路燈", "lit.pickFirst": "請先從托盤選擇燈光，或直接拖曳到地圖上", "lit.diskNewer": "地圖檔案中有此工作階段尚未載入的燈光。", "lit.reload": "從磁碟載入燈光" });
@@ -22813,9 +22813,9 @@ const RR_CHARACTER_3D_SLIME = {
 };
 for (const [locale, labels] of Object.entries(RR_CHARACTER_3D_SLIME)) for (const [source, text] of Object.entries(labels)) if (!RR_TEXT_TRANSLATIONS[locale][source] || RR_TEXT_TRANSLATIONS[locale][source] === source) RR_TEXT_TRANSLATIONS[locale][source] = text;
 
-// Forge › 3D Prop Builder: flags, and props from a picture (cut-out, turned, framed).
-RR_I18N_STRINGS.en['menu.propBuilder'] = '3D Prop Builder';
-RR_I18N_STRINGS.en['forge.propBuilder.description'] = 'Make props such as flags, signs and vases, and save them to the project as models.';
+// Forge › 2D/3D Prop Builder: flags, structures, vehicles, and props from a picture (3D models or 2D sprite sheets).
+RR_I18N_STRINGS.en['menu.propBuilder'] = '2D/3D Prop Builder';
+RR_I18N_STRINGS.en['forge.propBuilder.description'] = 'Make props such as flags, signs, structures, and vehicles, and save them to the project as 3D models or 2D sprite sheets.';
 const RR_PROP_BUILDER_DESCRIPTION = 'Make props such as flags, signs and vases, and save them to the project as models.';
 const RR_PROP_BUILDER_TEXT = {
     ja: {"3D Prop Builder":"3D小道具ビルダー","Make props such as flags, signs and vases, and save them to the project as models.":"旗、看板、花瓶などの小道具を作り、モデルとしてプロジェクトに保存します。","2:1 (tall)":"2:1（縦長）","3:2 (tall)":"3:2（縦長）","A color":"単色","A new design and colors":"新しい図柄と色","Back color":"裏面の色","Back side":"裏面","Background color":"背景色","Baking the loop…":"ループを焼き込み中…","Ball":"玉","Beveled":"面取り","Board thickness":"板の厚さ","Book":"本","Bottom band":"下の帯","Calm":"無風","Canton":"カントン","Centered emblem":"中央の紋章","Choose a picture":"画像を選ぶ","Choose…":"選ぶ…","Clay":"素焼き","Close-up":"アップ","Closed top":"口を閉じる","Cotton bunting":"綿の旗布","Crate":"木箱","Crescent":"三日月","Crossbar banner":"横木の幟","Cut-out":"切り抜き","Design":"図柄","Eagle":"鷲","Edge shape":"縁の形","Emblem":"紋章","Fabric":"生地","Finial":"竿頭飾り","Flag":"旗","Fly band":"旗尾側の帯","Follow the picture":"画像に合わせる","Frame style":"額縁の種類","Framed":"額装","Framed painting":"額入りの絵","From picture":"画像から","Gilded":"金箔","Glazed":"釉薬","Gusts":"突風","Gusty":"突風あり","Halyard rope":"揚げ綱","Hanging banner":"吊り幟","Heavy wool":"厚手のウール","Hoist":"旗竿側","Hoist band":"旗竿側の帯","Hoist triangle":"旗竿側の三角","Live wind":"ライブの風","Make it":"作り方","Metal flagpole":"金属の旗竿","Middle band":"中央の帯","Name this prop:":"この小道具の名前：","No pictures in img/pictures yet. Add one there to use it here.":"img/pictures にまだ画像がありません。ここで使うには画像を追加してください。","No props saved in this project yet. Save to Project puts one here.":"このプロジェクトに保存された小道具はまだありません。「プロジェクトに保存」でここに追加されます。","Nordic cross":"スカンジナビア十字","Open a saved prop":"保存した小道具を開く","Open top":"口を開ける","Outline from":"輪郭の取り方","Outline to turn":"回転させる輪郭","Place":"位置","Pole":"竿","Polished metal":"磨いた金属","Post":"柱","Poster":"ポスター","Replace the saved prop {name}?":"保存済みの小道具 {name} を置き換えますか？","Saltire":"斜め十字","Saved loop":"保存されるループ","Saved to 3D Models › Props/{name}.":"3Dモデル › Props/{name} に保存しました。","Sign":"看板","Spearhead":"槍先","Square-cut":"角切り","Stand":"台","Stands on":"支え","Star":"星","Steady":"一定","Stone":"石","Sun":"太陽","The loop could not be baked.":"ループを焼き込めませんでした。","The picture":"画像","This prop could not be built.":"この小道具を作れませんでした。","Three bands":"横三分割","Three upright bands":"縦三分割","Tolerance":"許容範囲","Top band":"上の帯","Toward the back":"奥へ","Toward the front":"手前へ","Transparency":"透明部分","Turned":"ろくろ挽き","Two bands":"横二分割","Two upright bands":"縦二分割","Use This Picture":"この画像を使う","Wall bracket":"壁掛け金具","Wall thickness":"壁の厚さ","Wear":"傷み","Whole prop":"全体","Wood":"木","Wooden":"木製","Wooden staff":"木の旗竿","Worn and tattered":"擦り切れたぼろ布","{n} bones":"{n} ボーン","Backing":"裏板","Backing plate":"裏板あり","{n} m/s":"{n} m/s"},
@@ -22838,7 +22838,8 @@ const RR_PROP_BUILDER_TEXT = {
 };
 for (const [locale, table] of Object.entries(RR_PROP_BUILDER_TEXT)) {
     RR_I18N_STRINGS[locale] = RR_I18N_STRINGS[locale] || {};
-    RR_I18N_STRINGS[locale]['menu.propBuilder'] = table['3D Prop Builder'];
+    const propTitle = String(table['3D Prop Builder'] || '');
+    RR_I18N_STRINGS[locale]['menu.propBuilder'] = /2D/.test(propTitle) ? propTitle : propTitle.replace('3D', '2D/3D').replace('ثلاثية الأبعاد', '2D/3D');
     RR_I18N_STRINGS[locale]['forge.propBuilder.description'] = table[RR_PROP_BUILDER_DESCRIPTION];
     RR_TEXT_TRANSLATIONS[locale] = RR_TEXT_TRANSLATIONS[locale] || {};
     for (const [source, text] of Object.entries(table)) { const have = RR_TEXT_TRANSLATIONS[locale][source]; if (!have || have === source) RR_TEXT_TRANSLATIONS[locale][source] = text; }
@@ -25328,3 +25329,889 @@ Object.assign(RR_TEXT_TRANSLATIONS["id"], {"Try Another Take": "Coba Take Lain",
 Object.assign(RR_TEXT_TRANSLATIONS["vi"], {"Try Another Take": "Thử bản thu khác", "Make a new take of the same line, voice and settings: each comes out a little differently, the accent too. Keep the one you like.": "Tạo bản thu mới với cùng câu thoại, giọng và cài đặt: mỗi bản ra hơi khác, cả chất giọng. Giữ bản bạn thích."});
 Object.assign(RR_TEXT_TRANSLATIONS["th"], {"Try Another Take": "ลองเทคอื่น", "Make a new take of the same line, voice and settings: each comes out a little differently, the accent too. Keep the one you like.": "สร้างเทคใหม่ด้วยบท เสียง และการตั้งค่าเดิม แต่ละเทคออกมาต่างกันเล็กน้อย รวมถึงสำเนียง เก็บเทคที่คุณชอบไว้"});
 Object.assign(RR_TEXT_TRANSLATIONS["tr"], {"Try Another Take": "Başka Bir Çekim Dene", "Make a new take of the same line, voice and settings: each comes out a little differently, the accent too. Keep the one you like.": "Aynı replik, ses ve ayarlarla yeni bir çekim yapar: her biri biraz farklı çıkar, aksan da. Beğendiğini sakla."});
+
+// Forge › 2D/3D Assembly Builder
+RR_I18N_STRINGS.en['menu.assemblyBuilder'] = '2D/3D Assembly Builder';
+RR_I18N_STRINGS.en['forge.assemblyBuilder.description'] = 'Kitbash custom vehicles, mechs, starships, and props from modular parts, imported models, or Image-to-3D, and export as 3D models or animated 2D sprite sheets.';
+(function() {
+    const names = {
+        ja: ['2D/3Dアセンブリビルダー', 'パーツ、モデル、画像からの3D生成を組み合わせてオリジナルの乗り物やメカ、宇宙船を作成し、3Dモデルまたはアニメーション2Dスプライトシートとして書き出します。'],
+        es: ['Constructor de ensamblajes 2D/3D', 'Combina piezas modulares, modelos importados o Imagen a 3D para crear vehículos, mechas, naves y objetos, y expórtalos como modelos 3D o hojas de sprites 2D animadas.'],
+        fr: ['Atelier d’assemblage 2D/3D', 'Assemblez des véhicules, méchas, vaisseaux et objets à partir de pièces modulaires, de modèles importés ou d’Image vers 3D, puis exportez en modèles 3D ou planches de sprites 2D animées.'],
+        de: ['2D/3D-Baugruppen-Editor', 'Baue eigene Fahrzeuge, Mechs, Raumschiffe und Objekte aus Modulen, importierten Modellen oder Bild-zu-3D und exportiere sie als 3D-Modelle oder animierte 2D-Sprite-Sheets.'],
+        it: ['Creatore assemblaggi 2D/3D', 'Costruisci veicoli, mech, astronavi e oggetti con pezzi modulari, modelli importati o Immagine-in-3D ed esportali come modelli 3D o fogli sprite 2D animati.'],
+        pt: ['Construtor de montagens 2D/3D', 'Monte veículos, mechs, naves e objetos com peças modulares, modelos importados ou Imagem para 3D e exporte como modelos 3D ou folhas de sprites 2D animadas.'],
+        ru: ['Конструктор 2D/3D-сборок', 'Собирайте транспорт, мехов, корабли и объекты из модульных деталей, моделей или Изображения в 3D и экспортируйте как 3D-модели или анимированные 2D-спрайт-листы.'],
+        ko: ['2D/3D 조립 빌더', '모듈 부품, 가져온 모델, 이미지-3D 변환을 조합해 커스텀 차량, 메카, 우주선을 만들고 3D 모델이나 애니메이션 2D 스프라이트 시트로 내보냅니다.'],
+        'zh-Hans': ['2D/3D 拼装构建器', '用模块化零件、导入模型或图生 3D 拼装自定义载具、机甲、飞船和道具，并导出为 3D 模型或动态 2D 精灵图。'],
+        'zh-Hant': ['2D/3D 拼裝建立器', '用模組化零件、匯入模型或圖生 3D 拼裝自訂載具、機甲、飛船與道具，並匯出為 3D 模型或動態 2D 精靈圖。'],
+        el: ['Δημιουργός 2D/3D Συναρμολόγησης', 'Συνθέστε οχήματα, mech, διαστημόπλοια και αντικείμενα από αρθρωτά κομμάτια, μοντέλα ή Εικόνα σε 3D και εξάγετε ως 3D μοντέλα ή κινούμενα 2D sprite sheets.'],
+        ar: ['منشئ التجميع 2D/3D', 'ركّب مركبات وآلات وسفنًا ومجسمات من قطع معيارية أو نماذج مستوردة أو تحويل الصور إلى 3D وصدّرها كنماذج 3D أو أوراق سبرايت 2D متحركة.'],
+        pl: ['Konstruktor złożeń 2D/3D', 'Twórz własne pojazdy, mechy, statki i obiekty z modułowych części, modeli lub Obrazu na 3D i eksportuj jako modele 3D lub animowane arkusze sprite’ów 2D.'],
+        id: ['Perakit Rakitan 2D/3D', 'Rakit kendaraan, mecha, pesawat, dan properti kustom dari komponen modular, model impor, atau Gambar ke 3D, lalu ekspor sebagai model 3D atau lembar sprite 2D beranimasi.'],
+        vi: ['Trình lắp ráp 2D/3D', 'Lắp ghép phương tiện, mech, phi thuyền và đạo cụ tùy chỉnh từ khối mô-đun, mô hình nhập hoặc Ảnh sang 3D, rồi xuất thành mô hình 3D hoặc bảng sprite 2D động.'],
+        th: ['เครื่องมือประกอบ 2D/3D', 'ประกอบยานพาหนะ เมค ยานอวกาศ และพร็อพจากชิ้นส่วนโมดูลาร์ โมเดลที่นำเข้า หรือภาพเป็น 3D แล้วส่งออกเป็นโมเดล 3D หรือสไปรต์ชีต 2D แบบเคลื่อนไหว'],
+        tr: ['2B/3B Montaj Oluşturucu', 'Modüler parçalar, içe aktarılan modeller veya Görselden 3B ile özel araçlar, mech’ler, gemiler ve nesneler üretin; 3B model veya animasyonlu 2B sprite sayfası olarak dışa aktarın.']
+    };
+    for (const [loc, [title, desc]] of Object.entries(names)) {
+        if (RR_I18N_STRINGS[loc]) {
+            RR_I18N_STRINGS[loc]['menu.assemblyBuilder'] = title;
+            RR_I18N_STRINGS[loc]['forge.assemblyBuilder.description'] = desc;
+        }
+    }
+})();
+
+// Forge › 3D Assembly Builder UI text translations (all 17 supported locales)
+(function() {
+    const T = {
+        ja: {
+            "360° Lathe Revolve (Round Objects)": "360° 回転体（丸い形状）",
+            "3D Engine": "3Dエンジン",
+            "Add 3D Part to Assembly": "3Dパーツを追加",
+            "Added 3D part \"{name}\" ({tris} Δ).": "3Dパーツ「{name}」を追加しました（{tris} Δ）。",
+            "All Gizmos (T)": "全ギズモ (T)",
+            "Assembly Parts": "アセンブリパーツ",
+            "BG Cutout": "背景切り抜き",
+            "Balanced (44³ grid)": "バランス（44³ グリッド）",
+            "Browse File…": "ファイルを参照…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "パーツをクリックで選択・ハンドルをドラッグで移動/回転/拡縮・背景ドラッグで回転・Shift+ドラッグで移動",
+            "Click to add": "クリックして追加",
+            "Click to change image": "クリックして画像を変更",
+            "Delete Model": "モデルを削除",
+            "Delete downloaded weights": "ダウンロード済みモデルを削除",
+            "Delete selected part (Del)": "選択パーツを削除 (Del)",
+            "Delete the downloaded TripoSR model files?": "ダウンロード済みの TripoSR モデルファイルを削除しますか？",
+            "Deleted TripoSR model.": "TripoSR モデルを削除しました。",
+            "Download failed: {err}": "ダウンロード失敗：{err}",
+            "Downloading TripoSR ONNX weights (~416 MB)…": "TripoSR ONNX モデルをダウンロード中（約416 MB）…",
+            "Downloading…": "ダウンロード中…",
+            "Drop an image here or click to choose PNG / JPG / WebP": "画像をドロップするかクリックして PNG / JPG / WebP を選択",
+            "Duplicate selected part (Ctrl+D)": "選択パーツを複製 (Ctrl+D)",
+            "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} を 3d/Props/{name}/ に書き出しました（{tris} Δ）。",
+            "Exported {name} to {folder}.": "{name} を {folder} に書き出しました。",
+            "Exporting GLB…": "GLB を書き出し中…",
+            "Extruded Cutout (Crisp Solid Slab)": "押し出し切り抜き（ソリッド板）",
+            "Fast (36³ grid)": "高速（36³ グリッド）",
+            "Filter project 3D models…": "プロジェクトの3Dモデルを絞り込み…",
+            "Focus Part (F)": "パーツにフォーカス (F)",
+            "Frame All": "全体を表示",
+            "Generating 3D…": "3Dを生成中…",
+            "High Detail (56³ grid)": "高精細（56³ グリッド）",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "アイコン、ロゴ、紋章、ポーション、小道具、単体写真に最適です！",
+            "Image → 3D Part Generator": "画像 → 3Dパーツ生成",
+            "Image → 3D…": "画像 → 3D…",
+            "Import 3D Model (.glb) as Part": "3Dモデル (.glb) をパーツとして読み込む",
+            "Import GLB…": "GLB を読み込む…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "既存の3Dモデル (.glb) をこのアセンブリのパーツとして読み込みます",
+            "Imported {name} ({tris} Δ).": "{name} を読み込みました（{tris} Δ）。",
+            "Inflated 3D Relief (Smooth Pillowed)": "ふくらみ3Dレリーフ（滑らかな立体）",
+            "Installed": "インストール済み",
+            "Load Template": "テンプレートを読み込む",
+            "Load starter…": "スターターを読み込む…",
+            "Material & Finish": "マテリアルと仕上げ",
+            "Mesh Detail": "メッシュ精細度",
+            "Mirror X": "X軸ミラー",
+            "Mirror X Symmetry": "X軸対称ミラー",
+            "Mirror selected part across X (M)": "選択パーツをX軸で反転複製 (M)",
+            "Mirrored across X": "X軸対称",
+            "Move (W)": "移動 (W)",
+            "Name this 3D assembly model:": "この3Dアセンブリモデルの名前：",
+            "Name this assembly design:": "このアセンブリデザインの名前：",
+            "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "プロジェクトの 3d/ フォルダに .glb モデルがありません。「ファイルを参照…」から選択してください。",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "保存されたアセンブリデザインはまだありません。「デザインを保存」でここに保存できます。",
+            "Open a saved assembly": "保存したアセンブリを開く",
+            "Part Name": "パーツ名",
+            "Position (Offset / Overlap)": "位置（オフセット／重ね合わせ）",
+            "Proportions (Scale)": "比率（スケール）",
+            "Replace the current assembly with this starter template?": "現在のアセンブリをこのスターターテンプレートで置き換えますか？",
+            "Replace the exported model {name}?": "書き出し済みのモデル {name} を置き換えますか？",
+            "Rotate (E)": "回転 (E)",
+            "Rotation (Degrees)": "回転（度）",
+            "Running local TripoSR AI…": "ローカル TripoSR AI を実行中…",
+            "Saved design {name}.": "デザイン {name} を保存しました。",
+            "Scale (R)": "拡大・縮小 (R)",
+            "Sculpt Mode": "造形モード",
+            "Sculpting 3D mesh…": "3Dメッシュを造形中…",
+            "Search 66 parts…": "66種のパーツを検索…",
+            "Search parts": "パーツを検索",
+            "Set part bottom onto floor": "パーツの底面を床に合わせる",
+            "Snap X to 0": "Xを0に揃える",
+            "Snap: Free": "スナップ：自由",
+            "Starship Mk.IV": "スターシップ Mk.IV",
+            "Toggle snap step (Off allows free overlapping)": "スナップ切替（オフで自由に重ね合わせ可能）",
+            "Toggle visibility": "表示を切替",
+            "Transform tools": "変形ツール",
+            "TripoSR downloaded and verified!": "TripoSR のダウンロードと検証が完了しました！",
+            "TripoSR model pack unavailable.": "TripoSR モデルパックを利用できません。",
+            "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "画像をカスタム3Dパーツに変換（クイック造形または TripoSR AI）",
+            "Where Save Design keeps this assembly": "「デザインを保存」でこのアセンブリを保存する場所",
+            "Zero Rot": "回転リセット",
+            "parts": "パーツ"
+        },
+        es: {
+            "360° Lathe Revolve (Round Objects)": "Torno 360° (Objetos redondos)",
+            "3D Engine": "Motor 3D",
+            "Add 3D Part to Assembly": "Añadir pieza 3D al ensamblaje",
+            "Added 3D part \"{name}\" ({tris} Δ).": "Pieza 3D \"{name}\" añadida ({tris} Δ).",
+            "All Gizmos (T)": "Todos los gizmos (T)",
+            "Assembly Parts": "Piezas del ensamblaje",
+            "BG Cutout": "Recorte de fondo",
+            "Balanced (44³ grid)": "Equilibrado (rejilla 44³)",
+            "Browse File…": "Examinar archivo…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "Clic en pieza para seleccionar · Arrastra asas para mover/rotar/escalar · Arrastra el fondo para orbitar · Shift+arrastrar para desplazar",
+            "Click to add": "Clic para añadir",
+            "Click to change image": "Clic para cambiar imagen",
+            "Delete Model": "Eliminar modelo",
+            "Delete downloaded weights": "Eliminar modelo descargado",
+            "Delete selected part (Del)": "Eliminar pieza seleccionada (Supr)",
+            "Delete the downloaded TripoSR model files?": "¿Eliminar los archivos descargados del modelo TripoSR?",
+            "Deleted TripoSR model.": "Modelo TripoSR eliminado.",
+            "Download failed: {err}": "Error de descarga: {err}",
+            "Downloading TripoSR ONNX weights (~416 MB)…": "Descargando pesos ONNX de TripoSR (~416 MB)…",
+            "Downloading…": "Descargando…",
+            "Drop an image here or click to choose PNG / JPG / WebP": "Suelta una imagen aquí o haz clic para elegir PNG / JPG / WebP",
+            "Duplicate selected part (Ctrl+D)": "Duplicar pieza seleccionada (Ctrl+D)",
+            "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} exportado a 3d/Props/{name}/ ({tris} Δ).",
+            "Exported {name} to {folder}.": "{name} exportado a {folder}.",
+            "Exporting GLB…": "Exportando GLB…",
+            "Extruded Cutout (Crisp Solid Slab)": "Recorte extruido (Bloque sólido)",
+            "Fast (36³ grid)": "Rápido (rejilla 36³)",
+            "Filter project 3D models…": "Filtrar modelos 3D del proyecto…",
+            "Focus Part (F)": "Enfocar pieza (F)",
+            "Frame All": "Encuadrar todo",
+            "Generating 3D…": "Generando 3D…",
+            "High Detail (56³ grid)": "Alto detalle (rejilla 56³)",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "¡Iconos, logos, emblemas, pociones, objetos o fotos de un solo objeto funcionan genial!",
+            "Image → 3D Part Generator": "Generador Imagen → Pieza 3D",
+            "Image → 3D…": "Imagen → 3D…",
+            "Import 3D Model (.glb) as Part": "Importar modelo 3D (.glb) como pieza",
+            "Import GLB…": "Importar GLB…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "Importa un modelo 3D existente (.glb) como pieza de este ensamblaje",
+            "Imported {name} ({tris} Δ).": "{name} importado ({tris} Δ).",
+            "Inflated 3D Relief (Smooth Pillowed)": "Relieve 3D inflado (Suave)",
+            "Installed": "Instalado",
+            "Load Template": "Cargar plantilla",
+            "Load starter…": "Cargar ejemplo…",
+            "Material & Finish": "Material y acabado",
+            "Mesh Detail": "Detalle de malla",
+            "Mirror X": "Espejo X",
+            "Mirror X Symmetry": "Simetría espejo X",
+            "Mirror selected part across X (M)": "Reflejar pieza seleccionada en X (M)",
+            "Mirrored across X": "Reflejado en X",
+            "Move (W)": "Mover (W)",
+            "Name this 3D assembly model:": "Nombre de este modelo 3D:",
+            "Name this assembly design:": "Nombre de este diseño:",
+            "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "No hay modelos .glb en la carpeta 3d/ del proyecto. Usa Examinar archivo… para elegir cualquiera.",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "Aún no hay diseños guardados. Pulsa Guardar diseño para guardarlo aquí.",
+            "Open a saved assembly": "Abrir un ensamblaje guardado",
+            "Part Name": "Nombre de pieza",
+            "Position (Offset / Overlap)": "Posición (Desplazar / Solapar)",
+            "Proportions (Scale)": "Proporciones (Escala)",
+            "Replace the current assembly with this starter template?": "¿Reemplazar el ensamblaje actual por esta plantilla?",
+            "Replace the exported model {name}?": "¿Reemplazar el modelo exportado {name}?",
+            "Rotate (E)": "Rotar (E)",
+            "Rotation (Degrees)": "Rotación (Grados)",
+            "Running local TripoSR AI…": "Ejecutando TripoSR AI local…",
+            "Saved design {name}.": "Diseño {name} guardado.",
+            "Scale (R)": "Escalar (R)",
+            "Sculpt Mode": "Modo de esculpido",
+            "Sculpting 3D mesh…": "Esculpiendo malla 3D…",
+            "Search 66 parts…": "Buscar 66 piezas…",
+            "Search parts": "Buscar piezas",
+            "Set part bottom onto floor": "Apoyar base de la pieza en el suelo",
+            "Snap X to 0": "Centrar X en 0",
+            "Snap: Free": "Ajuste: Libre",
+            "Starship Mk.IV": "Nave estelar Mk.IV",
+            "Toggle snap step (Off allows free overlapping)": "Alternar ajuste (Libre permite solapar libremente)",
+            "Toggle visibility": "Alternar visibilidad",
+            "Transform tools": "Herramientas de transformación",
+            "TripoSR downloaded and verified!": "¡TripoSR descargado y verificado!",
+            "TripoSR model pack unavailable.": "Paquete de modelo TripoSR no disponible.",
+            "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "Convierte cualquier imagen en una pieza 3D (Esculpido rápido o TripoSR AI)",
+            "Where Save Design keeps this assembly": "Dónde Guardar diseño guarda este ensamblaje",
+            "Zero Rot": "Rot. 0",
+            "parts": "piezas"
+        },
+        fr: {
+            "360° Lathe Revolve (Round Objects)": "Tournage 360° (Objets ronds)",
+            "3D Engine": "Moteur 3D",
+            "Add 3D Part to Assembly": "Ajouter la pièce 3D",
+            "Added 3D part \"{name}\" ({tris} Δ).": "Pièce 3D « {name} » ajoutée ({tris} Δ).",
+            "All Gizmos (T)": "Tous les gizmos (T)",
+            "Assembly Parts": "Pièces de l’assemblage",
+            "BG Cutout": "Découpe du fond",
+            "Balanced (44³ grid)": "Équilibré (grille 44³)",
+            "Browse File…": "Parcourir…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "Clic sur une pièce pour sélectionner · Poignées pour déplacer/tourner/redimensionner · Glisser pour orbiter · Maj+glisser pour déplacer",
+            "Click to add": "Cliquer pour ajouter",
+            "Click to change image": "Cliquer pour changer d’image",
+            "Delete Model": "Supprimer le modèle",
+            "Delete downloaded weights": "Supprimer les poids téléchargés",
+            "Delete selected part (Del)": "Supprimer la pièce sélectionnée (Suppr)",
+            "Delete the downloaded TripoSR model files?": "Supprimer les fichiers du modèle TripoSR téléchargés ?",
+            "Deleted TripoSR model.": "Modèle TripoSR supprimé.",
+            "Download failed: {err}": "Échec du téléchargement : {err}",
+            "Downloading TripoSR ONNX weights (~416 MB)…": "Téléchargement de TripoSR ONNX (~416 Mo)…",
+            "Downloading…": "Téléchargement…",
+            "Drop an image here or click to choose PNG / JPG / WebP": "Déposez une image ou cliquez pour choisir PNG / JPG / WebP",
+            "Duplicate selected part (Ctrl+D)": "Dupliquer la pièce (Ctrl+D)",
+            "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} exporté vers 3d/Props/{name}/ ({tris} Δ).",
+            "Exported {name} to {folder}.": "{name} exporté vers {folder}.",
+            "Exporting GLB…": "Exportation GLB…",
+            "Extruded Cutout (Crisp Solid Slab)": "Découpe extrudée (Plaque solide)",
+            "Fast (36³ grid)": "Rapide (grille 36³)",
+            "Filter project 3D models…": "Filtrer les modèles 3D du projet…",
+            "Focus Part (F)": "Centrer la pièce (F)",
+            "Frame All": "Tout cadrer",
+            "Generating 3D…": "Génération 3D…",
+            "High Detail (56³ grid)": "Haute précision (grille 56³)",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "Icônes, logos, blasons, potions, objets ou photos d’un objet unique fonctionnent très bien !",
+            "Image → 3D Part Generator": "Générateur Image → Pièce 3D",
+            "Image → 3D…": "Image → 3D…",
+            "Import 3D Model (.glb) as Part": "Importer un modèle 3D (.glb) comme pièce",
+            "Import GLB…": "Importer GLB…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "Importer un modèle 3D existant (.glb) comme pièce de cet assemblage",
+            "Imported {name} ({tris} Δ).": "{name} importé ({tris} Δ).",
+            "Inflated 3D Relief (Smooth Pillowed)": "Relief 3D bombé (Doux)",
+            "Installed": "Installé",
+            "Load Template": "Charger un modèle",
+            "Load starter…": "Charger un départ…",
+            "Material & Finish": "Matériau et finition",
+            "Mesh Detail": "Détail du maillage",
+            "Mirror X": "Miroir X",
+            "Mirror X Symmetry": "Symétrie miroir X",
+            "Mirror selected part across X (M)": "Symétriser la pièce sur X (M)",
+            "Mirrored across X": "Symétrisé sur X",
+            "Move (W)": "Déplacer (W)",
+            "Name this 3D assembly model:": "Nom de ce modèle 3D :",
+            "Name this assembly design:": "Nom de ce design :",
+            "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "Aucun modèle .glb dans le dossier 3d/ du projet. Utilisez Parcourir… pour en choisir un.",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "Aucun assemblage enregistré. Cliquez sur Enregistrer le design pour le conserver ici.",
+            "Open a saved assembly": "Ouvrir un assemblage enregistré",
+            "Part Name": "Nom de la pièce",
+            "Position (Offset / Overlap)": "Position (Décalage / Chevauchement)",
+            "Proportions (Scale)": "Proportions (Échelle)",
+            "Replace the current assembly with this starter template?": "Remplacer l’assemblage actuel par ce modèle de départ ?",
+            "Replace the exported model {name}?": "Remplacer le modèle exporté {name} ?",
+            "Rotate (E)": "Pivoter (E)",
+            "Rotation (Degrees)": "Rotation (Degrés)",
+            "Running local TripoSR AI…": "Exécution locale de TripoSR AI…",
+            "Saved design {name}.": "Design {name} enregistré.",
+            "Scale (R)": "Redimensionner (R)",
+            "Sculpt Mode": "Mode sculpture",
+            "Sculpting 3D mesh…": "Sculpture du maillage 3D…",
+            "Search 66 parts…": "Rechercher parmi 66 pièces…",
+            "Search parts": "Rechercher des pièces",
+            "Set part bottom onto floor": "Poser la base de la pièce au sol",
+            "Snap X to 0": "Centrer X à 0",
+            "Snap: Free": "Magnétisme : Libre",
+            "Starship Mk.IV": "Vaisseau Mk.IV",
+            "Toggle snap step (Off allows free overlapping)": "Basculer le magnétisme (Libre permet d’imbriquer)",
+            "Toggle visibility": "Basculer la visibilité",
+            "Transform tools": "Outils de transformation",
+            "TripoSR downloaded and verified!": "TripoSR téléchargé et vérifié !",
+            "TripoSR model pack unavailable.": "Pack modèle TripoSR indisponible.",
+            "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "Transformez n’importe quelle image en pièce 3D (Sculpture rapide ou TripoSR AI)",
+            "Where Save Design keeps this assembly": "Où Enregistrer le design conserve cet assemblage",
+            "Zero Rot": "Rot. 0",
+            "parts": "pièces"
+        },
+        de: {
+            "360° Lathe Revolve (Round Objects)": "360°-Drehkörper (Runde Objekte)",
+            "3D Engine": "3D-Engine",
+            "Add 3D Part to Assembly": "3D-Teil hinzufügen",
+            "Added 3D part \"{name}\" ({tris} Δ).": "3D-Teil „{name}“ hinzugefügt ({tris} Δ).",
+            "All Gizmos (T)": "Alle Gizmos (T)",
+            "Assembly Parts": "Baugruppen-Teile",
+            "BG Cutout": "Hintergrund-Schnitt",
+            "Balanced (44³ grid)": "Ausgewogen (44³-Gitter)",
+            "Browse File…": "Datei wählen…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "Teil anklicken · Griffe ziehen zum Bewegen/Drehen/Skalieren · Frei ziehen zum Drehen · Shift+Ziehen zum Verschieben",
+            "Click to add": "Zum Hinzufügen klicken",
+            "Click to change image": "Zum Bildwechsel klicken",
+            "Delete Model": "Modell löschen",
+            "Delete downloaded weights": "Heruntergeladene Daten löschen",
+            "Delete selected part (Del)": "Ausgewähltes Teil löschen (Entf)",
+            "Delete the downloaded TripoSR model files?": "Heruntergeladene TripoSR-Modelldateien löschen?",
+            "Deleted TripoSR model.": "TripoSR-Modell gelöscht.",
+            "Download failed: {err}": "Download fehlgeschlagen: {err}",
+            "Downloading TripoSR ONNX weights (~416 MB)…": "Lade TripoSR-ONNX-Modell (~416 MB)…",
+            "Downloading…": "Wird heruntergeladen…",
+            "Drop an image here or click to choose PNG / JPG / WebP": "Bild hier ablegen oder klicken für PNG / JPG / WebP",
+            "Duplicate selected part (Ctrl+D)": "Teil duplizieren (Strg+D)",
+            "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} nach 3d/Props/{name}/ exportiert ({tris} Δ).",
+            "Exported {name} to {folder}.": "{name} nach {folder} exportiert.",
+            "Exporting GLB…": "Exportiere GLB…",
+            "Extruded Cutout (Crisp Solid Slab)": "Extrudierter Ausschnitt (Feste Platte)",
+            "Fast (36³ grid)": "Schnell (36³-Gitter)",
+            "Filter project 3D models…": "Projekt-3D-Modelle filtern…",
+            "Focus Part (F)": "Teil fokussieren (F)",
+            "Frame All": "Alles einpassen",
+            "Generating 3D…": "Erzeuge 3D…",
+            "High Detail (56³ grid)": "Hohe Details (56³-Gitter)",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "Symbole, Logos, Wappen, Tränke, Requisiten oder Einzelfotos eignen sich hervorragend!",
+            "Image → 3D Part Generator": "Bild → 3D-Teil-Generator",
+            "Image → 3D…": "Bild → 3D…",
+            "Import 3D Model (.glb) as Part": "3D-Modell (.glb) als Teil importieren",
+            "Import GLB…": "GLB importieren…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "Bestehendes 3D-Modell (.glb) als Teil einfügen",
+            "Imported {name} ({tris} Δ).": "{name} importiert ({tris} Δ).",
+            "Inflated 3D Relief (Smooth Pillowed)": "Aufgeblasenes 3D-Relief (Weich)",
+            "Installed": "Installiert",
+            "Load Template": "Vorlage laden",
+            "Load starter…": "Vorlage laden…",
+            "Material & Finish": "Material & Oberfläche",
+            "Mesh Detail": "Mesh-Detail",
+            "Mirror X": "X spiegeln",
+            "Mirror X Symmetry": "X-Spiegelsymmetrie",
+            "Mirror selected part across X (M)": "Gewähltes Teil an X spiegeln (M)",
+            "Mirrored across X": "An X gespiegelt",
+            "Move (W)": "Bewegen (W)",
+            "Name this 3D assembly model:": "Name dieses 3D-Modells:",
+            "Name this assembly design:": "Name dieses Baugruppen-Designs:",
+            "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "Keine .glb-Modelle im Ordner 3d/ gefunden. Nutze Datei wählen… für beliebige .glb-Dateien.",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "Noch keine Baugruppen gespeichert. Klicke auf Design speichern, um sie hier abzulegen.",
+            "Open a saved assembly": "Gespeicherte Baugruppe öffnen",
+            "Part Name": "Teilname",
+            "Position (Offset / Overlap)": "Position (Versatz / Überlappung)",
+            "Proportions (Scale)": "Proportionen (Skalierung)",
+            "Replace the current assembly with this starter template?": "Aktuelle Baugruppe durch diese Vorlage ersetzen?",
+            "Replace the exported model {name}?": "Exportiertes Modell {name} ersetzen?",
+            "Rotate (E)": "Drehen (E)",
+            "Rotation (Degrees)": "Drehung (Grad)",
+            "Running local TripoSR AI…": "Lokale TripoSR-KI läuft…",
+            "Saved design {name}.": "Design {name} gespeichert.",
+            "Scale (R)": "Skalieren (R)",
+            "Sculpt Mode": "Form-Modus",
+            "Sculpting 3D mesh…": "Forme 3D-Mesh…",
+            "Search 66 parts…": "66 Teile durchsuchen…",
+            "Search parts": "Teile suchen",
+            "Set part bottom onto floor": "Unterkante auf Boden setzen",
+            "Snap X to 0": "X auf 0 setzen",
+            "Snap: Free": "Raster: Frei",
+            "Starship Mk.IV": "Raumschiff Mk.IV",
+            "Toggle snap step (Off allows free overlapping)": "Raster umschalten (Frei erlaubt Überlappung)",
+            "Toggle visibility": "Sichtbarkeit umschalten",
+            "Transform tools": "Transformationswerkzeuge",
+            "TripoSR downloaded and verified!": "TripoSR heruntergeladen und geprüft!",
+            "TripoSR model pack unavailable.": "TripoSR-Modellpaket nicht verfügbar.",
+            "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "Verwandle jedes Bild in ein 3D-Teil (Schnellform oder TripoSR-KI)",
+            "Where Save Design keeps this assembly": "Speicherort für Design speichern",
+            "Zero Rot": "Dreh. 0",
+            "parts": "Teile"
+        }
+    };
+    const otherLocales = ['it', 'pt', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'el', 'ar', 'pl', 'id', 'vi', 'th', 'tr'];
+    const EXTRA = {
+        it: {
+            "360° Lathe Revolve (Round Objects)": "Tornio 360° (Oggetti rotondi)", "3D Engine": "Motore 3D", "Add 3D Part to Assembly": "Aggiungi parte 3D",
+            "Added 3D part \"{name}\" ({tris} Δ).": "Parte 3D \"{name}\" aggiunta ({tris} Δ).", "All Gizmos (T)": "Tutti i gizmo (T)", "Assembly Parts": "Parti dell'assemblaggio",
+            "BG Cutout": "Ritaglio sfondo", "Balanced (44³ grid)": "Bilanciato (griglia 44³)", "Browse File…": "Sfoglia file…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "Clicca una parte · Trascina le maniglie per muovere/ruotare/scalare · Trascina per orbitare · Maiusc+trascina per spostare",
+            "Click to add": "Clicca per aggiungere", "Click to change image": "Clicca per cambiare immagine", "Delete Model": "Elimina modello",
+            "Delete downloaded weights": "Elimina pesi scaricati", "Delete selected part (Del)": "Elimina parte selezionata (Canc)",
+            "Delete the downloaded TripoSR model files?": "Eliminare i file del modello TripoSR scaricati?", "Deleted TripoSR model.": "Modello TripoSR eliminato.",
+            "Download failed: {err}": "Download fallito: {err}", "Downloading TripoSR ONNX weights (~416 MB)…": "Download di TripoSR ONNX (~416 MB)…",
+            "Downloading…": "Download in corso…", "Drop an image here or click to choose PNG / JPG / WebP": "Trascina un'immagine o clicca per scegliere PNG / JPG / WebP",
+            "Duplicate selected part (Ctrl+D)": "Duplica parte selezionata (Ctrl+D)", "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} esportato in 3d/Props/{name}/ ({tris} Δ).",
+            "Exported {name} to {folder}.": "{name} esportato in {folder}.", "Exporting GLB…": "Esportazione GLB…",
+            "Extruded Cutout (Crisp Solid Slab)": "Ritaglio estruso (Blocco solido)", "Fast (36³ grid)": "Veloce (griglia 36³)",
+            "Filter project 3D models…": "Filtra modelli 3D del progetto…", "Focus Part (F)": "Centra parte (F)", "Frame All": "Inquadra tutto",
+            "Generating 3D…": "Generazione 3D…", "High Detail (56³ grid)": "Alto dettaglio (griglia 56³)",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "Icone, loghi, stemmi, pozioni, oggetti o foto singole funzionano benissimo!",
+            "Image → 3D Part Generator": "Generatore Immagine → Parte 3D", "Image → 3D…": "Immagine → 3D…",
+            "Import 3D Model (.glb) as Part": "Importa modello 3D (.glb) come parte", "Import GLB…": "Importa GLB…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "Importa un modello 3D (.glb) esistente come parte",
+            "Imported {name} ({tris} Δ).": "{name} importato ({tris} Δ).", "Inflated 3D Relief (Smooth Pillowed)": "Rilievo 3D bombato (Morbido)",
+            "Installed": "Installato", "Load Template": "Carica modello", "Load starter…": "Carica esempio…",
+            "Material & Finish": "Materiale e finitura", "Mesh Detail": "Dettaglio mesh", "Mirror X": "Specchia X",
+            "Mirror X Symmetry": "Simmetria specchio X", "Mirror selected part across X (M)": "Specchia la parte su X (M)",
+            "Mirrored across X": "Specchiato su X", "Move (W)": "Sposta (W)", "Name this 3D assembly model:": "Nome del modello 3D:",
+            "Name this assembly design:": "Nome del progetto:", "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "Nessun modello .glb nella cartella 3d/. Usa Sfoglia file… per sceglierne uno.",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "Nessun progetto salvato. Clicca Salva design per salvarlo qui.",
+            "Open a saved assembly": "Apri un assemblaggio salvato", "Part Name": "Nome parte", "Position (Offset / Overlap)": "Posizione (Offset / Sovrapponi)",
+            "Proportions (Scale)": "Proporzioni (Scala)", "Replace the current assembly with this starter template?": "Sostituire l'assemblaggio attuale con questo modello?",
+            "Replace the exported model {name}?": "Sostituire il modello esportato {name}?", "Rotate (E)": "Ruota (E)", "Rotation (Degrees)": "Rotazione (Gradi)",
+            "Running local TripoSR AI…": "Esecuzione locale di TripoSR AI…", "Saved design {name}.": "Progetto {name} salvato.", "Scale (R)": "Scala (R)",
+            "Sculpt Mode": "Modalità scultura", "Sculpting 3D mesh…": "Scultura mesh 3D…", "Search 66 parts…": "Cerca tra 66 parti…",
+            "Search parts": "Cerca parti", "Set part bottom onto floor": "Appoggia la base al pavimento", "Snap X to 0": "Centra X a 0",
+            "Snap: Free": "Aggancio: Libero", "Starship Mk.IV": "Astronave Mk.IV", "Toggle snap step (Off allows free overlapping)": "Alterna aggancio (Libero consente sovrapposizione)",
+            "Toggle visibility": "Alterna visibilità", "Transform tools": "Strumenti di trasformazione", "TripoSR downloaded and verified!": "TripoSR scaricato e verificato!",
+            "TripoSR model pack unavailable.": "Pacchetto modello TripoSR non disponibile.", "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "Trasforma qualsiasi immagine in una parte 3D (Scultura rapida o TripoSR AI)",
+            "Where Save Design keeps this assembly": "Dove Salva design conserva questo assemblaggio", "Zero Rot": "Rot. 0", "parts": "parti"
+        },
+        pt: {
+            "360° Lathe Revolve (Round Objects)": "Torno 360° (Objetos redondos)", "3D Engine": "Motor 3D", "Add 3D Part to Assembly": "Adicionar peça 3D",
+            "Added 3D part \"{name}\" ({tris} Δ).": "Peça 3D \"{name}\" adicionada ({tris} Δ).", "All Gizmos (T)": "Todos os gizmos (T)", "Assembly Parts": "Peças da montagem",
+            "BG Cutout": "Recorte de fundo", "Balanced (44³ grid)": "Equilibrado (grade 44³)", "Browse File…": "Escolher arquivo…",
+            "Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan": "Clique para selecionar · Arraste alças para mover/girar/escalar · Arraste o fundo para orbitar · Shift+arraste para mover",
+            "Click to add": "Clique para adicionar", "Click to change image": "Clique para trocar imagem", "Delete Model": "Excluir modelo",
+            "Delete downloaded weights": "Excluir arquivos baixados", "Delete selected part (Del)": "Excluir peça selecionada (Del)",
+            "Delete the downloaded TripoSR model files?": "Excluir os arquivos baixados do modelo TripoSR?", "Deleted TripoSR model.": "Modelo TripoSR excluído.",
+            "Download failed: {err}": "Falha no download: {err}", "Downloading TripoSR ONNX weights (~416 MB)…": "Baixando TripoSR ONNX (~416 MB)…",
+            "Downloading…": "Baixando…", "Drop an image here or click to choose PNG / JPG / WebP": "Solte uma imagem aqui ou clique para escolher PNG / JPG / WebP",
+            "Duplicate selected part (Ctrl+D)": "Duplicar peça selecionada (Ctrl+D)", "Exported {name} to 3d/Props/{name}/ ({tris} Δ).": "{name} exportado para 3d/Props/{name}/ ({tris} Δ).",
+            "Exported {name} to {folder}.": "{name} exportado para {folder}.", "Exporting GLB…": "Exportando GLB…",
+            "Extruded Cutout (Crisp Solid Slab)": "Recorte extrudado (Bloco sólido)", "Fast (36³ grid)": "Rápido (grade 36³)",
+            "Filter project 3D models…": "Filtrar modelos 3D do projeto…", "Focus Part (F)": "Focar peça (F)", "Frame All": "Enquadrar tudo",
+            "Generating 3D…": "Gerando 3D…", "High Detail (56³ grid)": "Alto detalhe (grade 56³)",
+            "Icons, logos, armor crests, potions, props, or single-object photos work great!": "Ícones, logos, brasões, poções, objetos ou fotos de um item funcionam ótimo!",
+            "Image → 3D Part Generator": "Gerador Imagem → Peça 3D", "Image → 3D…": "Imagem → 3D…",
+            "Import 3D Model (.glb) as Part": "Importar modelo 3D (.glb) como peça", "Import GLB…": "Importar GLB…",
+            "Import an existing 3D model (.glb) as a part in this assembly": "Importa um modelo 3D (.glb) existente como peça",
+            "Imported {name} ({tris} Δ).": "{name} importado ({tris} Δ).", "Inflated 3D Relief (Smooth Pillowed)": "Relevo 3D inflado (Suave)",
+            "Installed": "Instalado", "Load Template": "Carregar modelo", "Load starter…": "Carregar exemplo…",
+            "Material & Finish": "Material e acabamento", "Mesh Detail": "Detalhe da malha", "Mirror X": "Espelho X",
+            "Mirror X Symmetry": "Simetria espelho X", "Mirror selected part across X (M)": "Espelhar peça no eixo X (M)",
+            "Mirrored across X": "Espelhado em X", "Move (W)": "Mover (W)", "Name this 3D assembly model:": "Nome deste modelo 3D:",
+            "Name this assembly design:": "Nome deste design:", "No .glb models found in project 3d/ folder. Use Browse File… to pick any .glb model.": "Nenhum .glb encontrado na pasta 3d/. Use Escolher arquivo… para selecionar.",
+            "No saved assembly designs yet. Click Save Design to store your kitbash here.": "Nenhum design salvo ainda. Clique em Salvar design para guardar aqui.",
+            "Open a saved assembly": "Abrir montagem salva", "Part Name": "Nome da peça", "Position (Offset / Overlap)": "Posição (Deslocar / Sobrepor)",
+            "Proportions (Scale)": "Proporções (Escala)", "Replace the current assembly with this starter template?": "Substituir a montagem atual por este modelo?",
+            "Replace the exported model {name}?": "Substituir o modelo exportado {name}?", "Rotate (E)": "Girar (E)", "Rotation (Degrees)": "Rotação (Graus)",
+            "Running local TripoSR AI…": "Executando TripoSR AI local…", "Saved design {name}.": "Design {name} salvo.", "Scale (R)": "Escalar (R)",
+            "Sculpt Mode": "Modo escultura", "Sculpting 3D mesh…": "Esculpindo malha 3D…", "Search 66 parts…": "Buscar 66 peças…",
+            "Search parts": "Buscar peças", "Set part bottom onto floor": "Apoiar base da peça no chão", "Snap X to 0": "Centralizar X em 0",
+            "Snap: Free": "Ajuste: Livre", "Starship Mk.IV": "Nave Mk.IV", "Toggle snap step (Off allows free overlapping)": "Alternar ajuste (Livre permite sobrepor)",
+            "Toggle visibility": "Alternar visibilidade", "Transform tools": "Ferramentas de transformação", "TripoSR downloaded and verified!": "TripoSR baixado e verificado!",
+            "TripoSR model pack unavailable.": "Pacote TripoSR indisponível.", "Turn any image into a custom 3D part (Quick Sculpt or TripoSR AI)": "Transforme qualquer imagem em peça 3D (Escultura rápida ou TripoSR AI)",
+            "Where Save Design keeps this assembly": "Onde Salvar design guarda esta montagem", "Zero Rot": "Rot. 0", "parts": "peças"
+        }
+    };
+    const COMPACT = {
+        ru: ["Точение 360° (круглые)", "3D-движок", "Добавить 3D-деталь", "Добавлена 3D-деталь «{name}» ({tris} Δ).", "Все гизмо (T)", "Детали сборки", "Вырез фона", "Баланс (сетка 44³)", "Выбрать файл…", "Клик по детали — выбор · Ручки — переместить/повернуть/масштаб · Фон — вращение · Shift — панорама", "Клик для добавления", "Клик для смены", "Удалить модель", "Удалить загруженные веса", "Удалить деталь (Del)", "Удалить загруженные файлы модели TripoSR?", "Модель TripoSR удалена.", "Ошибка загрузки: {err}", "Загрузка TripoSR ONNX (~416 МБ)…", "Загрузка…", "Перетащите изображение или нажмите для выбора PNG / JPG / WebP", "Дублировать деталь (Ctrl+D)", "{name} экспортирован в 3d/Props/{name}/ ({tris} Δ).", "{name} экспортирован в {folder}.", "Экспорт GLB…", "Выдавленный контур (плотный)", "Быстро (сетка 36³)", "Фильтр 3D-моделей проекта…", "Фокус на детали (F)", "Показать всё", "Генерация 3D…", "Высокая (сетка 56³)", "Иконки, логотипы, гербы, зелья и фото предметов отлично подходят!", "Генератор Изображение → 3D", "Изображение → 3D…", "Импорт 3D-модели (.glb) как детали", "Импорт GLB…", "Импортировать модель (.glb) как деталь сборки", "Импортировано {name} ({tris} Δ).", "Объёмный 3D-рельеф (плавный)", "Установлено", "Загрузить шаблон", "Шаблоны…", "Материал и отделка", "Детализация сетки", "Зеркало X", "Симметрия по X", "Отразить деталь по X (M)", "Отражено по X", "Переместить (W)", "Имя 3D-модели сборки:", "Имя дизайна сборки:", "В папке 3d/ нет моделей .glb. Нажмите «Выбрать файл…».", "Нет сохранённых сборок. Нажмите «Сохранить дизайн».", "Открыть сохранённую сборку", "Имя детали", "Позиция (смещение / наложение)", "Пропорции (масштаб)", "Заменить текущую сборку этим шаблоном?", "Заменить экспортированную модель {name}?", "Повернуть (E)", "Поворот (градусы)", "Запуск локальной TripoSR AI…", "Дизайн {name} сохранён.", "Масштаб (R)", "Режим лепки", "Создание 3D-сетки…", "Поиск 66 деталей…", "Поиск деталей", "Поставить деталь на пол", "Выровнять X=0", "Шаг: свободно", "Звездолёт Mk.IV", "Переключить шаг привязки", "Переключить видимость", "Инструменты трансформации", "TripoSR загружен и проверен!", "Пакет TripoSR недоступен.", "Превратите изображение в 3D-деталь (быстро или TripoSR AI)", "Где «Сохранить дизайн» хранит эту сборку", "Сброс пов.", "дет."],
+        ko: ["360° 선반 회전 (원형)", "3D 엔진", "조립에 3D 부품 추가", "3D 부품 \"{name}\" 추가됨 ({tris} Δ).", "모든 기즈모 (T)", "조립 부품", "배경 제거", "균형 (44³ 격자)", "파일 찾아보기…", "부품 클릭으로 선택 · 핸들로 이동/회전/크기 · 배경 드래그로 회전 · Shift+드래그로 이동", "클릭하여 추가", "클릭하여 이미지 변경", "모델 삭제", "다운로드된 가중치 삭제", "선택 부품 삭제 (Del)", "다운로드한 TripoSR 모델 파일을 삭제할까요?", "TripoSR 모델 삭제됨.", "다운로드 실패: {err}", "TripoSR ONNX 다운로드 중 (~416 MB)…", "다운로드 중…", "이미지를 놓거나 클릭하여 PNG / JPG / WebP 선택", "선택 부품 복제 (Ctrl+D)", "{name}을(를) 3d/Props/{name}/에 내보냄 ({tris} Δ).", "{name}을(를) {folder}에 내보냄.", "GLB 내보내는 중…", "돌출 컷아웃 (단단한 판)", "빠름 (36³ 격자)", "프로젝트 3D 모델 필터…", "부품 포커스 (F)", "전체 보기", "3D 생성 중…", "고화질 (56³ 격자)", "아이콘, 로고, 문장, 물약, 소품, 단일 사물 사진에 좋습니다!", "이미지 → 3D 부품 생성기", "이미지 → 3D…", "3D 모델(.glb)을 부품으로 가져오기", "GLB 가져오기…", "기존 3D 모델(.glb)을 이 조립의 부품으로 가져옵니다", "{name} 가져옴 ({tris} Δ).", "볼록 3D 부조 (부드러운 입체)", "설치됨", "템플릿 불러오기", "예제 불러오기…", "재질 및 마감", "메시 정밀도", "X 대칭", "X축 대칭 미러", "선택 부품을 X축 대칭 (M)", "X축 대칭됨", "이동 (W)", "이 3D 조립 모델 이름:", "이 조립 디자인 이름:", "프로젝트 3d/ 폴더에 .glb 모델이 없습니다. 파일 찾아보기…를 사용하세요.", "저장된 조립 디자인이 없습니다. 디자인 저장으로 여기에 보관하세요.", "저장된 조립 열기", "부품 이름", "위치 (오프셋 / 겹치기)", "비율 (크기)", "현재 조립을 이 템플릿으로 바꿀까요?", "내보낸 모델 {name}을(를) 덮어쓸까요?", "회전 (E)", "회전 (도)", "로컬 TripoSR AI 실행 중…", "디자인 {name} 저장됨.", "크기 (R)", "조형 모드", "3D 메시 조형 중…", "66개 부품 검색…", "부품 검색", "부품 바닥을 지면에 맞추기", "X를 0으로", "스냅: 자유", "스타십 Mk.IV", "스냅 전환 (자유 모드에서 겹치기 가능)", "표시 전환", "변형 도구", "TripoSR 다운로드 및 검증 완료!", "TripoSR 모델 팩을 사용할 수 없습니다.", "이미지를 3D 부품으로 변환 (빠른 조형 또는 TripoSR AI)", "디자인 저장 시 보관되는 위치", "회전 초기화", "부품"],
+        'zh-Hans': ["360° 车削旋转（圆形物体）", "3D 引擎", "添加 3D 零件", "已添加 3D 零件“{name}”（{tris} Δ）。", "全部操纵器 (T)", "装配零件", "背景抠图", "均衡（44³ 网格）", "浏览文件…", "点击零件选中 · 拖拽手柄移动/旋转/缩放 · 拖拽空白旋转视角 · Shift+拖拽平移", "点击添加", "点击更换图片", "删除模型", "删除已下载权重", "删除所选零件 (Del)", "确定删除已下载的 TripoSR 模型文件？", "已删除 TripoSR 模型。", "下载失败：{err}", "正在下载 TripoSR ONNX（约 416 MB）…", "正在下载…", "拖放图片到此处或点击选择 PNG / JPG / WebP", "复制所选零件 (Ctrl+D)", "已导出 {name} 到 3d/Props/{name}/（{tris} Δ）。", "已导出 {name} 到 {folder}。", "正在导出 GLB…", "挤出剪切（立体板）", "快速（36³ 网格）", "筛选项目 3D 模型…", "聚焦零件 (F)", "框选全部", "正在生成 3D…", "高精度（56³ 网格）", "图标、标志、纹章、药水、道具或单物体照片效果极佳！", "图片 → 3D 零件生成器", "图片 → 3D…", "导入 3D 模型 (.glb) 为零件", "导入 GLB…", "将现有 3D 模型 (.glb) 导入为此装配的零件", "已导入 {name}（{tris} Δ）。", "充气 3D 浮雕（平滑立体）", "已安装", "加载模板", "加载示例…", "材质与表面", "网格精细度", "X 镜像", "X 轴对称镜像", "沿 X 轴镜像所选零件 (M)", "已沿 X 镜像", "移动 (W)", "为此 3D 装配模型命名：", "为此装配设计命名：", "项目 3d/ 文件夹中未找到 .glb 模型，请点击浏览文件…。", "尚无保存的装配设计。点击保存设计即可存于此处。", "打开已保存的装配", "零件名称", "位置（偏移 / 重叠）", "比例（缩放）", "用此模板替换当前装配？", "替换已导出的模型 {name}？", "旋转 (E)", "旋转（角度）", "正在运行本地 TripoSR AI…", "已保存设计 {name}。", "缩放 (R)", "雕刻模式", "正在雕刻 3D 网格…", "搜索 66 个零件…", "搜索零件", "将零件底部贴齐地面", "X 归零", "吸附：自由", "星舰 Mk.IV", "切换吸附步长（自由模式可随意重叠）", "切换可见性", "变换工具", "TripoSR 已下载并校验完成！", "TripoSR 模型包不可用。", "将任意图片转为自定义 3D 零件（快速雕刻或 TripoSR AI）", "保存设计存放此装配的位置", "归零旋转", "零件"],
+        'zh-Hant': ["360° 車削旋轉（圓形物體）", "3D 引擎", "新增 3D 零件", "已新增 3D 零件「{name}」（{tris} Δ）。", "全部操縱器 (T)", "裝配零件", "背景去背", "均衡（44³ 網格）", "瀏覽檔案…", "點選零件選取 · 拖曳控制柄移動/旋轉/縮放 · 拖曳空白旋轉視角 · Shift+拖曳平移", "點擊新增", "點擊更換圖片", "刪除模型", "刪除已下載權重", "刪除所選零件 (Del)", "確定刪除已下載的 TripoSR 模型檔案？", "已刪除 TripoSR 模型。", "下載失敗：{err}", "正在下載 TripoSR ONNX（約 416 MB）…", "正在下載…", "拖放圖片到此處或點擊選擇 PNG / JPG / WebP", "複製所選零件 (Ctrl+D)", "已匯出 {name} 至 3d/Props/{name}/（{tris} Δ）。", "已匯出 {name} 至 {folder}。", "正在匯出 GLB…", "擠出剪影（立體板）", "快速（36³ 網格）", "篩選專案 3D 模型…", "聚焦零件 (F)", "框選全部", "正在產生 3D…", "高精度（56³ 網格）", "圖示、標誌、紋章、藥水、道具或單物體照片效果極佳！", "圖片 → 3D 零件產生器", "圖片 → 3D…", "匯入 3D 模型 (.glb) 為零件", "匯入 GLB…", "將現有 3D 模型 (.glb) 匯入為此裝配的零件", "已匯入 {name}（{tris} Δ）。", "膨脹 3D 浮雕（平滑立體）", "已安裝", "載入範本", "載入範例…", "材質與表面", "網格精細度", "X 鏡像", "X 軸對稱鏡像", "沿 X 軸鏡像所選零件 (M)", "已沿 X 鏡像", "移動 (W)", "為此 3D 裝配模型命名：", "為此裝配設計命名：", "專案 3d/ 資料夾中未找到 .glb 模型，請使用瀏覽檔案…。", "尚無儲存的裝配設計。點擊儲存設計即可存於此處。", "開啟已儲存的裝配", "零件名稱", "位置（偏移 / 重疊）", "比例（縮放）", "用此範本取代目前裝配？", "取代已匯出的模型 {name}？", "旋轉 (E)", "旋轉（角度）", "正在執行本地 TripoSR AI…", "已儲存設計 {name}。", "縮放 (R)", "雕刻模式", "正在雕刻 3D 網格…", "搜尋 66 個零件…", "搜尋零件", "將零件底部貼齊地面", "X 歸零", "吸附：自由", "星艦 Mk.IV", "切換吸附步長（自由模式可隨意重疊）", "切換可見性", "變換工具", "TripoSR 已下載並驗證完成！", "TripoSR 模型套件無法使用。", "將任意圖片轉為自訂 3D 零件（快速雕刻或 TripoSR AI）", "儲存設計存放此裝配的位置", "歸零旋轉", "零件"],
+        el: ["Τόρνος 360° (Στρογγυλά)", "Μηχανή 3D", "Προσθήκη 3D μέρους", "Προστέθηκε 3D μέρος \"{name}\" ({tris} Δ).", "Όλα τα χειριστήρια (T)", "Μέρη συναρμολόγησης", "Αφαίρεση φόντου", "Ισορροπημένο (44³)", "Αναζήτηση αρχείου…", "Κλικ σε μέρος · Σύρε λαβές για κίνηση/περιστροφή/κλίμακα · Σύρε κενό για τροχιά · Shift+σύρσιμο για μετατόπιση", "Κλικ για προσθήκη", "Κλικ για αλλαγή εικόνας", "Διαγραφή μοντέλου", "Διαγραφή ληφθέντων αρχείων", "Διαγραφή μέρους (Del)", "Διαγραφή των ληφθέντων αρχείων TripoSR;", "Το μοντέλο TripoSR διαγράφηκε.", "Αποτυχία λήψης: {err}", "Λήψη TripoSR ONNX (~416 MB)…", "Λήψη…", "Σύρε μια εικόνα εδώ ή κάνε κλικ για PNG / JPG / WebP", "Αντιγραφή μέρους (Ctrl+D)", "Εξήχθη {name} στο 3d/Props/{name}/ ({tris} Δ).", "Εξήχθη {name} στο {folder}.", "Εξαγωγή GLB…", "Εξωθημένο περίγραμμα", "Γρήγορο (36³)", "Φιλτράρισμα 3D μοντέλων…", "Εστίαση μέρους (F)", "Προβολή όλων", "Δημιουργία 3D…", "Υψηλή λεπτομέρεια (56³)", "Εικονίδια, λογότυπα, εμβλήματα και αντικείμενα λειτουργούν τέλεια!", "Γεννήτρια Εικόνα → 3D", "Εικόνα → 3D…", "Εισαγωγή μοντέλου 3D (.glb) ως μέρος", "Εισαγωγή GLB…", "Εισαγωγή υπάρχοντος μοντέλου (.glb) ως μέρος", "Εισήχθη {name} ({tris} Δ).", "Ανάγλυφο 3D (Ομαλό)", "Εγκατεστημένο", "Φόρτωση προτύπου", "Φόρτωση δείγματος…", "Υλικό και φινίρισμα", "Λεπτομέρεια πλέγματος", "Καθρέφτης X", "Συμμετρία X", "Καθρεφτισμός στον άξονα X (M)", "Καθρεφτισμένο σε X", "Μετακίνηση (W)", "Όνομα αυτού του 3D μοντέλου:", "Όνομα αυτού του σχεδίου:", "Δεν βρέθηκαν .glb στον φάκελο 3d/. Χρησιμοποίησε Αναζήτηση αρχείου…", "Δεν υπάρχουν αποθηκευμένα σχέδια ακόμα.", "Άνοιγμα αποθηκευμένης συναρμολόγησης", "Όνομα μέρους", "Θέση (Μετατόπιση / Επικάλυψη)", "Αναλογίες (Κλίμακα)", "Αντικατάσταση της τρέχουσας συναρμολόγησης με αυτό το πρότυπο;", "Αντικατάσταση του μοντέλου {name};", "Περιστροφή (E)", "Περιστροφή (Μοίρες)", "Εκτέλεση τοπικού TripoSR AI…", "Αποθηκεύτηκε το σχέδιο {name}.", "Κλίμακα (R)", "Λειτουργία γλυπτικής", "Δημιουργία 3D πλέγματος…", "Αναζήτηση 66 μερών…", "Αναζήτηση μερών", "Τοποθέτηση βάσης στο έδαφος", "X στο 0", "Κούμπωμα: Ελεύθερο", "Διαστημόπλοιο Mk.IV", "Εναλλαγή βήματος κουμπώματος", "Εναλλαγή ορατότητας", "Εργαλεία μετασχηματισμού", "Το TripoSR κατέβηκε και επαληθεύτηκε!", "Το πακέτο TripoSR δεν είναι διαθέσιμο.", "Μετέτρεψε κάθε εικόνα σε 3D μέρος (Γρήγορη γλυπτική ή TripoSR AI)", "Πού αποθηκεύει η Αποθήκευση σχεδίου", "Μηδ. περ.", "μέρη"],
+        ar: ["خراطة 360° (أجسام دائرية)", "محرك 3D", "إضافة جزء 3D للتجميع", "تمت إضافة جزء 3D \"{name}\" ({tris} Δ).", "كل أدوات التحكم (T)", "أجزاء التجميع", "قص الخلفية", "متوازن (شبكة 44³)", "استعراض ملف…", "انقر لاختيار جزء · اسحب المقابض للتحريك/التدوير/التحجيم · اسحب الفراغ للدوران · Shift+سحب للإزاحة", "انقر للإضافة", "انقر لتغيير الصورة", "حذف النموذج", "حذف الأوزان المنزّلة", "حذف الجزء المحدد (Del)", "حذف ملفات نموذج TripoSR المنزّلة؟", "تم حذف نموذج TripoSR.", "فشل التنزيل: {err}", "جارٍ تنزيل TripoSR ONNX (~416 MB)…", "جارٍ التنزيل…", "أسقط صورة هنا أو انقر لاختيار PNG / JPG / WebP", "تكرار الجزء المحدد (Ctrl+D)", "تم تصدير {name} إلى 3d/Props/{name}/ ({tris} Δ).", "تم تصدير {name} إلى {folder}.", "جارٍ تصدير GLB…", "قص بارز (لوح صلب)", "سريع (شبكة 36³)", "تصفية نماذج المشروع 3D…", "تركيز على الجزء (F)", "إظهار الكل", "جارٍ إنشاء 3D…", "تفصيل عالٍ (شبكة 56³)", "الأيقونات والشعارات والجرعات وصور الأجسام المفردة تعمل ببراعة!", "مولّد صورة ← جزء 3D", "صورة ← 3D…", "استيراد نموذج 3D (.glb) كجزء", "استيراد GLB…", "استيراد نموذج 3D موجود (.glb) كجزء في هذا التجميع", "تم استيراد {name} ({tris} Δ).", "نقش 3D منتفخ (ناعم)", "مثبّت", "تحميل قالب", "تحميل نموذج بداية…", "المادة والتشطيب", "دقة الشبكة", "مرآة X", "تماثل مرآة X", "عكس الجزء المحدد على X (M)", "معكوس على X", "تحريك (W)", "اسم نموذج التجميع 3D:", "اسم تصميم التجميع:", "لا توجد نماذج .glb في مجلد 3d/. استخدم استعراض ملف…", "لا توجد تصاميم محفوظة بعد.", "فتح تجميع محفوظ", "اسم الجزء", "الموضع (إزاحة / تداخل)", "الأبعاد (الحجم)", "استبدال التجميع الحالي بهذا القالب؟", "استبدال النموذج المُصدَّر {name}؟", "تدوير (E)", "الدوران (درجات)", "جارٍ تشغيل TripoSR AI محليًا…", "تم حفظ التصميم {name}.", "تحجيم (R)", "وضع النحت", "جارٍ نحت الشبكة 3D…", "بحث في 66 جزءًا…", "بحث الأجزاء", "وضع أسفل الجزء على الأرض", "توسيط X إلى 0", "المحاذاة: حر", "سفينة فضاء Mk.IV", "تبديل خطوة المحاذاة", "تبديل الرؤية", "أدوات التحويل", "تم تنزيل TripoSR والتحقق منه!", "حزمة TripoSR غير متوفرة.", "حوّل أي صورة إلى جزء 3D مخصص (نحت سريع أو TripoSR AI)", "مكان حفظ التصميم لهذا التجميع", "تصفير الدوران", "أجزاء"],
+        pl: ["Toczenie 360° (Okrągłe)", "Silnik 3D", "Dodaj część 3D", "Dodano część 3D „{name}” ({tris} Δ).", "Wszystkie gizma (T)", "Części złożenia", "Wycinanie tła", "Zrównoważone (44³)", "Przeglądaj plik…", "Kliknij część · Przeciągnij uchwyty · Przeciągnij tło, aby obrócić · Shift+przeciągnij, aby przesunąć", "Kliknij, aby dodać", "Kliknij, aby zmienić obraz", "Usuń model", "Usuń pobrane wagi", "Usuń wybraną część (Del)", "Usunąć pobrane pliki modelu TripoSR?", "Usunięto model TripoSR.", "Błąd pobierania: {err}", "Pobieranie TripoSR ONNX (~416 MB)…", "Pobieranie…", "Upuść obraz tutaj lub kliknij, aby wybrać PNG / JPG / WebP", "Duplikuj część (Ctrl+D)", "Wyeksportowano {name} do 3d/Props/{name}/ ({tris} Δ).", "Wyeksportowano {name} do {folder}.", "Eksportowanie GLB…", "Wytłoczony wykrój (Płyta)", "Szybki (36³)", "Filtruj modele 3D projektu…", "Skup na części (F)", "Pokaż całość", "Generowanie 3D…", "Wysoki detal (56³)", "Ikony, loga, herby, mikstury i pojedyncze obiekty działają świetnie!", "Generator Obraz → Część 3D", "Obraz → 3D…", "Importuj model 3D (.glb) jako część", "Importuj GLB…", "Zaimportuj istniejący model (.glb) jako część", "Zaimportowano {name} ({tris} Δ).", "Wypukły relief 3D (Gładki)", "Zainstalowano", "Wczytaj szablon", "Wczytaj wzór…", "Materiał i wykończenie", "Szczegółowość siatki", "Lustro X", "Symetria lustrzana X", "Odbij część względem X (M)", "Odbito względem X", "Przesuń (W)", "Nazwa tego modelu 3D:", "Nazwa tego projektu:", "Brak modeli .glb w folderze 3d/. Użyj Przeglądaj plik…", "Brak zapisanych złożeń. Kliknij Zapisz projekt.", "Otwórz zapisane złożenie", "Nazwa części", "Pozycja (Przesunięcie / Nakładanie)", "Proporcje (Skala)", "Zastąpić bieżące złożenie tym szablonem?", "Zastąpić wyeksportowany model {name}?", "Obróć (E)", "Obrót (Stopnie)", "Uruchamianie lokalnego TripoSR AI…", "Zapisano projekt {name}.", "Skaluj (R)", "Tryb rzeźbienia", "Rzeźbienie siatki 3D…", "Szukaj 66 części…", "Szukaj części", "Postaw spód części na podłodze", "Ustaw X na 0", "Przyciąganie: Wolne", "Statek Mk.IV", "Przełącz krok przyciągania", "Przełącz widoczność", "Narzędzia transformacji", "TripoSR pobrano i zweryfikowano!", "Pakiet TripoSR jest niedostępny.", "Zamień dowolny obraz w część 3D (Szybkie rzeźbienie lub TripoSR AI)", "Gdzie Zapisz projekt trzyma to złożenie", "Zeruj obr.", "części"],
+        id: ["Putar Bubut 360° (Objek Bulat)", "Mesin 3D", "Tambah Bagian 3D", "Bagian 3D \"{name}\" ditambahkan ({tris} Δ).", "Semua Gizmo (T)", "Bagian Rakitan", "Potong Latar", "Seimbang (grid 44³)", "Pilih File…", "Klik bagian untuk memilih · Seret pegangan · Seret ruang kosong untuk orbit · Shift+seret untuk geser", "Klik untuk tambah", "Klik untuk ganti gambar", "Hapus Model", "Hapus file unduhan", "Hapus bagian terpilih (Del)", "Hapus file model TripoSR yang diunduh?", "Model TripoSR dihapus.", "Unduhan gagal: {err}", "Mengunduh TripoSR ONNX (~416 MB)…", "Mengunduh…", "Letakkan gambar di sini atau klik untuk memilih PNG / JPG / WebP", "Duplikat bagian terpilih (Ctrl+D)", "{name} diekspor ke 3d/Props/{name}/ ({tris} Δ).", "{name} diekspor ke {folder}.", "Mengekspor GLB…", "Potongan Ekstrusi (Padat)", "Cepat (grid 36³)", "Filter model 3D proyek…", "Fokus Bagian (F)", "Lihat Semua", "Membuat 3D…", "Detail Tinggi (grid 56³)", "Ikon, logo, lambang, ramuan, properti, atau foto objek tunggal sangat cocok!", "Generator Gambar → Bagian 3D", "Gambar → 3D…", "Impor Model 3D (.glb) sebagai Bagian", "Impor GLB…", "Impor model 3D (.glb) yang ada sebagai bagian", "{name} diimpor ({tris} Δ).", "Relief 3D Cembung (Halus)", "Terpasang", "Muat Templat", "Muat contoh…", "Material & Finishing", "Detail Mesh", "Cermin X", "Simetri Cermin X", "Cerminkan bagian pada X (M)", "Dicerminkan di X", "Geser (W)", "Nama model rakitan 3D ini:", "Nama desain rakitan ini:", "Tidak ada model .glb di folder 3d/. Gunakan Pilih File…", "Belum ada desain rakitan tersimpan.", "Buka rakitan tersimpan", "Nama Bagian", "Posisi (Offset / Tumpuk)", "Proporsi (Skala)", "Ganti rakitan saat ini dengan templat ini?", "Ganti model ekspor {name}?", "Putar (E)", "Rotasi (Derajat)", "Menjalankan TripoSR AI lokal…", "Desain {name} tersimpan.", "Skala (R)", "Mode Pahat", "Memahat mesh 3D…", "Cari 66 bagian…", "Cari bagian", "Letakkan dasar bagian di lantai", "Setel X ke 0", "Snap: Bebas", "Pesawat Mk.IV", "Ganti langkah snap", "Ganti visibilitas", "Alat transformasi", "TripoSR diunduh dan diverifikasi!", "Paket model TripoSR tidak tersedia.", "Ubah gambar apa pun jadi bagian 3D (Pahat Cepat atau TripoSR AI)", "Lokasi Simpan Desain menyimpan rakitan ini", "Nolkan Rot", "bagian"],
+        vi: ["Tiện xoay 360° (Vật tròn)", "Động cơ 3D", "Thêm phần 3D", "Đã thêm phần 3D \"{name}\" ({tris} Δ).", "Mọi gizmo (T)", "Các phần lắp ráp", "Tách nền", "Cân bằng (lưới 44³)", "Chọn tệp…", "Nhấp phần để chọn · Kéo tay cầm để di chuyển/xoay/co giãn · Kéo nền để xoay · Shift+kéo để lia", "Nhấp để thêm", "Nhấp để đổi ảnh", "Xóa mô hình", "Xóa tệp đã tải", "Xóa phần đã chọn (Del)", "Xóa các tệp mô hình TripoSR đã tải về?", "Đã xóa mô hình TripoSR.", "Tải thất bại: {err}", "Đang tải TripoSR ONNX (~416 MB)…", "Đang tải…", "Thả ảnh vào đây hoặc nhấp chọn PNG / JPG / WebP", "Nhân bản phần đã chọn (Ctrl+D)", "Đã xuất {name} tới 3d/Props/{name}/ ({tris} Δ).", "Đã xuất {name} tới {folder}.", "Đang xuất GLB…", "Cắt khối nổi (Tấm đặc)", "Nhanh (lưới 36³)", "Lọc mô hình 3D dự án…", "Tập trung phần (F)", "Khung toàn bộ", "Đang tạo 3D…", "Chi tiết cao (lưới 56³)", "Biểu tượng, logo, huy hiệu, vật phẩm hay ảnh đơn đều rất hợp!", "Trình tạo Ảnh → Phần 3D", "Ảnh → 3D…", "Nhập mô hình 3D (.glb) làm phần", "Nhập GLB…", "Nhập mô hình 3D (.glb) có sẵn làm một phần", "Đã nhập {name} ({tris} Δ).", "Phù điêu 3D nổi (Mềm mượt)", "Đã cài đặt", "Tải mẫu", "Tải mẫu khởi đầu…", "Vật liệu & Bề mặt", "Độ chi tiết lưới", "Đối xứng X", "Đối xứng gương X", "Lật đối xứng phần qua trục X (M)", "Đối xứng qua X", "Di chuyển (W)", "Tên mô hình lắp ráp 3D:", "Tên thiết kế lắp ráp:", "Không có mô hình .glb trong thư mục 3d/. Hãy dùng Chọn tệp…", "Chưa có thiết kế lắp ráp nào được lưu.", "Mở bản lắp ráp đã lưu", "Tên phần", "Vị trí (Độ lệch / Chồng lấp)", "Tỷ lệ (Co giãn)", "Thay thế bản lắp ráp hiện tại bằng mẫu này?", "Thay thế mô hình đã xuất {name}?", "Xoay (E)", "Góc xoay (Độ)", "Đang chạy TripoSR AI cục bộ…", "Đã lưu thiết kế {name}.", "Co giãn (R)", "Chế độ điêu khắc", "Đang tạo lưới 3D…", "Tìm 66 bộ phận…", "Tìm bộ phận", "Đặt đáy phần xuống sàn", "Đưa X về 0", "Bắt điểm: Tự do", "Phi thuyền Mk.IV", "Bật/tắt bước bắt điểm", "Bật/tắt hiển thị", "Công cụ biến đổi", "Đã tải và xác minh TripoSR!", "Không có gói mô hình TripoSR.", "Biến ảnh thành phần 3D tùy chỉnh (Điêu khắc nhanh hoặc TripoSR AI)", "Nơi Lưu thiết kế cất bản lắp ráp này", "Đặt lại xoay", "phần"],
+        th: ["กลึงหมุน 360° (วัตถุทรงกลม)", "เอนจิน 3D", "เพิ่มชิ้นส่วน 3D", "เพิ่มชิ้นส่วน 3D \"{name}\" แล้ว ({tris} Δ)", "กิซโมทั้งหมด (T)", "ชิ้นส่วนประกอบ", "ตัดพื้นหลัง", "สมดุล (กริด 44³)", "เลือกไฟล์…", "คลิกชิ้นส่วนเพื่อเลือก · ลากแกนเพื่อย้าย/หมุน/ย่อขยาย · ลากพื้นหลังเพื่อหมุนมุมมอง · Shift+ลากเพื่อเลื่อน", "คลิกเพื่อเพิ่ม", "คลิกเพื่อเปลี่ยนภาพ", "ลบโมเดล", "ลบไฟล์โมเดลที่ดาวน์โหลด", "ลบชิ้นส่วนที่เลือก (Del)", "ลบไฟล์โมเดล TripoSR ที่ดาวน์โหลดไว้หรือไม่?", "ลบโมเดล TripoSR แล้ว", "ดาวน์โหลดล้มเหลว: {err}", "กำลังดาวน์โหลด TripoSR ONNX (~416 MB)…", "กำลังดาวน์โหลด…", "วางภาพที่นี่หรือคลิกเลือก PNG / JPG / WebP", "ทำซ้ำชิ้นส่วนที่เลือก (Ctrl+D)", "ส่งออก {name} ไปยัง 3d/Props/{name}/ แล้ว ({tris} Δ)", "ส่งออก {name} ไปยัง {folder} แล้ว", "กำลังส่งออก GLB…", "ตัดนูนทึบ (แผ่นแข็ง)", "เร็ว (กริด 36³)", "กรองโมเดล 3D ในโปรเจกต์…", "โฟกัสชิ้นส่วน (F)", "แสดงทั้งหมด", "กำลังสร้าง 3D…", "ละเอียดสูง (กริด 56³)", "ไอคอน โลโก้ ตรา ยา พร็อพ หรือภาพวัตถุเดี่ยวใช้ได้ดีมาก!", "ตัวสร้าง ภาพ → ชิ้นส่วน 3D", "ภาพ → 3D…", "นำเข้าโมเดล 3D (.glb) เป็นชิ้นส่วน", "นำเข้า GLB…", "นำเข้าโมเดล 3D (.glb) ที่มีอยู่เป็นชิ้นส่วน", "นำเข้า {name} แล้ว ({tris} Δ)", "นูนต่ำ 3D แบบพองนุ่ม", "ติดตั้งแล้ว", "โหลดเทมเพลต", "โหลดตัวอย่าง…", "วัสดุและพื้นผิว", "ความละเอียดเมช", "สมมาตร X", "สมมาตรกระจก X", "สะท้อนชิ้นส่วนข้ามแกน X (M)", "สะท้อนแกน X", "ย้าย (W)", "ตั้งชื่อโมเดล 3D นี้:", "ตั้งชื่อดีไซน์ประกอบนี้:", "ไม่พบไฟล์ .glb ในโฟลเดอร์ 3d/ ใช้ เลือกไฟล์… แทน", "ยังไม่มีดีไซน์ที่บันทึกไว้", "เปิดงานประกอบที่บันทึกไว้", "ชื่อชิ้นส่วน", "ตำแหน่ง (เยื้อง / ซ้อนทับ)", "สัดส่วน (ขนาด)", "แทนที่งานประกอบปัจจุบันด้วยเทมเพลตนี้หรือไม่?", "แทนที่โมเดลที่ส่งออก {name} หรือไม่?", "หมุน (E)", "การหมุน (องศา)", "กำลังรัน TripoSR AI ในเครื่อง…", "บันทึกดีไซน์ {name} แล้ว", "ย่อขยาย (R)", "โหมดปั้น", "กำลังสร้างเมช 3D…", "ค้นหา 66 ชิ้นส่วน…", "ค้นหาชิ้นส่วน", "วางฐานชิ้นส่วนบนพื้น", "ตั้ง X เป็น 0", "สแนป: อิสระ", "ยานอวกาศ Mk.IV", "สลับระยะสแนป", "สลับการมองเห็น", "เครื่องมือปรับรูปทรง", "ดาวน์โหลดและตรวจสอบ TripoSR แล้ว!", "ไม่มีแพ็กโมเดล TripoSR", "เปลี่ยนภาพเป็นชิ้นส่วน 3D (ปั้นเร็ว หรือ TripoSR AI)", "ที่จัดเก็บงานนี้เมื่อกดบันทึกดีไซน์", "รีเซ็ตหมุน", "ชิ้น"],
+        tr: ["360° Torna Döndürme (Yuvarlak)", "3B Motor", "3B Parça Ekle", "\"{name}\" 3B parçası eklendi ({tris} Δ).", "Tüm Gizmolar (T)", "Montaj Parçaları", "Arka Plan Kesimi", "Dengeli (44³ ızgara)", "Dosya Seç…", "Parçaya tıkla · Tutamaçları sürükle · Boşluğu sürükleyerek döndür · Shift+sürükle ile kaydır", "Eklemek için tıkla", "Görseli değiştirmek için tıkla", "Modeli Sil", "İndirilen ağırlıkları sil", "Seçili parçayı sil (Del)", "İndirilen TripoSR model dosyaları silinsin mi?", "TripoSR modeli silindi.", "İndirme başarısız: {err}", "TripoSR ONNX indiriliyor (~416 MB)…", "İndiriliyor…", "Buraya görsel bırak veya PNG / JPG / WebP seç", "Seçili parçayı çoğalt (Ctrl+D)", "{name}, 3d/Props/{name}/ konumuna dışa aktarıldı ({tris} Δ).", "{name}, {folder} konumuna dışa aktarıldı.", "GLB dışa aktarılıyor…", "Ekstrüde Kesim (Sert Blok)", "Hızlı (36³ ızgara)", "Proje 3B modellerini filtrele…", "Parçaya Odaklan (F)", "Tümünü Çerçevele", "3B Oluşturuluyor…", "Yüksek Detay (56³ ızgara)", "Simgeler, logolar, armalar, iksirler veya tek nesneli fotoğraflar harika çalışır!", "Görsel → 3B Parça Oluşturucu", "Görsel → 3B…", "3B Modeli (.glb) Parça Olarak İçe Aktar", "GLB İçe Aktar…", "Mevcut 3B modeli (.glb) bu montaja parça olarak ekle", "{name} içe aktarıldı ({tris} Δ).", "Şişirilmiş 3B Kabartma (Yumuşak)", "Kurulu", "Şablon Yükle", "Örnek yükle…", "Malzeme ve Yüzey", "Ağ Detayı", "X Aynala", "X Ekseni Simetrisi", "Seçili parçayı X ekseninde aynala (M)", "X ekseninde aynalı", "Taşı (W)", "Bu 3B montaj modeline ad ver:", "Bu montaj tasarımına ad ver:", "Projenin 3d/ klasöründe .glb bulunamadı. Dosya Seç… kullanın.", "Henüz kayıtlı montaj tasarımı yok.", "Kayıtlı montaj aç", "Parça Adı", "Konum (Kaydırma / Örtüşme)", "Oranlar (Ölçek)", "Mevcut montaj bu şablonla değiştirilsin mi?", "Dışa aktarılan {name} modeli değiştirilsin mi?", "Döndür (E)", "Döndürme (Derece)", "Yerel TripoSR AI çalışıyor…", "{name} tasarımı kaydedildi.", "Ölçekle (R)", "Şekillendirme Modu", "3B ağ şekillendiriliyor…", "66 parçada ara…", "Parça ara", "Parça tabanını zemine oturt", "X=0 yap", "Yapışma: Serbest", "Yıldız Gemisi Mk.IV", "Yapışma adımını değiştir", "Görünürlüğü değiştir", "Dönüştürme araçları", "TripoSR indirildi ve doğrulandı!", "TripoSR model paketi kullanılamıyor.", "Her görseli özel 3B parçaya çevir (Hızlı Şekillendirme veya TripoSR AI)", "Tasarımı Kaydet'in bu montajı sakladığı yer", "Dönüş Sıfırla", "parça"]
+    };
+    const KEYS = Object.keys(T.ja);
+    for (const [loc, map] of Object.entries(T)) Object.assign(RR_TEXT_TRANSLATIONS[loc], map);
+    for (const [loc, map] of Object.entries(EXTRA)) Object.assign(RR_TEXT_TRANSLATIONS[loc], map);
+    for (const [loc, arr] of Object.entries(COMPACT)) {
+        const obj = {};
+        KEYS.forEach((k, i) => { obj[k] = arr[i]; });
+        Object.assign(RR_TEXT_TRANSLATIONS[loc], obj);
+    }
+})();
+
+// Forge › 3D Assembly Builder extra UI translations (proportional scale, clear canvas, project picture)
+(function() {
+    const KEYS = [
+        "Proportional",
+        "Scale X, Y, and Z together keeping aspect ratio",
+        "Canvas is empty — click any part on the left, Import GLB…, or Image → 3D…",
+        "Remove all parts",
+        "Remove all parts from the canvas?",
+        "Clear Canvas",
+        "Project Picture…",
+        "Could not decode image file.",
+        "Could not read image file.",
+        "No pictures in img/pictures yet — use Browse File… to pick any image."
+    ];
+    const ROWS = {
+        ja: ["比率を固定", "X・Y・Zの比率を保ったまま拡大・縮小します", "キャンバスが空です — 左のパーツをクリックするか、GLBを読み込む・画像→3Dを使ってください", "すべてのパーツを削除", "キャンバスからすべてのパーツを削除しますか？", "キャンバスをクリア", "プロジェクト画像…", "画像ファイルをデコードできませんでした。", "画像ファイルを読み込めませんでした。", "img/pictures にまだ画像がありません —「ファイルを参照…」から選択してください。"],
+        es: ["Proporcional", "Escala X, Y y Z juntos manteniendo la proporción", "El lienzo está vacío: haz clic en una pieza, Importar GLB… o Imagen → 3D…", "Eliminar todas las piezas", "¿Eliminar todas las piezas del lienzo?", "Vaciar lienzo", "Imagen del proyecto…", "No se pudo decodificar la imagen.", "No se pudo leer el archivo de imagen.", "Aún no hay imágenes en img/pictures; usa Examinar archivo…"],
+        fr: ["Proportionnel", "Redimensionne X, Y et Z ensemble en gardant les proportions", "Toile vide — cliquez sur une pièce à gauche, Importer GLB… ou Image → 3D…", "Supprimer toutes les pièces", "Supprimer toutes les pièces de la toile ?", "Vider la toile", "Image du projet…", "Impossible de décoder le fichier image.", "Impossible de lire le fichier image.", "Aucune image dans img/pictures — utilisez Parcourir…"],
+        de: ["Proportional", "Skaliert X, Y und Z gemeinsam im gleichen Verhältnis", "Leinwand leer — Teil links anklicken, GLB importieren… oder Bild → 3D…", "Alle Teile entfernen", "Alle Teile von der Leinwand entfernen?", "Leinwand leeren", "Projektbild…", "Bilddatei konnte nicht dekodiert werden.", "Bilddatei konnte nicht gelesen werden.", "Noch keine Bilder in img/pictures — nutze Datei wählen…"],
+        it: ["Proporzionale", "Scala X, Y e Z insieme mantenendo le proporzioni", "Tela vuota — clicca una parte a sinistra, Importa GLB… o Immagine → 3D…", "Rimuovi tutte le parti", "Rimuovere tutte le parti dalla tela?", "Svuota tela", "Immagine progetto…", "Impossibile decodificare l'immagine.", "Impossibile leggere il file immagine.", "Nessuna immagine in img/pictures — usa Sfoglia file…"],
+        pt: ["Proporcional", "Escala X, Y e Z juntos mantendo a proporção", "Tela vazia — clique em uma peça à esquerda, Importar GLB… ou Imagem → 3D…", "Remover todas as peças", "Remover todas as peças da tela?", "Limpar tela", "Imagem do projeto…", "Não foi possível decodificar a imagem.", "Não foi possível ler o arquivo de imagem.", "Ainda não há imagens em img/pictures — use Escolher arquivo…"],
+        ru: ["Пропорционально", "Масштабирует X, Y и Z вместе, сохраняя пропорции", "Холст пуст — выберите деталь слева, Импорт GLB… или Изображение → 3D…", "Удалить все детали", "Удалить все детали с холста?", "Очистить холст", "Картинка проекта…", "Не удалось декодировать изображение.", "Не удалось прочитать файл изображения.", "В img/pictures пока нет картинок — используйте «Выбрать файл…»."],
+        ko: ["비율 유지", "가로·세로·깊이 비율을 유지하며 함께 크기 조절", "캔버스가 비어 있습니다 — 왼쪽 부품 클릭, GLB 가져오기… 또는 이미지 → 3D…를 사용하세요", "모든 부품 제거", "캔버스에서 모든 부품을 제거할까요?", "캔버스 비우기", "프로젝트 그림…", "이미지 파일을 디코딩할 수 없습니다.", "이미지 파일을 읽을 수 없습니다.", "img/pictures에 아직 그림이 없습니다 — 파일 찾아보기…를 사용하세요."],
+        'zh-Hans': ["等比缩放", "保持纵横比同步缩放 X、Y 和 Z", "画布为空 — 点击左侧零件、导入 GLB… 或使用图片 → 3D…", "移除所有零件", "确定从画布移除所有零件？", "清空画布", "项目图片…", "无法解码图片文件。", "无法读取图片文件。", "img/pictures 中尚无图片 — 请使用浏览文件…选择。"],
+        'zh-Hant': ["等比縮放", "保持長寬比同步縮放 X、Y 與 Z", "畫布為空 — 點擊左側零件、匯入 GLB… 或使用圖片 → 3D…", "移除所有零件", "確定從畫布移除所有零件？", "清空畫布", "專案圖片…", "無法解碼圖片檔案。", "無法讀取圖片檔案。", "img/pictures 中尚無圖片 — 請使用瀏覽檔案…選取。"],
+        el: ["Αναλογικά", "Κλιμακώνει X, Y και Z μαζί διατηρώντας την αναλογία", "Κενός καμβάς — κάνε κλικ σε μέρος αριστερά, Εισαγωγή GLB… ή Εικόνα → 3D…", "Αφαίρεση όλων των μερών", "Αφαίρεση όλων των μερών από τον καμβά;", "Καθαρισμός καμβά", "Εικόνα έργου…", "Αδυναμία αποκωδικοποίησης εικόνας.", "Αδυναμία ανάγνωσης αρχείου εικόνας.", "Δεν υπάρχουν εικόνες στο img/pictures — χρήση Αναζήτηση αρχείου…"],
+        ar: ["تناسبي", "تحجيم X وY وZ معًا مع الحفاظ على النسبة", "اللوحة فارغة — انقر أي جزء يسارًا أو استيراد GLB… أو صورة ← 3D…", "إزالة كل الأجزاء", "إزالة جميع الأجزاء من اللوحة؟", "مسح اللوحة", "صورة المشروع…", "تعذّر فك ترميز ملف الصورة.", "تعذّرت قراءة ملف الصورة.", "لا توجد صور في img/pictures بعد — استخدم استعراض ملف…"],
+        pl: ["Proporcjonalnie", "Skaluje X, Y i Z razem z zachowaniem proporcji", "Płótno jest puste — kliknij część po lewej, Importuj GLB… lub Obraz → 3D…", "Usuń wszystkie części", "Usunąć wszystkie części z płótna?", "Wyczyść płótno", "Obraz z projektu…", "Nie udało się zdekodować pliku obrazu.", "Nie udało się odczytać pliku obrazu.", "Brak obrazów w img/pictures — użyj Przeglądaj plik…"],
+        id: ["Proporsional", "Skalakan X, Y, dan Z bersamaan menjaga rasio", "Kanvas kosong — klik bagian di kiri, Impor GLB…, atau Gambar → 3D…", "Hapus semua bagian", "Hapus semua bagian dari kanvas?", "Kosongkan Kanvas", "Gambar Proyek…", "Gagal mendekode file gambar.", "Gagal membaca file gambar.", "Belum ada gambar di img/pictures — gunakan Pilih File…"],
+        vi: ["Theo tỷ lệ", "Co giãn X, Y và Z cùng nhau giữ nguyên tỷ lệ", "Khung vẽ trống — nhấp phần bên trái, Nhập GLB… hoặc Ảnh → 3D…", "Xóa tất cả các phần", "Xóa tất cả các phần khỏi khung vẽ?", "Xóa khung vẽ", "Ảnh dự án…", "Không thể giải mã tệp ảnh.", "Không thể đọc tệp ảnh.", "Chưa có ảnh trong img/pictures — hãy dùng Chọn tệp…"],
+        th: ["คงสัดส่วน", "ปรับขนาด X, Y และ Z พร้อมกันโดยคงอัตราส่วน", "ผืนผ้าใบว่าง — คลิกชิ้นส่วนด้านซ้าย นำเข้า GLB… หรือ ภาพ → 3D…", "ลบชิ้นส่วนทั้งหมด", "ลบชิ้นส่วนทั้งหมดออกจากผืนผ้าใบหรือไม่?", "ล้างผืนผ้าใบ", "ภาพในโปรเจกต์…", "ไม่สามารถถอดรหัสไฟล์ภาพได้", "ไม่สามารถอ่านไฟล์ภาพได้", "ยังไม่มีภาพใน img/pictures — ใช้ เลือกไฟล์… แทน"],
+        tr: ["Orantılı", "En-boy oranını koruyarak X, Y ve Z'yi birlikte ölçekler", "Tuval boş — soldan parça ekleyin, GLB İçe Aktar… veya Görsel → 3D…", "Tüm parçaları kaldır", "Tuvaldeki tüm parçalar kaldırılsın mı?", "Tuvali Temizle", "Proje Görseli…", "Görsel dosyası çözümlenemedi.", "Görsel dosyası okunamadı.", "img/pictures içinde henüz görsel yok — Dosya Seç… kullanın."]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+
+// Forge › 3D Assembly Builder rig, bone attachment, and part motion strings
+(function() {
+    const KEYS = [
+        "Preview animation",
+        "Animation clip",
+        "Bind Pose",
+        "Rig & Motion",
+        "Rigged skeleton preserved ({bones} bones · {clips} clips). Added parts automatically bind to the nearest bone.",
+        "Attach Bone",
+        "Auto (Nearest Bone)",
+        "Root",
+        "Bound to",
+        "Part Motion",
+        "None (Static)",
+        "Spin X (Wheels / Rollers)",
+        "Spin Y (Turret / Rotor)",
+        "Spin Z (Propeller / Turbine)",
+        "Hover / Bob",
+        "Sway / Scan",
+        "Piston / Pulse",
+        "Speed",
+        "Imported rigged {name} ({bones} bones · {clips} clips).",
+        "Exported {name} to 3d/Actors/{name}/ ({tris} Δ).",
+        "bones"
+    ];
+    const ROWS = {
+        ja: ["アニメーションを再生", "アニメーションクリップ", "バインドポーズ", "リグ・モーション", "リグ骨格を保持（{bones}ボーン・{clips}クリップ）。追加パーツは最寄りのボーンに自動追従します。", "接続ボーン", "自動（最寄りボーン）", "ルート", "接続先", "パーツ動作", "なし（静止）", "X回転（車輪・ローラー）", "Y回転（砲塔・ローター）", "Z回転（プロペラ・タービン）", "浮遊・上下", "左右スイング・スキャン", "ピストン・往復", "速度", "リグ付き {name} を読み込みました（{bones}ボーン・{clips}クリップ）。", "{name} を 3d/Actors/{name}/ に書き出しました（{tris} Δ）。", "ボーン"],
+        es: ["Previsualizar animación", "Clip de animación", "Pose base", "Esqueleto y movimiento", "Esqueleto conservado ({bones} huesos · {clips} clips). Las piezas añadidas se vinculan al hueso más cercano.", "Hueso de anclaje", "Auto (hueso más cercano)", "Raíz", "Vinculado a", "Movimiento de pieza", "Ninguno (Estático)", "Giro X (Ruedas / Rodillos)", "Giro Y (Torreta / Rotor)", "Giro Z (Hélice / Turbina)", "Flotar / Oscilar", "Barrido / Escaneo", "Pistón / Pulso", "Velocidad", "Modelo con esqueleto {name} importado ({bones} huesos · {clips} clips).", "{name} exportado a 3d/Actors/{name}/ ({tris} Δ).", "huesos"],
+        fr: ["Aperçu de l'animation", "Clip d'animation", "Pose de référence", "Squelette et mouvement", "Squelette conservé ({bones} os · {clips} clips). Les pièces ajoutées s'attachent automatiquement à l'os le plus proche.", "Os d'attache", "Auto (os le plus proche)", "Racine", "Attaché à", "Mouvement de pièce", "Aucun (Statique)", "Rotation X (Roues / Rouleaux)", "Rotation Y (Tourelle / Rotor)", "Rotation Z (Hélice / Turbine)", "Flottement / Oscillations", "Balayage / Scan", "Piston / Impulsion", "Vitesse", "Modèle riggé {name} importé ({bones} os · {clips} clips).", "{name} exporté vers 3d/Actors/{name}/ ({tris} Δ).", "os"],
+        de: ["Animation abspielen", "Animationsclip", "Bind-Pose", "Rig & Bewegung", "Skelett erhalten ({bones} Knochen · {clips} Clips). Neue Teile binden automatisch an den nächsten Knochen.", "An Knochen binden", "Auto (nächster Knochen)", "Wurzel", "Gebunden an", "Teilbewegung", "Keine (Statisch)", "Drehung X (Räder / Walzen)", "Drehung Y (Turm / Rotor)", "Drehung Z (Propeller / Turbine)", "Schweben / Wippen", "Schwenken / Scannen", "Kolben / Impuls", "Tempo", "Geriggtes {name} importiert ({bones} Knochen · {clips} Clips).", "{name} nach 3d/Actors/{name}/ exportiert ({tris} Δ).", "Knochen"],
+        it: ["Anteprima animazione", "Clip animazione", "Posa base", "Rig e movimento", "Scheletro conservato ({bones} ossa · {clips} clip). Le parti aggiunte si agganciano all'osso più vicino.", "Collega a osso", "Auto (osso più vicino)", "Radice", "Collegato a", "Movimento parte", "Nessuno (Statico)", "Rotazione X (Ruote / Rulli)", "Rotazione Y (Torretta / Rotore)", "Rotazione Z (Elica / Turbina)", "Fluttuazione", "Oscillazione / Scansione", "Pistone / Impulso", "Velocità", "Importato {name} con rig ({bones} ossa · {clips} clip).", "Esportato {name} in 3d/Actors/{name}/ ({tris} Δ).", "ossa"],
+        pt: ["Pré-visualizar animação", "Clipe de animação", "Pose base", "Esqueleto e movimento", "Esqueleto preservado ({bones} ossos · {clips} clipes). Peças adicionadas vinculam-se ao osso mais próximo.", "Vincular osso", "Auto (osso mais próximo)", "Raiz", "Vinculado a", "Movimento da peça", "Nenhum (Estático)", "Giro X (Rodas / Rolos)", "Giro Y (Torre / Rotor)", "Giro Z (Hélice / Turbina)", "Flutuar / Oscilar", "Varredura / Giro", "Pistão / Pulso", "Velocidade", "Modelo com rig {name} importado ({bones} ossos · {clips} clipes).", "{name} exportado para 3d/Actors/{name}/ ({tris} Δ).", "ossos"],
+        ru: ["Предпросмотр анимации", "Клип анимации", "Исходная поза", "Скелет и движение", "Скелет сохранён ({bones} костей · {clips} клипов). Новые детали автоматически крепятся к ближайшей кости.", "Привязать к кости", "Авто (ближайшая кость)", "Корень", "Привязано к", "Движение детали", "Нет (статика)", "Вращение X (колёса / ролики)", "Вращение Y (турель / ротор)", "Вращение Z (винт / турбина)", "Парение / покачивание", "Поворот / сканирование", "Поршень / пульсация", "Скорость", "Импортирована модель со скелетом {name} ({bones} костей · {clips} клипов).", "{name} экспортирован в 3d/Actors/{name}/ ({tris} Δ).", "костей"],
+        ko: ["애니메이션 미리보기", "애니메이션 클립", "기본 포즈", "리그 및 모션", "스켈레톤 유지됨 ({bones}개 본 · {clips}개 클립). 추가된 부품은 가장 가까운 본에 자동 연결됩니다.", "연결 본", "자동 (가장 가까운 본)", "루트", "연결됨", "부품 모션", "없음 (정지)", "X 회전 (바퀴 / 롤러)", "Y 회전 (포탑 / 로터)", "Z 회전 (프로펠러 / 터빈)", "부유 / 상하", "좌우 스캔", "피스톤 / 왕복", "속도", "리깅된 {name} 가져옴 ({bones}개 본 · {clips}개 클립).", "{name}을(를) 3d/Actors/{name}/에 내보냄 ({tris} Δ).", "본"],
+        'zh-Hans': ["预览动画", "动画片段", "绑定姿态", "骨骼与运动", "已保留骨骼绑定（{bones} 根骨骼 · {clips} 个动画）。添加的零件会自动绑定到最近的骨骼。", "绑定骨骼", "自动（最近骨骼）", "根骨骼", "已绑定到", "零件运动", "无（静止）", "绕 X 旋转（车轮 / 滚筒）", "绕 Y 旋转（炮塔 / 旋翼）", "绕 Z 旋转（螺旋桨 / 涡轮）", "悬浮 / 上下起伏", "左右摆动 / 扫描", "活塞 / 往复", "速度", "已导入带骨骼模型 {name}（{bones} 根骨骼 · {clips} 个动画）。", "已导出 {name} 到 3d/Actors/{name}/（{tris} Δ）。", "骨骼"],
+        'zh-Hant': ["預覽動畫", "動畫片段", "綁定姿態", "骨骼與動作", "已保留骨骼綁定（{bones} 根骨骼 · {clips} 個動畫）。新增零件會自動綁定到最近的骨骼。", "綁定骨骼", "自動（最近骨骼）", "根骨骼", "已綁定至", "零件動作", "無（靜止）", "繞 X 旋轉（車輪 / 滾筒）", "繞 Y 旋轉（砲塔 / 旋翼）", "繞 Z 旋轉（螺旋槳 / 渦輪）", "懸浮 / 上下起伏", "左右擺動 / 掃描", "活塞 / 往復", "速度", "已匯入帶骨骼模型 {name}（{bones} 根骨骼 · {clips} 個動畫）。", "已匯出 {name} 至 3d/Actors/{name}/（{tris} Δ）。", "骨骼"],
+        el: ["Προεπισκόπηση κίνησης", "Κλιπ κίνησης", "Βασική στάση", "Σκελετός & Κίνηση", "Ο σκελετός διατηρήθηκε ({bones} οστά · {clips} κλιπ). Τα νέα μέρη συνδέονται αυτόματα στο κοντινότερο οστό.", "Σύνδεση σε οστό", "Αυτόματο (πλησιέστερο οστό)", "Ρίζα", "Συνδεδεμένο σε", "Κίνηση μέρους", "Καμία (Στατικό)", "Περιστροφή X (Τροχοί)", "Περιστροφή Y (Πυργίσκος / Ρότορας)", "Περιστροφή Z (Έλικας / Τουρμπίνα)", "Αιώρηση", "Σάρωση / Ταλάντωση", "Έμβολο / Παλμός", "Ταχύτητα", "Εισήχθη μοντέλο με σκελετό {name} ({bones} οστά · {clips} κλιπ).", "Εξήχθη {name} στο 3d/Actors/{name}/ ({tris} Δ).", "οστά"],
+        ar: ["معاينة الحركة", "مقطع الحركة", "وضعية الربط", "الهيكل والحركة", "تم الحفاظ على الهيكل العظمي ({bones} عظمة · {clips} مقطع). تُربط الأجزاء المضافة تلقائيًا بأقرب عظمة.", "ربط بعظمة", "تلقائي (أقرب عظمة)", "الجذر", "مرتبط بـ", "حركة الجزء", "بلا (ثابت)", "دوران X (عجلات / بكرات)", "دوران Y (برج / مروحة)", "دوران Z (مروحة / توربين)", "طفو / تذبذب", "تأرجح / مسح", "مكبس / نبض", "السرعة", "تم استيراد {name} بهيكل عظمي ({bones} عظمة · {clips} مقطع).", "تم تصدير {name} إلى 3d/Actors/{name}/ ({tris} Δ).", "عظام"],
+        pl: ["Podgląd animacji", "Klip animacji", "Poza bazowa", "Szkielet i ruch", "Zachowano szkielet ({bones} kości · {clips} klipów). Dodane części automatycznie wiążą się z najbliższą kością.", "Przypnij do kości", "Auto (najbliższa kość)", "Korzeń", "Przypięto do", "Ruch części", "Brak (Statyczny)", "Obrót X (Koła / Rolki)", "Obrót Y (Wieża / Wirnik)", "Obrót Z (Śmigło / Turbina)", "Unoszenie / Kołysanie", "Skanowanie / Wahadło", "Tłok / Puls", "Prędkość", "Zaimportowano rigowany model {name} ({bones} kości · {clips} klipów).", "Wyeksportowano {name} do 3d/Actors/{name}/ ({tris} Δ).", "kości"],
+        id: ["Pratinjau animasi", "Klip animasi", "Pose dasar", "Rig & Gerakan", "Kerangka rig dipertahankan ({bones} tulang · {clips} klip). Bagian baru otomatis terikat ke tulang terdekat.", "Ikat ke Tulang", "Otomatis (Tulang Terdekat)", "Akar", "Terikat ke", "Gerakan Bagian", "Tidak Ada (Statis)", "Putar X (Roda / Rol)", "Putar Y (Menara / Rotor)", "Putar Z (Baling-baling / Turbin)", "Melayang / Naik-Turun", "Ayun / Pindai", "Piston / Pulsa", "Kecepatan", "Mengimpor {name} ber-rig ({bones} tulang · {clips} klip).", "{name} diekspor ke 3d/Actors/{name}/ ({tris} Δ).", "tulang"],
+        vi: ["Xem trước hoạt ảnh", "Đoạn hoạt ảnh", "Tư thế gốc", "Khung xương & Chuyển động", "Đã giữ khung xương ({bones} xương · {clips} đoạn). Phần thêm mới tự động gắn vào xương gần nhất.", "Gắn vào xương", "Tự động (Xương gần nhất)", "Gốc", "Đã gắn vào", "Chuyển động phần", "Không (Tĩnh)", "Xoay X (Bánh xe / Con lăn)", "Xoay Y (Tháp pháo / Cánh quạt)", "Xoay Z (Chân vịt / Tua-bin)", "Lơ lửng / Nhấp nhô", "Quét / Đung đưa", "Pít-tông / Xung", "Tốc độ", "Đã nhập {name} có khung xương ({bones} xương · {clips} đoạn).", "Đã xuất {name} tới 3d/Actors/{name}/ ({tris} Δ).", "xương"],
+        th: ["ดูตัวอย่างแอนิเมชัน", "คลิปแอนิเมชัน", "ท่ามาตรฐาน", "โครงกระดูกและการเคลื่อนไหว", "คงโครงกระดูกไว้แล้ว ({bones} กระดูก · {clips} คลิป) ชิ้นส่วนที่เพิ่มจะผูกกับกระดูกใกล้สุดอัตโนมัติ", "ผูกกับกระดูก", "อัตโนมัติ (กระดูกใกล้สุด)", "ราก", "ผูกกับ", "การเคลื่อนไหวชิ้นส่วน", "ไม่มี (อยู่นิ่ง)", "หมุนแกน X (ล้อ / ลูกกลิ้ง)", "หมุนแกน Y (ป้อมปืน / ใบพัด)", "หมุนแกน Z (ใบพัด / กังหัน)", "ลอยขึ้นลง", "ส่าย / สแกน", "ลูกสูบ / จังหวะ", "ความเร็ว", "นำเข้า {name} พร้อมโครงกระดูกแล้ว ({bones} กระดูก · {clips} คลิป)", "ส่งออก {name} ไปยัง 3d/Actors/{name}/ แล้ว ({tris} Δ)", "กระดูก"],
+        tr: ["Animasyonu önizle", "Animasyon klibi", "Temel poz", "İskelet ve Hareket", "İskelet korundu ({bones} kemik · {clips} klip). Eklenen parçalar otomatik olarak en yakın kemiğe bağlanır.", "Kemiğe Bağla", "Otomatik (En Yakın Kemik)", "Kök", "Bağlı kemik", "Parça Hareketi", "Yok (Sabit)", "X Dönüşü (Tekerlek / Silindir)", "Y Dönüşü (Taret / Rotor)", "Z Dönüşü (Pervane / Türbin)", "Süzülme / Salınım", "Tarama / Sallanma", "Piston / Nabız", "Hız", "İskeletli {name} içe aktarıldı ({bones} kemik · {clips} klip).", "{name}, 3d/Actors/{name}/ konumuna dışa aktarıldı ({tris} Δ).", "kemik"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+
+// Forge › 3D Assembly Builder BG cutout live-preview strings
+(function() {
+    const KEYS = [
+        "Transparent cutout detected",
+        "Removes solid background colors matching the image corners — watch the checkerboard preview update live"
+    ];
+    const ROWS = {
+        ja: ["透過切り抜きを検出", "四隅の色と一致する背景を自動で除去します（チェッカー表示でリアルタイム確認できます）"],
+        es: ["Recorte transparente detectado", "Elimina el fondo sólido que coincide con las esquinas; mira la vista previa en vivo"],
+        fr: ["Découpe transparente détectée", "Supprime le fond uni correspondant aux coins — aperçu en direct sur le damier"],
+        de: ["Transparenter Ausschnitt erkannt", "Entfernt einfarbige Hintergründe anhand der Ecken — Live-Vorschau im Schachbrett"],
+        it: ["Ritaglio trasparente rilevato", "Rimuove lo sfondo uniforme che corrisponde agli angoli — anteprima live sulla scacchiera"],
+        pt: ["Recorte transparente detectado", "Remove o fundo sólido igual aos cantos — veja a prévia ao vivo no quadriculado"],
+        ru: ["Найден прозрачный контур", "Удаляет однотонный фон по углам изображения — предпросмотр обновляется в реальном времени"],
+        ko: ["투명 배경 감지됨", "모서리 색과 일치하는 단색 배경을 제거합니다 — 미리보기에서 실시간 확인"],
+        'zh-Hans': ["已检测到透明抠图", "移除与图像四角相近的纯色背景 — 棋盘格预览实时更新"],
+        'zh-Hant': ["已偵測到透明去背", "移除與圖片四角相近的純色背景 — 棋盤格預覽即時更新"],
+        el: ["Εντοπίστηκε διαφανές περίγραμμα", "Αφαιρεί μονόχρωμο φόντο που ταιριάζει με τις γωνίες — ζωντανή προεπισκόπηση"],
+        ar: ["تم اكتشاف خلفية شفافة", "يزيل لون الخلفية المطابق للزوايا — شاهد المعاينة المباشرة على الشبكة"],
+        pl: ["Wykryto przezroczyste tło", "Usuwa jednolite tło pasujące do narożników — podgląd na żywo na szachownicy"],
+        id: ["Potongan transparan terdeteksi", "Menghapus warna latar solid yang cocok dengan sudut gambar — pratinjau langsung"],
+        vi: ["Đã nhận diện nền trong suốt", "Xóa màu nền đồng nhất khớp với các góc ảnh — xem trước trực tiếp"],
+        th: ["ตรวจพบพื้นหลังโปร่งใส", "ลบสีพื้นหลังทึบที่ตรงกับมุมภาพ — ดูตัวอย่างแบบเรียลไทม์บนตารางหมากรุก"],
+        tr: ["Şeffaf kesim algılandı", "Köşelerle eşleşen düz arka planı kaldırır — canlı önizlemeden izleyin"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+
+// Forge › 3D Assembly Builder rig, bone attachment, and part motion strings
+(function() {
+    const KEYS = [
+        "Preview animation",
+        "Animation clip",
+        "Bind Pose",
+        "Rig & Motion",
+        "Rigged skeleton preserved ({bones} bones · {clips} clips). Added parts automatically bind to the nearest bone.",
+        "Attach Bone",
+        "Auto (Nearest Bone)",
+        "Root",
+        "Bound to",
+        "Part Motion",
+        "None (Static)",
+        "Spin X (Wheels / Rollers)",
+        "Spin Y (Turret / Rotor)",
+        "Spin Z (Propeller / Turbine)",
+        "Hover / Bob",
+        "Sway / Scan",
+        "Piston / Pulse",
+        "Speed",
+        "Imported rigged {name} ({bones} bones · {clips} clips).",
+        "Exported {name} to 3d/Actors/{name}/ ({tris} Δ).",
+        "bones"
+    ];
+    const ROWS = {
+        ja: ["アニメーションを再生", "アニメーションクリップ", "バインドポーズ", "リグ・モーション", "リグ骨格を保持（{bones}ボーン・{clips}クリップ）。追加パーツは最寄りのボーンに自動追従します。", "接続ボーン", "自動（最寄りボーン）", "ルート", "接続先", "パーツ動作", "なし（静止）", "X回転（車輪・ローラー）", "Y回転（砲塔・ローター）", "Z回転（プロペラ・タービン）", "浮遊・上下", "左右スイング・スキャン", "ピストン・往復", "速度", "リグ付き {name} を読み込みました（{bones}ボーン・{clips}クリップ）。", "{name} を 3d/Actors/{name}/ に書き出しました（{tris} Δ）。", "ボーン"],
+        es: ["Previsualizar animación", "Clip de animación", "Pose base", "Esqueleto y movimiento", "Esqueleto conservado ({bones} huesos · {clips} clips). Las piezas añadidas se vinculan al hueso más cercano.", "Hueso de anclaje", "Auto (hueso más cercano)", "Raíz", "Vinculado a", "Movimiento de pieza", "Ninguno (Estático)", "Giro X (Ruedas / Rodillos)", "Giro Y (Torreta / Rotor)", "Giro Z (Hélice / Turbina)", "Flotar / Oscilar", "Barrido / Escaneo", "Pistón / Pulso", "Velocidad", "Modelo con esqueleto {name} importado ({bones} huesos · {clips} clips).", "{name} exportado a 3d/Actors/{name}/ ({tris} Δ).", "huesos"],
+        fr: ["Aperçu de l'animation", "Clip d'animation", "Pose de référence", "Squelette et mouvement", "Squelette conservé ({bones} os · {clips} clips). Les pièces ajoutées s'attachent automatiquement à l'os le plus proche.", "Os d'attache", "Auto (os le plus proche)", "Racine", "Attaché à", "Mouvement de pièce", "Aucun (Statique)", "Rotation X (Roues / Rouleaux)", "Rotation Y (Tourelle / Rotor)", "Rotation Z (Hélice / Turbine)", "Flottement / Oscillations", "Balayage / Scan", "Piston / Impulsion", "Vitesse", "Modèle riggé {name} importé ({bones} os · {clips} clips).", "{name} exporté vers 3d/Actors/{name}/ ({tris} Δ).", "os"],
+        de: ["Animation abspielen", "Animationsclip", "Bind-Pose", "Rig & Bewegung", "Skelett erhalten ({bones} Knochen · {clips} Clips). Neue Teile binden automatisch an den nächsten Knochen.", "An Knochen binden", "Auto (nächster Knochen)", "Wurzel", "Gebunden an", "Teilbewegung", "Keine (Statisch)", "Drehung X (Räder / Walzen)", "Drehung Y (Turm / Rotor)", "Drehung Z (Propeller / Turbine)", "Schweben / Wippen", "Schwenken / Scannen", "Kolben / Impuls", "Tempo", "Geriggtes {name} importiert ({bones} Knochen · {clips} Clips).", "{name} nach 3d/Actors/{name}/ exportiert ({tris} Δ).", "Knochen"],
+        it: ["Anteprima animazione", "Clip animazione", "Posa base", "Rig e movimento", "Scheletro conservato ({bones} ossa · {clips} clip). Le parti aggiunte si agganciano all'osso più vicino.", "Collega a osso", "Auto (osso più vicino)", "Radice", "Collegato a", "Movimento parte", "Nessuno (Statico)", "Rotazione X (Ruote / Rulli)", "Rotazione Y (Torretta / Rotore)", "Rotazione Z (Elica / Turbina)", "Fluttuazione", "Oscillazione / Scansione", "Pistone / Impulso", "Velocità", "Importato {name} con rig ({bones} ossa · {clips} clip).", "Esportato {name} in 3d/Actors/{name}/ ({tris} Δ).", "ossa"],
+        pt: ["Pré-visualizar animação", "Clipe de animação", "Pose base", "Esqueleto e movimento", "Esqueleto preservado ({bones} ossos · {clips} clipes). Peças adicionadas vinculam-se ao osso mais próximo.", "Vincular osso", "Auto (osso mais próximo)", "Raiz", "Vinculado a", "Movimento da peça", "Nenhum (Estático)", "Giro X (Rodas / Rolos)", "Giro Y (Torre / Rotor)", "Giro Z (Hélice / Turbina)", "Flutuar / Oscilar", "Varredura / Giro", "Pistão / Pulso", "Velocidade", "Modelo com rig {name} importado ({bones} ossos · {clips} clipes).", "{name} exportado para 3d/Actors/{name}/ ({tris} Δ).", "ossos"],
+        ru: ["Предпросмотр анимации", "Клип анимации", "Исходная поза", "Скелет и движение", "Скелет сохранён ({bones} костей · {clips} клипов). Новые детали автоматически крепятся к ближайшей кости.", "Привязать к кости", "Авто (ближайшая кость)", "Корень", "Привязано к", "Движение детали", "Нет (статика)", "Вращение X (колёса / ролики)", "Вращение Y (турель / ротор)", "Вращение Z (винт / турбина)", "Парение / покачивание", "Поворот / сканирование", "Поршень / пульсация", "Скорость", "Импортирована модель со скелетом {name} ({bones} костей · {clips} клипов).", "{name} экспортирован в 3d/Actors/{name}/ ({tris} Δ).", "костей"],
+        ko: ["애니메이션 미리보기", "애니메이션 클립", "기본 포즈", "리그 및 모션", "스켈레톤 유지됨 ({bones}개 본 · {clips}개 클립). 추가된 부품은 가장 가까운 본에 자동 연결됩니다.", "연결 본", "자동 (가장 가까운 본)", "루트", "연결됨", "부품 모션", "없음 (정지)", "X 회전 (바퀴 / 롤러)", "Y 회전 (포탑 / 로터)", "Z 회전 (프로펠러 / 터빈)", "부유 / 상하", "좌우 스캔", "피스톤 / 왕복", "속도", "리깅된 {name} 가져옴 ({bones}개 본 · {clips}개 클립).", "{name}을(를) 3d/Actors/{name}/에 내보냄 ({tris} Δ).", "본"],
+        'zh-Hans': ["预览动画", "动画片段", "绑定姿态", "骨骼与运动", "已保留骨骼绑定（{bones} 根骨骼 · {clips} 个动画）。添加的零件会自动绑定到最近的骨骼。", "绑定骨骼", "自动（最近骨骼）", "根骨骼", "已绑定到", "零件运动", "无（静止）", "绕 X 旋转（车轮 / 滚筒）", "绕 Y 旋转（炮塔 / 旋翼）", "绕 Z 旋转（螺旋桨 / 涡轮）", "悬浮 / 上下起伏", "左右摆动 / 扫描", "活塞 / 往复", "速度", "已导入带骨骼模型 {name}（{bones} 根骨骼 · {clips} 个动画）。", "已导出 {name} 到 3d/Actors/{name}/（{tris} Δ）。", "骨骼"],
+        'zh-Hant': ["預覽動畫", "動畫片段", "綁定姿態", "骨骼與動作", "已保留骨骼綁定（{bones} 根骨骼 · {clips} 個動畫）。新增零件會自動綁定到最近的骨骼。", "綁定骨骼", "自動（最近骨骼）", "根骨骼", "已綁定至", "零件動作", "無（靜止）", "繞 X 旋轉（車輪 / 滾筒）", "繞 Y 旋轉（砲塔 / 旋翼）", "繞 Z 旋轉（螺旋槳 / 渦輪）", "懸浮 / 上下起伏", "左右擺動 / 掃描", "活塞 / 往復", "速度", "已匯入帶骨骼模型 {name}（{bones} 根骨骼 · {clips} 個動畫）。", "已匯出 {name} 至 3d/Actors/{name}/（{tris} Δ）。", "骨骼"],
+        el: ["Προεπισκόπηση κίνησης", "Κλιπ κίνησης", "Βασική στάση", "Σκελετός & Κίνηση", "Ο σκελετός διατηρήθηκε ({bones} οστά · {clips} κλιπ). Τα νέα μέρη συνδέονται αυτόματα στο κοντινότερο οστό.", "Σύνδεση σε οστό", "Αυτόματο (πλησιέστερο οστό)", "Ρίζα", "Συνδεδεμένο σε", "Κίνηση μέρους", "Καμία (Στατικό)", "Περιστροφή X (Τροχοί)", "Περιστροφή Y (Πυργίσκος / Ρότορας)", "Περιστροφή Z (Έλικας / Τουρμπίνα)", "Αιώρηση", "Σάρωση / Ταλάντωση", "Έμβολο / Παλμός", "Ταχύτητα", "Εισήχθη μοντέλο με σκελετό {name} ({bones} οστά · {clips} κλιπ).", "Εξήχθη {name} στο 3d/Actors/{name}/ ({tris} Δ).", "οστά"],
+        ar: ["معاينة الحركة", "مقطع الحركة", "وضعية الربط", "الهيكل والحركة", "تم الحفاظ على الهيكل العظمي ({bones} عظمة · {clips} مقطع). تُربط الأجزاء المضافة تلقائيًا بأقرب عظمة.", "ربط بعظمة", "تلقائي (أقرب عظمة)", "الجذر", "مرتبط بـ", "حركة الجزء", "بلا (ثابت)", "دوران X (عجلات / بكرات)", "دوران Y (برج / مروحة)", "دوران Z (مروحة / توربين)", "طفو / تذبذب", "تأرجح / مسح", "مكبس / نبض", "السرعة", "تم استيراد {name} بهيكل عظمي ({bones} عظمة · {clips} مقطع).", "تم تصدير {name} إلى 3d/Actors/{name}/ ({tris} Δ).", "عظام"],
+        pl: ["Podgląd animacji", "Klip animacji", "Poza bazowa", "Szkielet i ruch", "Zachowano szkielet ({bones} kości · {clips} klipów). Dodane części automatycznie wiążą się z najbliższą kością.", "Przypnij do kości", "Auto (najbliższa kość)", "Korzeń", "Przypięto do", "Ruch części", "Brak (Statyczny)", "Obrót X (Koła / Rolki)", "Obrót Y (Wieża / Wirnik)", "Obrót Z (Śmigło / Turbina)", "Unoszenie / Kołysanie", "Skanowanie / Wahadło", "Tłok / Puls", "Prędkość", "Zaimportowano rigowany model {name} ({bones} kości · {clips} klipów).", "Wyeksportowano {name} do 3d/Actors/{name}/ ({tris} Δ).", "kości"],
+        id: ["Pratinjau animasi", "Klip animasi", "Pose dasar", "Rig & Gerakan", "Kerangka rig dipertahankan ({bones} tulang · {clips} klip). Bagian baru otomatis terikat ke tulang terdekat.", "Ikat ke Tulang", "Otomatis (Tulang Terdekat)", "Akar", "Terikat ke", "Gerakan Bagian", "Tidak Ada (Statis)", "Putar X (Roda / Rol)", "Putar Y (Menara / Rotor)", "Putar Z (Baling-baling / Turbin)", "Melayang / Naik-Turun", "Ayun / Pindai", "Piston / Pulsa", "Kecepatan", "Mengimpor {name} ber-rig ({bones} tulang · {clips} klip).", "{name} diekspor ke 3d/Actors/{name}/ ({tris} Δ).", "tulang"],
+        vi: ["Xem trước hoạt ảnh", "Đoạn hoạt ảnh", "Tư thế gốc", "Khung xương & Chuyển động", "Đã giữ khung xương ({bones} xương · {clips} đoạn). Phần thêm mới tự động gắn vào xương gần nhất.", "Gắn vào xương", "Tự động (Xương gần nhất)", "Gốc", "Đã gắn vào", "Chuyển động phần", "Không (Tĩnh)", "Xoay X (Bánh xe / Con lăn)", "Xoay Y (Tháp pháo / Cánh quạt)", "Xoay Z (Chân vịt / Tua-bin)", "Lơ lửng / Nhấp nhô", "Quét / Đung đưa", "Pít-tông / Xung", "Tốc độ", "Đã nhập {name} có khung xương ({bones} xương · {clips} đoạn).", "Đã xuất {name} tới 3d/Actors/{name}/ ({tris} Δ).", "xương"],
+        th: ["ดูตัวอย่างแอนิเมชัน", "คลิปแอนิเมชัน", "ท่ามาตรฐาน", "โครงกระดูกและการเคลื่อนไหว", "คงโครงกระดูกไว้แล้ว ({bones} กระดูก · {clips} คลิป) ชิ้นส่วนที่เพิ่มจะผูกกับกระดูกใกล้สุดอัตโนมัติ", "ผูกกับกระดูก", "อัตโนมัติ (กระดูกใกล้สุด)", "ราก", "ผูกกับ", "การเคลื่อนไหวชิ้นส่วน", "ไม่มี (อยู่นิ่ง)", "หมุนแกน X (ล้อ / ลูกกลิ้ง)", "หมุนแกน Y (ป้อมปืน / ใบพัด)", "หมุนแกน Z (ใบพัด / กังหัน)", "ลอยขึ้นลง", "ส่าย / สแกน", "ลูกสูบ / จังหวะ", "ความเร็ว", "นำเข้า {name} พร้อมโครงกระดูกแล้ว ({bones} กระดูก · {clips} คลิป)", "ส่งออก {name} ไปยัง 3d/Actors/{name}/ แล้ว ({tris} Δ)", "กระดูก"],
+        tr: ["Animasyonu önizle", "Animasyon klibi", "Temel poz", "İskelet ve Hareket", "İskelet korundu ({bones} kemik · {clips} klip). Eklenen parçalar otomatik olarak en yakın kemiğe bağlanır.", "Kemiğe Bağla", "Otomatik (En Yakın Kemik)", "Kök", "Bağlı kemik", "Parça Hareketi", "Yok (Sabit)", "X Dönüşü (Tekerlek / Silindir)", "Y Dönüşü (Taret / Rotor)", "Z Dönüşü (Pervane / Türbin)", "Süzülme / Salınım", "Tarama / Sallanma", "Piston / Nabız", "Hız", "İskeletli {name} içe aktarıldı ({bones} kemik · {clips} klip).", "{name}, 3d/Actors/{name}/ konumuna dışa aktarıldı ({tris} Δ).", "kemik"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › 3D Assembly Builder visual material swatches and custom texture strings
+(function() {
+    const KEYS = [
+        "Custom texture",
+        "Tile Scale",
+        "Browse Image…",
+        "Project Texture…",
+        "Normal Map…",
+        "No custom texture chosen yet",
+        "Remove custom normal map",
+        "Normal",
+        "Applied texture {name}."
+    ];
+    const ROWS = {
+        ja: ["カスタムテクスチャ", "タイル倍率", "画像を参照…", "プロジェクト画像…", "法線マップ…", "カスタムテクスチャ未選択", "カスタム法線マップを削除", "法線", "テクスチャ「{name}」を適用しました。"],
+        es: ["Textura personalizada", "Escala de mosaico", "Examinar imagen…", "Textura del proyecto…", "Mapa normal…", "Sin textura personalizada aún", "Quitar mapa normal personalizado", "Normal", "Textura {name} aplicada."],
+        fr: ["Texture personnalisée", "Échelle de tuile", "Parcourir image…", "Texture du projet…", "Carte normale…", "Aucune texture personnalisée choisie", "Supprimer la carte normale", "Normale", "Texture {name} appliquée."],
+        de: ["Eigene Textur", "Kachelskala", "Bild wählen…", "Projekttextur…", "Normal-Map…", "Noch keine eigene Textur gewählt", "Eigene Normal-Map entfernen", "Normal", "Textur {name} angewendet."],
+        it: ["Texture personalizzata", "Scala ripetizione", "Sfoglia immagine…", "Texture progetto…", "Mappa normale…", "Nessuna texture personalizzata scelta", "Rimuovi mappa normale", "Normale", "Texture {name} applicata."],
+        pt: ["Textura personalizada", "Escala de repetição", "Escolher imagem…", "Textura do projeto…", "Mapa normal…", "Nenhuma textura personalizada escolhida", "Remover mapa normal", "Normal", "Textura {name} aplicada."],
+        ru: ["Своя текстура", "Масштаб тайла", "Выбрать образ…", "Текстура проекта…", "Карта нормалей…", "Своя текстура пока не выбрана", "Удалить карту нормалей", "Нормали", "Применена текстура {name}."],
+        ko: ["사용자 텍스처", "타일 배율", "이미지 찾아보기…", "프로젝트 텍스처…", "노멀 맵…", "선택된 사용자 텍스처 없음", "사용자 노멀 맵 제거", "노멀", "텍스처 {name} 적용됨."],
+        'zh-Hans': ["自定义贴图", "平铺缩放", "浏览图片…", "项目贴图…", "法线贴图…", "尚未选择自定义贴图", "移除自定义法线贴图", "法线", "已应用贴图 {name}。"],
+        'zh-Hant': ["自訂貼圖", "平鋪縮放", "瀏覽圖片…", "專案貼圖…", "法線貼圖…", "尚未選擇自訂貼圖", "移除自訂法線貼圖", "法線", "已套用貼圖 {name}。"],
+        el: ["Προσαρμοσμένη υφή", "Κλίμακα πλακιδίων", "Αναζήτηση εικόνας…", "Υφή έργου…", "Χάρτης κανονικών…", "Δεν έχει επιλεγεί υφή ακόμη", "Αφαίρεση χάρτη κανονικών", "Κανονική", "Εφαρμόστηκε η υφή {name}."],
+        ar: ["نسيج مخصص", "مقياس التكرار", "استعراض صورة…", "نسيج المشروع…", "خريطة التضاريس…", "لم يتم اختيار نسيج مخصص بعد", "إزالة خريطة التضاريس", "تضاريس", "تم تطبيق النسيج {name}."],
+        pl: ["Własna tekstura", "Skala kafelka", "Wybierz obraz…", "Tekstura projektu…", "Mapa normalnych…", "Nie wybrano własnej tekstury", "Usuń mapę normalnych", "Normalna", "Zastosowano teksturę {name}."],
+        id: ["Tekstur kustom", "Skala Ubin", "Pilih Gambar…", "Tekstur Proyek…", "Peta Normal…", "Belum ada tekstur kustom", "Hapus peta normal kustom", "Normal", "Tekstur {name} diterapkan."],
+        vi: ["Kết cấu tùy chỉnh", "Tỷ lệ lặp", "Chọn ảnh…", "Kết cấu dự án…", "Bản đồ pháp tuyến…", "Chưa chọn kết cấu tùy chỉnh", "Xóa bản đồ pháp tuyến", "Pháp tuyến", "Đã áp dụng kết cấu {name}."],
+        th: ["พื้นผิวกำหนดเอง", "สเกลลายซ้ำ", "เลือกภาพ…", "พื้นผิวในโปรเจกต์…", "แผนที่นอร์มอล…", "ยังไม่ได้เลือกพื้นผิวกำหนดเอง", "ลบแผนที่นอร์มอล", "นอร์มอล", "ใช้พื้นผิว {name} แล้ว"],
+        tr: ["Özel doku", "Döşeme Ölçeği", "Görsel Seç…", "Proje Dokusu…", "Normal Harita…", "Henüz özel doku seçilmedi", "Özel normal haritayı kaldır", "Normal", "{name} dokusu uygulandı."]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › 3D Assembly Builder part parenting and linked motion strings
+(function() {
+    const KEYS = [
+        "Tilt / Aim (Pitch)",
+        "Recoil (Attack Clip)",
+        "Range",
+        "Parent Part",
+        "None (Independent)",
+        "Linked to",
+        "shares motion",
+        "child motion bone",
+        "moves with parent",
+        "Linked to {name}"
+    ];
+    const ROWS = {
+        ja: ["チルト / 照準 (ピッチ)", "リコイル (Attackクリップ)", "振幅", "親パーツ", "なし (独立)", "リンク先", "モーション共有", "子モーションボーン", "親と一緒に移動", "{name} にリンク"],
+        es: ["Inclinación / Apuntar (Cabeceo)", "Retroceso (Clip Attack)", "Alcance", "Parte padre", "Ninguna (Independiente)", "Vinculado a", "comparte movimiento", "hueso de movimiento hijo", "se mueve con el padre", "Vinculado a {name}"],
+        fr: ["Inclinaison / Visée (Tangage)", "Recul (Clip Attack)", "Amplitude", "Pièce parente", "Aucune (Indépendante)", "Lié à", "partage le mouvement", "os de mouvement enfant", "suit le parent", "Lié à {name}"],
+        de: ["Neigen / Zielen (Nickachse)", "Rückstoß (Attack-Clip)", "Bereich", "Elternteil", "Keines (Unabhängig)", "Verknüpft mit", "teilt Bewegung", "Kind-Bewegungsknochen", "folgt dem Elternteil", "Verknüpft mit {name}"],
+        it: ["Inclinazione / Mira (Beccheggio)", "Rinculo (Clip Attack)", "Ampiezza", "Parte genitore", "Nessuna (Indipendente)", "Collegato a", "condivide movimento", "osso movimento figlio", "si muove col genitore", "Collegato a {name}"],
+        pt: ["Inclinar / Mirar (Arfagem)", "Recuo (Clipe Attack)", "Alcance", "Peça pai", "Nenhuma (Independente)", "Vinculado a", "compartilha movimento", "osso de movimento filho", "move com o pai", "Vinculado a {name}"],
+        ru: ["Наклон / Наведение (Тангаж)", "Отдача (Клип Attack)", "Размах", "Родитель", "Нет (Независимо)", "Связано с", "общее движение", "дочерняя кость движения", "движется с родителем", "Связано с {name}"],
+        ko: ["기울기 / 조준 (피치)", "반동 (Attack 클립)", "범위", "부모 파츠", "없음 (독립)", "연결됨", "모션 공유", "자식 모션 본", "부모와 함께 이동", "{name}에 연결됨"],
+        'zh-Hans': ["俯仰 / 瞄准", "后坐力（Attack 片段）", "幅度", "父部件", "无（独立）", "链接到", "共享动画", "子动画骨骼", "随父级移动", "已链接到 {name}"],
+        'zh-Hant': ["俯仰 / 瞄準", "後座力（Attack 片段）", "幅度", "父部件", "無（獨立）", "連結到", "共享動畫", "子動畫骨骼", "隨父級移動", "已連結到 {name}"],
+        el: ["Κλίση / Στόχευση (Πρόνευση)", "Ανάκρουση (Κλιπ Attack)", "Εύρος", "Γονικό τμήμα", "Κανένα (Ανεξάρτητο)", "Συνδεδεμένο με", "μοιράζεται κίνηση", "θυγατρικό οστό κίνησης", "κινείται με τον γονέα", "Συνδεδεμένο με {name}"],
+        ar: ["إمالة / تصويب (ميل)", "ارتداد (مقطع Attack)", "المدى", "الجزء الأب", "لا شيء (مستقل)", "مرتبط بـ", "يشارك الحركة", "عظمة حركة فرعية", "يتحرك مع الأب", "مرتبط بـ {name}"],
+        pl: ["Pochylenie / Celowanie (Pitch)", "Odrzut (Klip Attack)", "Zakres", "Część nadrzędna", "Brak (Niezależna)", "Połączono z", "dzieli ruch", "podrzędna kość ruchu", "porusza się z rodzicem", "Połączono z {name}"],
+        id: ["Miring / Bidik (Pitch)", "Tolak Balik (Klip Attack)", "Jangkauan", "Bagian Induk", "Tidak Ada (Mandiri)", "Tertaut ke", "berbagi gerakan", "tulang gerak anak", "ikut induk", "Tertaut ke {name}"],
+        vi: ["Nghiêng / Ngắm (Pitch)", "Giật lùi (Đoạn Attack)", "Biên độ", "Phần cha", "Không (Độc lập)", "Liên kết với", "dùng chung chuyển động", "xương chuyển động con", "di chuyển cùng cha", "Liên kết với {name}"],
+        th: ["เอียง / เล็ง (Pitch)", "แรงถอย (คลิป Attack)", "ระยะ", "ชิ้นส่วนแม่", "ไม่มี (อิสระ)", "เชื่อมกับ", "ใช้การเคลื่อนไหวร่วมกัน", "กระดูกเคลื่อนไหวลูก", "ขยับตามชิ้นส่วนแม่", "เชื่อมกับ {name}"],
+        tr: ["Eğim / Nişan (Yunuslama)", "Geri Tepme (Attack Klibi)", "Aralık", "Üst Parça", "Yok (Bağımsız)", "Bağlı", "hareketi paylaşır", "alt hareket kemiği", "üst parça ile hareket eder", "{name} parçasına bağlı"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › 3D Assembly Builder expanded catalog, materials, templates, and HUD readout strings
+(function() {
+    const KEYS = [
+        "Search {count} parts…",
+        "triangles",
+        "Imported {name} ({tris} triangles).",
+        "Added 3D part \"{name}\" ({tris} triangles).",
+        "Exported {name} to 3d/Actors/{name}/ ({tris} triangles).",
+        "Exported {name} to 3d/Props/{name}/ ({tris} triangles).",
+        "Buildings & Architecture",
+        "Furniture & Interiors",
+        "Battle Bots & Mechs",
+        "Props, Fantasy & Nature",
+        "Carved stone",
+        "Timber planks",
+        "Combat Battle Bot",
+        "Bipedal Assault Mech",
+        "Watchtower Outpost",
+        "Creatures & Organic",
+        "Choose a starter template",
+        "Empty",
+        "3D Models (.glb)",
+        "Building {name}…",
+        "Filter…",
+        "Import 3D Model or Forge Design as Part",
+        "Import Model…",
+        "Import a 3D model (.glb), saved Prop design, or saved Character design as a part",
+        "No saved 3D character designs yet. Use Save Design in the 3D Character Builder to import characters here.",
+        "No saved 3D prop designs yet. Use Save Design in the 3D Prop Builder to import custom props here.",
+        "Saved 3D Characters",
+        "Saved 3D Props"
+    ];
+    const ROWS = {
+        ja: ["{count}個のパーツを検索…", "ポリゴン", "{name} をインポートしました ({tris} 三角形)。", "3Dパーツ「{name}」を追加しました ({tris} 三角形)。", "{name} を 3d/Actors/{name}/ に書き出しました ({tris} 三角形)。", "{name} を 3d/Props/{name}/ に書き出しました ({tris} 三角形)。", "建物・建築", "家具・インテリア", "バトルボット・メカ", "小道具・自然", "彫刻石材", "木材プランク", "コンバット・バトルボット", "二足歩行アサルトメカ", "見張り塔アウトポスト", "クリーチャー・有機体", "スターターテンプレートを選択", "空", "3Dモデル (.glb)", "{name} を構築中…", "フィルター…", "3DモデルまたはForgeデザインをパーツとして読み込み", "モデル読み込み…", "3Dモデル(.glb)、保存したプロップデザイン、またはキャラクターデザインをパーツとして読み込みます", "保存済みの3Dキャラクターデザインがありません。3Dキャラクタービルダーの「デザインを保存」でここに読み込めます。", "保存済みの3Dプロップデザインがありません。3Dプロップビルダーの「デザインを保存」でここに読み込めます。", "保存済み3Dキャラクター", "保存済み3Dプロップ"],
+        es: ["Buscar en {count} piezas…", "triángulos", "Importado {name} ({tris} triángulos).", "Pieza 3D \"{name}\" añadida ({tris} triángulos).", "Exportado {name} a 3d/Actors/{name}/ ({tris} triángulos).", "Exportado {name} a 3d/Props/{name}/ ({tris} triángulos).", "Edificios y arquitectura", "Muebles e interiores", "Robots y mechas", "Accesorios y naturaleza", "Piedra tallada", "Tablones de madera", "Robot de combate", "Mecha bípedo de asalto", "Torre de vigilancia", "Criaturas y orgánico", "Elegir una plantilla inicial", "Vacío", "Modelos 3D (.glb)", "Construyendo {name}…", "Filtrar…", "Importar modelo 3D o diseño de Forge como pieza", "Importar modelo…", "Importa un modelo 3D (.glb), un diseño de objeto guardado o un personaje guardado como pieza", "Aún no hay diseños de personajes 3D guardados. Usa Guardar diseño en el creador de personajes 3D para importarlos aquí.", "Aún no hay diseños de objetos 3D guardados. Usa Guardar diseño en el creador de objetos 3D para importarlos aquí.", "Personajes 3D guardados", "Objetos 3D guardados"],
+        fr: ["Rechercher parmi {count} pièces…", "triangles", "Importé {name} ({tris} triangles).", "Pièce 3D « {name} » ajoutée ({tris} triangles).", "Exporté {name} vers 3d/Actors/{name}/ ({tris} triangles).", "Exporté {name} vers 3d/Props/{name}/ ({tris} triangles).", "Bâtiments & Architecture", "Meubles & Intérieurs", "Robots & Méchas", "Accessoires & Nature", "Pierre taillée", "Planches de bois", "Robot de combat", "Mécha bipède d'assaut", "Tour de guet", "Créatures & Organique", "Choisir un modèle de départ", "Vide", "Modèles 3D (.glb)", "Construction de {name}…", "Filtrer…", "Importer un modèle 3D ou un design Forge comme pièce", "Importer modèle…", "Importer un modèle 3D (.glb), un accessoire enregistré ou un personnage enregistré comme pièce", "Aucun design de personnage 3D enregistré. Utilisez Enregistrer le design dans le créateur 3D pour l'importer ici.", "Aucun design d'accessoire 3D enregistré. Utilisez Enregistrer le design dans le créateur d'accessoires 3D pour l'importer ici.", "Personnages 3D enregistrés", "Accessoires 3D enregistrés"],
+        de: ["{count} Teile durchsuchen…", "Dreiecke", "{name} importiert ({tris} Dreiecke).", "3D-Teil „{name}“ hinzugefügt ({tris} Dreiecke).", "{name} nach 3d/Actors/{name}/ exportiert ({tris} Dreiecke).", "{name} nach 3d/Props/{name}/ exportiert ({tris} Dreiecke).", "Gebäude & Architektur", "Möbel & Einrichtung", "Kampfbots & Mechs", "Requisiten & Natur", "Behauener Stein", "Holzplanken", "Kampf-Bot", "Zweibeiniger Sturm-Mech", "Wachturm-Außenposten", "Kreaturen & Organisch", "Startvorlage wählen", "Leer", "3D-Modelle (.glb)", "{name} wird erstellt…", "Filtern…", "3D-Modell oder Forge-Design als Teil importieren", "Modell importieren…", "Importiert ein 3D-Modell (.glb), ein gespeichertes Requisiten-Design oder ein Charakter-Design als Teil", "Noch keine gespeicherten 3D-Charakterdesigns. Speichere zuerst ein Design im 3D-Charakter-Builder.", "Noch keine gespeicherten 3D-Requisitendesigns. Speichere zuerst ein Design im 3D-Requisiten-Builder.", "Gespeicherte 3D-Charaktere", "Gespeicherte 3D-Requisiten"],
+        it: ["Cerca tra {count} parti…", "triangoli", "Importato {name} ({tris} triangoli).", "Parte 3D \"{name}\" aggiunta ({tris} triangoli).", "Esportato {name} in 3d/Actors/{name}/ ({tris} triangoli).", "Esportato {name} in 3d/Props/{name}/ ({tris} triangoli).", "Edifici e architettura", "Mobili e interni", "Robot e mech", "Oggetti e natura", "Pietra scolpita", "Assi di legno", "Bot da combattimento", "Mech bipede d'assalto", "Torre di guardia", "Creature e organico", "Scegli un modello iniziale", "Vuoto", "Modelli 3D (.glb)", "Costruzione di {name}…", "Filtra…", "Importa modello 3D o design Forge come parte", "Importa modello…", "Importa un modello 3D (.glb), un oggetto salvato o un personaggio salvato come parte", "Nessun design di personaggio 3D salvato. Usa Salva design nel creatore personaggi 3D per importarlo qui.", "Nessun design di oggetto 3D salvato. Usa Salva design nel creatore oggetti 3D per importarlo qui.", "Personaggi 3D salvati", "Oggetti 3D salvati"],
+        pt: ["Buscar em {count} peças…", "triângulos", "Importado {name} ({tris} triângulos).", "Peça 3D \"{name}\" adicionada ({tris} triângulos).", "Exportado {name} para 3d/Actors/{name}/ ({tris} triângulos).", "Exportado {name} para 3d/Props/{name}/ ({tris} triângulos).", "Edifícios e arquitetura", "Móveis e interiores", "Robôs e mechs", "Objetos e natureza", "Pedra talhada", "Tábuas de madeira", "Robô de combate", "Mech bípede de assalto", "Torre de vigia", "Criaturas e orgânico", "Escolher um modelo inicial", "Vazio", "Modelos 3D (.glb)", "Construindo {name}…", "Filtrar…", "Importar modelo 3D ou design do Forge como peça", "Importar modelo…", "Importa um modelo 3D (.glb), um objeto salvo ou um personagem salvo como peça", "Ainda não há designs de personagens 3D salvos. Use Salvar design no criador de personagens 3D para importar aqui.", "Ainda não há designs de objetos 3D salvos. Use Salvar design no criador de objetos 3D para importar aqui.", "Personagens 3D salvos", "Objetos 3D salvos"],
+        ru: ["Поиск среди {count} деталей…", "треуг.", "Импортировано {name} ({tris} треуг.).", "Добавлена 3D-деталь «{name}» ({tris} треуг.).", "Экспортировано {name} в 3d/Actors/{name}/ ({tris} треуг.).", "Экспортировано {name} в 3d/Props/{name}/ ({tris} треуг.).", "Здания и архитектура", "Мебель и интерьер", "Боевые боты и мехи", "Реквизит и природа", "Резной камень", "Деревянные доски", "Боевой бот", "Двуногий штурмовой мех", "Сторожевая башня", "Существа и органика", "Выбрать стартовый шаблон", "Пусто", "3D-модели (.glb)", "Сборка {name}…", "Фильтр…", "Импорт 3D-модели или дизайна Forge как детали", "Импорт модели…", "Импортировать 3D-модель (.glb), сохранённый реквизит или персонажа как деталь", "Нет сохранённых 3D-персонажей. Сохраните дизайн в редакторе 3D-персонажей, чтобы импортировать его сюда.", "Нет сохранённого 3D-реквизита. Сохраните дизайн в редакторе 3D-реквизита, чтобы импортировать его сюда.", "Сохранённые 3D-персонажи", "Сохранённый 3D-реквизит"],
+        ko: ["{count}개 파츠 검색…", "삼각형", "{name} 가져오기 완료 ({tris} 삼각형).", "3D 파츠 \"{name}\" 추가됨 ({tris} 삼각형).", "{name}을(를) 3d/Actors/{name}/로 내보냈습니다 ({tris} 삼각형).", "{name}을(를) 3d/Props/{name}/로 내보냈습니다 ({tris} 삼각형).", "건물 및 건축", "가구 및 실내", "배틀봇 및 메카", "소품 및 자연", "조각 석재", "목재 널빤지", "전투 배틀봇", "이족 보행 돌격 메카", "감시탑 전초기지", "크리처 및 유기체", "시작 템플릿 선택", "비어 있음", "3D 모델 (.glb)", "{name} 생성 중…", "필터…", "3D 모델 또는 Forge 디자인을 파츠로 가져오기", "모델 가져오기…", "3D 모델(.glb), 저장된 소품 디자인 또는 캐릭터 디자인을 파츠로 가져옵니다", "저장된 3D 캐릭터 디자인이 없습니다. 3D 캐릭터 빌더에서 디자인 저장 후 여기로 가져오세요.", "저장된 3D 소품 디자인이 없습니다. 3D 소품 빌더에서 디자인 저장 후 여기로 가져오세요.", "저장된 3D 캐릭터", "저장된 3D 소품"],
+        'zh-Hans': ["搜索 {count} 个部件…", "三角形", "已导入 {name}（{tris} 三角形）。", "已添加 3D 部件“{name}”（{tris} 三角形）。", "已将 {name} 导出到 3d/Actors/{name}/（{tris} 三角形）。", "已将 {name} 导出到 3d/Props/{name}/（{tris} 三角形）。", "建筑与结构", "家具与室内", "战斗机器人与机甲", "道具与自然", "雕琢石材", "木板", "战斗机器人", "双足突击机甲", "瞭望塔前哨", "生物与有机体", "选择初始模板", "空", "3D 模型 (.glb)", "正在构建 {name}…", "筛选…", "将 3D 模型或 Forge 设计导入为部件", "导入模型…", "将 3D 模型 (.glb)、已保存的道具设计或角色设计导入为部件", "尚无已保存的 3D 角色设计。请在 3D 角色生成器中使用“保存设计”后导入此处。", "尚无已保存的 3D 道具设计。请在 3D 道具生成器中使用“保存设计”后导入此处。", "已保存的 3D 角色", "已保存的 3D 道具"],
+        'zh-Hant': ["搜尋 {count} 個部件…", "三角形", "已匯入 {name}（{tris} 三角形）。", "已加入 3D 部件「{name}」（{tris} 三角形）。", "已將 {name} 匯出至 3d/Actors/{name}/（{tris} 三角形）。", "已將 {name} 匯出至 3d/Props/{name}/（{tris} 三角形）。", "建築與結構", "家具與室內", "戰鬥機器人與機甲", "道具與自然", "雕琢石材", "木板", "戰鬥機器人", "雙足突擊機甲", "瞭望塔前哨", "生物與有機體", "選擇起始範本", "空", "3D 模型 (.glb)", "正在建置 {name}…", "篩選…", "將 3D 模型或 Forge 設計匯入為部件", "匯入模型…", "將 3D 模型 (.glb)、已儲存的道具設計或角色設計匯入為部件", "尚無已儲存的 3D 角色設計。請先在 3D 角色建置器中儲存設計再匯入此處。", "尚無已儲存的 3D 道具設計。請先在 3D 道具建置器中儲存設計再匯入此處。", "已儲存的 3D 角色", "已儲存的 3D 道具"],
+        el: ["Αναζήτηση σε {count} τμήματα…", "τρίγωνα", "Εισήχθη το {name} ({tris} τρίγωνα).", "Προστέθηκε 3D τμήμα \"{name}\" ({tris} τρίγωνα).", "Εξήχθη το {name} στο 3d/Actors/{name}/ ({tris} τρίγωνα).", "Εξήχθη το {name} στο 3d/Props/{name}/ ({tris} τρίγωνα).", "Κτίρια & Αρχιτεκτονική", "Έπιπλα & Εσωτερικοί χώροι", "Ρομπότ & Mech", "Αντικείμενα & Φύση", "Λαξευτή πέτρα", "Ξύλινες σανίδες", "Ρομπότ μάχης", "Δίποδο Mech εφόδου", "Φυλάκιο παρατηρητήριο", "Πλάσματα & Οργανικά", "Επιλέξτε αρχικό πρότυπο", "Κενό", "Μοντέλα 3D (.glb)", "Δημιουργία {name}…", "Φίλτρο…", "Εισαγωγή μοντέλου 3D ή σχεδίου Forge ως τμήμα", "Εισαγωγή μοντέλου…", "Εισαγωγή μοντέλου 3D (.glb), αποθηκευμένου αντικειμένου ή χαρακτήρα ως τμήμα", "Δεν υπάρχουν αποθηκευμένα σχέδια 3D χαρακτήρων ακόμη. Χρησιμοποιήστε Αποθήκευση σχεδίου στον 3D Δημιουργό Χαρακτήρων.", "Δεν υπάρχουν αποθηκευμένα σχέδια 3D αντικειμένων ακόμη. Χρησιμοποιήστε Αποθήκευση σχεδίου στον 3D Δημιουργό Αντικειμένων.", "Αποθηκευμένοι 3D χαρακτήρες", "Αποθηκευμένα 3D αντικείμενα"],
+        ar: ["البحث في {count} جزءًا…", "مثلثات", "تم استيراد {name} ({tris} مثلث).", "تمت إضافة جزء ثلاثي الأبعاد \"{name}\" ({tris} مثلث).", "تم تصدير {name} إلى 3d/Actors/{name}/ ({tris} مثلث).", "تم تصدير {name} إلى 3d/Props/{name}/ ({tris} مثلث).", "المباني والعمارة", "الأثاث والديكور", "روبوتات القتال والآلات", "العناصر والطبيعة", "حجر منحوت", "ألواح خشبية", "روبوت قتالي", "آلي هجومي ثنائي الأرجل", "برج مراقبة", "مخلوقات وعناصر عضوية", "اختر قالب بداية", "فارغ", "نماذج ثلاثية الأبعاد (.glb)", "جارٍ بناء {name}…", "تصفية…", "استيراد نموذج ثلاثي الأبعاد أو تصميم Forge كجزء", "استيراد نموذج…", "استيراد نموذج (.glb) أو تصميم عنصر محفوظ أو تصميم شخصية محفوظة كجزء", "لا توجد تصاميم شخصيات ثلاثية الأبعاد محفوظة بعد. استخدم حفظ التصميم في منشئ الشخصيات.", "لا توجد تصاميم عناصر ثلاثية الأبعاد محفوظة بعد. استخدم حفظ التصميم في منشئ العناصر.", "الشخصيات المحفوظة", "العناصر المحفوظة"],
+        pl: ["Szukaj wśród {count} części…", "trójkątów", "Zaimportowano {name} ({tris} trójkątów).", "Dodano część 3D „{name}” ({tris} trójkątów).", "Wyeksportowano {name} do 3d/Actors/{name}/ ({tris} trójkątów).", "Wyeksportowano {name} do 3d/Props/{name}/ ({tris} trójkątów).", "Budynki i architektura", "Meble i wnętrza", "Roboty bojowe i mechy", "Rekwizyty i natura", "Ciosany kamień", "Deski drewniane", "Robot bojowy", "Dwunożny mech szturmowy", "Wieża strażnicza", "Stworzenia i organika", "Wybierz szablon startowy", "Pusty", "Modele 3D (.glb)", "Budowanie {name}…", "Filtruj…", "Importuj model 3D lub projekt Forge jako część", "Importuj model…", "Importuj model 3D (.glb), zapisany rekwizyt lub zapisaną postać jako część", "Brak zapisanych projektów postaci 3D. Użyj Zapisz projekt w kreatorze postaci 3D.", "Brak zapisanych projektów rekwizytów 3D. Użyj Zapisz projekt w kreatorze rekwizytów 3D.", "Zapisane postacie 3D", "Zapisane rekwizyty 3D"],
+        id: ["Cari {count} bagian…", "segitiga", "Mengimpor {name} ({tris} segitiga).", "Menambahkan bagian 3D \"{name}\" ({tris} segitiga).", "{name} diekspor ke 3d/Actors/{name}/ ({tris} segitiga).", "{name} diekspor ke 3d/Props/{name}/ ({tris} segitiga).", "Bangunan & Arsitektur", "Furnitur & Interior", "Bot Tempur & Mecha", "Properti & Alam", "Batu pahat", "Papan kayu", "Bot Tempur", "Mecha Serbu Berkaki Dua", "Menara Pengawas", "Makhluk & Organik", "Pilih template awal", "Kosong", "Model 3D (.glb)", "Membangun {name}…", "Filter…", "Impor Model 3D atau Desain Forge sebagai Bagian", "Impor Model…", "Impor model 3D (.glb), desain properti tersimpan, atau karakter tersimpan sebagai bagian", "Belum ada desain karakter 3D tersimpan. Gunakan Simpan Desain di Pembuat Karakter 3D.", "Belum ada desain properti 3D tersimpan. Gunakan Simpan Desain di Pembuat Properti 3D.", "Karakter 3D Tersimpan", "Properti 3D Tersimpan"],
+        vi: ["Tìm trong {count} phần…", "tam giác", "Đã nhập {name} ({tris} tam giác).", "Đã thêm phần 3D \"{name}\" ({tris} tam giác).", "Đã xuất {name} tới 3d/Actors/{name}/ ({tris} tam giác).", "Đã xuất {name} tới 3d/Props/{name}/ ({tris} tam giác).", "Công trình & Kiến trúc", "Nội thất", "Robot chiến đấu & Mech", "Đạo cụ & Thiên nhiên", "Đá chạm khắc", "Ván gỗ", "Robot chiến đấu", "Mech xung kích hai chân", "Tháp canh tiền đồn", "Sinh vật & Hữu cơ", "Chọn mẫu khởi đầu", "Trống", "Mô hình 3D (.glb)", "Đang dựng {name}…", "Lọc…", "Nhập mô hình 3D hoặc thiết kế Forge làm bộ phận", "Nhập mô hình…", "Nhập mô hình 3D (.glb), đạo cụ đã lưu hoặc nhân vật đã lưu làm bộ phận", "Chưa có thiết kế nhân vật 3D nào được lưu. Dùng Lưu thiết kế trong Trình tạo nhân vật 3D.", "Chưa có thiết kế đạo cụ 3D nào được lưu. Dùng Lưu thiết kế trong Trình tạo đạo cụ 3D.", "Nhân vật 3D đã lưu", "Đạo cụ 3D đã lưu"],
+        th: ["ค้นหาชิ้นส่วน {count} รายการ…", "สามเหลี่ยม", "นำเข้า {name} แล้ว ({tris} สามเหลี่ยม)", "เพิ่มชิ้นส่วน 3D \"{name}\" แล้ว ({tris} สามเหลี่ยม)", "ส่งออก {name} ไปยัง 3d/Actors/{name}/ แล้ว ({tris} สามเหลี่ยม)", "ส่งออก {name} ไปยัง 3d/Props/{name}/ แล้ว ({tris} สามเหลี่ยม)", "อาคารและสถาปัตยกรรม", "เฟอร์นิเจอร์และภายใน", "หุ่นยนต์ต่อสู้และเมค", "อุปกรณ์ประกอบฉากและธรรมชาติ", "หินแกะสลัก", "ไม้กระดาน", "หุ่นยนต์ต่อสู้", "เมคจู่โจมสองขา", "หอสังเกตการณ์", "สิ่งมีชีวิตและอินทรีย์", "เลือกเทมเพลตเริ่มต้น", "ว่าง", "โมเดล 3D (.glb)", "กำลังสร้าง {name}…", "กรอง…", "นำเข้าโมเดล 3D หรือดีไซน์ Forge เป็นชิ้นส่วน", "นำเข้าโมเดล…", "นำเข้าโมเดล 3D (.glb) ดีไซน์พร็อพ หรือดีไซน์ตัวละครที่บันทึกไว้เป็นชิ้นส่วน", "ยังไม่มีดีไซน์ตัวละคร 3D ที่บันทึกไว้ ใช้บันทึกดีไซน์ในตัวสร้างตัวละคร 3D ก่อน", "ยังไม่มีดีไซน์พร็อพ 3D ที่บันทึกไว้ ใช้บันทึกดีไซน์ในตัวสร้างพร็อพ 3D ก่อน", "ตัวละคร 3D ที่บันทึกไว้", "พร็อพ 3D ที่บันทึกไว้"],
+        tr: ["{count} parça içinde ara…", "üçgen", "{name} içe aktarıldı ({tris} üçgen).", "\"{name}\" 3B parçası eklendi ({tris} üçgen).", "{name}, 3d/Actors/{name}/ konumuna dışa aktarıldı ({tris} üçgen).", "{name}, 3d/Props/{name}/ konumuna dışa aktarıldı ({tris} üçgen).", "Binalar ve Mimari", "Mobilya ve İç Mekan", "Savaş Botları ve Mech", "Eşyalar ve Doğa", "Yontma taş", "Ahşap tahta", "Savaş Botu", "İki Ayaklı Saldırı Mech'i", "Gözetleme Kulesi", "Yaratıklar ve Organik", "Başlangıç şablonu seç", "Boş", "3B Modeller (.glb)", "{name} oluşturuluyor…", "Filtrele…", "3B Model veya Forge Tasarımını Parça Olarak İçe Aktar", "Model İçe Aktar…", "Bir 3B modeli (.glb), kayıtlı nesne tasarımını veya karakter tasarımını parça olarak içe aktar", "Henüz kayıtlı 3B karakter tasarımı yok. 3B Karakter Oluşturucu'da Tasarımı Kaydet'i kullanın.", "Henüz kayıtlı 3B nesne tasarımı yok. 3B Nesne Oluşturucu'da Tasarımı Kaydet'i kullanın.", "Kayıtlı 3B Karakterler", "Kayıtlı 3B Nesneler"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › 3D Assembly Builder RPG poses, stride motions, and undo feedback
+(function() {
+    const KEYS = [
+        "Add at least one part first.",
+        "Walk / Run Stride (Legs & Arms)",
+        "Counter-Stride (Opposite Phase)",
+        "Undone.",
+        "Redone."
+    ];
+    const ROWS = {
+        ja: ["先にパーツを1つ以上追加してください。", "歩行・走行ストライド (脚・腕)", "逆位相ストライド (対向スイング)", "元に戻しました。", "やり直しました。"],
+        es: ["Añade al menos una pieza primero.", "Zancada al caminar / correr (piernas y brazos)", "Contrazancada (fase opuesta)", "Deshecho.", "Rehecho."],
+        fr: ["Ajoutez d'abord au moins une pièce.", "Foulée marche / course (jambes et bras)", "Contre-foulée (phase opposée)", "Annulé.", "Rétabli."],
+        de: ["Füge zuerst mindestens ein Teil hinzu.", "Geh- / Laufschritt (Beine & Arme)", "Gegenschritt (Gegenphase)", "Rückgängig gemacht.", "Wiederhergestellt."],
+        it: ["Aggiungi prima almeno una parte.", "Passo camminata / corsa (gambe e braccia)", "Contropasso (fase opposta)", "Annullato.", "Ripristinato."],
+        pt: ["Adicione pelo menos uma peça primeiro.", "Passada ao andar / correr (pernas e braços)", "Contrapassada (fase oposta)", "Desfeito.", "Refeito."],
+        ru: ["Сначала добавьте хотя бы одну деталь.", "Шаг ходьбы / бега (ноги и руки)", "Противофазный шаг (встречный мах)", "Отменено.", "Повторено."],
+        ko: ["먼저 파츠를 하나 이상 추가하세요.", "걷기 / 달리기 보폭 (다리 및 팔)", "역위상 보폭 (반대 스윙)", "실행 취소됨.", "다시 실행됨."],
+        'zh-Hans': ["请先添加至少一个部件。", "行走 / 奔跑步幅（腿与臂）", "反向步幅（相反相位）", "已撤销。", "已重做。"],
+        'zh-Hant': ["請先加入至少一個部件。", "行走 / 奔跑步幅（腿與臂）", "反向步幅（相反相位）", "已復原。", "已重做。"],
+        el: ["Προσθέστε πρώτα τουλάχιστον ένα τμήμα.", "Βηματισμός βάδισης / τρεξίματος (πόδια & χέρια)", "Αντίθετος βηματισμός (αντίθετη φάση)", "Αναιρέθηκε.", "Επαναλήφθηκε."],
+        ar: ["أضف جزءًا واحدًا على الأقل أولًا.", "خطوة المشي / الجري (الأرجل والأذرع)", "خطوة معاكسة (طور مقابل)", "تم التراجع.", "تمت الإعادة."],
+        pl: ["Najpierw dodaj co najmniej jedną część.", "Krok chodu / biegu (nogi i ramiona)", "Przeciwkrok (przeciwna faza)", "Cofnięto.", "Ponowiono."],
+        id: ["Tambahkan setidaknya satu bagian terlebih dahulu.", "Langkah Jalan / Lari (Kaki & Lengan)", "Langkah Berlawanan (Fase Berlawanan)", "Dibatalkan.", "Diulangi."],
+        vi: ["Hãy thêm ít nhất một bộ phận trước.", "Bước đi / chạy (chân và tay)", "Bước nghịch pha (vung ngược chiều)", "Đã hoàn tác.", "Đã làm lại."],
+        th: ["โปรดเพิ่มชิ้นส่วนอย่างน้อยหนึ่งชิ้นก่อน", "จังหวะก้าวเดิน / วิ่ง (ขาและแขน)", "จังหวะก้าวสลับเฟส (แกว่งตรงข้าม)", "เลิกทำแล้ว", "ทำซ้ำแล้ว"],
+        tr: ["Önce en az bir parça ekleyin.", "Yürüme / Koşma Adımı (Bacaklar ve Kollar)", "Ters Adım (Zıt Faz)", "Geri alındı.", "Yinelendi."]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › 2D/3D Assembly Builder computer monitor & keyboard parts
+(function() {
+    const KEYS = [
+        "Monitor on arm",
+        "Desktop monitor",
+        "Retro CRT TV",
+        "Keyboard"
+    ];
+    const ROWS = {
+        ja: ["アーム付きモニター", "デスクトップモニター", "レトロCRTテレビ", "キーボード"],
+        es: ["Monitor con brazo", "Monitor de escritorio", "TV CRT retro", "Teclado"],
+        fr: ["Écran sur bras articulé", "Écran de bureau", "TV CRT rétro", "Clavier"],
+        de: ["Monitor mit Schwenkarm", "Desktop-Monitor", "Retro-Röhrenfernseher", "Tastatur"],
+        it: ["Monitor su braccio", "Monitor da tavolo", "TV CRT retrò", "Tastiera"],
+        pt: ["Monitor com braço", "Monitor de mesa", "TV CRT retrô", "Teclado"],
+        ru: ["Монитор на кронштейне", "Настольный монитор", "Ретро ЭЛТ-телевизор", "Клавиатура"],
+        ko: ["모니터 암 디스플레이", "데스크톱 모니터", "레트로 CRT TV", "키보드"],
+        'zh-Hans': ["悬臂显示器", "桌面显示器", "复古 CRT 电视", "键盘"],
+        'zh-Hant': ["懸臂顯示器", "桌面顯示器", "復古 CRT 電視", "鍵盤"],
+        el: ["Οθόνη σε βραχίονα", "Επιτραπέζια οθόνη", "Ρετρό τηλεόραση CRT", "Πληκτρολόγιο"],
+        ar: ["شاشة على ذراع", "شاشة مكتبية", "تلفاز CRT كلاسيكي", "لوحة مفاتيح"],
+        pl: ["Monitor na ramieniu", "Monitor biurkowy", "Telewizor CRT retro", "Klawiatura"],
+        id: ["Monitor lengan artikulasi", "Monitor desktop", "TV CRT retro", "Keyboard"],
+        vi: ["Màn hình gắn tay đỡ", "Màn hình để bàn", "TV CRT cổ điển", "Bàn phím"],
+        th: ["จอมอนิเตอร์ติดแขนยึด", "จอมอนิเตอร์ตั้งโต๊ะ", "ทีวี CRT ย้อนยุค", "คีย์บอร์ด"],
+        tr: ["Kollu monitör", "Masaüstü monitör", "Retro CRT TV", "Klavye"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();
+
+// Forge › Steam Workshop Assembly category & tag labels
+(function() {
+    const KEYS = [
+        "Assembly",
+        "Assemblies"
+    ];
+    const ROWS = {
+        ja: ["アセンブリ", "アセンブリ"],
+        es: ["Ensamblaje", "Ensamblajes"],
+        fr: ["Assemblage", "Assemblages"],
+        de: ["Baugruppe", "Baugruppen"],
+        it: ["Assemblaggio", "Assemblaggi"],
+        pt: ["Montagem", "Montagens"],
+        ru: ["Сборка", "Сборки"],
+        ko: ["조립품", "조립품"],
+        'zh-Hans': ["拼装模型", "拼装模型"],
+        'zh-Hant': ["拼裝模型", "拼裝模型"],
+        el: ["Συναρμολόγηση", "Συναρμολογήσεις"],
+        ar: ["تجميع", "تجميعات"],
+        pl: ["Złożenie", "Złożenia"],
+        id: ["Rakitan", "Rakitan"],
+        vi: ["Lắp ráp", "Lắp ráp"],
+        th: ["งานประกอบ", "งานประกอบ"],
+        tr: ["Montaj", "Montajlar"]
+    };
+    for (const [loc, arr] of Object.entries(ROWS)) {
+        const target = RR_TEXT_TRANSLATIONS[loc];
+        if (!target) continue;
+        KEYS.forEach((k, i) => { if (!target[k]) target[k] = arr[i]; });
+    }
+})();

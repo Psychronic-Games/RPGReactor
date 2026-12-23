@@ -5,17 +5,22 @@
   "floors": [],
   "materials": {"wall":"Wood"},
   "roof": {"pitch":null},
-  "shapes": [
-    {"kind":"cylinder","at":[0,0],"size":[0.25,3.6,0.25],"offset":[0.1,0.1],"material":"Wood"},
-    {"kind":"cylinder","at":[5,0],"size":[0.25,3.6,0.25],"offset":[-0.1,0.1],"material":"Wood"},
-    {"kind":"cylinder","at":[0,3],"size":[0.25,3,0.25],"offset":[0.1,0],"material":"Wood"},
-    {"kind":"cylinder","at":[5,3],"size":[0.25,3,0.25],"offset":[-0.1,0],"material":"Wood"},
-    {"kind":"box","at":[3,3],"size":[5.4,1.25,1.2],"offset":[-0.5,0],"material":"Wood"},
-    {"kind":"box","at":[3,1],"z":3.25,"size":[6.4,0.15,4.6],"tilt":12,"offset":[-0.5,0.5],"material":"Thatch"},
-    {"kind":"box","at":[1,1],"size":[1,0.9,1],"material":"Wood"},
-    {"kind":"box","at":[4,1],"size":[1,0.9,1],"angle":15,"material":"Wood"},
-    {"kind":"dome","at":[2,3],"z":1.25,"size":[1,0.4,0.8],"material":"Moss"},
-    {"kind":"dome","at":[4,3],"z":1.25,"size":[1,0.4,0.8],"material":"Sand"}
+  "shapes": [],
+  "spots": {"start":[3,4],"keeper":[3,1]},
+  "height": 1,
+  "pieces": [
+    {"kind":"cylinder","x":0,"y":0,"material":"Wood","size":[0.25,3.6,0.25],"angle":0,"offset":[0.1,0.1]},
+    {"kind":"cylinder","x":5,"y":0,"material":"Wood","size":[0.25,3.6,0.25],"angle":0,"offset":[-0.1,0.1]},
+    {"kind":"cylinder","x":0,"y":3,"material":"Wood","size":[0.25,3,0.25],"angle":0,"offset":[0.1,0]},
+    {"kind":"cylinder","x":5,"y":3,"material":"Wood","size":[0.25,3,0.25],"angle":0,"offset":[-0.1,0]},
+    {"kind":"box","x":3,"y":3,"material":"Wood","size":[5.4,1.25,1.2],"angle":0,"offset":[-0.5,0]},
+    {"kind":"box","x":3,"y":1,"z":3.25,"material":"Thatch","size":[6.4,0.15,4.6],"angle":0,"tilt":12,"offset":[-0.5,0.5]},
+    {"kind":"box","x":1,"y":1,"material":"Wood","size":[1,0.9,1],"angle":0},
+    {"kind":"box","x":4,"y":1,"material":"Wood","size":[1,0.9,1],"angle":15},
+    {"kind":"dome","x":2,"y":3,"z":1.25,"material":"Moss","size":[1,0.4,0.8],"angle":0},
+    {"kind":"dome","x":4,"y":3,"z":1.25,"material":"Sand","size":[1,0.4,0.8],"angle":0}
   ],
-  "spots": {"start":[3,4],"keeper":[3,1]}
+  "props": [
+    {"name":"Actors/Conscript","ext":".glb","file":"Conscript","texture":"","x":0.76,"y":3.01,"z":0,"yaw":0,"pitch":0,"roll":0,"direction":2,"size":1,"scale":1,"passable":false,"animations":[],"animation":"","repeat":false,"effects":[],"effect":""}
+  ]
 }

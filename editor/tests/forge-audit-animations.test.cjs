@@ -154,7 +154,7 @@ function loadAnimationEnv(overrides = {}) {
         require: overrides.require || require,
         RRForgeDesigns,
         RRDialog: overrides.RRDialog || { alert() {}, confirm: async () => true, prompt: async () => 'Prompted' },
-        requestAnimationFrame: () => 1,
+        requestAnimationFrame: overrides.requestAnimationFrame || (() => 1),
         cancelAnimationFrame: () => {},
         GIF: overrides.GIF,
         FileReader: overrides.FileReader,
@@ -418,6 +418,8 @@ test('AG-7 & AG-8: _saveSheet sanitizes filenames, detach() aborts GIF encoder, 
         document: mainDoc,
         window: mainDoc.defaultView,
         GIF: FakeGIF,
+        // A slow machine yields to the next frame mid-sheet: that frame has to come.
+        requestAnimationFrame: fn => setImmediate(fn),
         RRDialog: { alert: (msg) => alerts.push(msg) },
     });
 

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-// A plugin that loads its own three.js (Sang Hendrix's 3D Light and Shadow: r149) and the engine's r187, side by
+// A plugin that loads its own three.js (Sang Hendrix's 3D Light and Shadow: r149) and the engine's r188, side by
 // side: the global THREE is the engine's, the plugin sees its own (Opti_Prime on itch.io, 2026-12-09).
 const runtime = path.resolve(__dirname, '../../runtime');
 const managers = fs.readFileSync(path.join(runtime, 'reactor_managers.js'), 'utf8');
@@ -22,7 +22,7 @@ function game(files) {
     const blobs = new Map();
     const c = vm.createContext({
         Proxy, Reflect, WeakMap, Object, String,
-        Reactor3D: { THREE_REVISION: '187' },
+        Reactor3D: { THREE_REVISION: '188' },
         document: { currentScript: null, baseURI: 'chrome-extension://game/index.html', createElement: () => ({}) },
         XMLHttpRequest: class { open(_m, url) { this.url = url; } overrideMimeType() {} send() { this.status = files[this.url] === undefined ? 404 : 200; this.responseText = files[this.url] || ''; } },
         Blob: class { constructor(parts) { this.text = parts.join(''); } },
@@ -40,8 +40,8 @@ test('a plugin that names THREE but loads no three.js of its own is loaded as it
     assert.equal(own.scriptUrl('js/plugins/Uses.js'), null);
     assert.equal(own.scriptUrl('js/plugins/Missing.js'), null);
     assert.equal(own.installed, false);
-    vm.runInContext('THREE = { REVISION: "187" };', c);
-    assert.equal(Object.getOwnPropertyDescriptor(c, 'THREE').value.REVISION, '187', 'no accessor where no plugin needs one');
+    vm.runInContext('THREE = { REVISION: "188" };', c);
+    assert.equal(Object.getOwnPropertyDescriptor(c, 'THREE').value.REVISION, '188', 'no accessor where no plugin needs one');
 });
 
 test('a plugin with its own three.js sees its copy; the global THREE is only ever the engine\'s, in either order', () => {
@@ -54,7 +54,7 @@ test('a plugin with its own three.js sees its copy; the global THREE is only eve
         run(blobs.get(url), { src: url });
         assert.equal(c.readyAtLoad, false, 'at load the plugin finds no three.js and loads its own');
 
-        const engine = () => run('globalThis.THREE = { REVISION: "187" };', { _rrThree: true });
+        const engine = () => run('globalThis.THREE = { REVISION: "188" };', { _rrThree: true });
         const plugin = () => run('(globalThis).THREE = {};', {});
         if (engineFirst) engine();
         plugin();
@@ -65,8 +65,8 @@ test('a plugin with its own three.js sees its copy; the global THREE is only eve
             assert.deepEqual([...c.seen()], ['149', '149', true]);
             engine();
         }
-        assert.equal(vm.runInContext('THREE.REVISION', c), '187');
-        assert.equal(vm.runInContext('window.THREE.REVISION', c), '187');
+        assert.equal(vm.runInContext('THREE.REVISION', c), '188');
+        assert.equal(vm.runInContext('window.THREE.REVISION', c), '188');
         assert.deepEqual([...c.seen()], ['149', '149', true], 'the plugin, by THREE and by window.THREE, and window\'s own functions still callable');
     }
 });

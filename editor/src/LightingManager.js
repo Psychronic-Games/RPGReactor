@@ -1648,8 +1648,7 @@ class LightingManager {
         const scene = map3d?.mapScene;
         if (!map3d?.isEnabled?.() || !scene || typeof Reactor3D === 'undefined' || !Reactor3D.extensionsLoaded?.()) return;
         const map = this.map();
-        scene.setMapFog?.(map?.reactor3d?.lighting?.fog);
-        map3d.syncBackdrop?.(map);
+        map3d.applyAtmosphere?.(map, this.previewLighting !== false);
         const ambient = this.ambient();
         // Lights that placed models carry (a light-type model effect), resolved by the 3D view each frame.
         const modelLights = Array.isArray(Reactor3D._editorEffectLights) ? Reactor3D._editorEffectLights : [];
