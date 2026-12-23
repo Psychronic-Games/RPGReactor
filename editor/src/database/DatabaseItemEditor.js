@@ -259,6 +259,10 @@ class DatabaseItemEditor {
         const tacticsSection = window.RRTactics?.createSection({ kind: 'item', record: item, databaseManager: this.databaseManager });
         if (tacticsSection) gridWrapper.appendChild(tacticsSection);
 
+        // Hit Animations (Database › Reactor Features): what plays on the target, by how the hit went.
+        const hitAnimationsSection = window.RRHitAnimations?.createSection({ kind: 'item', record: item, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) gridWrapper.appendChild(hitAnimationsSection);
+
         // --- Note Section ---
         const noteSection = document.createElement('div');
         noteSection.className = 'database-section';
@@ -276,7 +280,7 @@ class DatabaseItemEditor {
         leftColumn.append(generalSection, noteSection);
         // Combat settings grouped by shared rules, Tactical movement and Action attacks.
         // cell of the grid they would take the place of a column.
-        rightColumn.append(...[invocationSection, damageSection, effectsSection, tacticsSection].filter(Boolean));
+        rightColumn.append(...[invocationSection, damageSection, effectsSection, tacticsSection, hitAnimationsSection].filter(Boolean));
         gridWrapper.append(leftColumn, rightColumn);
         wrapper.appendChild(gridWrapper);
         container.appendChild(wrapper);

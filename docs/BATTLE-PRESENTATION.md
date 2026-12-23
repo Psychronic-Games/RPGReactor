@@ -308,6 +308,33 @@ A step can address **User**, **Current Target** (the first target), **All Target
 
 If the action is skipped, the hit is still applied once. If it is cancelled, hits that have not landed are not applied.
 
+## Animations by the result of a hit
+
+Off by default: tick **Hit Animations** in **Database › Reactor Features**. Skills, Items, Weapons, Enemies and **System 1** then have a **Hit Animations** section.
+
+| Row | Plays on the target when |
+| --- | --- |
+| **Normal Hit** | the hit deals damage |
+| **Critical Hit** | a critical hit deals damage; the Normal Hit one if none is set |
+| **Draining Hit** | a drain deals damage; the Normal Hit one if none is set |
+| **Absorbed Hit** | the damage heals the target instead, as an absorbed element does |
+| **Blocked by a Barrier** | a barrier plugin's barrier (VisuStella Anti-Damage Barriers) takes all of the damage |
+
+They play on the frame the damage lands and the battle does not wait for them. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
+
+**Critical Attack** (Weapons, Enemies and System 1) is shown in place of the attack animation when the attack is going to be critical. It needs an action whose animation is **Normal Attack**. The critical is rolled just before the animation, with the same chance as always, and the hit uses that roll.
+
+Limits:
+
+- A critical attack animation can still end in a miss: whether the attack hits is decided afterwards.
+- A battler that takes the hit for another, or counters it, has its critical rolled again.
+- When one animation covers several hits on the same target, the first hit goes by the roll the animation showed; the others roll on their own.
+- An enemy whose own attack animation differs from its weapon's does not show the weapon's Critical Attack.
+- An assigned Action Sequence plays the animations in its own steps, so Critical Attack does not apply to it. The hit's own animations do.
+- Battles on the battle screen only, not battles on the map.
+
+They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }`, animation ids, on the record or in `System.json`. Only what is set is stored.
+
 ## Assigning sequences
 
 Skills, items, weapons, classes, actors and enemies each have an **Action Sequence** card with one choice. The card's priority line shows the lookup order:

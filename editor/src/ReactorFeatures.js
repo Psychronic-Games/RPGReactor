@@ -60,6 +60,12 @@
             plugins: []
         },
         {
+            id: 'hitAnimations', tier: 'basic', flag: 'rrFeatures.hitAnimations', default: false,
+            label: 'Hit Animations',
+            description: 'Battle animations for a normal, critical, drained, absorbed or blocked hit, and an attack animation for critical attacks.',
+            plugins: []
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',

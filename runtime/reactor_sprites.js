@@ -5897,6 +5897,7 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     const mirror = request.mirror;
     let delay = this.animationBaseDelay();
     const nextDelay = this.animationNextDelay();
+    const first = this._animationSprites.length;
     if (this.isAnimationForEach(animation)) {
         for (const target of targets) {
             this.createAnimationSprite([target], animation, mirror, delay);
@@ -5905,6 +5906,8 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     } else {
         this.createAnimationSprite(targets, animation, mirror, delay);
     }
+    // One nothing waits for (reactor_hit_animations.js): isAnimationPlaying leaves it out.
+    if (request.rrNoWait) for (const sprite of this._animationSprites.slice(first)) sprite._rrNoWait = true;
 };
 
 // prettier-ignore
@@ -6120,7 +6123,7 @@ Spriteset_Base.prototype.removeAllAnimations = function() {
 };
 
 Spriteset_Base.prototype.isAnimationPlaying = function() {
-    return this._animationSprites.length > 0;
+    return this._animationSprites.some(sprite => !sprite._rrNoWait);
 };
 
 //-----------------------------------------------------------------------------

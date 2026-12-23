@@ -117,6 +117,13 @@ class DatabaseReferenceFinder {
             for(const step of sequence.steps||[])if(step.type==='animation')emit('actionSequences',sequence.id,'animations',step.animationId,'Animation');
         });
 
+        // Hit Animations (rrHitAnimations: animation ids by outcome).
+        const hitAnimations = (type, id, record) => {
+            for (const animationId of Object.values(record?.rrHitAnimations || {})) emit(type, id, 'animations', Number(animationId), 'Hit Animations');
+        };
+        for (const type of ['skills', 'items', 'weapons', 'enemies']) this._records(type).forEach(entry => hitAnimations(type, entry.id, entry));
+        hitAnimations('system', 0, this.databaseManager?.getSystem?.());
+
         this._records('actors').forEach(actor => {
             emit('actors', actor.id, 'classes', actor.classId, 'Class');
             this._equipBindings(actor).forEach(({ etypeId, slotIndex }) => {
@@ -605,6 +612,11 @@ class DatabaseReferenceFinder {
                 if (step?.type === 'animation') touchObj('animations', step, 'animationId');
             }
         });
+
+        const hitAnimationRecords = ['skills', 'items', 'weapons', 'enemies'].flatMap(type => this._records(type));
+        for (const record of [...hitAnimationRecords, this.databaseManager?.getSystem?.()]) {
+            for (const key of Object.keys(record?.rrHitAnimations || {})) touchObj('animations', record.rrHitAnimations, key);
+        }
 
         this._records('actors').forEach(actor => {
             touchObj('classes', actor, 'classId');

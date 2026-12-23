@@ -29,6 +29,7 @@
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],
         enemyItems: ["rrFeatures.enemyItems", false],
+        hitAnimations: ["rrFeatures.hitAnimations", false],
         higherLimits: ["rrHigherLimits", false],
         multiFrames: ["rrMultiFrames", true],
         skipTitle: ["rrSkipTitle", false]
