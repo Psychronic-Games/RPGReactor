@@ -320,7 +320,7 @@ Off by default: tick **Hit Animations** in **Database › Reactor Features**. Sk
 | **Absorbed Hit** | the damage heals the target instead, as an absorbed element does |
 | **Blocked by a Barrier** | a barrier plugin's barrier (VisuStella Anti-Damage Barriers) takes all of the damage |
 
-They play on the frame the damage lands and the battle does not wait for them. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, the element (absorbed hits only), **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
+They play on the frame the damage lands and the battle does not wait for them. Hits that land on a target together show the same animation once. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, the element (absorbed hits only), **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
 
 **Database › Elements** (shown while Hit Animations is on) gives each element the animation of an absorbed hit, so absorbing Fire can look different from absorbing Ice whichever skill it comes from. Names stay on **Database › Types**. It goes by the elements the action carries: the skill's own, the attacker's for **Normal Attack**, several at once, and those VisuStella's Element Core adds with its note tags or in an action sequence. A hit with several plays one animation: of the elements that set one, that of the element the target absorbs most, the first in the action's order when equal.
 
@@ -339,7 +339,7 @@ They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, at
 
 ## Hit frames
 
-Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Database › Animations** then has a **Hit Frames** box above the timings. It takes frame numbers, such as `6, 14, 22`, counted as the timings below it are. A skill, item or weapon showing the animation lands its hits on those frames.
+Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Database › Animations** then has a **Hit Frames** box above the timings. It takes frame numbers, such as `6, 14, 22`, counted as the timings below it are. **Hit Here**, beside the preview's buttons, marks the frame the preview shows, playing or paused, and a second click on that frame takes the mark off; an effect's scrubber shows the marks in red. A skill, item or weapon showing the animation lands its hits on those frames.
 
 - A target's first hit lands on the first frame, its second on the second. Hits past the last one land on the last one; frames left over do nothing. The number of hits, their targets and their damage are the skill's own.
 - When the animation plays on several targets, each target is hit on the same frames of it.

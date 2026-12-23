@@ -241,6 +241,43 @@ test('the field reads any list of numbers, counted from the page\'s first frame'
     assert.ok(!('rrHitFrames' in animation));
 });
 
+test('Hit Here marks the frame the preview shows, and takes the mark off', () => {
+    const element = tag => ({
+        tag, style: {}, attributes: {}, listeners: {}, append() {}, after(other) { this.next = other; },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(type, handler) { this.listeners[type] = handler; }
+    });
+    const animation = { id: 1, rrHitFrames: [6] }, made = [], updates = [], beside = element('button');
+    global.document = { createElement: tag => { const el = element(tag); made.push(el); return el; } };
+    global.ReactorFeatures = { on: () => true };
+    try {
+        const field = RRHitFrames.mount({ parentNode: { insertBefore() {} } }, {
+            animation, base: 1, beside, databaseManager: { getSystem: () => ({}), updateAnimation: id => updates.push(id) }
+        });
+        const input = made.find(el => el.tag === 'input'), button = beside.next;
+        let changes = 0;
+        field.onChange = () => changes++;
+        assert.equal(button.disabled, true, 'no frame is shown yet');
+        button.listeners.click();
+        assert.deepEqual(animation.rrHitFrames, [6]);
+        field.show(2);
+        assert.equal(button.disabled, false);
+        assert.equal(button.attributes['aria-pressed'], 'false');
+        button.listeners.click();
+        assert.deepEqual(animation.rrHitFrames, [2, 6]);
+        assert.equal(input.value, '3, 7', 'the field counts from the page\'s first frame');
+        assert.equal(button.attributes['aria-pressed'], 'true');
+        button.listeners.click();
+        assert.deepEqual(animation.rrHitFrames, [6]);
+        assert.deepEqual([changes, updates], [2, [1, 1]]);
+        field.show(null);
+        assert.equal(button.disabled, true);
+    } finally {
+        delete global.document;
+        delete global.ReactorFeatures;
+    }
+});
+
 test('the page mounts it above the timings, only with the feature on', () => {
     assert.equal(RRHitFrames.on({ getSystem: () => ({}) }), false);
     assert.equal(RRHitFrames.mount({}, { animation: {}, databaseManager: { getSystem: () => ({}) }, base: 0 }), null);

@@ -49,8 +49,9 @@ function world({ on = true, barrier = false } = {}) {
 /** `played` as plain arrays: the stand-in log pushes the game context's own. */
 const shown = w => w.played.map(entry => [...entry]);
 
-/** An action by `subject` whose damage and rolls are fixed. */
+/** An action by `subject` whose damage and rolls are fixed, on a frame of its own. */
 function action(w, subject, { value = 10, type = 1, hit = 1, animationId = -1, own } = {}) {
+    w.Graphics.frameCount = (w.Graphics.frameCount || 0) + 1;
     const skill = Object.assign({}, w.$dataSkills[1], { id: 900, animationId, effects: [], damage: { type, critical: true, elementId: 0, formula: '0', variance: 0 } });
     if (own) skill.rrHitAnimations = own;
     w.$dataSkills[900] = skill;
@@ -114,6 +115,25 @@ test('each result plays its own animation, and a miss or a recovery none', () =>
     assert.deepEqual(plays(1), [HIT], 'a critical with none of its own');
     assert.deepEqual(plays(0, { type: 5 }), [HIT], 'a drain with none of its own');
     assert.deepEqual(plays(0, { value: -10 }), [], 'an absorbed hit is not a hit');
+});
+
+test('hits that land together show an animation once, and each different one', () => {
+    const w = world();
+    w.$dataSystem.rrHitAnimations = { hit: HIT, absorb: ABSORB };
+    criticalChance(w, 0);
+    let value = 10;
+    const a = action(w, w.enemy);
+    a.makeDamageValue = () => value;
+    a.apply(w.hero);
+    a.apply(w.hero);
+    value = -10;
+    a.apply(w.hero);
+    assert.deepEqual(w.played.map(entry => entry[1]), [HIT, ABSORB]);
+    a.apply(w.enemy);
+    assert.equal(w.played.length, 3, 'another target has its own');
+    w.Graphics.frameCount++;
+    a.apply(w.hero);
+    assert.equal(w.played.length, 4, 'a later frame shows it again');
 });
 
 test('a barrier that takes all of the damage is told from an immune target', () => {
@@ -213,6 +233,7 @@ test('a critical attack shows its animation, and the hit goes by the same roll',
         // A roll no hit took does not reach the next action.
         w.log.showAttackAnimation(w.enemy, [w.hero]);
         w.log.endAction(w.enemy);
+        w.Graphics.frameCount++;
         dice.random = () => 0.9;
         w.played.length = 0;
         a.apply(w.hero);

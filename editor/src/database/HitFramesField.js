@@ -5,7 +5,8 @@
  * timings are; an animation with none has no such key.
  *
  * The page shows a sprite animation's frames from 1 and an effect's from 0 (DatabaseAnimationEditor.timingFrameBase),
- * so the field's text is counted from `base`.
+ * so the field's text is counted from `base`. Hit Here, beside the preview's buttons, marks the frame the preview shows,
+ * or takes the mark off; the preview says which that is (show) and is told of a change (onChange).
  */
 (function(root) {
     'use strict';
@@ -32,13 +33,22 @@
         return next;
     }
 
+    /** Marks a frame, or takes its mark off. */
+    function toggle(animation, frame) {
+        const own = read(animation);
+        return write(animation, (own.includes(frame) ? own.filter(other => other !== frame) : [...own, frame]).join());
+    }
+
     function on(databaseManager) {
         const features = root.ReactorFeatures;
         return !!features && features.on('hitFrames', (databaseManager && databaseManager.getSystem && databaseManager.getSystem()) || {});
     }
 
-    /** Puts the field above the page's timing list, unless the feature is off. */
-    function mount(timingsList, { animation, databaseManager, base }) {
+    /**
+     * Puts the field above the page's timing list and Hit Here after `beside`, a button of the preview; null while the
+     * feature is off. The preview calls show(frame) with the frame it shows, counted from 0, or null when it shows none.
+     */
+    function mount(timingsList, { animation, databaseManager, base, beside }) {
         if (!timingsList || !on(databaseManager)) return null;
         const tt = value => (root.I18n ? root.I18n.tText(value) : value);
         const row = document.createElement('label');
@@ -52,17 +62,36 @@
         input.className = 'database-field-value';
         input.style.cssText = 'flex:1;min-width:0;';
         input.value = text(animation, base);
-        input.addEventListener('change', () => {
-            write(animation, input.value, base);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rr-hit-here';
+        button.textContent = tt('Hit Here');
+        button.title = tt('Marks the frame the preview shows as one a hit lands on. Click again on that frame to take it off.');
+        let shown = null;
+        const field = {
+            onChange: null,
+            show(frame) {
+                shown = Number.isInteger(frame) ? frame : null;
+                button.disabled = shown === null;
+                button.setAttribute('aria-pressed', String(shown !== null && read(animation).includes(shown)));
+            }
+        };
+        const changed = () => {
             input.value = text(animation, base);
             databaseManager.updateAnimation(animation.id, animation);
-        });
+            field.show(shown);
+            field.onChange?.();
+        };
+        input.addEventListener('change', () => { write(animation, input.value, base); changed(); });
+        button.addEventListener('click', () => { if (shown !== null) { toggle(animation, shown); changed(); } });
+        field.show(null);
         row.append(label, input);
         timingsList.parentNode.insertBefore(row, timingsList);
-        return row;
+        beside?.after(button);
+        return field;
     }
 
-    const api = { FIELD, read, text, write, on, mount };
+    const api = { FIELD, read, text, write, toggle, on, mount };
     root.RRHitFrames = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

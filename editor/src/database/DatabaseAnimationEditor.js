@@ -1176,8 +1176,9 @@ class DatabaseAnimationEditor {
         // Set up SE & Flash Timing modal
         this.setupTimingModal(animation, container);
         // Hit Frames (Database › Reactor Features): the frames the hits land on, counted as the timings below it.
-        window.RRHitFrames?.mount(container.querySelector('#timings-list'), {
-            animation, databaseManager: this.databaseManager, base: DatabaseAnimationEditor.timingFrameBase(animation)
+        this.hitFramesField = window.RRHitFrames?.mount(container.querySelector('#timings-list'), {
+            animation, databaseManager: this.databaseManager, base: DatabaseAnimationEditor.timingFrameBase(animation),
+            beside: container.querySelector('#animation-pause-btn') || container.querySelector('#animation-stop-btn')
         });
 
         // Populate timings list
@@ -3332,6 +3333,7 @@ class DatabaseAnimationEditor {
 
         // Reference to this for closures
         const editorSelf = this;
+        const hitFrames = this.hitFramesField;
 
         const ctx = canvas.getContext('2d');
         ctx.imageSmoothingEnabled = false;
@@ -3488,6 +3490,7 @@ class DatabaseAnimationEditor {
 
             editorSelf._drawPreviewScreenFlash(ctx, canvas);
             frameCounter.textContent = `${tt('Frame:')} ${frameIndex + 1} / ${animation.frames.length}`;
+            hitFrames?.show(frameIndex);
         };
         const renderStaticFrame = (frameIndex) => {
             editorSelf._seedSpritePreviewFlash(animation, frameIndex);
@@ -3942,6 +3945,7 @@ class DatabaseAnimationEditor {
             editorSelf._resetPreviewFlash();
             editorSelf._drawPreviewBackground(ctx, canvas);
             frameCounter.textContent = `${tt('Frame:')} 0 / ${animation.frames.length}`;
+            hitFrames?.show(null);
 
             playBtn.disabled = false;
             playBtn.style.opacity = '1';
@@ -4469,6 +4473,7 @@ class DatabaseAnimationEditor {
         const scrubber = document.getElementById('animation-scrub');
         const stepBackBtn = document.getElementById('animation-step-back-btn');
         const stepFwdBtn = document.getElementById('animation-step-fwd-btn');
+        const hitFrames = this.hitFramesField;
 
         const currentProject = this.projectManager.getCurrentProject();
         if (!canvasContainer || !playBtn || !stopBtn || !currentProject) return;
@@ -5055,20 +5060,25 @@ class DatabaseAnimationEditor {
                 scrubber.max = String(last);
                 scrubber.value = String(currentFrame);
             }
-            // The timings' frames, as marks along the scrubber.
+            hitFrames?.show(isPlaying ? currentFrame : null);
+            // The timings' frames, as marks along the scrubber, and the hits', taller and red.
             const marks = document.getElementById('animation-scrub-marks');
             const span = Number(scrubber?.max) || 0;
-            const key = span + ':' + [...new Set(timingFrames())].sort((a, b) => a - b).join(',');
+            const hits = hitFrames ? window.RRHitFrames.read(animation) : [];
+            const key = [span, [...new Set(timingFrames())].sort((a, b) => a - b), hits].join(':');
             if (marks && span > 0 && marks.dataset.frames !== key) {
                 marks.dataset.frames = key;
-                marks.replaceChildren(...[...new Set(timingFrames())].filter(frame => frame <= span).map(frame => {
-                    const mark = document.createElement('div');
-                    mark.title = `${tt('Frame:')} ${frame}`;
-                    mark.style.cssText = `position:absolute;left:${frame / span * 100}%;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--color-accent);opacity:0.8;border-radius:1px;`;
-                    return mark;
-                }));
+                const mark = (frame, hit) => {
+                    const line = document.createElement('div');
+                    line.title = `${tt('Frame:')} ${frame}`;
+                    line.style.cssText = `position:absolute;left:${frame / span * 100}%;top:${hit ? -2 : 2}px;bottom:${hit ? -2 : 2}px;width:2px;margin-left:-1px;background:var(${hit ? '--color-danger-bright' : '--color-accent'});opacity:${hit ? 1 : 0.8};border-radius:1px;`;
+                    return line;
+                };
+                marks.replaceChildren(...[...new Set(timingFrames())].filter(frame => frame <= span).map(frame => mark(frame, false)),
+                    ...hits.filter(frame => frame <= span).map(frame => mark(frame, true)));
             }
         };
+        if (hitFrames) hitFrames.onChange = updateCounter;
 
         const setEnabled = (button, enabled) => {
             if (!button) return;

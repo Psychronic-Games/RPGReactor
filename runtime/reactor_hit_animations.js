@@ -48,6 +48,7 @@
     let rolls = new WeakMap(); // action -> Map(target -> will it be critical)
     let handed = null; // the roll the hit being applied has to use
     const barrierHits = new WeakSet();
+    const shown = new WeakMap(); // target -> { frame, ids } it was shown last
 
     HA.on = function() {
         return typeof ReactorFeatures !== "undefined" && ReactorFeatures.on("hitAnimations");
@@ -138,11 +139,20 @@
         if (request && request.animationId === animationId) request.rrNoWait = true;
     };
 
+    /** Whether a target is shown an animation already this frame: hits that land together look like one, not a pile. */
+    function alreadyShown(target, animationId) {
+        let last = shown.get(target);
+        if (!last || last.frame !== Graphics.frameCount) shown.set(target, (last = { frame: Graphics.frameCount, ids: new Set() }));
+        if (last.ids.has(animationId)) return true;
+        last.ids.add(animationId);
+        return false;
+    }
+
     HA.onActionApplied = function(event) {
         if (!HA.on() || !(SceneManager._scene instanceof Scene_Battle) || !event.action.item()) return;
         const outcome = HA.outcomeOf(event.action, event.target, event.result);
         const id = outcome ? HA.outcomeAnimationId(event.action, outcome, event.target) : 0;
-        if (id) HA.playOn(event.target, id);
+        if (id && !alreadyShown(event.target, id)) HA.playOn(event.target, id);
     };
 
     //-------------------------------------------------------------------------
