@@ -46,9 +46,14 @@
         return Array.isArray(animation.frames) ? Number(animation.position) === 3 : Number(animation.displayType) === 2;
     }
 
+    /** Whether the game fits this animation (Sprite_Animation.reactorFitsTarget). */
+    function fits(animation, system) {
+        return !!(animation && animation[FIELD]) && on(system) && !isScreen(animation);
+    }
+
     /** The size the game gives an animation on an enemy this tall, on top of its own Scale. */
     function scaleFor(animation, system, height) {
-        if (!animation || !animation[FIELD] || !on(system) || isScreen(animation) || !(height > 1)) return 1;
+        if (!fits(animation, system) || !(height > 1)) return 1;
         const fit = settings(system);
         return Math.max(fit.min, Math.min(fit.max, 100 * height / fit.reference)) / 100;
     }
@@ -137,7 +142,7 @@
         }
     }
 
-    const api = { FIELD, STORE, DEFAULTS, on, settings, store, scaleFor, mount, settingsHtml, wireSettings };
+    const api = { FIELD, STORE, DEFAULTS, on, settings, store, fits, scaleFor, mount, settingsHtml, wireSettings };
     root.RRAnimationFit = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

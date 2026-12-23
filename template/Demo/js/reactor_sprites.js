@@ -2992,7 +2992,9 @@ Sprite_Animation.prototype.updateEffectGeometry = function() {
     // An effect drawn inside the 3D scene is placed by its anchor
     // (Reactor3D.EffekseerScene), not by this sprite.
     if (this._reactorInScene) return;
-    const scale = (this._animation.scale / 100) * this.reactor3DScale() * this.reactorFitScale();
+    const scale = (this._animation.scale / 100) * this.reactor3DScale();
+    // Fit to Target enlarges the picture, not the effect: the draws read it (ReactorBattleData.effekseerFit). 0: not fitted.
+    this._reactorFit = this.reactorFitsTarget() ? this.reactorFitScale() : 0;
     const r = Math.PI / 180;
     // The projection handles screen-space Y. Rotating 180 degrees around X
     // also reversed Z, breaking model facing, culling, and depth ordering.
@@ -3645,6 +3647,9 @@ Sprite_Animation.SceneLayer = {
             const projection = Sprite_Animation.effekseerProjection(height, rect.side, sprite._mirror).slice();
             // A target stored upside down: the effect is drawn upside down into it (its winding with it).
             if (view.flipped) for (const i of [1, 5, 9, 13]) projection[i] = -projection[i];
+            if (sprite._reactorFit > 0) {
+                ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
+            }
             // The scene beneath the effect, for its distortion layers: what this target holds now.
             if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer);
             context.setProjectionMatrix(projection);
@@ -3836,7 +3841,9 @@ Sprite_Animation.prototype.setProjectionMatrix = function(renderer) {
     // Its scale and depth are RPG Maker's (effekseerProjection), so an effect
     // is the size it is in RPG Maker on every screen.
     const canvas = Graphics._effekseerCanvas || renderer.view;
-    Graphics.effekseer.setProjectionMatrix(Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror));
+    const projection = Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror);
+    this.effekseerViewportRect(renderer, projection);
+    Graphics.effekseer.setProjectionMatrix(projection);
 };
 
 Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
@@ -3849,15 +3856,21 @@ Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
     ]);
 };
 
-Sprite_Animation.prototype.effekseerViewportRect = function(renderer) {
+// An effect fitted to its target takes its size, and the square's place on the screen, in `projection` too.
+Sprite_Animation.prototype.effekseerViewportRect = function(renderer, projection = null) {
     const canvas = Graphics._effekseerCanvas || renderer.view;
     const side = Sprite_Animation.effekseerViewportSide();
     const pos = this.effekseerScreenPosition(renderer);
-    return {
+    const rect = {
         x: Math.round(pos.x - side / 2),
         y: Math.round((canvas.height - pos.y) - side / 2),
         side
     };
+    if (this._reactorFit > 0) {
+        const matrix = projection || Sprite_Animation.effekseerProjection(canvas.height, side, this._mirror);
+        ReactorBattleData.effekseerFit(matrix, rect, this._reactorFit, { x: 0, y: 0, w: canvas.width, h: canvas.height });
+    }
+    return rect;
 };
 
 Sprite_Animation.prototype.setViewport = function(renderer) {

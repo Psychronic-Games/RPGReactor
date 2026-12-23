@@ -378,7 +378,7 @@ The settings under the feature's tick are for the whole project:
 - The box on Animations says what size the enemy chosen under **Target** in the preview gets, and an effect is previewed at that size. A sprite animation is previewed at its own size.
 - **Offset** is not scaled: it stays the number of pixels typed.
 - On the battle screen only, not in battles on the map. In a Battle Room, the animation steps of an Action Sequence are drawn in the room and keep their own size.
-- An effect is cut off a screen's height away from its target, at any size. A wide one made much larger can reach that edge: lower **Largest (%)** if it shows.
+- An effect is resized as a picture: it looks the same, only bigger or smaller. One with the box ticked is no longer cut off a screen's height away from its target, except on a screen more than twice as wide as it is tall. One without still is.
 - An animation a plugin shows at a point of the screen, or on a projectile, has no battler to fit and keeps its own size.
 
 The box is stored as `rrFitTarget: true` on the animation, the settings in `System.json` as `rrAnimationFit: { reference, min, max, actors }`, each only while it differs from its default. A plugin that sizes animations itself can ask `sprite.reactorFitsTarget()` on an animation's sprite and leave alone the ones the engine fits.

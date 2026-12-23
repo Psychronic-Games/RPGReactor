@@ -33,7 +33,7 @@ function game(system = {}) {
         ${cut('Sprite_Animation.prototype.reactor3DScale = function', '// Target position in overlay-canvas pixels')}
         ${cut('Sprite_Animation.prototype.forEachEffectHandle = function', '\n//---')}
         ${cut('Sprite_AnimationMV.prototype.reactor3DScale = ', 'Sprite_AnimationMV.prototype.processTimingData = ')}
-        const effect = (animation, targets) => { const s = new Sprite_Animation(animation, targets); s.updateEffectGeometry(); return s.drawn; };
+        const effect = (animation, targets) => { const s = new Sprite_Animation(animation, targets); s.updateEffectGeometry(); return s.drawn * (s._reactorFit || 1); };
         const sheet = (animation, targets) => { const s = new Sprite_AnimationMV(animation, targets); s.update(); return s.scale.y; };
     `, context);
     return code => vm.runInContext(code, context);
@@ -67,6 +67,63 @@ test('nothing else is resized: feature off, not ticked, the whole screen, an act
     assert.equal(off(`effect({ rrFitTarget: true }, [${tall}])`), 1);
     assert.equal(off(`sheet({ rrFitTarget: true }, [${tall}])`), 1);
     assert.equal(game({ rrAnimationFit: { actors: true } })('effect({ rrFitTarget: true }, [new Sprite_Actor(64)])'), 0.5);
+});
+
+test('a fitted effect is the same picture, bigger, at every depth, and its square covers the screen', () => {
+    const B = require('../../runtime/reactor_battle_data.js');
+    // Where a point of the effect lands on the screen: camera 10 back, row-vector matrices as Effekseer takes them.
+    const land = (m, rect, [x, y, z]) => {
+        const d = z - 10, w = d * m[11] + m[15];
+        return [rect.x + rect.side / 2 * (1 + (x * m[0] + d * m[8] + m[12]) / w), rect.y + rect.side / 2 * (1 + (y * m[5] + d * m[9] + m[13]) / w)];
+    };
+    for (const [w, h] of [[1280, 800], [1920, 1080], [816, 624], [2560, 1080]]) {
+        for (const [cx, cy] of [[w - 100, 200], [60, h - 40], [w / 2, h / 2]]) {
+            for (const flip of [1, -1]) {
+                for (const zoom of [0, 0.5, 1, 2.25, 4]) {
+                    const side = h * 2, bounds = { x: 30, y: 20, w, h };
+                    const start = { x: cx + 30 - h, y: cy + 20 - h, side }, rect = { ...start };
+                    const plain = B.effekseerProjection(side, side, h), fitted = plain.slice();
+                    plain[5] *= flip; fitted[5] *= flip;
+                    B.effekseerFit(fitted, rect, zoom, bounds);
+                    for (const point of [[0, 0, 0], [3, -2, 0], [-4, 5, 6], [1, 2, -20], [0.2, 0.1, 9.5]]) {
+                        const at = land(plain, start, point), got = land(fitted, rect, point);
+                        for (const [i, c] of [cx + 30, cy + 20].entries()) {
+                            assert.ok(Math.abs(got[i] - (c + (at[i] - c) * (zoom || 1))) < 1e-6, `${w}x${h} at ${cx}, ${cy} x${zoom}: ${got} for ${at}`);
+                        }
+                    }
+                    assert.equal(rect.side, side, 'no bigger square');
+                    if (!zoom) assert.deepEqual([rect, fitted], [start, plain], 'an effect that is not fitted stays as it was');
+                    else {
+                        assert.ok(rect.y <= 20 && rect.y + side >= 20 + h);
+                        if (w <= side) assert.ok(rect.x <= 30 && rect.x + side >= 30 + w);
+                        else assert.ok(rect.x >= 30 && rect.x + side <= 30 + w, 'a wider screen: all of the square on it');
+                    }
+                }
+            }
+        }
+    }
+});
+
+test('every draw of an effect uses the fit: in the scene, and on the overlay with its viewport and projection together', () => {
+    const scene = sprites.slice(sprites.indexOf('    drawHandles(gl'), sprites.indexOf("    /** One animation's draw"));
+    assert.ok(scene.indexOf('effekseerFit(projection, rect, sprite._reactorFit') < scene.indexOf('this.captureBackground('), 'before the backdrop is copied');
+    const cut = (from, to) => sprites.slice(sprites.indexOf(from), sprites.indexOf(to, sprites.indexOf(from)));
+    const context = vm.createContext({ ReactorBattleData: require('../../runtime/reactor_battle_data.js') });
+    vm.runInContext(`
+        let sent = null, port = null;
+        const Graphics = { _effekseerCanvas: { width: 1280, height: 800 }, _effekseerGL: { viewport: (...v) => { port = v; } },
+            effekseer: { setProjectionMatrix: m => { sent = m; } } };
+        function Sprite_Animation() {}
+        Sprite_Animation.prototype.effekseerScreenPosition = () => ({ x: 964, y: 500 });
+        ${cut('Sprite_Animation.effekseerViewportSide = ', 'Sprite_Animation.prototype.targetPosition = ')}
+        const draw = fit => { const s = new Sprite_Animation(); s._reactorFit = fit; s.setProjectionMatrix({}); s.setViewport({}); return [port, sent]; };
+    `, context);
+    const plain = JSON.parse(JSON.stringify(vm.runInContext('draw(0)', context)));
+    assert.deepEqual(plain[0], [164, -500, 1600, 1600]);
+    const [port, matrix] = JSON.parse(JSON.stringify(vm.runInContext('draw(2)', context)));
+    assert.deepEqual(port, [0, -500, 1600, 1600]);
+    assert.equal(matrix[0], plain[1][0] * 2);
+    assert.ok(Math.abs((-10 * matrix[8] + matrix[12]) / (-10 * matrix[11] + matrix[15]) - 164 / 800) < 1e-12, 'its middle still on the target');
 });
 
 test('the height is the enemy as drawn: several average, one scaled or grown counts so, a sinking boss as its whole picture', () => {
@@ -148,13 +205,14 @@ test("the feature's row shows the settings while it is on, and an edit is saved"
 
 test('the preview draws an effect at the size its target gives it', () => {
     const source = read('editor/src/database/DatabaseAnimationEditor.js');
-    assert.equal((source.match(/100 \* editorSelf\._previewFitScale\(animation\);/g) || []).length, 2, 'a play, and an edit while it plays');
+    assert.match(source, /effekseerFit\(projection, view, editorSelf\._previewFitScale\(animation\),/);
     const Editor = vm.runInNewContext(`${source}\nDatabaseAnimationEditor;`, { console, window: { RRAnimationFit: Fit } });
     const editor = Object.create(Editor.prototype);
     editor.databaseManager = { getSystem: () => ({ rrFeatures: { animationFit: true } }) };
     editor._previewTargetRect = () => ({ height: 256 });
     assert.equal(editor._previewFitScale({ rrFitTarget: true }), 2);
-    assert.equal(editor._previewFitScale({}), 1);
+    assert.equal(editor._previewFitScale({}), 0, 'not fitted: drawn as before');
+    assert.equal(editor._previewFitScale({ rrFitTarget: true, displayType: 2 }), 0);
     editor._previewTargetRect = () => null;
     assert.equal(editor._previewFitScale({ rrFitTarget: true }), 1);
 });

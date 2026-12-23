@@ -1838,10 +1838,11 @@ class DatabaseAnimationEditor {
         }
     }
 
-    /** The size Fit to Target gives the previewed effect on the target shown; 1 with none, or with the feature off. */
+    /** The size Fit to Target gives the previewed effect on the target shown, 1 with none; 0 for an effect that is not fitted. */
     _previewFitScale(animation) {
-        if (typeof window === 'undefined' || !window.RRAnimationFit) return 1;
-        return window.RRAnimationFit.scaleFor(animation, this.databaseManager?.getSystem?.(), this._previewTargetRect({ width: 0, height: 0 })?.height);
+        const system = this.databaseManager?.getSystem?.();
+        if (typeof window === 'undefined' || !window.RRAnimationFit?.fits(animation, system)) return 0;
+        return window.RRAnimationFit.scaleFor(animation, system, this._previewTargetRect({ width: 0, height: 0 })?.height);
     }
 
     _onPreviewImagesLoaded() {
@@ -4811,12 +4812,14 @@ class DatabaseAnimationEditor {
             const place = editorSelf._effekseerPreviewPoint(animation, canvas, screenHeight);
             const view = editorSelf._effekseerPreviewViewport(place, canvas);
             const placeEffect = () => gl.viewport(view.x, view.y, view.side, view.side);
+            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
+            // Fit to Target moves the viewport too, so it comes before anything is drawn or copied through it.
+            ReactorBattleData.effekseerFit(projection, view, editorSelf._previewFitScale(animation), { x: 0, y: 0, w: canvas.width, h: canvas.height });
             // Distortion maps the backdrop across the effect's viewport, so it is captured there.
             if (composited && effekseerContext.captureBackground) {
                 editorSelf._capturePreviewBackdrop(gl, effekseerContext, view, canvas);
             }
 
-            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
             effekseerContext.setProjectionMatrix(projection);
 
             // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)
@@ -4975,7 +4978,7 @@ class DatabaseAnimationEditor {
 
         // The animation's scale, speed, rotation and offset, on a handle.
         const applyHandleParams = (target) => {
-            const scale = (animation.scale || 100) / 100 * editorSelf._previewFitScale(animation);
+            const scale = (animation.scale || 100) / 100;
             const speed = (animation.speed || 100) / 100;
             const rotation = animation.rotation || { x: 0, y: 0, z: 0 };
             const offsetX = animation.offsetX || 0;
@@ -5370,7 +5373,7 @@ class DatabaseAnimationEditor {
 
             // Update live effect if playing
             if (handle && isPlaying && !isPaused) {
-                const scale = animation.scale / 100 * editorSelf._previewFitScale(animation);
+                const scale = animation.scale / 100;
                 const speed = animation.speed / 100;
                 const rx = (animation.rotation.x * Math.PI) / 180;
                 const ry = (animation.rotation.y * Math.PI) / 180;
