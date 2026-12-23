@@ -1213,6 +1213,11 @@ class DatabaseAnimationEditor {
             }
         }
 
+        // Fit to Target (Database › Reactor Features): the preview shows its target's size.
+        this.animationFitField = window.RRAnimationFit?.mount(container, {
+            animation, databaseManager: this.databaseManager, onChange: () => this._effekseerFieldsChanged?.({})
+        });
+
         // Set up preview background & target controls
         this.setupPreviewControls(animation);
         this._loadPreviewImages();
@@ -1877,8 +1882,18 @@ class DatabaseAnimationEditor {
         }
     }
 
+    /** The size Fit to Target gives the previewed effect on the target shown, 1 with none; 0 for an effect that is not fitted. */
+    _previewFitScale(animation) {
+        const system = this.databaseManager?.getSystem?.();
+        if (typeof window === 'undefined' || !window.RRAnimationFit?.fits(animation, system)) return 0;
+        return window.RRAnimationFit.scaleFor(animation, system, this._previewTargetRect({ width: 0, height: 0 })?.height);
+    }
+
     _onPreviewImagesLoaded() {
         this._repaintPreview();
+        if (!this.animationFitField) return;
+        this.animationFitField.show(this._previewTargetRect({ width: 0, height: 0 })?.height);
+        this._effekseerFieldsChanged?.({});
     }
 
     populateTimingsList(animation) {
@@ -4850,12 +4865,14 @@ class DatabaseAnimationEditor {
             const place = editorSelf._effekseerPreviewPoint(animation, canvas, screenHeight);
             const view = editorSelf._effekseerPreviewViewport(place, canvas);
             const placeEffect = () => gl.viewport(view.x, view.y, view.side, view.side);
+            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
+            // Fit to Target moves the viewport too, so it comes before anything is drawn or copied through it.
+            ReactorBattleData.effekseerFit(projection, view, editorSelf._previewFitScale(animation), { x: 0, y: 0, w: canvas.width, h: canvas.height });
             // Distortion maps the backdrop across the effect's viewport, so it is captured there.
             if (composited && effekseerContext.captureBackground) {
                 editorSelf._capturePreviewBackdrop(gl, effekseerContext, view, canvas);
             }
 
-            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
             effekseerContext.setProjectionMatrix(projection);
 
             // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)

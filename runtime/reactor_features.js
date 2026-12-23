@@ -23,6 +23,7 @@
         unsellableItems: ["rrFeatures.unsellableItems", true],
         enemyRanges: ["rrFeatures.enemyRanges", true],
         spriteTransforms: ["rrFeatures.spriteTransforms", true],
+        animationFit: ["rrFeatures.animationFit", false],
         commonEventHooks: ["rrFeatures.commonEventHooks", true],
         customResourcePools: ["rrFeatures.customResourcePools", true],
         mapBattles: ["rrFeatures.mapBattles", true],
