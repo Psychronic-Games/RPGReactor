@@ -532,15 +532,75 @@
             ? $gamePlayer.followers().follower(-id - 2) : interpreter.character(id);
     }
 
+    let subtitle = null, subtitleOverlay = null;
+
+    function subtitlePlaying(state) {
+        return state && (state.token
+            ? active.get(state.character)?.token === state.token
+            : performance.now() < state.until);
+    }
+
+    function clearSubtitle() {
+        subtitle = null;
+        subtitleOverlay?.remove();
+        subtitleOverlay = null;
+    }
+
+    function renderSubtitle() {
+        if (!subtitlePlaying(subtitle)) { if (subtitle) clearSubtitle(); return; }
+        const canvas = typeof Graphics !== "undefined" && Graphics._canvas;
+        if (!canvas || typeof document === "undefined") return;
+        if (!subtitleOverlay) {
+            subtitleOverlay = document.createElement("div");
+            const text = document.createElement("div");
+            subtitleOverlay.appendChild(text);
+            Object.assign(subtitleOverlay.style, {
+                position: "fixed", display: "flex", pointerEvents: "none", zIndex: "10",
+                padding: "3%", boxSizing: "border-box", color: "#fff"
+            });
+            Object.assign(text.style, {
+                maxWidth: "85%", whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "600 1em/1.3 sans-serif",
+                textShadow: "0 1px 3px #000, 0 0 5px #000", background: "#0009",
+                padding: "0.2em 0.5em", borderRadius: "0.2em"
+            });
+            document.body.appendChild(subtitleOverlay);
+        }
+        const rect = canvas.getBoundingClientRect();
+        const [vertical, horizontal] = subtitle.anchor.split("-");
+        const text = subtitleOverlay.firstChild;
+        if (text.textContent !== subtitle.text) text.textContent = subtitle.text;
+        text.style.textAlign = horizontal === "middle" ? "center" : horizontal;
+        Object.assign(subtitleOverlay.style, {
+            left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px",
+            fontSize: Math.max(12, rect.height * 0.034) + "px",
+            alignItems: vertical === "top" ? "flex-start" : vertical === "middle" ? "center" : "flex-end",
+            justifyContent: horizontal === "left" ? "flex-start" : horizontal === "middle" ? "center" : "flex-end"
+        });
+    }
+
     function startCommand(interpreter, args) {
         const character = target(interpreter, args.target);
-        if (args.operation === "stop") { stop(character); return; }
+        if (args.operation === "stop") {
+            stop(character);
+            if (subtitle?.character === character) clearSubtitle();
+            return;
+        }
+        if (subtitle?.character === character) clearSubtitle();
         const token = play(character, { name: String(args.audio || ""), volume: Number(args.volume ?? 90),
             pitch: Number(args.pitch ?? 100), pan: Number(args.pan || 0) });
-        // Message windows belong to Show Text. A non-waiting voice can run
-        // alongside that command without changing its speaker or contents.
-        interpreter._reactorSpeechWait = String(args.wait) !== "false"
-            ? { target: args.target, token } : null;
+        const text = String(args.subtitle || "").trim();
+        let subtitleId = 0;
+        if (text) {
+            const anchor = /^(top|middle|bottom)-(left|middle|right)$/.test(args.subtitleAnchor)
+                ? args.subtitleAnchor : "bottom-middle";
+            // Unvoiced lines stay up long enough to read, then advance on their own.
+            const until = token ? 0 : performance.now() + Math.min(12000, Math.max(2500, Array.from(text).length * 55));
+            subtitleId = ++serial;
+            subtitle = { id: subtitleId, character, token, text, anchor, until };
+            renderSubtitle();
+        }
+        interpreter._reactorSpeechWait = String(args.wait) !== "false" && (token || subtitleId)
+            ? { target: args.target, token, subtitleId } : null;
         if (interpreter._reactorSpeechWait) interpreter.setWaitMode("reactorSpeech3D");
     }
 
@@ -564,6 +624,7 @@
                 let state = character && active.get(character);
                 if (state && (state.buffer.isError?.() || !state.buffer.isPlaying())) { stop(character); state = null; }
                 if (wait && state && state.token === wait.token) return true;
+                if (wait?.subtitleId && subtitle?.id === wait.subtitleId && subtitlePlaying(subtitle)) return true;
                 this._reactorSpeechWait = null; this._waitMode = ""; return false;
             };
             Game_Interpreter.prototype.updateWaitMode.__reactorSpeech3D = true;
@@ -580,17 +641,21 @@
                 for (const [character, state] of active) {
                     if (state.buffer.isError?.() || !state.buffer.isPlaying()) stop(character);
                 }
-                return update.apply(this, arguments);
+                const result = update.apply(this, arguments);
+                renderSubtitle();
+                return result;
             };
             Scene_Map.prototype.update.__reactorSpeech3D = true;
             const terminate = Scene_Map.prototype.terminate;
             Scene_Map.prototype.terminate = function() {
+                clearSubtitle();
                 for (const character of Array.from(active.keys())) stop(character);
                 return terminate.apply(this, arguments);
             };
             if (typeof Scene_Map.prototype.stopAudioOnBattleStart === "function" && !Scene_Map.prototype.stopAudioOnBattleStart.__reactorSpeech3D) {
                 const stopBattleAudio = Scene_Map.prototype.stopAudioOnBattleStart;
                 Scene_Map.prototype.stopAudioOnBattleStart = function() {
+                    clearSubtitle();
                     for (const character of Array.from(active.keys())) stop(character);
                     return stopBattleAudio.apply(this, arguments);
                 };
