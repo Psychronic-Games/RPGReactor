@@ -76,6 +76,11 @@ test('strength is 0 to 100, and none for an actor', () => {
         assert.equal(w.R.strength(w.enemy), value);
     }
     assert.equal(w.R.strength(w.party[0]), 0);
+    w.$dataEnemies[1].rrForesight = 100;
+    w.enemy.aiStyle = () => 'gambit';
+    assert.equal(w.R.strength(w.enemy), 0, 'a list played in order is a script');
+    w.enemy.aiStyle = () => 'classic';
+    assert.equal(w.R.strength(w.enemy), 100);
 });
 
 test('asking what a move would do changes nothing', () => {

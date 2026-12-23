@@ -80,6 +80,8 @@
 
     R.strength = function(enemy) {
         const data = enemy && enemy.isEnemy() ? enemy.enemy() : null;
+        // VisuMZ_3_BattleAI's Gambit style goes down the list in the order it was written: a script, not a choice.
+        if (data && typeof enemy.aiStyle === "function" && String(enemy.aiStyle()).trim().toLowerCase() === "gambit") return 0;
         const value = Math.round(Number(data && data.rrForesight));
         return value > 0 ? Math.min(100, value) : 0;
     };
@@ -684,7 +686,7 @@
         for (const row of rows) {
             const object = enemy.rrPatternObject(row), move = board.moves[own].find(entry => entry.object === object);
             if (!move || options.some(option => option.move === move)) continue;
-            if (!move.aimed) { options.push({ move, target: -1, rating: row.rating, sum: 0, fights: 0 }); continue; }
+            if (!move.aimed) { options.push({ move, target: -1, row, sum: 0, fights: 0 }); continue; }
             const action = new Game_Action(enemy);
             if (move.isItem) action.setItem(object.id); else action.setSkill(object.id);
             // Asked of the action, so a plugin's own targeting conditions hold.
@@ -693,7 +695,7 @@
                 const index = board.all.indexOf(target);
                 if (index < 0 || (move.all && sides.has(target.isActor()))) continue;
                 sides.add(target.isActor());
-                options.push({ move, target: index, rating: row.rating, sum: 0, fights: 0 });
+                options.push({ move, target: index, row, sum: 0, fights: 0 });
             }
         }
         return options.length > 1 ? options : null;
@@ -711,7 +713,7 @@
     }
 
     /** How a move has done so far. */
-    R.standing = option => (option.fights ? option.sum / option.fights : -1) + option.rating * R.RATING_POINT;
+    R.standing = option => (option.fights ? option.sum / option.fights : -1) + option.row.rating * R.RATING_POINT;
 
     function* think(enemy, hurried) {
         const board = yield* boardOf();
@@ -754,10 +756,10 @@
     }
 
     function take(action, decision) {
-        const { move, target } = decision.chosen;
+        const { row, target } = decision.chosen;
         action.clearPlannedTargets();
         action.clear();
-        if (move.isItem) action.setItem(move.object.id); else action.setSkill(move.object.id);
+        action.setEnemyAction(row);
         if (target >= 0) action.setTargetBattler(decision.board.all[target]);
     }
 
