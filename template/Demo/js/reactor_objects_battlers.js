@@ -2180,7 +2180,10 @@ Game_Battler.installAutoTriggerTagFirst = function() {
     for (const klass of chain) {
         const owner = klass.prototype;
         for (const name of Object.getOwnPropertyNames(owner)) {
-            const method = owner[name];
+            // By its descriptor: reading a parameter such as mhp off the bare
+            // prototype would run its getter, with no battler behind it.
+            const own = Object.getOwnPropertyDescriptor(owner, name);
+            const method = own ? own.value : undefined;
             if (typeof method !== "function" || method._rrTagFirst) continue;
             if (name === "canUse") {
                 const realCanUse = real(method);

@@ -40,6 +40,9 @@ function world({ patterns, extended = true, plugin = true } = {}) {
         var seed = 7;
         var roll = () => { log.rolls++; seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
         Game_BattlerBase.prototype.isEnemy = function() { return this instanceof Game_Enemy; };
+        // Parameters are getters on the prototype, and need a battler behind them.
+        Object.defineProperty(Game_BattlerBase.prototype, 'mhp', { get: function() { return this._states.map(() => 1).length + 100; }, configurable: true });
+        Object.defineProperty(Game_Actor.prototype, 'constructAutoSkillTriggerCount', { get: function() { return this._states.length; }, configurable: true });
         Game_BattlerBase.prototype.canUse = function(item) {
             log.canUse.push(this.name + ':' + item.id);
             // A scripted cost that asks about another skill of the same battler.
@@ -179,6 +182,14 @@ test('the switch asks canUse first again, and a pass that throws leaves no early
     w.log.canUse.length = 0;
     assert.equal(a.canUse(w.ctx.$dataSkills[9]), true);
     assert.deepEqual([...w.log.canUse], ['A:9']);
+});
+
+test('installing reads no parameter off a bare prototype', () => {
+    const w = world();
+    assert.throws(() => w.ctx.Game_BattlerBase.prototype.mhp, /reading 'map'/, 'the stand-in getter does need a battler');
+    assert.equal(w.ctx.Game_Battler.installAutoTriggerTagFirst(), true);
+    const a = w.make('Game_Actor', 'A', [1, 2], { _states: [1] });
+    assert.equal(a.mhp, 101, 'the getter is left as it was');
 });
 
 test('inert without the plugin, and with patterns that are not all trigger tags', () => {
