@@ -4338,16 +4338,17 @@
  * PIXI 8 marks the stage's draw list changed on every write of `visible` that differs from the value before it, and
  * builds the whole list afresh at the next render. MZ plugins write it twice an update: MOG_VariableHud sets its
  * HUD visible in updateSprites and hidden again in update, every update, and the Demo's stage was rebuilt every
- * frame for it (0.5 ms of the laptop's frame, i5-1145G7, 2026-11-08). Now the first write since the last render
- * notes what the container showed then, and the render marks the list changed only for a container that ends up
- * different. `PIXI.rrDeferVisibility = false` (before the next write) marks it at every write, as PIXI does.
+ * frame for it (0.5 ms of the laptop's frame, i5-1145G7, 2026-11-08); VisuMZ_3_VisualStateEffect does it to the
+ * state overlay of every side-view enemy. Now the first write since the last render notes what the container showed
+ * then, and the render marks the list changed only for a container that ends up different.
+ * `PIXI.rrDeferVisibility = false` (before the next write) marks it at every write, as PIXI does.
  *
- * OFF since runtime 20261111.2. With it on, what was switched on or off between two draws could stay as it was
- * drawn: a message box opened with its frame and name and no face or text, and a hidden follower stayed in view
- * (seen in the Demo's first room under NW.js on the RTX 5070, runtimes 20261108.1 to 20261111.1; with this off,
- * both are right). Telling the draw lists earlier (before _updateCachedRenderGroups, and before the game's own
- * "does this refresh draw" check) did not cure it, so the cause is not known. Turn it on again only with a check
- * of a message with a face in the running game.
+ * Off from runtime 20261111.2 to 20261223: a message box opened with its frame and name and no face or text, and a
+ * hidden follower stayed in view. The note was wrong for a write made by the render itself. A window lays itself out
+ * as it is drawn (Window.updateTransform, from onRender) and shows or hides its contents there, after the notes were
+ * settled and before the list was built: the list took the new state in, and the note said the old one was drawn. The
+ * next write back to the old state then looked like no change at all. While a list is being updated a write marks it
+ * at once, as PIXI does, and leaves no note.
  */
 (function() {
     if (typeof PIXI === "undefined" || !PIXI.Container || !PIXI.RenderGroupSystem) return;
@@ -4359,13 +4360,15 @@
     if (!/localDisplayStatus/.test(String(visible.set)) || !/_onUpdate/.test(String(visible.set))) return;
     const UPDATE_VISIBLE = 4;
     const pending = new Set();
-    PIXI.rrDeferVisibility = false;
+    // Draw lists being updated now, one inside the other.
+    let drawing = 0;
+    PIXI.rrDeferVisibility = true;
     Object.defineProperty(proto, "visible", {
         configurable: true,
         enumerable: visible.enumerable,
         get: visible.get,
         set(value) {
-            if (!PIXI.rrDeferVisibility) { visible.set.call(this, value); return; }
+            if (!PIXI.rrDeferVisibility || drawing > 0) { visible.set.call(this, value); return; }
             const bit = value ? 2 : 0;
             if ((this.localDisplayStatus & 2) === bit) return;
             if (this.parentRenderGroup && this._rrDrawnVisible === undefined) {
@@ -4397,13 +4400,23 @@
     if (typeof cached === "function") {
         system._updateCachedRenderGroups = function() {
             settle();
-            return cached.apply(this, arguments);
+            drawing++;
+            try {
+                return cached.apply(this, arguments);
+            } finally {
+                drawing--;
+            }
         };
     }
     const update = system._updateRenderGroups;
     system._updateRenderGroups = function(renderGroup) {
         settle();
-        return update.call(this, renderGroup);
+        drawing++;
+        try {
+            return update.call(this, renderGroup);
+        } finally {
+            drawing--;
+        }
     };
     proto.__rrDeferVisibility = true;
 })();

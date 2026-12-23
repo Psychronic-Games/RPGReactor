@@ -171,6 +171,57 @@ String.prototype.padZero = function(length) {
     return this.padStart(length, "0");
 };
 
+/**
+ * Number.toLocaleString builds a new Intl.NumberFormat for every call when it is
+ * given options, and that costs far more than writing the number. A plugin that
+ * groups digits in all text (VisuMZ_0_CoreEngine) does it for every number drawn.
+ * The format is kept per language and options instead: the language defines
+ * toLocaleString as exactly that format, so the text is the same. Anything but a
+ * language name with plain options goes the usual way.
+ *
+ * @memberof JsExtensions
+ */
+Number.keepLocaleFormats = function() {
+    const real = Number.prototype.toLocaleString;
+    if (real._rrKeeps || typeof Intl !== "object" || !Intl.NumberFormat) return false;
+    const kept = new Map();
+    const keyOf = function(locale, options) {
+        if (typeof locale !== "string") return "";
+        if (options === undefined) return locale;
+        if (!options || Object.getPrototypeOf(options) !== Object.prototype) return "";
+        let key = locale;
+        for (const name in options) {
+            const value = options[name];
+            const type = typeof value;
+            if (type !== "string" && type !== "boolean" && !Number.isFinite(value)) return "";
+            key += "\n" + name + "\t" + type + "\t" + value;
+        }
+        return key;
+    };
+    const quick = function(locale, options) {
+        "use strict";
+        const key = Number.KEEP_LOCALE_FORMATS && typeof this === "number" ? keyOf(locale, options) : "";
+        if (!key) return real.apply(this, arguments);
+        let format = kept.get(key);
+        if (!format) {
+            format = new Intl.NumberFormat(locale, options);
+            if (kept.size >= 100) kept.clear();
+            kept.set(key, format);
+        }
+        return format.format(this);
+    };
+    quick._rrKeeps = true;
+    Object.defineProperty(Number.prototype, "toLocaleString", {
+        value: quick, writable: true, configurable: true, enumerable: false
+    });
+    return true;
+};
+
+/** False builds the format anew for every number, as the browser does. */
+Number.KEEP_LOCALE_FORMATS = true;
+
+Number.keepLocaleFormats();
+
 //-----------------------------------------------------------------------------
 /**
  * The static class that defines utility methods.

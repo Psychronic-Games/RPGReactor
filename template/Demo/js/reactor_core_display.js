@@ -193,8 +193,11 @@ Sprite.prototype.destroy = function() {
  * Updates the sprite for each frame.
  */
 Sprite.prototype.update = function() {
-    if (this.visible && this.worldVisible !== false && this._bitmap) {
-        this._bitmap._updateAnimatedImage();
+    // Only an animated image has a frame to show. Asked first: worldVisible walks
+    // up to the scene, for every node on every frame.
+    const bitmap = this._bitmap;
+    if (bitmap && bitmap._animation && this.visible && this.worldVisible !== false) {
+        bitmap._updateAnimatedImage();
     }
     // Indexed: runs every frame for every node, and allocates nothing.
     const children = this.children;
@@ -364,6 +367,17 @@ Sprite.prototype._onBitmapLoad = function(bitmapLoaded) {
     this._refresh();
 };
 
+/**
+ * setFrame refreshes every frame, and most refreshes find the frame as it was.
+ * Telling the texture it changed all the same (`_updateID++`, which RPG Maker's
+ * Pixi ignored when nothing had moved) makes Pixi 8 work the sprite's bounds out
+ * again and send its corners to the graphics card again, for every icon and
+ * button on screen or hidden. True says it only when the frame did change.
+ *
+ * @type boolean
+ */
+Sprite.QUIET_SAME_FRAME = true;
+
 Sprite.prototype._refresh = function() {
     const texture = this.texture;
     const frameX = Math.floor(this._frame.x);
@@ -385,6 +399,7 @@ Sprite.prototype._refresh = function() {
     }
     if (this._rrBig) this._rrLeaveBig();
     if (texture) {
+        let same = !!PIXI.TextureSource && Sprite.QUIET_SAME_FRAME;
         this.pivot.x = frameX - realX;
         this.pivot.y = frameY - realY;
         if (baseTexture) {
@@ -402,6 +417,7 @@ Sprite.prototype._refresh = function() {
                     this.texture.frame.y !== realY ||
                     this.texture.frame.width !== realW ||
                     this.texture.frame.height !== realH) {
+                    same = false;
                     if (this.texture.__rrSpriteOwned && this.texture.source === baseTexture.source
                         && !this.texture.destroyed) {
                         // The sprite's own texture on the same source: move
@@ -436,6 +452,7 @@ Sprite.prototype._refresh = function() {
                 }
             } else {
                 // v5/v6/v7 mutation path.
+                same = false;
                 texture.baseTexture = baseTexture;
                 try {
                     texture.frame = new Rectangle(realX, realY, realW, realH);
@@ -444,7 +461,7 @@ Sprite.prototype._refresh = function() {
                 }
             }
         }
-        texture._updateID++;
+        if (!same) texture._updateID++;
     }
 };
 
@@ -3540,8 +3557,11 @@ TilingSprite.prototype.destroy = function() {
  * Updates the tiling sprite for each frame.
  */
 TilingSprite.prototype.update = function() {
-    if (this.visible && this.worldVisible !== false && this._bitmap) {
-        this._bitmap._updateAnimatedImage();
+    // Only an animated image has a frame to show. Asked first: worldVisible walks
+    // up to the scene, for every node on every frame.
+    const bitmap = this._bitmap;
+    if (bitmap && bitmap._animation && this.visible && this.worldVisible !== false) {
+        bitmap._updateAnimatedImage();
     }
     // Indexed: runs every frame for every node, and allocates nothing.
     const children = this.children;

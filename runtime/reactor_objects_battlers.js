@@ -805,7 +805,17 @@ Game_BattlerBase.prototype.setMp = function(mp) {
     this.refresh();
 };
 
+/**
+ * In battle, setting TP to what it already is recalculates nothing. TP plugins
+ * hand every battler its gain after every hit (VisuMZ_2_EnhancedTpSystem), and
+ * most of those gains are 0. False recalculates every time, as RPG Maker does.
+ *
+ * @type boolean
+ */
+Game_BattlerBase.QUIET_SAME_TP = true;
+
 Game_BattlerBase.prototype.setTp = function(tp) {
+    if (Game_BattlerBase.QUIET_SAME_TP && tp === this._tp && $gameParty && $gameParty.inBattle()) return;
     this._tp = tp;
     this.refresh();
 };

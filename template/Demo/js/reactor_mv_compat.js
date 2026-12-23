@@ -216,6 +216,8 @@
             return contents;
         };
         JsonEx.parse.__mvCompatWrapped = true;
+        // Outside an MV game nothing is added to what makeDeepCopy's direct copy gives.
+        JsonEx.parse._rrPlain = !mvGameSemantics && !!originalParse._rrPlain;
 
         // MV-format ENCODER (ported verbatim from MV rpg_core.js). Our
         // parse above faithfully restores MV saves' CIRCULAR references

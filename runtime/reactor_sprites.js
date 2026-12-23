@@ -937,6 +937,10 @@ Sprite_Battler.prototype.setHome = function(x, y) {
 };
 
 Sprite_Battler.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._distortionSprite);
+    }
     Sprite_Clickable.prototype.update.call(this);
     if (this._battler) {
         this.updateMain();
@@ -5748,7 +5752,56 @@ Spriteset_Base.prototype.createUpperLayer = function() {
 };
 
 Spriteset_Base.HIDE_EMPTY_PICTURES = true;
+/**
+ * A filter left in place between its effects redraws its picture for nothing:
+ * VisuMZ_3_ActSeqImpact keeps a colour split, a motion blur and a zoom blur on
+ * every map and battle, and a motion blur on every battler, all at zero. Such a
+ * filter now answers that it is off while its values change nothing, so any way of
+ * starting an effect works, and the engine's own idle tint passes can be skipped
+ * too. What a plugin asks of `enabled` is kept, and still wins when it says off. Where
+ * see-through things lie over each other a pixel can come out one step of 255
+ * apart, because the picture is rounded once less. False runs them all the time.
+ *
+ * @type boolean
+ */
+Spriteset_Base.REST_IDLE_FILTERS = true;
+
+/** For the pixi-filters that do nothing at zero: whether this one is there. */
+Spriteset_Base.IDLE_FILTERS = {
+    RGBSplitFilter: f => Spriteset_Base._isZeroPoint(f.red) && Spriteset_Base._isZeroPoint(f.green) && Spriteset_Base._isZeroPoint(f.blue),
+    MotionBlurFilter: f => Spriteset_Base._isZeroPoint(f.velocity),
+    ZoomBlurFilter: f => f.strength === 0
+};
+
+Spriteset_Base._isZeroPoint = function(value) {
+    return !!value && (value[0] ?? value.x) === 0 && (value[1] ?? value.y) === 0;
+};
+
+/** Teaches the filters that `host` starts with to rest; see REST_IDLE_FILTERS. */
+Spriteset_Base.restIdleFilters = function(host) {
+    const known = typeof PIXI !== "undefined" && PIXI.TextureSource && PIXI.filters;
+    if (!known || !host || !host.filters) return;
+    for (const filter of host.filters) {
+        const name = Object.keys(this.IDLE_FILTERS).find(key => known[key] && filter.constructor === known[key]);
+        // One with drawing code of its own may do more than its values say.
+        if (!name || Object.prototype.hasOwnProperty.call(filter, "apply") || filter._rrRestsIdle) continue;
+        const isIdle = this.IDLE_FILTERS[name];
+        let asked = filter.enabled;
+        filter._rrRestsIdle = true;
+        Object.defineProperty(filter, "enabled", {
+            configurable: true,
+            enumerable: true,
+            get: () => asked && !(Spriteset_Base.REST_IDLE_FILTERS && isIdle(filter)),
+            set: value => { asked = value; }
+        });
+    }
+};
+
 Spriteset_Base.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._baseSprite);
+    }
     if (Spriteset_Base.HIDE_EMPTY_PICTURES && this._pictureContainer && typeof $gameScreen !== "undefined" && $gameScreen && $gameScreen._pictures) {
         const pics = $gameScreen._pictures;
         let any = false;
