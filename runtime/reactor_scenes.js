@@ -335,6 +335,8 @@ Scene_Boot.prototype.start = function() {
     Game_Battler.installBuffRateGate();
     // ...and a plugin's stored state slip can carry the state's elements.
     Game_Battler.installSlipElementShim();
+    // ...and a trigger plugin's passes can read a skill's tag before its cost.
+    Game_Battler.installAutoTriggerTagFirst();
     // ...and an enemy's item rows can pass through a plugin's own
     // action-pattern methods.
     Game_Enemy.installItemPatternShim();

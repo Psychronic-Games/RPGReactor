@@ -2094,6 +2094,112 @@ Game_Battler.installSlipElementShim = function() {
     return true;
 };
 
+/**
+ * Auto skill triggers: read the tag before asking whether the skill can be
+ * used.
+ * VisuMZ_3_AutoSkillTriggers answers every action with a round of passes
+ * (processAutoSkillTrigger: one per trigger kind, for the user, each target
+ * and every living battler), and each pass asks canUse of every skill the
+ * battler has before it looks for the trigger's tag. In a game with long
+ * skill lists and scripted skill costs that was 15 to 26 ms per action,
+ * felt as a pause, although only a handful of skills carry a tag at all
+ * (2026-12-23, 134 plugins, i7-6700K).
+ * Installed after every plugin has loaded: during a pass, canUse answers
+ * "no" at once for a skill whose note has no trigger tag in it. Such a skill
+ * cannot fire in the pass whatever the answer, so the same skills fire, in
+ * the same order, with the same random numbers. Every other question is
+ * passed on untouched: a tagged skill, another battler, an item, anything a
+ * real canUse asks in turn, anything asked while a trigger is being queued,
+ * and an enemy whose database entry carries its own trigger list
+ * (`autoTriggers`, which names skills that have no tag themselves).
+ * Inert without the plugin, or with a version whose patterns are not all
+ * "trigger" tags; installing twice is a no-op.
+ * `Game_Battler.AUTO_TRIGGER_TAG_FIRST = false` asks canUse first, as before.
+ */
+Game_Battler.AUTO_TRIGGER_TAG_FIRST = true;
+Game_Battler.installAutoTriggerTagFirst = function() {
+    const proto = Game_Battler.prototype;
+    const pass = proto.processAutoSkillTrigger;
+    if (typeof pass !== "function" || pass._rrTagFirst) return false;
+    const plugin = typeof VisuMZ !== "undefined" && VisuMZ ? VisuMZ.AutoSkillTriggers : null;
+    const patterns = plugin && plugin.RegExp;
+    if (!patterns) return false;
+    for (const key in patterns) {
+        if (patterns[key] instanceof RegExp && !/trigger/i.test(patterns[key].source)) return false;
+    }
+    // The battler whose pass is running and may be answered early, or null.
+    let who = null;
+    const notes = new WeakMap();
+    const mayFire = function(skill) {
+        // Filled from the note at boot by an extension for "on death" triggers.
+        if (skill._elementDeathRequire != null || skill._elementDeathForbid != null) return true;
+        const note = skill.note;
+        if (typeof note !== "string") return true;
+        let known = notes.get(skill);
+        if (!known || known.note !== note) {
+            known = { note: note, tagged: /trigger/i.test(note) };
+            notes.set(skill, known);
+        }
+        return known.tagged;
+    };
+    const ownList = function(battler) {
+        if (typeof battler.isEnemy !== "function" || !battler.isEnemy()) return false;
+        const list = typeof battler.enemy === "function" && battler.enemy() ? battler.enemy().autoTriggers : null;
+        if (!list || typeof list !== "object") return false;
+        for (const key in list) return true;
+        return false;
+    };
+    /** Runs a method with early answers set aside, whatever state they were in. */
+    const real = function(method) {
+        const wrapped = function() {
+            const before = who;
+            who = null;
+            try {
+                return method.apply(this, arguments);
+            } finally {
+                who = before;
+            }
+        };
+        wrapped._rrTagFirst = true;
+        return wrapped;
+    };
+    const wrappedPass = function() {
+        const before = who;
+        who = Game_Battler.AUTO_TRIGGER_TAG_FIRST && !ownList(this) ? this : null;
+        try {
+            return pass.apply(this, arguments);
+        } finally {
+            who = before;
+        }
+    };
+    wrappedPass._rrTagFirst = true;
+    proto.processAutoSkillTrigger = wrappedPass;
+    const chain = [Game_BattlerBase, Game_Battler];
+    if (typeof Game_Actor === "function") chain.push(Game_Actor);
+    if (typeof Game_Enemy === "function") chain.push(Game_Enemy);
+    for (const klass of chain) {
+        const owner = klass.prototype;
+        for (const name of Object.getOwnPropertyNames(owner)) {
+            const method = owner[name];
+            if (typeof method !== "function" || method._rrTagFirst) continue;
+            if (name === "canUse") {
+                const realCanUse = real(method);
+                const canUse = function(item) {
+                    if (who === null) return method.apply(this, arguments);
+                    if (who === this && item && DataManager.isSkill(item) && !mayFire(item)) return false;
+                    return realCanUse.apply(this, arguments);
+                };
+                canUse._rrTagFirst = true;
+                owner[name] = canUse;
+            } else if (/^(construct|force)AutoSkillTrigger/.test(name)) {
+                // A trigger found: queueing it runs the battle's own code.
+                owner[name] = real(method);
+            }
+        }
+    }
+    return true;
+};
+
 Game_Battler.prototype.regenerateTp = function() {
     if (!Game_BattlerBase.isPoolOn("tp")) return;
     const value = Math.floor(100 * this.trg);
