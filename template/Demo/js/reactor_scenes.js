@@ -335,13 +335,15 @@ Scene_Boot.prototype.start = function() {
     Game_Battler.installBuffRateGate();
     // ...and a plugin's stored state slip can carry the state's elements.
     Game_Battler.installSlipElementShim();
-    // ...and a trigger plugin's passes can read a skill's tag before its cost.
-    Game_Battler.installAutoTriggerTagFirst();
     // ...and an enemy's item rows can pass through a plugin's own
     // action-pattern methods.
     Game_Enemy.installItemPatternShim();
     // ...and turned tiles block on their turned sides, whoever replaced the passage check.
     Game_Map.installTurnedTileShim();
+    // ...and a trigger plugin's passes can read a skill's tag before its cost.
+    Game_Battler.installAutoTriggerTagFirst();
+    // ...and closed windows can rest, with whatever a plugin added to their update.
+    Window_Base.installClosedWindowRest();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();

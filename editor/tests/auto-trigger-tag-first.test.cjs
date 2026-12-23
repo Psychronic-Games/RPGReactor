@@ -192,7 +192,10 @@ test('inert without the plugin, and with patterns that are not all trigger tags'
 
 test('every boot path that reaches a battle installs it', () => {
     const read = name => fs.readFileSync(path.join(repoRoot, 'runtime', name), 'utf8');
-    for (const name of ['reactor_scenes.js', 'reactor_fight_flow.js', 'reactor_ui.js']) {
-        assert.match(read(name), /Game_Battler\.installSlipElementShim\(\);\n(\s*\/\/.*\n)?\s*(if \(typeof Game_Battler === "function"\) )?Game_Battler\.installAutoTriggerTagFirst\(\);/, name);
+    const boot = read('reactor_scenes.js');
+    const at = boot.indexOf('Scene_Boot.prototype.start = function');
+    assert.match(boot.slice(at, boot.indexOf('\n};\n', at)), /\n    Game_Battler\.installAutoTriggerTagFirst\(\);\n/);
+    for (const name of ['reactor_fight_flow.js', 'reactor_ui.js']) {
+        assert.match(read(name), /Game_Battler\.installSlipElementShim\(\);\n\s*if \(typeof Game_Battler === "function"\) Game_Battler\.installAutoTriggerTagFirst\(\);/, name);
     }
 });
