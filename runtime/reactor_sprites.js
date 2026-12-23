@@ -5557,6 +5557,103 @@ Sprite_Picture.prototype.loadBitmap = function() {
 };
 
 //-----------------------------------------------------------------------------
+// Sprite_PictureSlot
+//
+// Stands in for a picture that has not been shown yet. It holds the picture's
+// place in the picture container, and becomes a Sprite_Picture the first time
+// the picture exists. A scene has a hundred slots or more and most are never
+// used; what a plugin builds for every Sprite_Picture (VisuStella's Message
+// Core gives each one a text window) is then built only for those that are.
+
+function Sprite_PictureSlot() {
+    this.initialize(...arguments);
+}
+
+Sprite_PictureSlot.prototype = Object.create(Sprite.prototype);
+Sprite_PictureSlot.prototype.constructor = Sprite_PictureSlot;
+
+Sprite_PictureSlot.prototype.initialize = function(pictureId, owner) {
+    Sprite.prototype.initialize.call(this);
+    this._pictureId = pictureId;
+    this._pictureName = "";
+    // What holds the container: a spriteset, or a scene that borrowed
+    // createPictures. It may keep its own list of the picture sprites.
+    this._rrOwner = owner || null;
+    this.visible = false;
+};
+
+Sprite_PictureSlot.prototype.picture = function() {
+    return $gameScreen.picture(this._pictureId);
+};
+
+// A plugin may place the sprite of any picture that exists (VisuStella's
+// Movement Effects does, for pictures that follow the map).
+Sprite_PictureSlot.prototype.updatePosition = function() {
+    //
+};
+
+Sprite_PictureSlot.prototype.update = function() {
+    if (this.picture()) {
+        // The container has already passed this place: the new sprite would
+        // otherwise wait for the next frame.
+        const sprite = this.fill();
+        if (sprite) sprite.update();
+    } else if (this.children.length > 0) {
+        Sprite.prototype.update.call(this);
+    }
+};
+
+/**
+ * Puts the real sprite in this slot's place and returns it. The sprite is
+ * made while its picture is still empty, as every picture sprite was when a
+ * scene made them all at its start, so a plugin's own set-up of the sprite
+ * runs in the state it expects and the picture arrives with the next update.
+ */
+Sprite_PictureSlot.prototype.fill = function() {
+    const container = this.parent;
+    if (!container) return null;
+    const pictures = $gameScreen._pictures;
+    const realId = $gameScreen.realPictureId(this._pictureId);
+    const picture = pictures[realId];
+    let sprite;
+    if (picture) pictures[realId] = null;
+    try {
+        sprite = new Sprite_Picture(this._pictureId);
+    } finally {
+        if (picture) pictures[realId] = picture;
+    }
+    container.addChildAt(sprite, container.children.indexOf(this));
+    container.removeChild(this);
+    while (this.children.length > 0) sprite.addChild(this.children[0]);
+    const list = this._rrOwner && this._rrOwner._rrPictureSprites;
+    const index = list ? list.indexOf(this) : -1;
+    if (index >= 0) list[index] = sprite;
+    this._rrOwner = null;
+    this.destroy();
+    return sprite;
+};
+
+/**
+ * Called when a picture is shown, so that whatever looks its sprite up in the
+ * same frame (a plugin command right after Show Picture) finds the real one.
+ */
+Sprite_PictureSlot.fillShown = function(pictureId) {
+    const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+    if (!scene) return;
+    for (const owner of [scene._spriteset, scene]) {
+        const children = owner && owner._pictureContainer && owner._pictureContainer.children;
+        if (!children) continue;
+        for (let i = 0; i < children.length; i++) {
+            const slot = children[i];
+            if (slot instanceof Sprite_PictureSlot && slot._pictureId === pictureId) {
+                if (slot.picture()) slot.fill();
+                return;
+            }
+        }
+    }
+};
+
+//-----------------------------------------------------------------------------
 // Sprite_Timer
 //
 // The sprite for displaying the timer.
@@ -5788,13 +5885,17 @@ Spriteset_Base.prototype.createBaseFilters = function() {
     this._baseSprite.filters = [this._baseColorFilter];
 };
 
+// A picture's sprite is made when the picture is first shown, not for all of
+// them as the scene starts. `false` makes every one at the start, as before.
+Spriteset_Base.PICTURE_SLOTS = true;
 Spriteset_Base.prototype.createPictures = function() {
     const rect = this.pictureContainerRect();
     this._pictureContainer = new PIXI.Container();
     this._pictureContainer.__rrUpdatesChildren = true;
     this._pictureContainer.setFrame(rect.x, rect.y, rect.width, rect.height);
     for (let i = 1; i <= $gameScreen.maxPictures(); i++) {
-        this._pictureContainer.addChild(new Sprite_Picture(i));
+        const empty = Spriteset_Base.PICTURE_SLOTS && !$gameScreen.picture(i);
+        this._pictureContainer.addChild(empty ? new Sprite_PictureSlot(i, this) : new Sprite_Picture(i));
     }
     this.addChild(this._pictureContainer);
 };
