@@ -5432,6 +5432,16 @@ Bitmap.prototype._destroyCanvas = function() {
     }
 };
 
+/**
+ * A canvas (text, window contents, gauges) that no sprite has drawn for a minute leaves the graphics card, as loaded
+ * pictures do; PIXI looks every half minute. The canvas itself stays in memory, and the next draw sends it again.
+ * PIXI keeps every canvas on the card, and in its list, until destroy(), which plugins' dropped windows and sprites
+ * never get: a game with 134 plugins left about 95 of them (8 MB) behind with every battle.
+ *
+ * False, before a bitmap is made, keeps it on the card until it is destroyed.
+ */
+Bitmap.IDLE_CANVASES_LEAVE_CARD = true;
+
 Bitmap.prototype._createBaseTexture = function(source) {
     this._baseTexture = new PIXI.BaseTexture(source);
     this._baseTexture.mipmap = false;
@@ -5443,6 +5453,11 @@ Bitmap.prototype._createBaseTexture = function(source) {
         const inner = this._baseTexture.source || this._baseTexture;
         if (inner && "label" in inner) {
             inner.label = this._url || `canvas ${source.width}x${source.height}`;
+        }
+        // A video or picture has its own rule in PIXI; a canvas has none, and would stay for good.
+        if (inner && Bitmap.IDLE_CANVASES_LEAVE_CARD && typeof HTMLCanvasElement !== "undefined" &&
+            source instanceof HTMLCanvasElement) {
+            inner.autoGarbageCollect = true;
         }
     } catch (e) { /* labeling is best-effort */ }
     this._updateScaleMode();

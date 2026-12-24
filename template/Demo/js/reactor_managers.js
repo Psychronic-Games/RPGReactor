@@ -629,6 +629,7 @@ DataManager.saveGame = function(savefileId) {
     // reads `$dataMap.displayName` -- then threw inside the promise, which
     // left the file written but absent from the save list.
     const info = this.makeSavefileInfo();
+    this.leaveOutEventCopies(contents);
     return StorageManager.saveObject(saveName, contents).then(() => {
         this._globalInfo[savefileId] = info;
         // pass the array: MV plugin wrappers of saveGlobalInfo expect it. The save is done once the list is
@@ -638,6 +639,23 @@ DataManager.saveGame = function(savefileId) {
             .catch(error => console.warn("The save list could not be written.", error))
             .then(() => 0);
     });
+};
+
+/**
+ * VisuStella's Events and Movement Core keeps the list `$gameMap.events()` answers with on the map itself, and a save
+ * writes an object once for every place it is found in: each event of the map was collected, compressed and stored
+ * twice (997 KB of text for a map of 40 events, 530 KB without). The plugin throws the list away when a save is loaded
+ * and makes it again from the map's events whenever it is missing, so it is emptied, with the plugin's own method, as
+ * the save is collected. Called last, since a plugin's save info may ask for the events and fill it again.
+ *
+ * `DataManager.SAVE_EVENTS_ONCE = false` stores the copy as before.
+ */
+DataManager.SAVE_EVENTS_ONCE = true;
+
+DataManager.leaveOutEventCopies = function(contents) {
+    const map = contents && contents.map;
+    if (!this.SAVE_EVENTS_ONCE || !map || !Array.isArray(map._eventCache)) return;
+    if (typeof map.clearEventCache === "function") map.clearEventCache();
 };
 
 DataManager.loadGame = function(savefileId) {
