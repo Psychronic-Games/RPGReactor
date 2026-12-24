@@ -23,7 +23,8 @@ const shipped = ['isBusy', 'update', 'updateWait', 'updateWaitCount', 'holdsResu
 
 function world() {
     const clock = { now: 1000 };
-    const ctx = vm.createContext({ performance: { now: () => clock.now }, clock });
+    const frame = { catchUp: false };
+    const ctx = vm.createContext({ performance: { now: () => clock.now }, clock, SceneManager: { isCatchUpUpdate: () => frame.catchUp } });
     vm.runInContext(`
         function Window_BattleLog() { this._methods = []; this._waitCount = 0; this._waitMode = ''; this.ran = []; }
         ${cut('Window_BattleLog.QUEUE_BUDGET_MS =', ';')}
@@ -45,7 +46,7 @@ function world() {
         this.Log = Window_BattleLog;`, ctx);
     const log = new ctx.Log();
     const add = (name, ...params) => log._methods.push({ name, params });
-    return { log, Log: ctx.Log, add };
+    return { log, Log: ctx.Log, add, frame };
 }
 const ids = n => Array.from({ length: n }, (_, i) => i);
 /** Updates until the log is no longer busy; how many methods had run after each. */
@@ -84,6 +85,26 @@ test('numbers queued without a hit, as after a regeneration, are not parted from
     add('popupDamage', 'B');
     add('chained', 1, 9);
     assert.deepEqual(drain(log), [3, 4]);
+});
+test('the catch-up updates of a drawn frame share its time', () => {
+    const { log, add, frame } = world();
+    for (const target of ['A', 'B', 'C']) add('actionEffect', target, 9);
+    const drawn = updates => { for (let i = 0; i < updates; i++) { frame.catchUp = i > 0; log.update(); } return log.ran.length; };
+    assert.deepEqual([drawn(1), drawn(3), drawn(2)], [3, 6, 9]);
+    for (const i of ids(4)) add('stock', i, 0.1);
+    assert.equal(drawn(4), 13, 'cheap steps still run one per update');
+});
+test('a catch-up update still counts a wait down, and never leaves a number behind', () => {
+    const { log, add, frame } = world();
+    add('stock', 0, 9);
+    add('popupDamage', 'A');
+    log.update();
+    frame.catchUp = true;
+    log.update();
+    assert.deepEqual([...log.ran], [0, 'number A']);
+    log._waitCount = 2;
+    log.update();
+    assert.equal(log._waitCount, 1);
 });
 test('the log stays busy while methods are left for the next update', () => {
     const { log, add } = world();

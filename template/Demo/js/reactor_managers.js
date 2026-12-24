@@ -4855,6 +4855,7 @@ SceneManager.update = function(deltaTime) {
             // frame slow enough to ask for two ticks paid for two full
             // scene renders, which made it slower, which kept it asking.
             this._finalUpdateOfFrame = i === n - 1;
+            this._updateOfFrame = i;
             this.updateMain();
         }
     } catch (e) {
@@ -4862,8 +4863,14 @@ SceneManager.update = function(deltaTime) {
         this.catchException(e);
     } finally {
         this._finalUpdateOfFrame = true;
+        this._updateOfFrame = 0;
     }
     return ran;
+};
+
+/** Whether an update has already run for the frame about to be drawn (a catch-up update). */
+SceneManager.isCatchUpUpdate = function() {
+    return this._updateOfFrame > 0;
 };
 
 /**
