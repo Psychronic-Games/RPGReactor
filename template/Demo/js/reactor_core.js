@@ -4300,6 +4300,7 @@ Bitmap.load = function(url, fallbackUrls) {
 Bitmap.snap = function(stage) {
     const width = Math.max(1, Math.floor(Number(Graphics.width) || 0));
     const height = Math.max(1, Math.floor(Number(Graphics.height) || 0));
+    if (stage && Bitmap.SNAP_ON_CARD && PIXI.TextureSource) return Bitmap._snapOnCard(stage, width, height);
     const bitmap = new Bitmap(width, height);
     const renderTexture = PIXI.TextureSource
         ? PIXI.RenderTexture.create({ width: width, height: height, resolution: 1 })
@@ -4320,6 +4321,66 @@ Bitmap.snap = function(stage) {
     }
     renderTexture.destroy(PIXI.TextureSource ? true : { destroyBase: true });
     bitmap.baseTexture.update();
+    return bitmap;
+};
+
+/** False copies every snapshot into a canvas as it is taken. */
+Bitmap.SNAP_ON_CARD = true;
+
+/**
+ * A snapshot that stays on the graphics card.
+ *
+ * Most are only drawn, as the blurred picture behind a menu. Reading one back makes the game wait for the card, and
+ * the canvas then goes up again. Here the drawn texture is the bitmap's own, and the canvas is made when something
+ * first asks for it (`canvas`, `context`, a drawing method, a plugin's `_canvas`). The texture is then fed from that
+ * canvas, so a sprite already showing the snapshot also shows what is drawn on it.
+ */
+Bitmap._snapOnCard = function(stage, width, height) {
+    const renderer = Graphics.app.renderer;
+    const target = PIXI.RenderTexture.create({ width: width, height: height, resolution: 1 });
+    renderer.render({ container: stage, target: target });
+    stage.worldTransform.identity();
+    const bitmap = new Bitmap();
+    const base = new PIXI.BaseTexture(target.source);
+    base.mipmap = false;
+    base.width = width;
+    base.height = height;
+    target.source.label = "snapshot " + width + "x" + height;
+    bitmap._baseTexture = base;
+    bitmap._updateScaleMode();
+    const own = (name, get, set) => Object.defineProperty(bitmap, name, { configurable: true, enumerable: true, get: get, set: set });
+    const plain = (name, value) => Object.defineProperty(bitmap, name, { configurable: true, enumerable: true, writable: true, value: value });
+    const settle = (canvas, context) => {
+        plain("_canvas", canvas);
+        plain("_context", context);
+        delete bitmap.width;
+        delete bitmap.height;
+        delete bitmap.destroy;
+    };
+    const read = () => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        canvas.width = width;
+        canvas.height = height;
+        settle(canvas, context);
+        const copy = renderer.extract.canvas(target);
+        context.drawImage(copy, 0, 0);
+        copy.width = 0;
+        copy.height = 0;
+        const source = target.source;
+        source.resource = canvas;
+        source.uploadMethodId = "image";
+        base._rawResource = canvas;
+        base.resource = { source: canvas, update: () => base.update() };
+    };
+    own("_canvas", () => { read(); return bitmap._canvas; }, value => settle(value, null));
+    own("_context", () => { read(); return bitmap._context; }, value => plain("_context", value));
+    own("width", () => width);
+    own("height", () => height);
+    bitmap.destroy = function() {
+        settle(null, null);
+        this.destroy();
+    };
     return bitmap;
 };
 

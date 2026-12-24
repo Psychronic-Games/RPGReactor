@@ -6178,12 +6178,35 @@ PluginManager.ownThree = {
     /** The address to load the plugin at `url` from: a wrapped copy, or null to load it as it is. */
     scriptUrl(url) {
         if (typeof XMLHttpRequest === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") return null;
-        const source = this.readSource(url);
+        const source = this.sourceNaming(url, "THREE");
         if (!source || !this.USES_THREE.test(source) || !this.LOADS_THREE.test(source)) return null;
         this.install();
         const named = new URL(url, document.baseURI).href;
         const text = "with (PluginManager.ownThree.scope()) {\n" + source + "\n}\n//# sourceURL=" + named + "\n";
         return URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+    },
+
+    /** False asks the browser for every plugin's source, as on the web. */
+    READ_FROM_DISK: true,
+
+    /**
+     * The source of the plugin at `url`, or null where it does not hold `word`.
+     *
+     * On the desktop the file is read through Node and searched as bytes: a blocking request for each plugin, only
+     * to find that it names no THREE, held up the start of a game with many plugins.
+     */
+    sourceNaming(url, word) {
+        if (this.READ_FROM_DISK && typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs()) {
+            try {
+                const path = require("path");
+                const file = path.join(path.dirname(process.mainModule.filename), decodeURIComponent(url));
+                const bytes = require("fs").readFileSync(file);
+                return bytes.includes(word) ? bytes.toString("utf8") : null;
+            } catch (error) {
+                // Not a plain file there: asked for as on the web.
+            }
+        }
+        return this.readSource(url);
     },
 
     readSource(url) {

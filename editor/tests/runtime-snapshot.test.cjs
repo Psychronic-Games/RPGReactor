@@ -168,6 +168,8 @@ test('PIXI 8 snapshots stay finite and game-loop startup waits for Application.i
     vm.runInNewContext(source.slice(start, end), { Bitmap, Graphics, PIXI, Number, Math });
 
     const stage = { worldTransform: { identity() {} } };
+    assert.equal(Bitmap.SNAP_ON_CARD, true);
+    Bitmap.SNAP_ON_CARD = false;
     const bitmap = Bitmap.snap(stage);
     assert.deepEqual({ ...createOptions }, { width: 1280, height: 720, resolution: 1 });
     assert.equal(Number.isFinite(createOptions.width), true);
@@ -236,4 +238,54 @@ test('PIXI 8 snapshots stay finite and game-loop startup waits for Application.i
     await pending;
     assert.equal(earlyStopApp.starts, 0, 'the final pre-init stop request wins');
     assert.equal(earlyStopApp.stops, 0, 'stop is not called before the app is published');
+});
+
+test('a snapshot stays on the graphics card until something asks for its canvas', () => {
+    const source = runtimeSource('reactor_core.js');
+    const start = source.indexOf('Bitmap.snap = function(stage)');
+    const end = source.indexOf('\nBitmap.prototype.isReady', start);
+    const log = [];
+    class Bitmap {
+        constructor() { this._canvas = null; this._context = null; this._baseTexture = null; }
+        get baseTexture() { return this._baseTexture; }
+        get canvas() { return this._canvas; }
+        get width() { return this._canvas ? this._canvas.width : 0; }
+        get height() { return this._canvas ? this._canvas.height : 0; }
+        _updateScaleMode() {}
+        destroy() { log.push('destroy'); this._baseTexture.destroy(); this._baseTexture = null; if (this._canvas) this._canvas = null; }
+    }
+    class BaseTexture {
+        constructor(from) { this.source = from; }
+        update() { log.push('update'); }
+        destroy() { this.source.destroyed = true; }
+    }
+    const PIXI = { TextureSource: class {}, BaseTexture, RenderTexture: { create: options => ({ options, source: { uploadMethodId: 'unknown' } }) } };
+    const document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage: image => log.push('draw ' + image.name) }) }) };
+    const Graphics = { width: 640, height: 480, app: { renderer: {
+        render: options => log.push('render ' + options.container.name),
+        extract: { canvas: () => { log.push('read back'); return { name: 'copy' }; } }
+    } } };
+    vm.runInNewContext(source.slice(start, end), { Bitmap, Graphics, PIXI, Number, Math, Object, document });
+    const stage = { name: 'scene', worldTransform: { identity() {} } };
+
+    const shown = Bitmap.snap(stage), texture = shown.baseTexture.source;
+    assert.deepEqual([shown.width, shown.height], [640, 480]);
+    shown.destroy();
+    assert.deepEqual(log.splice(0), ['render scene', 'destroy'], 'one that is only drawn is never read back');
+    assert.equal(texture.destroyed, true);
+
+    const read = Bitmap.snap(stage), drawn = read.baseTexture.source;
+    const canvas = read.canvas;
+    assert.deepEqual(log.splice(0), ['render scene', 'read back', 'draw copy']);
+    assert.equal(read.canvas, canvas, 'read back once');
+    assert.ok(read._context, 'its context comes with it');
+    assert.deepEqual([read.width, read.height, canvas.width, canvas.height], [640, 480, 640, 480]);
+    assert.equal(read.baseTexture.source, drawn, 'a sprite already showing it keeps its texture');
+    assert.deepEqual([drawn.resource === canvas, drawn.uploadMethodId], [true, 'image'], 'which the canvas feeds from then on');
+    read.destroy();
+    assert.deepEqual(log.splice(0), ['destroy']);
+
+    const context = Bitmap.snap(stage);
+    assert.ok(context._context, 'a plugin that reads the context first gets one');
+    assert.deepEqual(log.splice(0), ['render scene', 'read back', 'draw copy']);
 });
