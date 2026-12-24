@@ -168,8 +168,7 @@ test('PIXI 8 snapshots stay finite and game-loop startup waits for Application.i
     vm.runInNewContext(source.slice(start, end), { Bitmap, Graphics, PIXI, Number, Math });
 
     const stage = { worldTransform: { identity() {} } };
-    assert.equal(Bitmap.SNAP_ON_CARD, true);
-    Bitmap.SNAP_ON_CARD = false;
+    assert.equal(Bitmap.SNAP_ON_CARD, false);
     const bitmap = Bitmap.snap(stage);
     assert.deepEqual({ ...createOptions }, { width: 1280, height: 720, resolution: 1 });
     assert.equal(Number.isFinite(createOptions.width), true);
@@ -268,6 +267,7 @@ test('a snapshot stays on the graphics card until something asks for its canvas'
     vm.runInNewContext(source.slice(start, end), { Bitmap, Graphics, PIXI, Number, Math, Object, document });
     const stage = { name: 'scene', worldTransform: { identity() {} } };
 
+    Bitmap.SNAP_ON_CARD = true;
     const shown = Bitmap.snap(stage), texture = shown.baseTexture.source;
     assert.deepEqual([shown.width, shown.height], [640, 480]);
     shown.destroy();

@@ -4324,8 +4324,11 @@ Bitmap.snap = function(stage) {
     return bitmap;
 };
 
-/** False copies every snapshot into a canvas as it is taken. */
-Bitmap.SNAP_ON_CARD = true;
+/**
+ * True keeps a snapshot on the graphics card until something reads it. Off, every snapshot is copied into a canvas as
+ * it is taken: a test game with this on stopped responding once in its menus, and the cause was not found.
+ */
+Bitmap.SNAP_ON_CARD = false;
 
 /**
  * A snapshot that stays on the graphics card.
