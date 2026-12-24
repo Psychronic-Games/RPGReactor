@@ -172,3 +172,15 @@ test('PR #129 fix: extractSaveContents re-centers off-center first-person saves 
     assert.equal(player._realX, 5);
     assert.equal(player._realY, 5);
 });
+
+test('crossing a tile parallel to a wall preserves clearance on the side of the new tile', () => {
+    const { player, press } = createFirstPersonHarness({ passable: (x, y, d) => !(x === 5 && y === 4 && d === 6) });
+    press('KeyD', true);
+    for (let i = 0; i < 7; i++) player.moveByInput();
+    press('KeyD', false);
+    assert.equal(player._realX, 5.4375);
+    press('KeyW', true);
+    for (let i = 0; i < 9; i++) player.moveByInput();
+    assert.equal(player.y, 4);
+    assert.equal(player._realX, 5.25);
+});

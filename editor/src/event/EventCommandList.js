@@ -3284,7 +3284,8 @@ class EventCommandList {
             case 'SpeakModel3D': {
                 if (a.operation === 'stop') return `${who(a.target)} → ${tt('Stop')}`;
                 const clip = String(a.audio || '').split('/').pop();
-                return `${who(a.target)} → ${clip || '?'}${waits(a.wait)}`;
+                const line = has(a.subtitle) ? '"' + String(a.subtitle).trim().replace(/\s*\n\s*/g, ' / ') + '"' : '';
+                return `${who(a.target)} → ${[clip, line].filter(Boolean).join(' ') || '?'}${waits(a.wait)}`;
             }
             case 'ChangeCamera3D': {
                 const modes = ['fixed', 'topDown', 'isometric', 'thirdPerson', 'firstPerson'];

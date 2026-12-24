@@ -4441,7 +4441,7 @@
  * A picture does not keep alive the textures cut from it.
  * Every PIXI 8 Texture listens to its source's "resize", in one list on the source. RPG Maker's plugins make windows
  * that are never put in a scene, to measure text with (VisuMZ_1_MessageCore one for each picture sprite, VisuMZ_1_
- * EventsMoveCore, DA_MapNameDisplay), and drop them without destroy(), as RPG Maker MZ allows. The window image lives
+ * EventsMoveCore, among others), and drop them without destroy(), as RPG Maker MZ allows. The window image lives
  * for the whole game, and its list kept every such window and all its parts: about 100 windows and 2,900 textures a
  * map in a game with 134 plugins. Each destroy() then looked through the list from end to end, so every map change
  * took longer than the one before (169 ms for the first, 660 ms for the 24th; 2026-12-23).
