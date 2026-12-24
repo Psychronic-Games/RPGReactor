@@ -5887,9 +5887,11 @@ Window_BattleLog.prototype.isBusy = function() {
  * of 27 ms, and of 57 for the first hit after a start (2026-12-24,
  * 134 plugins, i7-6700K).
  * Once an update has used up this time, the methods left stay in the queue,
- * in their order, for the next update. Each update runs at least one, and
- * the battle waits meanwhile, since the log counts as busy until its queue
- * is empty: the same steps run in the same order, some a few frames later.
+ * in their order, for the next update, from the next target on: a target's
+ * hit and what is shown of it stay in one update (holdsResults). Each update
+ * runs at least one method, and the battle waits meanwhile, since the log
+ * counts as busy until its queue is empty: the same steps run in the same
+ * order, some a few frames later.
  * Several updates in one drawn frame, as on a slow machine, each have the
  * time, so the queue does not fall behind.
  * 0 works through all of them at once, as before.
@@ -5944,11 +5946,26 @@ Window_BattleLog.prototype.setWaitMode = function(waitMode) {
     this._waitMode = waitMode;
 };
 
+/**
+ * Whether a queued method still has to show the result of a hit or of a
+ * regeneration. A battler has one result, and its sprite clears that on every
+ * update that draws a number for the battler: with an update in between, a
+ * drain or a barrier number of the same hit took the damage number with it
+ * (seen with runtime 20261224.1). Battle Core's "actionSplicePoint" stands
+ * behind all that a hit has queued.
+ */
+Window_BattleLog.prototype.holdsResults = function() {
+    for (const method of this._methods) {
+        if (method.name === "actionSplicePoint" || method.name === "popupDamage") return true;
+    }
+    return false;
+};
+
 Window_BattleLog.prototype.callNextMethod = function() {
     if (this._methods.length > 0) {
         if (this._rrQueueUntil > 0) {
             // Called by a method of this update: the rest may have to wait for the next one.
-            if (this._rrQueueRan && performance.now() >= this._rrQueueUntil) return;
+            if (this._rrQueueRan && performance.now() >= this._rrQueueUntil && !this.holdsResults()) return;
             this._rrQueueRan = true;
         }
         const method = this._methods.shift();

@@ -18,7 +18,7 @@ const cut = (from, to) => {
     assert.ok(start >= 0, from);
     return source.slice(start, source.indexOf(to, start) + to.length);
 };
-const shipped = ['isBusy', 'update', 'updateWait', 'updateWaitCount', 'callNextMethod']
+const shipped = ['isBusy', 'update', 'updateWait', 'updateWaitCount', 'holdsResults', 'callNextMethod']
     .map(name => cut(`Window_BattleLog.prototype.${name} = function`, '\n};\n')).join('\n');
 
 function world() {
@@ -32,6 +32,14 @@ function world() {
         Window_BattleLog.prototype.isFastForward = function() { return false; };
         Window_BattleLog.prototype.chained = function(id, cost) { this.ran.push(id); clock.now += cost; this.callNextMethod(); };
         Window_BattleLog.prototype.stock = function(id, cost) { this.ran.push(id); clock.now += cost; };
+        // As Battle Core queues a hit: what it shows goes in before the splice point, which stands before the next target.
+        Window_BattleLog.prototype.actionEffect = function(target, cost) {
+            this.ran.push('hit ' + target); clock.now += cost;
+            this._methods.unshift({ name: 'popupDamage', params: [target] }, { name: 'chained', params: ['text ' + target, 0] }, { name: 'actionSplicePoint', params: [] });
+            this.callNextMethod();
+        };
+        Window_BattleLog.prototype.popupDamage = function(target) { this.ran.push('number ' + target); this.callNextMethod(); };
+        Window_BattleLog.prototype.actionSplicePoint = function() { this.callNextMethod(); };
         Window_BattleLog.prototype.pause = function(count) { this._waitCount = count; };
         Window_BattleLog.prototype.breaks = function() { throw new Error('broken step'); };
         this.Log = Window_BattleLog;`, ctx);
@@ -62,6 +70,20 @@ test('every update runs at least one method, however long each takes', () => {
     const { log, add } = world();
     for (const i of ids(4)) add('chained', i, 50);
     assert.deepEqual(drain(log), [1, 2, 3, 4]);
+});
+test('a hit and what is shown of it stay in one update, the next target waits for its own', () => {
+    const { log, add } = world();
+    for (const target of ['A', 'B', 'C']) add('actionEffect', target, 9);
+    assert.deepEqual(drain(log), [3, 6, 9]);
+    assert.deepEqual([...log.ran], ['A', 'B', 'C'].flatMap(t => ['hit ' + t, 'number ' + t, 'text ' + t]));
+});
+test('numbers queued without a hit, as after a regeneration, are not parted from their results', () => {
+    const { log, add } = world();
+    add('chained', 0, 9);
+    add('popupDamage', 'A');
+    add('popupDamage', 'B');
+    add('chained', 1, 9);
+    assert.deepEqual(drain(log), [3, 4]);
 });
 test('the log stays busy while methods are left for the next update', () => {
     const { log, add } = world();
