@@ -1,7 +1,8 @@
 // Times a game's start, map changes, menus and drawing. For a COPY of a game: it plays by itself and quits. Loaded by index.html BEFORE reactor_main.js.
 // Reads r2-run.json: {name, full, bootOnly, variant:{}, profileBoot, profileMenus, maps:[[id,x,y],...], changes, menus, rounds, seconds}. Writes <name>.json, then quits.
-// <name>.trail.txt always holds the last step begun, so a run that stops answering names the place.
-// variant: old (both switches off), snapOff or readOff (one of them), noTimer (no graphics card timing), noRead (plugin sources not checked), ahead (trial): see trials().
+// <name>.trail.txt always holds the last step begun, so a run that stops answering names the place;
+// <name>.alive.txt is written once a second while timers run, with the scene and what it may be waiting for.
+// variant: old (both switches off), snapOff or readOff (one of them), savesOff or decodeOff (background saves or picture unpacking off), noTimer (no graphics card timing), noRead (plugin sources not checked), ahead (trial): see trials().
 (() => {
     const isNw = typeof nw !== "undefined", fs = isNw ? require("fs") : null, dir = isNw ? process.cwd() : "";
     const cfg = window.R2_RUN || JSON.parse(fs.readFileSync(dir + "/r2-run.json", "utf8").replace(/^\uFEFF/, ""));
@@ -57,6 +58,8 @@
     // ahead: a trial, the next map's pictures are asked for as the fade out begins, and unpacked by the worker meanwhile.
     function trials() {
         if (V.old || V.snapOff) Bitmap.SNAP_ON_CARD = false;
+        if (V.savesOff) StorageManager.BACKGROUND_SAVES = false;
+        if (V.decodeOff) Bitmap.BACKGROUND_DECODE = false;
         if (V.ahead) {
             const st = Scene_Map.prototype.stop, waits = Bitmap._sceneWaitsForPictures; let early = 0;
             Bitmap._sceneWaitsForPictures = function() { return early > 0 || waits.apply(this, arguments); };
@@ -106,6 +109,13 @@
             if (cfg.profileBoot) await stopProf("boot");
             save(); if (cfg.bootOnly) return;
             await wait(1500); trials(); hooks();
+            setInterval(() => {
+                if (!fs) return;
+                const s = S(), next = SceneManager._nextScene, open = []; let ready = "";
+                for (const [url, b] of Object.entries(ImageManager._cache || {})) if (b && !b.isReady()) open.push(url + " " + b._loadingState);
+                try { ready = s && s.isReady(); } catch (e) { ready = String(e); }
+                fs.writeFileSync(dir + "/" + cfg.name + ".alive.txt", JSON.stringify({ at: Math.round(now()), frame: beats, asked, scene: s && s.constructor.name, started: s && s.isStarted(), ready, next: next && next.constructor.name, saves: (StorageManager._pendingSaves || []).length, decode: Bitmap.decodeStats, open: open.slice(0, 20) }));
+            }, 1000);
             if (cfg.full && isNw) { Graphics._requestFullScreen ? Graphics._requestFullScreen() : nw.Window.get().enterFullscreen(); await wait(2500); }
             await rec("title", 2000);
             // Map changes, by stage: fade out, scene made, map read, pictures there, started.
