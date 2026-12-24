@@ -14502,14 +14502,14 @@ Reactor3D.renderBlocker = function(mapData) {
         const cx = character._realX + 0.5, cz = character._realY + 0.5;
         // Short of whatever is built or rises ahead, by the room the near plane needs, its corners too (a wall
         // looked along): the picture is never the far side of a wall the body has run up to.
-        if (ahead > EYE.least && Reactor3D.cameraArm && typeof $dataMap !== "undefined" && $dataMap) {
+        if (Reactor3D.cameraArm && typeof $dataMap !== "undefined" && $dataMap) {
             const from = playerEyes.from || (playerEyes.from = { x: 0, y: 0, z: 0 }), to = playerEyes.to || (playerEyes.to = { x: 0, y: 0, z: 0 });
             const reach = ahead + EYE.clear;
             from.x = cx; from.y = target.y; from.z = cz;
             to.x = cx + sin * reach; to.y = target.y; to.z = cz - cos * reach;
-            ahead = Math.min(ahead, Reactor3D.cameraArm($dataMap, from, to, EYE.least, EYE.clear));
+            ahead = Math.min(ahead, Reactor3D.cameraArm($dataMap, from, to, 0, EYE.clear));
             const spread = EYE.spread * DEG;
-            for (let tries = 0; tries < 8 && ahead > EYE.least; tries++) {
+            for (let tries = 0; tries < 20 && ahead > 0; tries++) {
                 from.x = cx + sin * ahead; from.z = cz - cos * ahead;
                 let met = false;
                 for (let side = -1; side <= 1 && !met; side += 2) {
@@ -14518,7 +14518,7 @@ Reactor3D.renderBlocker = function(mapData) {
                     met = Reactor3D.cameraArmHit;
                 }
                 if (!met) break;
-                ahead = Math.max(EYE.least, ahead - 0.04);
+                ahead = Math.max(0, ahead - 0.04);
             }
         }
         // Held back to its own face or behind it, the eye would look at the fringe and the inside of the head: the
@@ -14732,6 +14732,14 @@ Reactor3D.renderBlocker = function(mapData) {
             y = tileY + (vert === 2 ? (southBlocked ? wallLimit : maxPos) : -(northBlocked ? wallLimit : maxPos));
         } else {
             y = Math.max(this.y - maxPos, Math.min(this.y + maxPos, y));
+        }
+        // After crossing a cell boundary, a wall beside the new cell can be closer
+        // than the inset even if the player never moved toward it this frame.
+        if (this.x !== tileX || this.y !== tileY) {
+            if (x > this.x + wallLimit && !this.canPass(this.x, this.y, 6)) x = this.x + wallLimit;
+            if (x < this.x - wallLimit && !this.canPass(this.x, this.y, 4)) x = this.x - wallLimit;
+            if (y > this.y + wallLimit && !this.canPass(this.x, this.y, 2)) y = this.y + wallLimit;
+            if (y < this.y - wallLimit && !this.canPass(this.x, this.y, 8)) y = this.y - wallLimit;
         }
         // Keep Math.floor(_realX + 0.5) === this.x and Math.floor(_realY + 0.5) === this.y.
         this._realX = x;

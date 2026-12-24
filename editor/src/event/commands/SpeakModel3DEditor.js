@@ -1,6 +1,12 @@
 /** A voice clip and lip animation addressed to a 3D character. */
 class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
     ? PlayModelEffectEditor : require('./PlayModelEffectEditor.js')) {
+    static anchors = [
+        ['top-left', 'Top Left'], ['top-middle', 'Top Middle'], ['top-right', 'Top Right'],
+        ['middle-left', 'Middle Left'], ['middle-middle', 'Center'], ['middle-right', 'Middle Right'],
+        ['bottom-left', 'Bottom Left'], ['bottom-middle', 'Bottom Middle'], ['bottom-right', 'Bottom Right']
+    ];
+
     static build(values, indent = 0) {
         const number = (key, fallback, min, max) => {
             const value = Number(values[key] ?? fallback);
@@ -9,6 +15,8 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
         return { code: 357, indent, parameters: ['RPGReactor', 'SpeakModel3D', 'Speak 3D Dialogue', {
             operation: values.operation === 'stop' ? 'stop' : 'speak', target: String(values.target ?? 0),
             audio: String(values.audio || ''),
+            subtitle: String(values.subtitle || ''),
+            subtitleAnchor: this.anchors.some(([key]) => key === values.subtitleAnchor) ? values.subtitleAnchor : 'bottom-middle',
             volume: number('volume', 90, 0, 100), pitch: number('pitch', 100, 50, 150), pan: number('pan', 0, -100, 100),
             wait: String(values.wait !== false && values.wait !== 'false')
         }] };
@@ -35,10 +43,23 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
                 <label>${this._t('Action')}<select class="speech-operation" style="${control}"><option value="speak">${this._t('Speak')}</option><option value="stop">${this._t('Stop speaking')}</option></select></label>
                 <label>${this._t('Target')}<select class="speech-target" style="${control}">${targets.map(([value, label]) => `<option value="${escape(value)}">${escape(this._t(label))}</option>`).join('')}</select></label>
                 <div class="speech-fields" style="display:flex;flex-direction:column;gap:10px;">
+                    <div role="tablist" aria-label="${this._t('Dialogue')}">
+                        <button type="button" role="tab" class="rr-button-primary speech-voice-tab" aria-selected="true" aria-controls="speech-voice-panel">${this._t('Voice')}</button>
+                        <button type="button" role="tab" class="rr-btn-secondary speech-text-tab" aria-selected="false" aria-controls="speech-text-panel">${this._t('Text')}</button>
+                    </div>
+                    <div id="speech-voice-panel" class="speech-voice-panel" role="tabpanel" aria-label="${this._t('Voice')}">
                     <label>${this._t('Voice clip (audio/se)')}<div style="display:flex;gap:6px;"><input class="speech-audio" style="${control}" value="${escape(args.audio)}"><button type="button" class="rr-btn-secondary speech-browse">${this._t('Browse…')}</button></div></label>
 
-                    <label><input type="checkbox" class="speech-wait"${args.wait === 'true' ? ' checked' : ''}> ${this._t('Wait for voice to finish')}</label>
-                    <div style="color:var(--color-text-muted);font-size:12px;">${this._t('The voice waveform drives the jaw or lips. Set face points in 3D Models for a model without a mouth rig. Dialogue uses the normal message window.')}</div>
+                    </div>
+                    <div id="speech-text-panel" class="speech-text-panel" role="tabpanel" aria-label="${this._t('Text')}" hidden>
+                        <label>${this._t('Subtitle text')}<textarea class="speech-subtitle" rows="4" style="${control}resize:vertical;"></textarea></label>
+                        <label>${this._t('Subtitle position')}<select class="speech-subtitle-anchor" style="${control}">
+                            ${SpeakModel3DEditor.anchors.map(([key, label]) => `<option value="${key}">${escape(this._t(label))}</option>`).join('')}
+                        </select></label>
+                        <div style="color:var(--color-text-muted);font-size:12px;">${this._t('Text codes work as in Show Text, such as \\V[1], \\N[1], \\C[2] and \\I[64]. The font is the project\'s main font.')}</div>
+                    </div>
+                    <label><input type="checkbox" class="speech-wait"${args.wait === 'true' ? ' checked' : ''}> ${this._t('Wait for dialogue to finish')}</label>
+                    <div style="color:var(--color-text-muted);font-size:12px;">${this._t('The voice waveform drives the jaw or lips. Set face points in 3D Models for a model without a mouth rig.')}</div>
                 </div>
             </div>
             <div class="rr-modal-footer" style="display:flex;justify-content:flex-end;gap:8px;"><button type="button" class="rr-btn-secondary speech-cancel">${this._t('Cancel')}</button><button type="button" class="rr-button-primary speech-ok">${this._t('OK')}</button></div>
@@ -46,6 +67,19 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
         document.body.appendChild(modal);
         const q = selector => modal.querySelector(selector);
         q('.speech-operation').value = args.operation; q('.speech-target').value = args.target;
+        q('.speech-subtitle').value = args.subtitle;
+        q('.speech-subtitle-anchor').value = args.subtitleAnchor;
+        for (const tab of ['voice', 'text']) {
+            q('.speech-' + tab + '-tab').addEventListener('click', () => {
+                for (const name of ['voice', 'text']) {
+                    const button = q('.speech-' + name + '-tab');
+                    button.setAttribute('aria-selected', String(name === tab));
+                    button.classList.toggle('rr-button-primary', name === tab);
+                    button.classList.toggle('rr-btn-secondary', name !== tab);
+                    q('.speech-' + name + '-panel').hidden = name !== tab;
+                }
+            });
+        }
         const sync = () => { q('.speech-fields').style.display = q('.speech-operation').value === 'stop' ? 'none' : 'flex'; };
         q('.speech-operation').addEventListener('change', sync); sync();
         q('.speech-browse').addEventListener('click', () => {
@@ -69,6 +103,8 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
         q('.speech-ok').addEventListener('click', () => {
             const values = { ...levels };
             for (const key of ['operation', 'target', 'audio']) values[key] = q('.speech-' + key).value;
+            values.subtitle = q('.speech-subtitle').value;
+            values.subtitleAnchor = q('.speech-subtitle-anchor').value;
             values.wait = q('.speech-wait').checked;
             close(SpeakModel3DEditor.build(values, command?.indent || 0));
         });
