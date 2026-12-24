@@ -5878,9 +5878,34 @@ Window_BattleLog.prototype.isBusy = function() {
     return this._waitCount > 0 || this._waitMode || this._methods.length > 0;
 };
 
+/**
+ * How long one update may go on working through the queue, in milliseconds.
+ * The stock log runs one queued method per update. VisuStella's Battle Core
+ * ends most of them with a call for the next, so that everything up to the
+ * next wait runs in one frame: every target of a skill, with its damage, its
+ * popups and what the plugins add to each. In a large game that made frames
+ * of 27 ms, and of 57 for the first hit after a start (2026-12-24,
+ * 134 plugins, i7-6700K).
+ * Once an update has used up this time, the methods left stay in the queue,
+ * in their order, for the next update. Each update runs at least one, and
+ * the battle waits meanwhile, since the log counts as busy until its queue
+ * is empty: the same steps run in the same order, some a few frames later.
+ * Several updates in one drawn frame, as on a slow machine, each have the
+ * time, so the queue does not fall behind.
+ * 0 works through all of them at once, as before.
+ */
+Window_BattleLog.QUEUE_BUDGET_MS = 4;
+
 Window_BattleLog.prototype.update = function() {
     if (!this.updateWait()) {
-        this.callNextMethod();
+        const budget = Window_BattleLog.QUEUE_BUDGET_MS;
+        this._rrQueueUntil = budget > 0 ? performance.now() + budget : 0;
+        this._rrQueueRan = false;
+        try {
+            this.callNextMethod();
+        } finally {
+            this._rrQueueUntil = 0;
+        }
     }
 };
 
@@ -5921,6 +5946,11 @@ Window_BattleLog.prototype.setWaitMode = function(waitMode) {
 
 Window_BattleLog.prototype.callNextMethod = function() {
     if (this._methods.length > 0) {
+        if (this._rrQueueUntil > 0) {
+            // Called by a method of this update: the rest may have to wait for the next one.
+            if (this._rrQueueRan && performance.now() >= this._rrQueueUntil) return;
+            this._rrQueueRan = true;
+        }
         const method = this._methods.shift();
         if (method.name && this[method.name]) {
             this[method.name].apply(this, method.params);
