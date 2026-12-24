@@ -5892,21 +5892,31 @@ Window_BattleLog.prototype.isBusy = function() {
  * runs at least one method, and the battle waits meanwhile, since the log
  * counts as busy until its queue is empty: the same steps run in the same
  * order, some a few frames later.
- * Several updates in one drawn frame, as on a slow machine, each have the
- * time, so the queue does not fall behind.
+ * The time is for a drawn frame. A long frame is followed by one with several
+ * updates to catch up, and two of them would put the next two targets into
+ * one frame again: once the time is used up, the frame's other updates leave
+ * the queue alone.
  * 0 works through all of them at once, as before.
  */
 Window_BattleLog.QUEUE_BUDGET_MS = 4;
 
 Window_BattleLog.prototype.update = function() {
+    if (!SceneManager.isCatchUpUpdate()) this._rrQueueSpent = 0;
     if (!this.updateWait()) {
         const budget = Window_BattleLog.QUEUE_BUDGET_MS;
-        this._rrQueueUntil = budget > 0 ? performance.now() + budget : 0;
+        if (!(budget > 0)) {
+            this.callNextMethod();
+            return;
+        }
+        if (this._rrQueueSpent >= budget && !this.holdsResults()) return;
+        const start = performance.now();
+        this._rrQueueUntil = start + budget - this._rrQueueSpent;
         this._rrQueueRan = false;
         try {
             this.callNextMethod();
         } finally {
             this._rrQueueUntil = 0;
+            this._rrQueueSpent += performance.now() - start;
         }
     }
 };
