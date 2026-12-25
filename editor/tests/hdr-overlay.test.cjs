@@ -282,7 +282,7 @@ test('one fresh cast seed reaches both handles before transforms; either handle 
  const handles=[0,1].map(n=>({exists:true,setRandomSeed(seed){calls.push(['seed',n,seed]);},setLocation(...v){calls.push(['location',n,...v]);},setRotation(...v){calls.push(['rotation',n,...v]);},setScale(...v){calls.push(['scale',n,...v]);},setSpeed(...v){calls.push(['speed',n,...v]);}}));
  const c={Sprite_Animation:function(){},Sprite:{prototype:{update(){}}},Graphics:{effekseer:{play(){calls.push(['play',i]);return handles[i++];}}},Math};
  for(const name of ['update','updateEffectGeometry','forEachEffectHandle','setRotation','checkEnd'])vm.runInNewContext(extract(name),c);
- const s=new c.Sprite_Animation();Object.assign(s,{_playing:true,_effect:{isLoaded:true},_companionEffect:{isLoaded:true},_hdrActive:true,_animation:{scale:125,speed:80,rotation:{x:10,y:20,z:30}},canStart:()=>true,reactor3DScale:()=>1,updateMain(){},updateFlash(){}});
+ const s=new c.Sprite_Animation();Object.assign(s,{_playing:true,_effect:{isLoaded:true},_companionEffect:{isLoaded:true},_hdrActive:true,_animation:{scale:125,speed:80,rotation:{x:10,y:20,z:30}},canStart:()=>true,reactor3DScale:()=>1,reactorFitsTarget:()=>false,updateMain(){},updateFlash(){}});
  s.update();assert.deepEqual(calls.slice(0,4).map(x=>x[0]),['play','play','seed','seed']);assert.equal(calls[2][2],calls[3][2]);
  for(const method of ['location','rotation','scale','speed']){const pair=calls.filter(x=>x[0]===method);assert.equal(pair.length,2);assert.deepEqual(pair[0].slice(2),pair[1].slice(2));}
  s._frameIndex=20;s._maxTimingFrames=0;s._flashDuration=0;handles[0].exists=false;s.checkEnd();assert.equal(s._playing,true);handles[1].exists=false;s.checkEnd();assert.equal(s._playing,false);

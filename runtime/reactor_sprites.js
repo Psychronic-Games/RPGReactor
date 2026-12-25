@@ -937,6 +937,10 @@ Sprite_Battler.prototype.setHome = function(x, y) {
 };
 
 Sprite_Battler.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._distortionSprite);
+    }
     Sprite_Clickable.prototype.update.call(this);
     if (this._battler) {
         this.updateMain();
@@ -2936,11 +2940,65 @@ Sprite_Animation.prototype.reactor3DScale = function() {
     return count ? total / count : 1;
 };
 
+/**
+ * Fit to Target (Database › Reactor Features › Fit Animations to Target, off
+ * by default): an animation ticked for it (`rrFitTarget`) is sized to the
+ * height of the enemy it plays on, over the project's Reference Height and
+ * between its Smallest and Largest (System.json `rrAnimationFit`). On actors
+ * only when the project says so: their side-view pictures are all one size.
+ * An animation shown at the center of the screen has nobody to fit.
+ */
+Sprite_Animation.FIT_DEFAULTS = { reference: 128, min: 50, max: 400, actors: false };
+
+Sprite_Animation.fitSettings = function() {
+    const own = (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrAnimationFit) || {};
+    const base = Sprite_Animation.FIT_DEFAULTS;
+    const read = key => (Number(own[key]) >= 1 ? Number(own[key]) : base[key]);
+    const min = read("min");
+    return { reference: read("reference"), min, max: Math.max(min, read("max")), actors: own.actors === true };
+};
+
+/** Whether this animation is one the engine fits. A plugin that sizes animations itself asks this, to leave it alone. */
+Sprite_Animation.prototype.reactorFitsTarget = function() {
+    const animation = this._animation;
+    if (!animation || !animation.rrFitTarget) return false;
+    if (typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("animationFit")) return false;
+    return animation.frames ? animation.position !== 3 : animation.displayType !== 2;
+};
+
+/** A battler's height as drawn, in game pixels; 0 while its picture is not there yet. */
+Sprite_Animation.prototype.reactorFitHeight = function(target) {
+    // A plugin that grows a battler inside its sprite answers mainSpriteHeight (VisuStella's Battle Core).
+    let height = typeof target.mainSpriteHeight === "function" ? Number(target.mainSpriteHeight()) : 0;
+    if (!(height > 1)) height = Number(target.height) || 0;
+    // A boss sinking out of sight is cut down row by row: it counts as tall as its whole picture.
+    if (target._effectType === "bossCollapse" && target.bitmap) height = Math.max(height, target.bitmap.height || 0);
+    height *= Math.abs(target.scale ? target.scale.y : 1);
+    return height > 1 ? height : 0;
+};
+
+/** The size Fit to Target gives, on top of the animation's own Scale: the targets' average height, 1 when it does not apply. */
+Sprite_Animation.prototype.reactorFitScale = function() {
+    if (!this.reactorFitsTarget()) return 1;
+    const fit = Sprite_Animation.fitSettings();
+    let total = 0;
+    let count = 0;
+    for (const target of this._targets || []) {
+        if (!(target instanceof Sprite_Enemy || (fit.actors && target instanceof Sprite_Actor))) continue;
+        const height = this.reactorFitHeight(target);
+        if (height > 0) { total += height; count++; }
+    }
+    if (!count) return 1;
+    return Math.max(fit.min, Math.min(fit.max, (100 * total) / count / fit.reference)) / 100;
+};
+
 Sprite_Animation.prototype.updateEffectGeometry = function() {
     // An effect drawn inside the 3D scene is placed by its anchor
     // (Reactor3D.EffekseerScene), not by this sprite.
     if (this._reactorInScene) return;
     const scale = (this._animation.scale / 100) * this.reactor3DScale();
+    // Fit to Target enlarges the picture, not the effect: the draws read it (ReactorBattleData.effekseerFit). 0: not fitted.
+    this._reactorFit = this.reactorFitsTarget() ? this.reactorFitScale() : 0;
     const r = Math.PI / 180;
     // The projection handles screen-space Y. Rotating 180 degrees around X
     // also reversed Z, breaking model facing, culling, and depth ordering.
@@ -3593,6 +3651,9 @@ Sprite_Animation.SceneLayer = {
             const projection = Sprite_Animation.effekseerProjection(height, rect.side, sprite._mirror).slice();
             // A target stored upside down: the effect is drawn upside down into it (its winding with it).
             if (view.flipped) for (const i of [1, 5, 9, 13]) projection[i] = -projection[i];
+            if (sprite._reactorFit > 0) {
+                ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
+            }
             // The scene beneath the effect, for its distortion layers: what this target holds now.
             if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer);
             context.setProjectionMatrix(projection);
@@ -3784,7 +3845,9 @@ Sprite_Animation.prototype.setProjectionMatrix = function(renderer) {
     // Its scale and depth are RPG Maker's (effekseerProjection), so an effect
     // is the size it is in RPG Maker on every screen.
     const canvas = Graphics._effekseerCanvas || renderer.view;
-    Graphics.effekseer.setProjectionMatrix(Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror));
+    const projection = Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror);
+    this.effekseerViewportRect(renderer, projection);
+    Graphics.effekseer.setProjectionMatrix(projection);
 };
 
 Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
@@ -3797,15 +3860,21 @@ Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
     ]);
 };
 
-Sprite_Animation.prototype.effekseerViewportRect = function(renderer) {
+// An effect fitted to its target takes its size, and the square's place on the screen, in `projection` too.
+Sprite_Animation.prototype.effekseerViewportRect = function(renderer, projection = null) {
     const canvas = Graphics._effekseerCanvas || renderer.view;
     const side = Sprite_Animation.effekseerViewportSide();
     const pos = this.effekseerScreenPosition(renderer);
-    return {
+    const rect = {
         x: Math.round(pos.x - side / 2),
         y: Math.round((canvas.height - pos.y) - side / 2),
         side
     };
+    if (this._reactorFit > 0) {
+        const matrix = projection || Sprite_Animation.effekseerProjection(canvas.height, side, this._mirror);
+        ReactorBattleData.effekseerFit(matrix, rect, this._reactorFit, { x: 0, y: 0, w: canvas.width, h: canvas.height });
+    }
+    return rect;
 };
 
 Sprite_Animation.prototype.setViewport = function(renderer) {
@@ -4233,11 +4302,14 @@ Sprite_AnimationMV.prototype.updateCellSprite = function(sprite, cell) {
  * art would leave the parts of an explosion spread at flat distances.
  */
 Sprite_AnimationMV.prototype.reactor3DScale = Sprite_Animation.prototype.reactor3DScale;
+Sprite_AnimationMV.prototype.reactorFitsTarget = Sprite_Animation.prototype.reactorFitsTarget;
+Sprite_AnimationMV.prototype.reactorFitHeight = Sprite_Animation.prototype.reactorFitHeight;
+Sprite_AnimationMV.prototype.reactorFitScale = Sprite_Animation.prototype.reactorFitScale;
 
 Sprite_AnimationMV.prototype._reactor3dBaseUpdate = Sprite_AnimationMV.prototype.update;
 Sprite_AnimationMV.prototype.update = function() {
     Sprite_AnimationMV.prototype._reactor3dBaseUpdate.call(this);
-    const scale = this.reactor3DScale();
+    const scale = this.reactor3DScale() * this.reactorFitScale();
     this.scale.x = scale;
     this.scale.y = scale;
 };
@@ -5557,6 +5629,103 @@ Sprite_Picture.prototype.loadBitmap = function() {
 };
 
 //-----------------------------------------------------------------------------
+// Sprite_PictureSlot
+//
+// Stands in for a picture that has not been shown yet. It holds the picture's
+// place in the picture container, and becomes a Sprite_Picture the first time
+// the picture exists. A scene has a hundred slots or more and most are never
+// used; what a plugin builds for every Sprite_Picture (VisuStella's Message
+// Core gives each one a text window) is then built only for those that are.
+
+function Sprite_PictureSlot() {
+    this.initialize(...arguments);
+}
+
+Sprite_PictureSlot.prototype = Object.create(Sprite.prototype);
+Sprite_PictureSlot.prototype.constructor = Sprite_PictureSlot;
+
+Sprite_PictureSlot.prototype.initialize = function(pictureId, owner) {
+    Sprite.prototype.initialize.call(this);
+    this._pictureId = pictureId;
+    this._pictureName = "";
+    // What holds the container: a spriteset, or a scene that borrowed
+    // createPictures. It may keep its own list of the picture sprites.
+    this._rrOwner = owner || null;
+    this.visible = false;
+};
+
+Sprite_PictureSlot.prototype.picture = function() {
+    return $gameScreen.picture(this._pictureId);
+};
+
+// A plugin may place the sprite of any picture that exists (VisuStella's
+// Movement Effects does, for pictures that follow the map).
+Sprite_PictureSlot.prototype.updatePosition = function() {
+    //
+};
+
+Sprite_PictureSlot.prototype.update = function() {
+    if (this.picture()) {
+        // The container has already passed this place: the new sprite would
+        // otherwise wait for the next frame.
+        const sprite = this.fill();
+        if (sprite) sprite.update();
+    } else if (this.children.length > 0) {
+        Sprite.prototype.update.call(this);
+    }
+};
+
+/**
+ * Puts the real sprite in this slot's place and returns it. The sprite is
+ * made while its picture is still empty, as every picture sprite was when a
+ * scene made them all at its start, so a plugin's own set-up of the sprite
+ * runs in the state it expects and the picture arrives with the next update.
+ */
+Sprite_PictureSlot.prototype.fill = function() {
+    const container = this.parent;
+    if (!container) return null;
+    const pictures = $gameScreen._pictures;
+    const realId = $gameScreen.realPictureId(this._pictureId);
+    const picture = pictures[realId];
+    let sprite;
+    if (picture) pictures[realId] = null;
+    try {
+        sprite = new Sprite_Picture(this._pictureId);
+    } finally {
+        if (picture) pictures[realId] = picture;
+    }
+    container.addChildAt(sprite, container.children.indexOf(this));
+    container.removeChild(this);
+    while (this.children.length > 0) sprite.addChild(this.children[0]);
+    const list = this._rrOwner && this._rrOwner._rrPictureSprites;
+    const index = list ? list.indexOf(this) : -1;
+    if (index >= 0) list[index] = sprite;
+    this._rrOwner = null;
+    this.destroy();
+    return sprite;
+};
+
+/**
+ * Called when a picture is shown, so that whatever looks its sprite up in the
+ * same frame (a plugin command right after Show Picture) finds the real one.
+ */
+Sprite_PictureSlot.fillShown = function(pictureId) {
+    const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+    if (!scene) return;
+    for (const owner of [scene._spriteset, scene]) {
+        const children = owner && owner._pictureContainer && owner._pictureContainer.children;
+        if (!children) continue;
+        for (let i = 0; i < children.length; i++) {
+            const slot = children[i];
+            if (slot instanceof Sprite_PictureSlot && slot._pictureId === pictureId) {
+                if (slot.picture()) slot.fill();
+                return;
+            }
+        }
+    }
+};
+
+//-----------------------------------------------------------------------------
 // Sprite_Timer
 //
 // The sprite for displaying the timer.
@@ -5748,7 +5917,56 @@ Spriteset_Base.prototype.createUpperLayer = function() {
 };
 
 Spriteset_Base.HIDE_EMPTY_PICTURES = true;
+/**
+ * A filter left in place between its effects redraws its picture for nothing:
+ * VisuMZ_3_ActSeqImpact keeps a colour split, a motion blur and a zoom blur on
+ * every map and battle, and a motion blur on every battler, all at zero. Such a
+ * filter now answers that it is off while its values change nothing, so any way of
+ * starting an effect works, and the engine's own idle tint passes can be skipped
+ * too. What a plugin asks of `enabled` is kept, and still wins when it says off. Where
+ * see-through things lie over each other a pixel can come out one step of 255
+ * apart, because the picture is rounded once less. False runs them all the time.
+ *
+ * @type boolean
+ */
+Spriteset_Base.REST_IDLE_FILTERS = true;
+
+/** For the pixi-filters that do nothing at zero: whether this one is there. */
+Spriteset_Base.IDLE_FILTERS = {
+    RGBSplitFilter: f => Spriteset_Base._isZeroPoint(f.red) && Spriteset_Base._isZeroPoint(f.green) && Spriteset_Base._isZeroPoint(f.blue),
+    MotionBlurFilter: f => Spriteset_Base._isZeroPoint(f.velocity),
+    ZoomBlurFilter: f => f.strength === 0
+};
+
+Spriteset_Base._isZeroPoint = function(value) {
+    return !!value && (value[0] ?? value.x) === 0 && (value[1] ?? value.y) === 0;
+};
+
+/** Teaches the filters that `host` starts with to rest; see REST_IDLE_FILTERS. */
+Spriteset_Base.restIdleFilters = function(host) {
+    const known = typeof PIXI !== "undefined" && PIXI.TextureSource && PIXI.filters;
+    if (!known || !host || !host.filters) return;
+    for (const filter of host.filters) {
+        const name = Object.keys(this.IDLE_FILTERS).find(key => known[key] && filter.constructor === known[key]);
+        // One with drawing code of its own may do more than its values say.
+        if (!name || Object.prototype.hasOwnProperty.call(filter, "apply") || filter._rrRestsIdle) continue;
+        const isIdle = this.IDLE_FILTERS[name];
+        let asked = filter.enabled;
+        filter._rrRestsIdle = true;
+        Object.defineProperty(filter, "enabled", {
+            configurable: true,
+            enumerable: true,
+            get: () => asked && !(Spriteset_Base.REST_IDLE_FILTERS && isIdle(filter)),
+            set: value => { asked = value; }
+        });
+    }
+};
+
 Spriteset_Base.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._baseSprite);
+    }
     if (Spriteset_Base.HIDE_EMPTY_PICTURES && this._pictureContainer && typeof $gameScreen !== "undefined" && $gameScreen && $gameScreen._pictures) {
         const pics = $gameScreen._pictures;
         let any = false;
@@ -5788,13 +6006,17 @@ Spriteset_Base.prototype.createBaseFilters = function() {
     this._baseSprite.filters = [this._baseColorFilter];
 };
 
+// A picture's sprite is made when the picture is first shown, not for all of
+// them as the scene starts. `false` makes every one at the start, as before.
+Spriteset_Base.PICTURE_SLOTS = true;
 Spriteset_Base.prototype.createPictures = function() {
     const rect = this.pictureContainerRect();
     this._pictureContainer = new PIXI.Container();
     this._pictureContainer.__rrUpdatesChildren = true;
     this._pictureContainer.setFrame(rect.x, rect.y, rect.width, rect.height);
     for (let i = 1; i <= $gameScreen.maxPictures(); i++) {
-        this._pictureContainer.addChild(new Sprite_Picture(i));
+        const empty = Spriteset_Base.PICTURE_SLOTS && !$gameScreen.picture(i);
+        this._pictureContainer.addChild(empty ? new Sprite_PictureSlot(i, this) : new Sprite_Picture(i));
     }
     this.addChild(this._pictureContainer);
 };
@@ -5897,6 +6119,7 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     const mirror = request.mirror;
     let delay = this.animationBaseDelay();
     const nextDelay = this.animationNextDelay();
+    const first = this._animationSprites.length;
     if (this.isAnimationForEach(animation)) {
         for (const target of targets) {
             this.createAnimationSprite([target], animation, mirror, delay);
@@ -5905,6 +6128,8 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     } else {
         this.createAnimationSprite(targets, animation, mirror, delay);
     }
+    // One nothing waits for (reactor_hit_animations.js): isAnimationPlaying leaves it out.
+    if (request.rrNoWait) for (const sprite of this._animationSprites.slice(first)) sprite._rrNoWait = true;
 };
 
 // prettier-ignore
@@ -6120,7 +6345,7 @@ Spriteset_Base.prototype.removeAllAnimations = function() {
 };
 
 Spriteset_Base.prototype.isAnimationPlaying = function() {
-    return this._animationSprites.length > 0;
+    return this._animationSprites.some(sprite => !sprite._rrNoWait);
 };
 
 //-----------------------------------------------------------------------------

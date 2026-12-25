@@ -83,7 +83,13 @@ class DatabaseFeaturesEditor {
                 <span>${tt(feature.label)}</span>
             </label>
             <div style="font-size: 11px; color: var(--color-text-muted); margin: 2px 0 0 26px;">${tt(feature.description)}</div>
+            ${feature.choice && enabled ? `<label style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0 26px; font-size: 12px; color: var(--color-text);">
+                <span>${rrEscapeHtml(tt(feature.choice.label))}</span>
+                <select class="rr-select rr-feature-choice" data-feature="${feature.id}" style="min-width: 0; max-width: 100%; font-size: 12px;">${feature.choice.values.map(([value, label]) =>
+                    `<option value="${value}"${ReactorFeatures.choiceOf(feature.id, system) === value ? ' selected' : ''}>${rrEscapeHtml(tt(label))}</option>`).join('')}</select>
+            </label>` : ''}
             ${provided ? `<div style="margin-left: 26px;">${provided}</div>` : ''}
+            ${feature.id === 'animationFit' && enabled && typeof RRAnimationFit !== 'undefined' ? RRAnimationFit.settingsHtml(system) : ''}
         </div>`;
     }
 
@@ -91,8 +97,17 @@ class DatabaseFeaturesEditor {
         root.querySelectorAll('.rr-feature-toggle').forEach(box => {
             box.addEventListener('change', () => this.apply(system, box.dataset.feature, box.checked));
         });
+        root.querySelectorAll('.rr-feature-choice').forEach(list => {
+            list.addEventListener('change', () => {
+                if (!ReactorFeatures.choose(list.dataset.feature, list.value, system)) return;
+                this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
+            });
+        });
         root.querySelectorAll('.rr-feature-turn-off').forEach(button => {
             button.addEventListener('click', () => this.apply(system, button.dataset.feature, false));
+        });
+        if (typeof RRAnimationFit !== 'undefined') RRAnimationFit.wireSettings(root, system, () => {
+            this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
         });
     }
 

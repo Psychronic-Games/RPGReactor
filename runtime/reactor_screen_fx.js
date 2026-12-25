@@ -422,7 +422,7 @@
     Spriteset_Map.prototype._rrPlaceLayeredPictures = function() {
         if (!this._pictureContainer || !this._tilemap) return;
         const container = this._pictureContainer, tilemap = this._tilemap;
-        const all = (this._rrPictureSprites || (this._rrPictureSprites = container.children.filter(c => c instanceof Sprite_Picture)));
+        const all = (this._rrPictureSprites || (this._rrPictureSprites = container.children.filter(c => c instanceof Sprite_Picture || c instanceof Sprite_PictureSlot)));
         let moved = null;
         // Indexed: runs every frame, and allocates nothing while no picture moves.
         for (let i = 0; i < all.length; i++) {

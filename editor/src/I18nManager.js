@@ -45,7 +45,7 @@ const RR_DB_TYPE_KEYS = {
     states: 'menu.states', animations: 'menu.animations', tilesets: 'menu.tilesets', commonEvents: 'menu.commonEvents',
     userInterfaces: 'menu.userInterfaces', vehicles: 'vehicle.database',
     actionSequences: 'menu.actionSequences', quests: 'menu.quests', musicSequences: 'menu.musicSequences', reactor3d: 'menu.models3d', structures: 'menu.structures',
-    system: 'menu.system', system1: 'db.system1', system2: 'db.system2', types: 'menu.types', terms: 'menu.terms', controls: 'menu.controls',
+    system: 'menu.system', system1: 'db.system1', system2: 'db.system2', elements: 'menu.elements', types: 'menu.types', terms: 'menu.terms', controls: 'menu.controls',
     reactorFeatures: 'db.reactorFeatures', online: 'db.online', characterCreation: 'db.characterCreation',
     switchVariableNames: 'db.switchVariableNames'
 };
@@ -11481,6 +11481,24 @@ Object.assign(RR_I18N_STRINGS.id, { 'menu.quests': 'Misi' });
 Object.assign(RR_I18N_STRINGS.vi, { 'menu.quests': 'Nhiệm vụ' });
 Object.assign(RR_I18N_STRINGS.th, { 'menu.quests': 'เควสต์' });
 Object.assign(RR_I18N_STRINGS.tr, { 'menu.quests': 'Görevler' });
+Object.assign(RR_I18N_STRINGS.en, { 'menu.elements': 'Elements' });
+Object.assign(RR_I18N_STRINGS.ja, { 'menu.elements': 'エレメント' });
+Object.assign(RR_I18N_STRINGS.es, { 'menu.elements': 'Elementos' });
+Object.assign(RR_I18N_STRINGS['zh-Hant'], { 'menu.elements': '元素' });
+Object.assign(RR_I18N_STRINGS['zh-Hans'], { 'menu.elements': '元素' });
+Object.assign(RR_I18N_STRINGS.ru, { 'menu.elements': 'Элементы' });
+Object.assign(RR_I18N_STRINGS.pt, { 'menu.elements': 'Elementos' });
+Object.assign(RR_I18N_STRINGS.de, { 'menu.elements': 'Elemente' });
+Object.assign(RR_I18N_STRINGS.fr, { 'menu.elements': 'Éléments' });
+Object.assign(RR_I18N_STRINGS.el, { 'menu.elements': 'Στοιχεία' });
+Object.assign(RR_I18N_STRINGS.ko, { 'menu.elements': '요소' });
+Object.assign(RR_I18N_STRINGS.ar, { 'menu.elements': 'العناصر' });
+Object.assign(RR_I18N_STRINGS.it, { 'menu.elements': 'Elementi' });
+Object.assign(RR_I18N_STRINGS.pl, { 'menu.elements': 'Żywioły' });
+Object.assign(RR_I18N_STRINGS.id, { 'menu.elements': 'Elemen' });
+Object.assign(RR_I18N_STRINGS.vi, { 'menu.elements': 'Thuộc tính' });
+Object.assign(RR_I18N_STRINGS.th, { 'menu.elements': 'ธาตุ' });
+Object.assign(RR_I18N_STRINGS.tr, { 'menu.elements': 'Elementler' });
 // Music Sequences: the database tab and the Map Properties controls that use it.
 // A machine-assisted first pass beyond English; worth a native review.
 Object.assign(RR_I18N_STRINGS.en, { "menu.musicSequences": "Music Sequences", "mapProps.moveToLibrary": "Move to library", "mapProps.moveToLibraryHint": "Adds this sequence to Database › Music Sequences, so other maps, troops and events can use it. Nothing is saved until you press OK.", "mapProps.libraryHint": "This sequence is edited in Database › Music Sequences.", "mapProps.battleMusic": "Battle music", "mapProps.battleMusicHint": "A track, or a sequence from Database › Music Sequences, for battles on this map. A troop’s own battle music, or one set by Change Battle BGM, plays instead." });

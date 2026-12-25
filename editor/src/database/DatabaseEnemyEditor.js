@@ -263,6 +263,7 @@ class DatabaseEnemyEditor {
                         <button type="button" class="rr-btn-chip enemy-items-open">${tt('Items...')}</button>
                         <span class="enemy-items-summary">${this.escapeHTML(RREnemyItems.summary(enemy, this.databaseManager))}</span>` : ''}
                 </div>
+                ${this.foresightHTML(enemy)}
                 ${this.buildForecastHTML(enemy)}
             </div>
         `;
@@ -298,6 +299,13 @@ class DatabaseEnemyEditor {
         if (tacticsSection) {
             tacticsSection.style.marginBottom = '16px';
             wrapper.appendChild(tacticsSection);
+        }
+
+        // Hit Animations (Database › Reactor Features): what plays on the target, by how the hit went.
+        const hitAnimationsSection = window.RRHitAnimations?.createSection({ kind: 'enemy', record: enemy, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) {
+            hitAnimationsSection.style.marginBottom = '16px';
+            wrapper.appendChild(hitAnimationsSection);
         }
 
         // Traits + Note row (side by side)
@@ -396,6 +404,7 @@ class DatabaseEnemyEditor {
                     // Show what was stored when the box was clamped or paired.
                     const stored = this.databaseManager.getEnemy(enemyId);
                     if (stored && fieldName === 'rrStatVariance') e.target.value = String(stored.rrStatVariance || 0);
+                    if (stored && fieldName === 'rrForesight') e.target.value = String(stored.rrForesight || 0);
                     // A blank maximum shows the base it falls back to.
                     if (stored && (fieldName === 'exp' || fieldName === 'gold')) {
                         const top = e.target.parentElement?.querySelector(`input[data-field="${fieldName === 'exp' ? 'rrExpMax' : 'rrGoldMax'}"]`);
@@ -451,6 +460,17 @@ class DatabaseEnemyEditor {
      */
     itemsOn() {
         return typeof RREnemyItems !== 'undefined' && RREnemyItems.on(this.databaseManager);
+    }
+
+    /** Enemies Think Ahead (Database › Reactor Features). Off, the strength is hidden and stays unread. */
+    foresightHTML(enemy) {
+        const features = typeof window !== 'undefined' ? window.ReactorFeatures : null;
+        if (!features || !features.on('enemyForesight', this.databaseManager.getSystem?.() || {})) return '';
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const hint = this.escapeHTML(tt('How often this enemy tries out the next turns before it acts (0 = never, 100 = always). A pattern rated 9 is still always used.'));
+        return `<label class="enemy-foresight" title="${hint}">${tt('Thinks Ahead %')}
+                    <input type="number" class="database-field-value enemy-foresight-strength" value="${this.escapeHTML(enemy.rrForesight || 0)}" min="0" max="100" step="5" data-field="rrForesight" data-enemy-id="${enemy.id}">
+                </label>`;
     }
 
     /** The item an action pattern row uses, or 0 for a skill row. */
@@ -2043,6 +2063,10 @@ class DatabaseEnemyEditor {
         else if (fieldName === 'rrStatVariance') {
             const pct = Math.min(50, Math.max(0, parseInt(value, 10) || 0));
             if (pct > 0) enemy.rrStatVariance = pct; else delete enemy.rrStatVariance;
+        }
+        else if (fieldName === 'rrForesight') {
+            const strength = Math.min(100, Math.max(0, parseInt(value, 10) || 0));
+            if (strength > 0) enemy.rrForesight = strength; else delete enemy.rrForesight;
         }
         else if (fieldName === 'battlerHue' || fieldName === 'exp' || fieldName === 'gold') {
             enemy[fieldName] = parseInt(value) || 0;

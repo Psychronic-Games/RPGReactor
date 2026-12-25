@@ -27,6 +27,8 @@
     // matches Galv_QuestLog and Galv_QuestLogMZ. Matching ignores case.
     // `pending: true`: registered for a feature still being built; the page
     // leaves it out until its fields and game code ask the registry.
+    // `choice`: a setting of the feature's own, shown under it while it is on: its
+    // System.json key, and its values, the first the default (stored as no key).
     const FEATURES = [
         {
             id: 'classEquipSlots', tier: 'basic', flag: 'rrFeatures.classEquipSlots', default: true,
@@ -60,6 +62,28 @@
             plugins: []
         },
         {
+            id: 'enemyForesight', tier: 'basic', flag: 'rrFeatures.enemyForesight', default: false,
+            label: 'Enemies Think Ahead',
+            description: 'Enemies you choose try out the next turns before they pick an action.',
+            plugins: []
+        },
+        {
+            id: 'hitAnimations', tier: 'basic', flag: 'rrFeatures.hitAnimations', default: false,
+            label: 'Hit Animations',
+            description: 'Battle animations for a normal, critical, drained, absorbed or blocked hit, and an attack animation for critical attacks.',
+            plugins: []
+        },
+        {
+            id: 'hitFrames', tier: 'basic', flag: 'rrFeatures.hitFrames', default: false,
+            label: 'Hit Frames',
+            description: 'Frames of a battle animation that hits land on, one after another.',
+            plugins: [],
+            choice: {
+                key: 'rrSequenceHits', label: 'In a VisuStella action sequence, hits follow',
+                values: [['sequence', "The sequence's own steps"], ['animation', "The animation's hit frames"]]
+            }
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',
@@ -76,6 +100,12 @@
             label: 'Sprite Transforms',
             description: 'Mirror, flip and rotate characters and events.',
             plugins: ['VisuMZ_1_EventsMoveCore', 'MOG_CharacterMotion']
+        },
+        {
+            id: 'animationFit', tier: 'basic', flag: 'rrFeatures.animationFit', default: false,
+            label: 'Fit Animations to Target',
+            description: 'Battle animations you tick are sized to the height of the enemy they play on.',
+            plugins: []
         },
         {
             id: 'commonEventHooks', tier: 'basic', flag: 'rrFeatures.commonEventHooks', default: true,
@@ -165,6 +195,21 @@
         return readPath(system, feature.flag) !== before;
     }
 
+    /** The value of a feature's own setting: its stored one, else its first. */
+    function choiceOf(id, system) {
+        const values = byId.get(id).choice.values.map(([value]) => value);
+        const own = system ? system[byId.get(id).choice.key] : undefined;
+        return values.includes(own) ? own : values[0];
+    }
+
+    /** Sets a feature's own setting; the first value is stored as no key. Returns whether anything changed. */
+    function choose(id, value, system) {
+        const choice = byId.get(id)?.choice;
+        if (!choice || !system || !choice.values.some(([known]) => known === value) || choiceOf(id, system) === value) return false;
+        if (value === choice.values[0][0]) delete system[choice.key]; else system[choice.key] = value;
+        return true;
+    }
+
     function patternMatches(pattern, name) {
         const source = '^' + String(pattern).split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$';
         return new RegExp(source, 'i').test(String(name || ''));
@@ -228,7 +273,7 @@
         return Array.isArray(list) ? list : [];
     }
 
-    const api = { FEATURES, get: id => byId.get(id) || null, on, set, providers, overlaps, listed, readProjectPlugins, patternMatches };
+    const api = { FEATURES, get: id => byId.get(id) || null, on, set, choiceOf, choose, providers, overlaps, listed, readProjectPlugins, patternMatches };
     root.ReactorFeatures = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
