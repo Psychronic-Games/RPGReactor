@@ -4300,6 +4300,7 @@ Bitmap.load = function(url, fallbackUrls) {
 Bitmap.snap = function(stage) {
     const width = Math.max(1, Math.floor(Number(Graphics.width) || 0));
     const height = Math.max(1, Math.floor(Number(Graphics.height) || 0));
+    if (stage && Bitmap.SNAP_ON_CARD && PIXI.TextureSource) return Bitmap._snapOnCard(stage, width, height);
     const bitmap = new Bitmap(width, height);
     const renderTexture = PIXI.TextureSource
         ? PIXI.RenderTexture.create({ width: width, height: height, resolution: 1 })
@@ -4320,6 +4321,69 @@ Bitmap.snap = function(stage) {
     }
     renderTexture.destroy(PIXI.TextureSource ? true : { destroyBase: true });
     bitmap.baseTexture.update();
+    return bitmap;
+};
+
+/**
+ * True keeps a snapshot on the graphics card until something reads it. Off, every snapshot is copied into a canvas as
+ * it is taken: a test game with this on stopped responding once in its menus, and the cause was not found.
+ */
+Bitmap.SNAP_ON_CARD = false;
+
+/**
+ * A snapshot that stays on the graphics card.
+ *
+ * Most are only drawn, as the blurred picture behind a menu. Reading one back makes the game wait for the card, and
+ * the canvas then goes up again. Here the drawn texture is the bitmap's own, and the canvas is made when something
+ * first asks for it (`canvas`, `context`, a drawing method, a plugin's `_canvas`). The texture is then fed from that
+ * canvas, so a sprite already showing the snapshot also shows what is drawn on it.
+ */
+Bitmap._snapOnCard = function(stage, width, height) {
+    const renderer = Graphics.app.renderer;
+    const target = PIXI.RenderTexture.create({ width: width, height: height, resolution: 1 });
+    renderer.render({ container: stage, target: target });
+    stage.worldTransform.identity();
+    const bitmap = new Bitmap();
+    const base = new PIXI.BaseTexture(target.source);
+    base.mipmap = false;
+    base.width = width;
+    base.height = height;
+    target.source.label = "snapshot " + width + "x" + height;
+    bitmap._baseTexture = base;
+    bitmap._updateScaleMode();
+    const own = (name, get, set) => Object.defineProperty(bitmap, name, { configurable: true, enumerable: true, get: get, set: set });
+    const plain = (name, value) => Object.defineProperty(bitmap, name, { configurable: true, enumerable: true, writable: true, value: value });
+    const settle = (canvas, context) => {
+        plain("_canvas", canvas);
+        plain("_context", context);
+        delete bitmap.width;
+        delete bitmap.height;
+        delete bitmap.destroy;
+    };
+    const read = () => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        canvas.width = width;
+        canvas.height = height;
+        settle(canvas, context);
+        const copy = renderer.extract.canvas(target);
+        context.drawImage(copy, 0, 0);
+        copy.width = 0;
+        copy.height = 0;
+        const source = target.source;
+        source.resource = canvas;
+        source.uploadMethodId = "image";
+        base._rawResource = canvas;
+        base.resource = { source: canvas, update: () => base.update() };
+    };
+    own("_canvas", () => { read(); return bitmap._canvas; }, value => settle(value, null));
+    own("_context", () => { read(); return bitmap._context; }, value => plain("_context", value));
+    own("width", () => width);
+    own("height", () => height);
+    bitmap.destroy = function() {
+        settle(null, null);
+        this.destroy();
+    };
     return bitmap;
 };
 
@@ -5368,6 +5432,16 @@ Bitmap.prototype._destroyCanvas = function() {
     }
 };
 
+/**
+ * A canvas (text, window contents, gauges) that no sprite has drawn for a minute leaves the graphics card, as loaded
+ * pictures do; PIXI looks every half minute. The canvas itself stays in memory, and the next draw sends it again.
+ * PIXI keeps every canvas on the card, and in its list, until destroy(), which plugins' dropped windows and sprites
+ * never get: a game with 134 plugins left about 95 of them (8 MB) behind with every battle.
+ *
+ * False, before a bitmap is made, keeps it on the card until it is destroyed.
+ */
+Bitmap.IDLE_CANVASES_LEAVE_CARD = true;
+
 Bitmap.prototype._createBaseTexture = function(source) {
     this._baseTexture = new PIXI.BaseTexture(source);
     this._baseTexture.mipmap = false;
@@ -5379,6 +5453,11 @@ Bitmap.prototype._createBaseTexture = function(source) {
         const inner = this._baseTexture.source || this._baseTexture;
         if (inner && "label" in inner) {
             inner.label = this._url || `canvas ${source.width}x${source.height}`;
+        }
+        // A video or picture has its own rule in PIXI; a canvas has none, and would stay for good.
+        if (inner && Bitmap.IDLE_CANVASES_LEAVE_CARD && typeof HTMLCanvasElement !== "undefined" &&
+            source instanceof HTMLCanvasElement) {
+            inner.autoGarbageCollect = true;
         }
     } catch (e) { /* labeling is best-effort */ }
     this._updateScaleMode();
