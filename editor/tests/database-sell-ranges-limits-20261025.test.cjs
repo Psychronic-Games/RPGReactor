@@ -233,7 +233,7 @@ test('Enemy Ranges off in Reactor Features: base stats, base EXP and Gold, one o
 test('Enemy Ranges off hides the range fields on the Enemies page', () => {
     const source = src('database/DatabaseEnemyEditor.js');
     assert.match(source, /rangesOn\(\) \{\n\s+const features = [^\n]+\n\s+return !features \|\| features\.on\('enemyRanges', /);
-    assert.match(source, /\$\{this\.rangesOn\(\) \? `<div class="db-row-cols">\n\s+<span class="db-col">\n\s+<label>\$\{tt\('Stat Variance %'\)\}/);
+    assert.match(source, /\$\{this\.rangesOn\(\) \? `<span class="db-col">\n\s+<label>\$\{tt\('Stat Variance %'\)\}/);
     assert.match(source, /\$\{qtyOn \? `<div class="enemy-drop-qty"/);
     const Editor = vm.runInNewContext(`${source}\nDatabaseEnemyEditor;`, {
         console, window: { ReactorFeatures: require('../src/ReactorFeatures.js') }, DatabaseTraitEditor: class {}
