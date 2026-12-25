@@ -20261,6 +20261,35 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Enemies Think Ahead translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
 
+// Enemy Levels. Machine-assisted first pass; review welcome.
+{
+ const keys=[
+  "Enemy Levels",
+  "A Level for each enemy, for damage formulas and plugins that read enemy levels.",
+  "The enemy's level, for damage formulas and for plugins that read enemy levels, such as VisuStella's. Leave it empty to use a <Level: x> tag in the Note, if there is one."
+ ];
+ const rows={
+  "ja":["敵のレベル","敵ごとのレベル。ダメージ計算式と、敵のレベルを読むプラグインで使われます。","敵のレベル。ダメージ計算式と、VisuStella などの敵のレベルを読むプラグインで使われます。空欄にすると、メモ欄に <Level: x> タグがあればそれを使います。"],
+  "zh-Hant":["敵人等級","為每個敵人設定等級，供傷害公式和讀取敵人等級的外掛使用。","敵人的等級，供傷害公式和讀取敵人等級的外掛（例如 VisuStella）使用。留空時，若備註中有 <Level: x> 標籤則使用該標籤。"],
+  "zh-Hans":["敌人等级","为每个敌人设定等级，供伤害公式和读取敌人等级的插件使用。","敌人的等级，供伤害公式和读取敌人等级的插件（例如 VisuStella）使用。留空时，若备注中有 <Level: x> 标签则使用该标签。"],
+  "ko":["적 레벨","적마다 지정하는 레벨입니다. 데미지 계산식과 적의 레벨을 읽는 플러그인에서 사용됩니다.","적의 레벨입니다. 데미지 계산식과 VisuStella처럼 적의 레벨을 읽는 플러그인에서 사용됩니다. 비워 두면 메모에 <Level: x> 태그가 있을 때 그 값을 사용합니다."],
+  "es":["Niveles de enemigos","Un nivel para cada enemigo, para las fórmulas de daño y los plugins que leen el nivel de los enemigos.","El nivel del enemigo, para las fórmulas de daño y los plugins que leen el nivel de los enemigos, como los de VisuStella. Déjalo vacío para usar la etiqueta <Level: x> de la nota, si la hay."],
+  "pt":["Níveis de inimigos","Um nível para cada inimigo, para fórmulas de dano e plugins que leem o nível dos inimigos.","O nível do inimigo, para fórmulas de dano e plugins que leem o nível dos inimigos, como os da VisuStella. Deixe vazio para usar a tag <Level: x> da nota, se houver."],
+  "fr":["Niveaux des ennemis","Un niveau pour chaque ennemi, pour les formules de dégâts et les plugins qui lisent le niveau des ennemis.","Le niveau de l'ennemi, pour les formules de dégâts et les plugins qui lisent le niveau des ennemis, comme ceux de VisuStella. Laissez vide pour utiliser la balise <Level: x> de la note, s'il y en a une."],
+  "it":["Livelli dei nemici","Un livello per ogni nemico, per le formule di danno e i plugin che leggono il livello dei nemici.","Il livello del nemico, per le formule di danno e i plugin che leggono il livello dei nemici, come quelli di VisuStella. Lascia vuoto per usare il tag <Level: x> nella nota, se c'è."],
+  "de":["Gegnerstufen","Eine Stufe für jeden Gegner, für Schadensformeln und Plugins, die Gegnerstufen lesen.","Die Stufe des Gegners, für Schadensformeln und Plugins, die Gegnerstufen lesen, etwa die von VisuStella. Leer lassen, um ein <Level: x>-Tag in der Notiz zu verwenden, falls vorhanden."],
+  "ru":["Уровни врагов","Уровень для каждого врага: для формул урона и плагинов, читающих уровень врагов.","Уровень врага: для формул урона и плагинов, читающих уровень врагов, например VisuStella. Оставьте пустым, чтобы использовать тег <Level: x> из заметки, если он есть."],
+  "pl":["Poziomy wrogów","Poziom każdego wroga, dla wzorów obrażeń i wtyczek odczytujących poziom wrogów.","Poziom wroga, dla wzorów obrażeń i wtyczek odczytujących poziom wrogów, takich jak VisuStella. Zostaw puste, aby użyć znacznika <Level: x> z notatki, jeśli tam jest."],
+  "el":["Επίπεδα εχθρών","Ένα επίπεδο για κάθε εχθρό, για τύπους ζημιάς και πρόσθετα που διαβάζουν το επίπεδο των εχθρών.","Το επίπεδο του εχθρού, για τύπους ζημιάς και πρόσθετα που διαβάζουν το επίπεδο των εχθρών, όπως της VisuStella. Αφήστε το κενό για να χρησιμοποιηθεί η ετικέτα <Level: x> της σημείωσης, αν υπάρχει."],
+  "ar":["مستويات الأعداء","مستوى لكل عدو، لمعادلات الضرر والإضافات التي تقرأ مستوى الأعداء.","مستوى العدو، لمعادلات الضرر والإضافات التي تقرأ مستوى الأعداء مثل إضافات VisuStella. اتركه فارغًا لاستخدام الوسم <Level: x> في الملاحظة إن وُجد."],
+  "tr":["Düşman Seviyeleri","Her düşman için bir seviye; hasar formülleri ve düşman seviyesini okuyan eklentiler için.","Düşmanın seviyesi; hasar formülleri ve VisuStella gibi düşman seviyesini okuyan eklentiler için. Nottaki <Level: x> etiketini (varsa) kullanmak için boş bırakın."],
+  "id":["Level Musuh","Level untuk setiap musuh, untuk rumus kerusakan dan plugin yang membaca level musuh.","Level musuh, untuk rumus kerusakan dan plugin yang membaca level musuh, seperti milik VisuStella. Kosongkan untuk memakai tag <Level: x> di Catatan, jika ada."],
+  "vi":["Cấp độ kẻ địch","Cấp độ cho từng kẻ địch, dùng cho công thức sát thương và các plugin đọc cấp độ kẻ địch.","Cấp độ của kẻ địch, dùng cho công thức sát thương và các plugin đọc cấp độ kẻ địch, như của VisuStella. Để trống để dùng thẻ <Level: x> trong Ghi chú, nếu có."],
+  "th":["ระดับของศัตรู","ระดับของศัตรูแต่ละตัว สำหรับสูตรความเสียหายและปลั๊กอินที่อ่านระดับศัตรู","ระดับของศัตรู สำหรับสูตรความเสียหายและปลั๊กอินที่อ่านระดับศัตรู เช่นของ VisuStella เว้นว่างไว้เพื่อใช้แท็ก <Level: x> ในหมายเหตุ หากมี"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Enemy Levels translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
 // Hit Animations. Machine-assisted first pass; review welcome.
 {
  const keys=["Hit Animations","Battle animations for a normal, critical, drained, absorbed or blocked hit, and an attack animation for critical attacks.","Normal Hit","Absorbed Hit","Blocked by a Barrier","Critical Attack","Plays on the target when a hit lands. Used when the skill, item, enemy, weapon and element set none.","Plays on the target when a hit lands. Default: the first set of skill or item, enemy, weapon, element and System 1.","Shown in place of the attack animation when the attack is going to be critical.","Draining Hit","Plays on the target when it absorbs a hit of this element, unless the skill, item, enemy or weapon sets its own. Empty: System 1."];

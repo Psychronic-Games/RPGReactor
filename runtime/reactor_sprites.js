@@ -2196,6 +2196,128 @@ Sprite_Enemy.prototype.updateFragmentCollapse = function(state, elapsed) {
     state.mesh.alpha = Math.pow(remaining, preset.fadePower);
 };
 
+/**
+ * True cuts a battler into light cells: PIXI textures that never join the list the battler's source keeps of the
+ * textures cut from it. The whole collapse is built in the frame the battler dies, and joining that list, a WeakRef
+ * and a FinalizationRegistry entry for each of 6,305 cells, was most of it. A cell lives as long as its collapse, and
+ * the art under it does not change size meanwhile. False builds every cell as an ordinary PIXI.Texture.
+ */
+Sprite_Enemy.LIGHT_COLLAPSE_CELLS = true;
+
+/**
+ * One cell of a battler's art.
+ *
+ * @param {object} source - The PIXI texture source behind the battler bitmap.
+ * @param {number} x - The left edge in the bitmap.
+ * @param {number} y - The top edge in the bitmap.
+ * @param {number} w - The width in pixels.
+ * @param {number} h - The height in pixels.
+ * @returns {PIXI.Texture} The cell's texture.
+ */
+Sprite_Enemy.particleCollapseCell = function(source, x, y, w, h) {
+    const frame = new Rectangle(x, y, w, h);
+    if (!this.LIGHT_COLLAPSE_CELLS || typeof PIXI.uid !== "function") {
+        return new PIXI.Texture({ source: source, frame: frame });
+    }
+    if (!this._collapseCell) {
+        // The fields PIXI.Texture's constructor sets, without its subscription to the source.
+        const Cell = function(source, frame) {
+            this._events = Object.create(null);
+            this._eventsCount = 0;
+            this.uid = PIXI.uid("texture");
+            this.uvs = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0 };
+            this.frame = frame;
+            this.noFrame = false;
+            this.dynamic = false;
+            this.isTexture = true;
+            this.label = undefined;
+            this._source = source;
+            this.orig = frame;
+            this.trim = undefined;
+            this.rotate = 0;
+            this.defaultAnchor = undefined;
+            this.defaultBorders = undefined;
+            this.destroyed = false;
+            this.updateUvs();
+        };
+        Cell.prototype = Object.create(PIXI.Texture.prototype);
+        Cell.prototype.constructor = PIXI.Texture;
+        // PIXI's own first looks for the subscription this one never made.
+        Cell.prototype.destroy = function(destroySource) {
+            if (destroySource || this._eventsCount > 0) {
+                PIXI.Texture.prototype.destroy.call(this, destroySource);
+                return;
+            }
+            this._textureMatrix = null;
+            this.destroyed = true;
+        };
+        this._collapseCell = Cell;
+    }
+    return new this._collapseCell(source, frame);
+};
+
+/** A particle turning about its middle. Handed the texture alone, PIXI skips merging an options object for each. */
+Sprite_Enemy.particleCollapseParticle = function(texture) {
+    const particle = new PIXI.Particle(texture);
+    particle.anchorX = 0.5;
+    particle.anchorY = 0.5;
+    return particle;
+};
+
+/** What of a particle changes from frame to frame in each layer; PIXI bakes the rest once. */
+Sprite_Enemy.PARTICLE_COLLAPSE_MOVES = {
+    shards: { position: true, vertex: true, rotation: true, color: true },
+    sparks: { position: true, vertex: true, color: true }
+};
+
+/**
+ * True draws two particles off the screen as a battle starts, still dark, if one of its enemies goes in particles:
+ * the graphics card builds its program for particles there, once a session, and not on the frame of the first death.
+ * An enemy that only comes by such a death later (a state, a transformation) has it built as it dies, as before.
+ */
+Sprite_Enemy.WARM_PARTICLE_COLLAPSE = true;
+
+/** @param {Spriteset_Battle} spriteset - The battle's sprites. */
+Sprite_Enemy.warmParticleCollapse = function(spriteset) {
+    if (!this.WARM_PARTICLE_COLLAPSE || this._particleCollapseWarm || !PIXI.Particle) {
+        return;
+    }
+    // 4 Ash, 5 Ember, 6 Wisp; 7, Shatter, is a mesh. A 3D room dissolves the model, not the sprite.
+    const due = ((spriteset && spriteset._enemySprites) || []).some(sprite => {
+        const type = sprite._enemy && !sprite._reactorRoomKey ? sprite._enemy.collapseType() : 0;
+        return type >= 4 && type <= 6;
+    });
+    if (!due) {
+        return;
+    }
+    this._particleCollapseWarm = true;
+    try {
+        this.drawWarmParticles();
+    } catch (e) {
+        console.warn("Particle collapse: could not be made ready; the first death does it instead.", e);
+    }
+};
+
+/** One particle of each layer, drawn into a small texture that is thrown away. */
+Sprite_Enemy.drawWarmParticles = function() {
+    const renderer = Graphics.app ? Graphics.app.renderer : null;
+    if (!renderer || !PIXI.RenderTexture) {
+        return;
+    }
+    const ParticleLayer = PIXI.__v8ParticleContainer || PIXI.ParticleContainer;
+    const target = PIXI.RenderTexture.create({ width: 8, height: 8 });
+    const stage = new PIXI.Container();
+    stage.__rrUpdatesChildren = true;
+    for (const moves of Object.values(this.PARTICLE_COLLAPSE_MOVES)) {
+        const layer = new ParticleLayer({ dynamicProperties: moves });
+        layer.addParticle(this.particleCollapseParticle(PIXI.Texture.WHITE));
+        stage.addChild(layer);
+    }
+    renderer.render({ container: stage, target: target });
+    stage.destroy({ children: true });
+    target.destroy(true);
+};
+
 Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
     if (!PIXI.Particle) {
         return null;
@@ -2236,15 +2358,9 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
     const rows = Math.ceil(height / cell);
     // The alpha map spans the whole bitmap; cells index into it with the
     // frame's offset added, so a sheet and a lone image read the same way.
-    const alphaMap = this.particleCollapseAlphaMap(source, bitmap.width, bitmap.height);
-    const shardLayer = new ParticleLayer({
-        dynamicProperties: {
-            position: true,
-            vertex: true,
-            rotation: true,
-            color: true
-        }
-    });
+    const sheetWidth = bitmap.width;
+    const alphaMap = this.particleCollapseAlphaMap(source, sheetWidth, bitmap.height);
+    const shardLayer = new ParticleLayer({ dynamicProperties: Sprite_Enemy.PARTICLE_COLLAPSE_MOVES.shards });
     const shards = [];
     let longestDelay = 0;
 
@@ -2257,17 +2373,11 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
             // A fully transparent cell is an invisible quad that still costs a
             // vertex write every frame, and battler art is mostly margin.
             if (alphaMap && !this.isParticleCollapseCellVisible(
-                    alphaMap, bitmap.width, frameX + x, frameY + y, w, h)) {
+                    alphaMap, sheetWidth, frameX + x, frameY + y, w, h)) {
                 continue;
             }
-            const particle = new PIXI.Particle({
-                texture: new PIXI.Texture({
-                    source: source,
-                    frame: new Rectangle(frameX + x, frameY + y, w, h)
-                }),
-                anchorX: 0.5,
-                anchorY: 0.5
-            });
+            const particle = Sprite_Enemy.particleCollapseParticle(
+                Sprite_Enemy.particleCollapseCell(source, frameX + x, frameY + y, w, h));
             // Measured off the art sprite's own anchor and its offset within
             // this sprite, so the grid stands exactly where the art stood.
             const originX = offset.x + x + w / 2 - width * anchorX;
@@ -2321,17 +2431,11 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
         ? Sprite_Enemy.particleCollapseSparkTexture(preset.sparkStops)
         : null;
     if (sparkTexture) {
-        const sparkLayer = new ParticleLayer({
-            dynamicProperties: { position: true, vertex: true, color: true }
-        });
+        const sparkLayer = new ParticleLayer({ dynamicProperties: Sprite_Enemy.PARTICLE_COLLAPSE_MOVES.sparks });
         sparkLayer.blendMode = "add";
         sparks = { layer: sparkLayer, pool: [], next: 0 };
         for (let i = 0; i < preset.sparks; i++) {
-            const particle = new PIXI.Particle({
-                texture: sparkTexture,
-                anchorX: 0.5,
-                anchorY: 0.5
-            });
+            const particle = Sprite_Enemy.particleCollapseParticle(sparkTexture);
             particle.alpha = 0;
             particle.x = -99999;
             particle.y = -99999;

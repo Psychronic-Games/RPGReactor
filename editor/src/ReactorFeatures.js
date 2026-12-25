@@ -62,6 +62,13 @@
             plugins: []
         },
         {
+            id: 'enemyLevels', tier: 'basic', flag: 'rrFeatures.enemyLevels', default: false,
+            label: 'Enemy Levels',
+            description: 'A Level for each enemy, for damage formulas and plugins that read enemy levels.',
+            // VisuStella's Core Engine and Enemy Levels are not listed: they read the level set here.
+            plugins: ['YEP_EnemyLevels']
+        },
+        {
             id: 'enemyForesight', tier: 'basic', flag: 'rrFeatures.enemyForesight', default: false,
             label: 'Enemies Think Ahead',
             description: 'Enemies you choose try out the next turns before they pick an action.',

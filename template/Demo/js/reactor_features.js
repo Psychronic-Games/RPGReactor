@@ -30,6 +30,7 @@
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],
         enemyItems: ["rrFeatures.enemyItems", false],
+        enemyLevels: ["rrFeatures.enemyLevels", false],
         enemyForesight: ["rrFeatures.enemyForesight", false],
         hitAnimations: ["rrFeatures.hitAnimations", false],
         hitFrames: ["rrFeatures.hitFrames", false],

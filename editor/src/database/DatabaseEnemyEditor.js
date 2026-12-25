@@ -85,11 +85,12 @@ class DatabaseEnemyEditor {
                             ${this.rewardRangeHTML(enemy, 'gold', 'rrGoldMax')}
                         </span>
                     </div>
-                    ${this.rangesOn() ? `<div class="db-row-cols">
-                        <span class="db-col">
+                    ${this.levelsOn() || this.rangesOn() ? `<div class="db-row-cols">
+                        ${this.levelHTML(enemy)}
+                        ${this.rangesOn() ? `<span class="db-col">
                             <label>${tt('Stat Variance %')}</label>
                             <input type="number" class="database-field-value enemy-stat-variance" value="${this.escapeHTML(enemy.rrStatVariance || 0)}" min="0" max="50" step="1" data-field="rrStatVariance" data-enemy-id="${enemy.id}" title="${this.escapeHTML(tt('Each enemy in battle rolls its parameters within this percentage of the values here (0 = exact)'))}">
-                        </span>
+                        </span>` : ''}
                     </div>` : ''}
                 </div>
             </div>
@@ -405,6 +406,12 @@ class DatabaseEnemyEditor {
                     const stored = this.databaseManager.getEnemy(enemyId);
                     if (stored && fieldName === 'rrStatVariance') e.target.value = String(stored.rrStatVariance || 0);
                     if (stored && fieldName === 'rrForesight') e.target.value = String(stored.rrForesight || 0);
+                    if (stored && fieldName === 'rrLevel') e.target.value = String(stored.rrLevel || '');
+                    // An empty Level box shows the level the note gives.
+                    if (stored && fieldName === 'note') {
+                        const level = container.querySelector(`input[data-field="rrLevel"][data-enemy-id="${enemyId}"]`);
+                        if (level) level.placeholder = DatabaseEnemyEditor.noteLevel(stored);
+                    }
                     // A blank maximum shows the base it falls back to.
                     if (stored && (fieldName === 'exp' || fieldName === 'gold')) {
                         const top = e.target.parentElement?.querySelector(`input[data-field="${fieldName === 'exp' ? 'rrExpMax' : 'rrGoldMax'}"]`);
@@ -471,6 +478,28 @@ class DatabaseEnemyEditor {
         return `<label class="enemy-foresight" title="${hint}">${tt('Thinks Ahead %')}
                     <input type="number" class="database-field-value enemy-foresight-strength" value="${this.escapeHTML(enemy.rrForesight || 0)}" min="0" max="100" step="5" data-field="rrForesight" data-enemy-id="${enemy.id}">
                 </label>`;
+    }
+
+    /** Enemy Levels (Database › Reactor Features). Off, the box is hidden and a stored level stays unread. */
+    levelsOn() {
+        const features = typeof window !== 'undefined' ? window.ReactorFeatures : null;
+        return !!features && features.on('enemyLevels', this.databaseManager.getSystem?.() || {});
+    }
+
+    levelHTML(enemy) {
+        if (!this.levelsOn()) return '';
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const hint = this.escapeHTML(tt("The enemy's level, for damage formulas and for plugins that read enemy levels, such as VisuStella's. Leave it empty to use a <Level: x> tag in the Note, if there is one."));
+        return `<span class="db-col">
+                            <label>${tt('Level')}</label>
+                            <input type="number" class="database-field-value enemy-level" value="${this.escapeHTML(enemy.rrLevel || '')}" min="1" max="${globalThis.RR_LIMITS?.ACTOR_LEVEL || 9999}" step="1" placeholder="${this.escapeHTML(DatabaseEnemyEditor.noteLevel(enemy))}" data-field="rrLevel" data-enemy-id="${enemy.id}" title="${hint}">
+                        </span>`;
+    }
+
+    /** What the note's own <Level: x> tag says, as VisuStella's plugins read it (one space after the colon), or ''. */
+    static noteLevel(enemy) {
+        const match = /<Level: ([^>\n]+)>/i.exec(String((enemy && enemy.note) || ''));
+        return match ? match[1].trim() : '';
     }
 
     /** The item an action pattern row uses, or 0 for a skill row. */
@@ -2067,6 +2096,11 @@ class DatabaseEnemyEditor {
         else if (fieldName === 'rrForesight') {
             const strength = Math.min(100, Math.max(0, parseInt(value, 10) || 0));
             if (strength > 0) enemy.rrForesight = strength; else delete enemy.rrForesight;
+        }
+        // A blank box stores nothing: the enemy keeps the level its note gives, or none.
+        else if (fieldName === 'rrLevel') {
+            const level = Math.min(globalThis.RR_LIMITS?.ACTOR_LEVEL || 9999, parseInt(value, 10) || 0);
+            if (level > 0) enemy.rrLevel = level; else delete enemy.rrLevel;
         }
         else if (fieldName === 'battlerHue' || fieldName === 'exp' || fieldName === 'gold') {
             enemy[fieldName] = parseInt(value) || 0;

@@ -65,3 +65,10 @@ test('on an enlarged canvas the neutral passes are skipped too, and a needed one
  // One a plugin set to a resolution of its own changes the picture: it keeps its pass unless that is the screen's.
  const y=fixture();y.renderer.resolution=2;y.filters[0].resolution=1;assert.equal(y.draw()[0],true);y.filters[0].resolution=2;assert.equal(y.draw()[0],false);
 });
+test('a battle camera that moves the spriteset and its base sprite back by as much costs no pass',()=>{
+ const x=fixture();x.ss.x=640;x.ss.y=400;x.base.x=-640;x.base.y=-400;assert.deepEqual(x.draw(),[false,false,false]);
+ x.ss.x=650;assert.deepEqual(x.draw(),[true,true,true],'a pan keeps them');x.ss.x=640;assert.deepEqual(x.draw(),[false,false,false]);
+ x.ss.y=399;assert.deepEqual(x.draw(),[true,true,true],'a shake keeps them');x.ss.y=400;
+ x.ss.scale.x=1.2;assert.deepEqual(x.draw(),[true,true,true],'a zoom keeps them');x.ss.scale.x=1;
+ x.filters[2].setColorTone([20,-30,40,60]);assert.deepEqual(x.draw(),[false,false,true],'a tint keeps its own');
+});
