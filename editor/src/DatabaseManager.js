@@ -1380,6 +1380,10 @@ class DatabaseManager {
         // of untouched files (Tilesets.json alone is megabytes). A file with
         // no baseline, or missing on disk, is always written.
         const dirty = new Set(this.getDirtyKeys());
+        // A file the project did not have yet has no baseline: having data now is the change.
+        const made = key => dirty.has(key) || (this.savedState[key] === undefined && !!this.data[key]);
+        const earned = [['QUEST_MADE', made('quests') && this.hasQuests()], ['VEHICLE_TYPE', made('vehicles') && this.hasVehicles()],
+            ['DESIGN_UI', dirty.has('userInterfaces') && this.hasUserInterfaces()], ['ONLINE_GAME', made('online') && this.data.online?.enabled === true]];
         const missing = this.missingAtLoad || new Set();
         const unchanged = (key, filePath) => !dirty.has(key)
             && this.savedState[key] !== undefined
@@ -1438,6 +1442,7 @@ class DatabaseManager {
             failed.push('js/reactor_plugins.js');
         }
         if (failed.length) console.error(`Failed to save database files: ${failed.join(', ')}`);
+        else if (typeof window !== 'undefined') for (const [id, done] of earned) if (done) window.RRAchievements?.earn(id);
         return failed.length === 0;
     }
 }

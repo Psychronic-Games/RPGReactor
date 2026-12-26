@@ -212,6 +212,10 @@ class DatabaseArmorEditor {
         const grappleSection = window.RRGrapple?.createSection({ record: armor, databaseManager: this.databaseManager });
         if (grappleSection) gridWrapper.appendChild(grappleSection);
 
+        // Parachute: what a pilot who ejects comes down under.
+        const parachuteSection = window.RRParachute?.createSection({ record: armor, databaseManager: this.databaseManager });
+        if (parachuteSection) gridWrapper.appendChild(parachuteSection);
+
         // Opening Gun: makes two linked custom openings on the map (the Demo's Stargate Gun).
         const openingGunSection = window.RROpeningGun?.createSection({ kind: 'armor', record: armor, databaseManager: this.databaseManager });
         if (openingGunSection) gridWrapper.appendChild(openingGunSection);
@@ -234,7 +238,7 @@ class DatabaseArmorEditor {
         const leftColumn = document.createElement('div'), rightColumn = document.createElement('div');
         leftColumn.className = rightColumn.className = 'database-item-column';
         leftColumn.append(generalSection, paramsSection, noteSection);
-        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, grappleSection, openingGunSection].filter(Boolean));
+        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, grappleSection, parachuteSection, openingGunSection].filter(Boolean));
         gridWrapper.append(leftColumn, rightColumn);
         wrapper.appendChild(gridWrapper);
         container.appendChild(wrapper);

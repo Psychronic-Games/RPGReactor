@@ -193,19 +193,32 @@ test('pictures leave memory once the arrays hold them; a picture a part that sta
 /** A view whose renderer records what is asked of it (runtime 20261105.6: a remote sign-in that never loaded). */
 function fakeView({ parallel, compile }) {
     const calls = [];
-    const gl = { UNPACK_FLIP_Y_WEBGL: 1, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 2, pixelStorei: (k, v) => calls.push(['pixelStorei', k, v]) };
+    let bound = null;
+    const gl = { UNPACK_FLIP_Y_WEBGL: 1, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 2, pixelStorei: (k, v) => calls.push(['pixelStorei', k, v]),
+        bindTexture: (target, texture) => { bound = texture; }, generateMipmap: () => { bound.levels = bound.layers.size; },
+        texSubImage3D: (target, level, x, y, layer) => { calls.push(['layer']); bound.layers.add(layer); } };
+    // As three keeps a texture's storage: a new, empty one when its settings change.
+    const stores = new Map();
+    const properties = { get: texture => stores.get(texture) || {} };
     const renderer = {
         extensions: { has: name => name === 'KHR_parallel_shader_compile' && parallel },
         compileAsync: () => { calls.push(['compileAsync']); return compile(); },
         getContext: () => gl,
         resetState: () => calls.push(['resetState']),
-        initTexture: () => calls.push(['initTexture']),
+        properties,
+        initTexture: texture => {
+            calls.push(['layer']);
+            const key = String(texture.generateMipmaps);
+            if (properties.get(texture).key !== key) stores.set(texture, { key, __webglTexture: { layers: new Set(), levels: 0 } });
+            for (const layer of texture.layerUpdates) properties.get(texture).__webglTexture.layers.add(layer);
+            texture.clearLayerUpdates();
+        },
         getRenderTarget: () => null,
         setRenderTarget: () => {},
         render: () => calls.push(['render']),
     };
     const viewport = { _renderer: renderer, camera: () => new THREE.PerspectiveCamera(), scene: () => null, _resetPixi: () => calls.push(['resetPixi']) };
-    return { calls, viewport };
+    return { calls, viewport, stored: texture => properties.get(texture).__webglTexture };
 }
 
 test('a character is never held waiting for programs: given up on after a while, and not drawn on programs not ready', async () => {
@@ -228,9 +241,12 @@ test('a staged layer is sent with the 2D layer\'s unpack flags cleared, and PIXI
         Reactor3D.viewport = () => view.viewport;
         L.nextFrame = () => Promise.resolve();
         const array = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 2), 4, 4, 2);
+        array.generateMipmaps = true; // (as every picture array is made: `array`)
         await L.preloadNow([[array]]);
-        const sends = view.calls.map((c, i) => [c, i]).filter(([c]) => c[0] === 'initTexture').map(([, i]) => i);
+        const sends = view.calls.map((c, i) => [c, i]).filter(([c]) => c[0] === 'layer').map(([, i]) => i);
         assert.equal(sends.length, 2);
+        assert.deepEqual([...view.stored(array).layers], [0, 1], 'every layer in the one storage that is drawn from');
+        assert.equal(view.stored(array).levels, 2, 'its mip levels made after the last');
         for (const i of sends) {
             const before = view.calls.slice(Math.max(0, i - 3), i).map(c => c.join(':'));
             assert.deepEqual(before, ['resetState', 'pixelStorei:1:false', 'pixelStorei:2:false']);
@@ -250,7 +266,7 @@ test('while a map loads behind its dark screen a character\'s layers go up sever
         const array = () => new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 4), 4, 4, 4);
         A.pacing = true; L.LOAD_LAYER_MS = 1000;
         await L.preloadNow([[array()]]);
-        assert.equal(view.calls.filter(c => c[0] === 'initTexture').length, 4, 'every layer sent');
+        assert.equal(view.calls.filter(c => c[0] === 'layer').length, 4, 'every layer sent');
         assert.equal(frames, 0, 'loading: no frame waited between layers inside the budget');
         A.pacing = false; frames = 0;
         await L.preloadNow([[array()]]);

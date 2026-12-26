@@ -489,6 +489,7 @@ class RRMotionEditor {
         host.selectedRule = mine.length ? place : -1;
         motion.original = motion.name;
         host.saveRules();
+        if (mine.length && typeof window !== 'undefined') window.RRAchievements?.earn('MODEL_MOTION');
         host.renderRuleList();
     }
 

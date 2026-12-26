@@ -1,0 +1,585 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": false,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Hull",
+        "block": "tank_chassis",
+        "pos": [
+          0,
+          0.8,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          0.78,
+          4.1
+        ],
+        "mirrorX": false,
+        "material": "camo",
+        "color": "#6f7a52",
+        "trim": "#2f3528",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.4,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Turret",
+        "block": "tank_cupola",
+        "pos": [
+          0,
+          1.42,
+          -0.1
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.72,
+          0.86,
+          2.5
+        ],
+        "mirrorX": false,
+        "material": "camo",
+        "color": "#6f7a52",
+        "trim": "#2f3528",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.4,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Turret Gun",
+        "block": "tank_cannon",
+        "pos": [
+          0,
+          1.37,
+          2.2
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.36,
+          2.7
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#59633f",
+        "trim": "#343a29",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Track",
+        "block": "linked_track",
+        "pos": [
+          0.76,
+          0.41,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.82,
+          3.9
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#4a4b48",
+        "trim": "#232423",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "Road wheel 1",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.335,
+          1.16
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.56,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "Road wheel 2",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.335,
+          0.58
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.56,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "Road wheel 3",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.335,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.56,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p8",
+        "name": "Road wheel 4",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.335,
+          -0.58
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.56,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p9",
+        "name": "Road wheel 5",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.335,
+          -1.16
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.56,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p10",
+        "name": "Idler wheel",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.49,
+          1.62
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.47040000000000004,
+          0.47040000000000004
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#68734c",
+        "trim": "#59633f",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p11",
+        "name": "Sprocket wheel",
+        "block": "drive_sprocket",
+        "pos": [
+          0.76,
+          0.49,
+          -1.62
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.5040000000000001,
+          0.5040000000000001
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#55584d",
+        "trim": "#68734c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p12",
+        "name": "Return roller 1",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.665,
+          0.75
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.288,
+          0.1456,
+          0.1456
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#59633f",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p13",
+        "name": "Return roller 2",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.665,
+          -0.05
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.288,
+          0.1456,
+          0.1456
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#59633f",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p14",
+        "name": "Return roller 3",
+        "block": "tank_wheel",
+        "pos": [
+          0.76,
+          0.665,
+          -0.85
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.288,
+          0.1456,
+          0.1456
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#232524",
+        "trim": "#59633f",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

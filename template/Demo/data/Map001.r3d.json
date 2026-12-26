@@ -93,7 +93,7 @@
     {"id":2,"target":"map","movie":"SS-Origins-Poster.jpg","x":6.21,"y":-0.48,"z":5.69,"width":320,"height":180,"opacity":255,"loop":true,"muted":true,"volume":100,"playbackRate":1,"corners":[{"x":-160,"y":-90},{"x":160,"y":-90},{"x":160,"y":90},{"x":-160,"y":90}],"rotationX":0,"rotationY":0,"rotationZ":0,"scaleX":1,"scaleY":1,"layer":3,"depth":0,"cullingDistance":0,"scanlines":0,"wait":"false"},
     {"id":3,"target":"map","movie":"Star Shift Freelancers - Poster.jpg","x":19.95,"y":-0.48,"z":5.69,"width":320,"height":180,"opacity":255,"loop":true,"muted":true,"volume":100,"playbackRate":1,"corners":[{"x":-160,"y":-90},{"x":160,"y":-90},{"x":160,"y":90},{"x":-160,"y":90}],"rotationX":0,"rotationY":0,"rotationZ":0,"scaleX":1,"scaleY":1,"layer":3,"depth":0,"cullingDistance":0,"scanlines":0,"wait":"false"}
   ],
-  "eventSizeAuto": {"2":[3,1,-1,0],"24":[5,1,-2,0],"25":[4,5,-2,-2],"27":[3,3,-1,-1]},
+  "eventSizeAuto": {"2":[3,1,-1,0],"24":[5,3,-2,-1],"25":[4,5,-2,-2],"27":[3,3,-1,-1]},
   "surround": {"style":"none","levels":{"above":{"map":12,"gap":0,"x":-95,"y":-46,"openings":[{"x":2,"y":7,"w":3,"h":3}]}},"openings":[{"id":"o1","x":45,"y":0,"side":"north","w":3,"h":5,"color":"#ffffff","shape":"square","plain":true,"to":{"x":0,"y":7,"side":"west","map":2}}]},
   "pieces": [
     {"id":1,"kind":"wall","x":0,"y":7,"z":0,"rot":0,"material":"Metal-Wall","height":26},

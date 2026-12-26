@@ -32,7 +32,7 @@ test('suitcase grip rises from its case top and closes into two supported mounti
  for(const sign of [-1,1])assert.ok(grip.some(p=>Math.abs(p[0]-(hand.head[0]+(hand.tail[0]-hand.head[0])*.8+sign*.052*s))<.009*s&&p[1]<y-.058*s),'both grip roots descend into the case');
 });
 test('new cats use an unstriped coat and existing tabby recipes remain tabby',()=>{
- const cat=Creature.kindRecipe('cat'),body=Creature.build(cat,{quality:'preview'}).parts.find(p=>p.name==='Body');assert.ok(!body.normalTexture,'periodic pore relief must not stripe an unmarked fur coat');
+ const cat=Creature.kindRecipe('cat'),body=Creature.build(cat,{quality:'preview'}).parts.find(p=>p.name==='Body');assert.ok(!body.normalTexture||body.normalTexture==='creature-fur-relief.png','a repeating pore relief must not stripe an unmarked fur coat; relief drawn from the coat itself may');
  assert.equal(cat.pattern,'countershade');assert.equal(Creature.normalizeRecipe({...Creature.kindRecipe('cat'),pattern:'tabby'}).pattern,'tabby');assert.equal(Creature.withVariant(Creature.kindRecipe('cat'),'catType','maineCoon').pattern,'tabby');
 });
 test('bird wings have separate manus articulation and standing feathers stay above the toe plane',()=>{

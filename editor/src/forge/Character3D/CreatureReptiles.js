@@ -24,6 +24,7 @@
 (function(root) {
     'use strict';
     const Props = root.RRCharacterProps || (typeof require === 'function' ? require('./CharacterProps.js') : null);
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const { add, sub, mul, dot, cross, norm, lerp } = Props.vec;
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
     const ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -137,6 +138,15 @@
     /** A limb or toe: tube through points with per-point radii, its own UVs (around, along). */
     function limbTube(m, points, radii, sides, skin) {
         const first = m.p.length / 3;
+        // Muscle, not pipe: the bends and the swelling run on smoothly between the points given, and both ends are round.
+        {
+            const at = t => Growths.through(points, t), rad = t => { const x = clamp(t, 0, 1) * (points.length - 1), i = Math.min(points.length - 2, Math.floor(x)), u = x - i; return Array.isArray(radii) ? radii[i] + (radii[i + 1] - radii[i]) * u * u * (3 - 2 * u) : radii; };
+            const steps = (points.length - 1) * 3, path = [], girth = [], cap = (t, dir, turn) => { const p = at(t), r = rad(t), d = norm(sub(at(clamp(t + dir * .02, 0, 1)), at(clamp(t - dir * .02, 0, 1)))), rings = [.35, .7, .93].map(k => [add(p, mul(d, r * k * .75)), r * Math.sqrt(1 - k * k)]); for (const [q, w] of turn ? rings.reverse() : rings) { path.push(q); girth.push(w); } };
+            cap(0, -1, true);
+            for (let i = 0; i <= steps; i++) { path.push(at(i / steps)); girth.push(rad(i / steps)); }
+            cap(1, 1, false);
+            points = path; radii = girth;
+        }
         const rows = m.tube(points, radii, sides, [1, 1, 1], skin, true);
         // Loft order: every row of `sides` vertices, then two cap centers.
         const n = points.length, uv0 = m.uv0 || (m.uv0 = []), uv1 = m.uv1 || (m.uv1 = []);

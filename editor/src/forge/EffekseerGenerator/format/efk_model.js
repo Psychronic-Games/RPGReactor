@@ -475,6 +475,7 @@ const POLYTOPES_4D = {
         const lon = Math.max(3, opts.lon ?? 8);
         const verts = [];
         const edges = [];
+        const facePolys = [];
         for (let s = 0; s < shells; s++) {
             const chi = ((s + 1) / (shells + 1)) * Math.PI;
             const w = Math.cos(chi), R = Math.sin(chi);
@@ -487,12 +488,19 @@ const POLYTOPES_4D = {
                 }
             }
             for (let i = 0; i < lat; i++) for (let j = 0; j < lon; j++) {
+                const jn = (j + 1) % lon;
                 const a = base + i * lon + j;
-                edges.push([a, base + i * lon + ((j + 1) % lon)]);
-                if (i + 1 < lat) edges.push([a, base + (i + 1) * lon + j]);
+                const b = base + i * lon + jn;
+                edges.push([a, b]);
+                if (i + 1 < lat) {
+                    const c = base + (i + 1) * lon + jn;
+                    const d = base + (i + 1) * lon + j;
+                    edges.push([a, d]);
+                    facePolys.push([a, b, c, d]);
+                }
             }
         }
-        return { verts, edges, projDist: 2.6, scale: 0.8 };
+        return { verts, edges, facePolys, projDist: 2.6, scale: 0.8 };
     },
 };
 const mul4 = (p, s) => [p[0] * s, p[1] * s, p[2] * s, p[3] * s];
@@ -641,6 +649,101 @@ function helixGeometry() {
     // rungs
     for (let i = 2; i <= N - 2; i += 4) edges.push([i, N + 1 + i]);
     return { verts: pts, edges };
+}
+
+// Solid tubular double helix: wraps each twisted strand & connecting rung
+// in a closed 8-sided UV-mapped tube so custom textures wrap smoothly along
+// the strands instead of staying wireframe-only.
+function helixSolidFrame(radius = 0.09) {
+    const vertices = [];
+    const faces = [];
+    const tubeSides = 8;
+    const addTube = (pts, r, vScale = 1) => {
+        const base = vertices.length;
+        const n = pts.length;
+        for (let i = 0; i < n; i++) {
+            const p = pts[i];
+            const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(n - 1, i + 1)];
+            const T = norm(sub(next, prev));
+            const ref = Math.abs(T[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+            const U = norm(cross(T, ref));
+            const V = norm(cross(T, U));
+            const vv = (i / Math.max(1, n - 1)) * vScale;
+            for (let s = 0; s <= tubeSides; s++) {
+                const u = s / tubeSides;
+                const a = u * Math.PI * 2;
+                const ca = Math.cos(a), sa = Math.sin(a);
+                const nx = U[0] * ca + V[0] * sa, ny = U[1] * ca + V[1] * sa, nz = U[2] * ca + V[2] * sa;
+                vertices.push({ p: [p[0] + nx * r, p[1] + ny * r, p[2] + nz * r], n: [nx, ny, nz], uv: [u, vv] });
+            }
+        }
+        const cols = tubeSides + 1;
+        for (let i = 0; i < n - 1; i++) {
+            for (let s = 0; s < tubeSides; s++) {
+                const a = base + i * cols + s, b = a + 1, c = a + cols + 1, d = a + cols;
+                faces.push([a, b, c], [a, c, d]);
+            }
+        }
+    };
+    const N = 32;
+    const strands = [[], []];
+    for (let phase = 0; phase < 2; phase++) {
+        for (let i = 0; i <= N; i++) {
+            const t = i / N;
+            const th = t * Math.PI * 4 + phase * Math.PI;
+            strands[phase].push([Math.cos(th) * 0.55, (t - 0.5) * 2.4, Math.sin(th) * 0.55]);
+        }
+        addTube(strands[phase], Math.max(0.05, radius), 4);
+    }
+    for (let i = 2; i <= N - 2; i += 4) {
+        addTube([strands[0][i], strands[1][i]], Math.max(0.032, radius * 0.55), 1);
+    }
+    return { frame: { vertices, faces }, spawnPts: strands[0].concat(strands[1]) };
+}
+
+// Smooth cylindrical UV-unwrapped lathe frame for projectiles & shells (bullet, missile, etc.)
+// so custom textures wrap seamlessly around the body (u = 0..1) and nose-to-tail (v = 0..1).
+function latheSolidFrame(profile, seg = 24) {
+    const vertices = [];
+    const faces = [];
+    // Compute cumulative arc length along profile for undistorted V coordinates
+    const arc = [0];
+    for (let i = 1; i < profile.length; i++) {
+        const dr = profile[i][0] - profile[i - 1][0];
+        const dy = profile[i][1] - profile[i - 1][1];
+        arc.push(arc[i - 1] + Math.hypot(dr, dy));
+    }
+    const totalArc = arc[arc.length - 1] || 1;
+    const cols = seg + 1;
+    for (let i = 0; i < profile.length; i++) {
+        const [r, y] = profile[i];
+        const prev = profile[Math.max(0, i - 1)];
+        const next = profile[Math.min(profile.length - 1, i + 1)];
+        const dr = next[0] - prev[0], dy = next[1] - prev[1];
+        // Outward radial normal in (r, y) plane: perpendicular to tangent (dr, dy)
+        let nr = -dy, ny = dr;
+        const nl = Math.hypot(nr, ny) || 1;
+        nr /= nl; ny /= nl;
+        const v = arc[i] / totalArc;
+        for (let j = 0; j <= seg; j++) {
+            const u = j / seg;
+            const a = u * Math.PI * 2;
+            const ca = Math.cos(a), sa = Math.sin(a);
+            vertices.push({
+                p: [ca * r, y, sa * r],
+                n: r < 1e-5 ? [0, i === 0 ? 1 : -1, 0] : [ca * nr, ny, sa * nr],
+                uv: [u, v],
+            });
+        }
+    }
+    for (let i = 0; i < profile.length - 1; i++) {
+        for (let j = 0; j < seg; j++) {
+            const a = i * cols + j, b = a + 1, c = a + cols + 1, d = a + cols;
+            if (profile[i][0] > 1e-5) faces.push([a, c, b]);
+            if (profile[i + 1][0] > 1e-5) faces.push([a, d, c]);
+        }
+    }
+    return { vertices, faces };
 }
 
 // ── Object mesh kit ──────────────────────────────────────────────────────
@@ -825,9 +928,26 @@ const OBJECTS = {
             return mapPart(fin, ([x, y, z]) => [x * c - z * s, y, x * s + z * c]);
         }),
     ]),
-    bullet: () => lathePart([
-        [0, 0.6], [0.06, 0.42], [0.1, 0.18], [0.115, -0.1], [0.115, -0.52], [0, -0.52],
-    ], 12),
+    // Real aerodynamic 24-sided projectile: ogive warhead tip, jacketed shoulder,
+    // extractor cannelure groove, cylindrical casing, tapered boat-tail & recessed nozzle.
+    bullet: () => {
+        const profile = [
+            [0, 0.72],
+            [0.036, 0.66],
+            [0.082, 0.54],
+            [0.128, 0.36],
+            [0.156, 0.16],
+            [0.164, 0.00],
+            [0.164, -0.18],
+            [0.144, -0.22],
+            [0.164, -0.26],
+            [0.164, -0.48],
+            [0.136, -0.60],
+            [0.092, -0.62],
+            [0, -0.58],
+        ];
+        return Object.assign(lathePart(profile, 24), { solidFrame: () => latheSolidFrame(profile, 24) });
+    },
     rock: (opts = {}) => {
         const base = icosahedronVerts().map(v => norm(v));
         const edges = minDistEdges(base.map(v => mul(v, 1)));
@@ -1008,12 +1128,17 @@ function buildGeometry(shape, opts = {}) {
     } else if (def.kind === 'object') {
         const obj = OBJECTS[shape](opts);
         const frame = (style === 'solid')
-            ? solidPolytopeFrame(obj.verts, obj.facePolys)
+            ? (typeof obj.solidFrame === 'function' ? obj.solidFrame() : solidPolytopeFrame(obj.verts, obj.facePolys))
             : strutFrame(obj.verts, obj.edges, thickness);
         result = { mesh: { ...frame, scale: 1 }, spawnVertices: obj.verts };
     } else {
-        const { verts, edges } = helixGeometry();
-        result = { mesh: { ...strutFrame(verts, edges, thickness), scale: 1 }, spawnVertices: verts };
+        if (style === 'solid') {
+            const built = helixSolidFrame(Math.max(0.05, thickness * 1.4));
+            result = { mesh: { ...built.frame, scale: 1 }, spawnVertices: built.spawnPts };
+        } else {
+            const { verts, edges } = helixGeometry();
+            result = { mesh: { ...strutFrame(verts, edges, thickness), scale: 1 }, spawnVertices: verts };
+        }
     }
 
     GEO_LRU.set(cacheKey, result);
@@ -1043,6 +1168,6 @@ return {
     // cache — are keyed by PATH, so a changed mesh under an unchanged
     // path silently shows the stale one. Recipes fold this into their
     // model paths.
-    MESH_REV: 3,
+    MESH_REV: 4,
 };
 });

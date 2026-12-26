@@ -1,0 +1,72 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.01
+    ]
+  },
+  "lods": [
+    "Hatchback White LOD1.glb",
+    "Hatchback White LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.598,
+            0.88,
+            0.22
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "hardpoints": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          1.241,
+          0.55,
+          2.12
+        ],
+        "radius": 0.55,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          1.263,
+          0.55,
+          -2.14
+        ],
+        "radius": 0.55,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -1.241,
+          0.55,
+          2.12
+        ],
+        "radius": 0.55,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -1.263,
+          0.55,
+          -2.14
+        ],
+        "radius": 0.55,
+        "side": "right"
+      }
+    ]
+  }
+}

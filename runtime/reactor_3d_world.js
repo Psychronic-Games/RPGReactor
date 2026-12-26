@@ -337,8 +337,15 @@ Reactor3D.PIECE_KINDS = ["wall", "block", "floor", "pillar", "stair", "ramp", "r
  */
 Reactor3D.materialLook = function(name) {
     const text = String(name || "");
-    return { glass: /^glass/i.test(text), glow: /glow$/i.test(text) };
+    return { glass: /^(glass|invisible$)/i.test(text), glow: /glow$/i.test(text) };
 };
+/**
+ * The material "Invisible": a piece that is solid and never drawn (what stops people inside a building that is a model,
+ * the edge of a map). It throws no shadow and hides no neighbour's face. The editor sets SHOW_UNSEEN and draws it as a
+ * pane of glass, so it can be picked and moved.
+ */
+Reactor3D.SHOW_UNSEEN = false;
+Reactor3D.unseenPiece = function(piece) { return !this.SHOW_UNSEEN && !!piece && piece.material.length === 9 && piece.material.toLowerCase() === "invisible"; };
 /**
  * The colour a `…Glow` material with no image shines: read from its name (a lamp or a candle warm, a
  * forge or fire orange, a screen or console cyan, a strip white, plain colour words as themselves),
@@ -664,7 +671,7 @@ Reactor3D.stepPieceIndex = function(mapData, budgetMs) {
     if (wip.phase === 0) {
         const len = raw.length;
         while (wip.idx < len) {
-            const end = Math.min(len, wip.idx + 128);
+            const end = Math.min(len, wip.idx + 16);
             for (let i = wip.idx; i < end; i++) {
                 const piece = this.normalizePiece(raw[i], mapData);
                 if (!piece) continue;
@@ -1772,8 +1779,8 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
         if (out.normals) out.normals.push(nx, ny, nz);
         if (uv) out.uvs.push(uv[0], uv[1]);
         else if (ay >= ax && ay >= az) out.uvs.push(p[0], p[2]);
-        else if (ax >= az) out.uvs.push(p[2], p[1]);
-        else out.uvs.push(p[0], p[1]);
+        else if (ax >= az) out.uvs.push(nx > 0 ? -p[2] : p[2], p[1]);
+        else out.uvs.push(nz < 0 ? -p[0] : p[0], p[1]);
         if (tint) out.colors.push(shade * tint[0], shade * tint[1], shade * tint[2]);
         else out.colors.push(shade, shade, shade);
     };
@@ -2137,7 +2144,7 @@ Reactor3D.hiddenFacesOf = function(piece, mapData) {
         if (!stack) return false;
         let ranges = [];
         for (const other of stack) {
-            if (!this.HIDDEN_FACE_KINDS.includes(other.kind) || other.z !== z || this.pieceHeight(other.kind, other) !== h) continue;
+            if (!this.HIDDEN_FACE_KINDS.includes(other.kind) || other.z !== z || this.pieceHeight(other.kind, other) !== h || this.unseenPiece(other)) continue;
             if (other.kind === "wall" || other.kind === "block") return true;
             for (const shape of this.pieceShapes(other.kind, other)) {
                 if (!shape.box) continue;
@@ -2150,11 +2157,11 @@ Reactor3D.hiddenFacesOf = function(piece, mapData) {
     // A wall or block standing at a level (whatever its height), and one whose top is at a level.
     const stoneAt = (x, y, z) => {
         const stack = mapData ? this.piecesAt(mapData, x, y) : null;
-        return !!stack && stack.some(other => (other.kind === "wall" || other.kind === "block") && Math.abs(other.z - z) < 1e-6);
+        return !!stack && stack.some(other => (other.kind === "wall" || other.kind === "block") && Math.abs(other.z - z) < 1e-6 && !this.unseenPiece(other));
     };
     const stoneUnder = (x, y, z) => {
         const stack = mapData ? this.piecesAt(mapData, x, y) : null;
-        return !!stack && stack.some(other => (other.kind === "wall" || other.kind === "block") && Math.abs(other.z + this.pieceHeight(other.kind, other) - z) < 1e-6);
+        return !!stack && stack.some(other => (other.kind === "wall" || other.kind === "block") && Math.abs(other.z + this.pieceHeight(other.kind, other) - z) < 1e-6 && !this.unseenPiece(other));
     };
     const here = mapData ? this.pieceBaseAt(mapData, piece.x, piece.y) : 0;
     const level = (x, y) => !!mapData && Math.abs(this.pieceBaseAt(mapData, x, y) - here) < 0.02;
@@ -2880,7 +2887,7 @@ Reactor3D.Arrival = {
     /** Off: the whole map is laid in the frame it opens. */
     enabled: true,
     /** Milliseconds of laying a frame of the wait (one chunk at least). Higher while loading behind a dark screen so maps open faster while the spinner stays smooth. */
-    BUDGET_MS: 32,
+    BUDGET_MS: 56,
     /** Defer neighbor-map loading during unseen arrival draws so the current map opens first. */
     SKIP_NEIGHBORS_WARM: true,
     /** The longest the wait holds for the background measuring; past it the map is laid without it. */
@@ -2929,7 +2936,7 @@ Reactor3D.Arrival = {
         return rocks && rocks.size ? { staged: true, rockChunkCache: rocks } : { staged: true };
     },
     /** The longest the wait holds for the models the map has asked for (each is built the moment its files are in). */
-    MODELS_MS: 4000,
+    MODELS_MS: 8000,
     /**
      * The longest the world is drawn unseen once laid, for its programs and pictures to be ready before the
      * map shows (Spriteset_Map.updateReactor3DWarm); 0 draws nothing before the map starts.
@@ -2944,8 +2951,10 @@ Reactor3D.Arrival = {
      */
     WARM_HOLD_MS: 30000,
     WARM_STALL_MS: 3000,
+    /** Safety ceiling while shaders/textures are actively compiling or uploading so slow cold FXC batches never prematurely abort arrival with missing meshes. */
+    WARM_STALL_ACTIVE_MS: 12000,
     /** Programs started a draw at most during those unseen draws (Reactor3D.ShaderWarmup.COMPILES_PER_FRAME in play). */
-    WARM_COMPILES: 24,
+    WARM_COMPILES: 16,
     /** The same for a driver that builds them one at a time (ShaderWarmup.SERIAL_COMPILES_PER_FRAME in play): nothing is seen to stop. */
     WARM_SERIAL_COMPILES: 12,
     /**
@@ -2958,7 +2967,17 @@ Reactor3D.Arrival = {
         if (!scene || !scene._scene) { this.pacing = false; return true; }
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
         if (job.since === undefined) job.since = clock();
-        if (job.stage === 0) { scene.addPieces(job.map, job.load, true); job.stage = 1; return false; }
+        if (job.stage === 0) {
+            // Mark Arrival.pacing immediately at Stage 0 so syncCharacterModels, ModelDownloads, and LayeredParts
+            // know we are behind the dark loading screen: near-player models load at full parallel speed (limit=6)
+            // while distant small NPCs/props (>45 tiles) wait until after entry to stream outward without hitching!
+            this.pacing = true;
+            // Kick off async GLB fetches & off-thread worker parses right at Stage 0 so model I/O overlaps 100% with terrain/piece/water laying!
+            if (job.models && !job.modelsStarted) { job.modelsStarted = true; try { job.models(); } catch (_) {} }
+            scene.addPieces(job.map, job.load, true);
+            job.stage = 1;
+            return false;
+        }
         if (job.stage === 1) { if (scene.layQueuedPieces(budget)) job.stage = 2; return false; }
         if (job.stage === 2) { scene._followUps = []; scene.addWater(job.map, job.load); job.stage = 3; return false; }
         if (job.stage === 3) {
@@ -2969,13 +2988,31 @@ Reactor3D.Arrival = {
         // (Built a few a frame meanwhile, Reactor3D.ModelJoins: several landing together were one long frame.)
         // (The wait for them is counted from here: counted from the first step, a machine that took MODELS_MS over the
         // land had none of it left, and the map showed with its models unbuilt.)
-        if (job.stage === 4) { this.pacing = true; if (job.models) job.models(); job.since = clock(); job.stage = 5; return false; }
+        if (job.stage === 4) { this.pacing = true; if (job.models && !job.modelsStarted) { job.modelsStarted = true; job.models(); } job.since = clock(); job.stage = 5; return false; }
         const joins = Reactor3D.ModelJoins;
         if (joins) joins.drain();
         const held = scene._modelInstances;
+        const focus = this.focus();
+        const waitedMs = clock() - job.since;
+        // Hold the dark loading screen for:
+        //  1) Player & party + large landmarks (buildings/skyscrapers >= 12 tiles) up to MODELS_MS
+        //  2) Nearby props & NPCs within 36 tiles of spawn up to 1800 ms (remaining distant/heavy NPCs stream in smoothly via ModelJoins!)
         let waiting = !!(joins && joins.queue.length);
-        if (held && !waiting) for (const holder of held.values()) if (!holder.object && !holder.settled) { waiting = true; break; }
-        if (waiting && clock() - job.since < this.MODELS_MS) return false;
+        if (held && !waiting) {
+            for (const holder of held.values()) {
+                if (holder.object || holder.settled) continue;
+                const ch = holder.character;
+                if (!ch || !focus || (Reactor3D.partyCharacter && Reactor3D.partyCharacter(ch))) { waiting = true; break; }
+                const prop = ch._reactorProp || (ch.event && ch.event() && ch.event().reactorProp);
+                const size = prop ? (Number(prop.size) || 0) : 0;
+                if (size >= 10) { waiting = true; break; }
+                if (waitedMs < 2400) {
+                    const dx = (ch._realX || ch._x || 0) - focus.x, dz = (ch._realY || ch._y || 0) - focus.z;
+                    if (dx * dx + dz * dz <= 56 * 56) { waiting = true; break; }
+                }
+            }
+        }
+        if (waiting && waitedMs < this.MODELS_MS) return false;
         this.pacing = false;
         return true;
     },
@@ -3074,7 +3111,7 @@ Reactor3D.MapScene.prototype.piecesGroup = function() {
     if (!this._piecesGroup) {
         this._piecesGroup = new THREE.Group();
         this._piecesGroup.name = "pieces";
-        Reactor3D.StillGroup.hold(this._piecesGroup);
+        Reactor3D.StillGroup.holdStatic(this._piecesGroup);
         this._scene.add(this._piecesGroup);
     }
     return this._piecesGroup;
@@ -3246,24 +3283,50 @@ Reactor3D._packMaterialDetail = function(normal, rough, maxSize) {
     if (!(width > 0) || !(height > 0)) return null;
     const fit = Math.min(1, (maxSize || 1024) / Math.max(width, height));
     const w = Math.max(1, Math.round(width * fit)), h = Math.max(1, Math.round(height * fit));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
+    const reuseCanvas = typeof window !== "undefined" && typeof HTMLCanvasElement !== "undefined";
+    const canvas = reuseCanvas ? (this._packDetailCanvas || (this._packDetailCanvas = document.createElement("canvas"))) : document.createElement("canvas");
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const context = canvas.getContext("2d", { willReadFrequently: true });
+    const canFlip = !!(typeof context.save === "function" && typeof context.translate === "function" && typeof context.scale === "function" && typeof context.restore === "function");
+    // Flip bottom-up on the 2D canvas when supported so getImageData rows already match Three.js DataTexture row order.
     const read = image => {
         context.clearRect(0, 0, w, h);
-        context.drawImage(image, 0, 0, w, h);
+        if (canFlip) {
+            context.save();
+            context.translate(0, h);
+            context.scale(1, -1);
+            context.drawImage(image, 0, 0, w, h);
+            context.restore();
+        } else {
+            context.drawImage(image, 0, 0, w, h);
+        }
         return context.getImageData(0, 0, w, h).data;
     };
     const n = normal ? read(normal) : null, r = rough ? read(rough) : null;
-    const data = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) {
-        const from = (h - 1 - y) * w * 4, to = y * w * 4;
-        for (let x = 0; x < w * 4; x += 4) {
-            data[to + x] = n ? n[from + x] : 128;
-            data[to + x + 1] = n ? n[from + x + 1] : 128;
-            data[to + x + 2] = n ? n[from + x + 2] : 255;
-            data[to + x + 3] = r ? r[from + x] : 0;
+    const len = w * h * 4;
+    const data = new Uint8Array(len);
+    if (canFlip) {
+        if (n && r) {
+            data.set(n);
+            for (let i = 0; i < len; i += 4) data[i + 3] = r[i];
+        } else if (n) {
+            data.set(n);
+            for (let i = 3; i < len; i += 4) data[i] = 0;
+        } else {
+            for (let i = 0; i < len; i += 4) {
+                data[i] = 128; data[i + 1] = 128; data[i + 2] = 255; data[i + 3] = r ? r[i] : 0;
+            }
+        }
+    } else {
+        for (let y = 0; y < h; y++) {
+            const from = (h - 1 - y) * w * 4, to = y * w * 4;
+            for (let x = 0; x < w * 4; x += 4) {
+                data[to + x] = n ? n[from + x] : 128;
+                data[to + x + 1] = n ? n[from + x + 1] : 128;
+                data[to + x + 2] = n ? n[from + x + 2] : 255;
+                data[to + x + 3] = r ? r[from + x] : 0;
+            }
         }
     }
     const texture = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
@@ -3550,7 +3613,7 @@ Reactor3D.MapScene.prototype.updateCutCaps = function(mapData, cutTop, box) {
     if (!index) return;
     const byMaterial = new Map();
     for (const piece of index.list) {
-        if (!Reactor3D.CAPPED_KINDS.includes(piece.kind)) continue;
+        if (!Reactor3D.CAPPED_KINDS.includes(piece.kind) || Reactor3D.unseenPiece(piece)) continue;
         if (piece.x + 1 < box[0] || piece.x > box[2] || piece.y + 1 < box[1] || piece.y > box[3]) continue;
         const base = Reactor3D.pieceBaseAt(mapData, piece.x, piece.y) + piece.z;
         if (!(base < cutTop - 1e-6 && base + Reactor3D.pieceHeight(piece.kind, piece) > cutTop + 1e-6)) continue;
@@ -3631,6 +3694,7 @@ Reactor3D.pieceChunkLists = function(mapData, wanted) {
     const byChunk = new Map();
     const rocks = [];
     for (const piece of pieces) {
+        if (this.unseenPiece(piece)) continue;
         if (piece.kind === "rock") { rocks.push(piece); continue; }
         const key = this.pieceChunkKey(piece.x, piece.y);
         if (wanted && !wanted.has(key)) continue;
@@ -4075,12 +4139,12 @@ Reactor3D.LayeredPieces = {
     enabled: true,
     /** Texture layer side in pixels (power of two). */
     MAX_SIZE: 512,
-    /** Region side in tiles for layered piece super-batches (small enough for camera & sun-cascade frustum culling while keeping draw counts low). */
-    REGION: 48,
+    /** Region side in tiles for layered piece super-batches (96 collapses town buildings to ~10 draws; 128 on >300 maps). */
+    get REGION() { const map = typeof $dataMap !== "undefined" ? $dataMap : null; return map && Math.max(map.width, map.height) > 300 ? 128 : 96; },
     /** Region side in tiles for batched glass pieces. */
-    GLASS_REGION: 64,
-    /** Maximum distinct piece materials packed per scene atlas (excess stay per-material). */
-    MAX_LAYERS: 48,
+    GLASS_REGION: 96,
+    /** Maximum distinct piece materials packed per scene atlas (excess stay per-material; matches WebGPU 64-layer UBO). */
+    MAX_LAYERS: 64,
     /** Cache resampled RGBA layer bytes per source image so atlas growth and map revisits do not redraw on 2D canvas. */
     CACHE_LAYERS: true,
     _active: new Set(),
@@ -4102,7 +4166,7 @@ Reactor3D.LayeredPieces = {
         if (!this.supported() || !mesh || !mesh.userData) return false;
         if (!mesh.userData.pieces || mesh.userData.rrFoliageChunk || mesh.userData.rrBushChunk !== undefined) return false;
         const m = mesh.material;
-        if (!m || !m.isMeshBasicMaterial || !m.__reactorPieces || m.transparent || m.__reactorSelfLit) return false;
+        if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorPieces || m.transparent || m.__reactorSelfLit) return false;
         if (m.color && (m.color.r !== 1 || m.color.g !== 1 || m.color.b !== 1)) return false;
         if (Reactor3D.shineOf && Reactor3D.shineOf(m)) return false;
         const map = m.map;
@@ -4210,13 +4274,14 @@ Reactor3D.LayeredPieces = {
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
         const started = clock(), limit = Math.max(0.5, budgetMs || 1.5);
         const size = lp.size, layerBytes = size * size * 4;
+        const maxLive = limit <= 4 ? 1 : Infinity;
         let ctx = null, worked = 0;
         for (let i = 0; i < lp.list.length; i++) {
             const img = lp.list[i].map && lp.list[i].map.image;
             if (!img || typeof img !== "object") continue;
             const cached = this._layerCache.get(img);
             if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) continue;
-            if (worked > 0 && clock() - started >= limit) return false;
+            if (worked >= maxLive || (worked > 0 && clock() - started >= limit)) return false;
             if (!ctx) {
                 const canvas = this._canvas(size);
                 ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -4232,7 +4297,7 @@ Reactor3D.LayeredPieces = {
             const pixels = ctx.getImageData(0, 0, size, size).data;
             this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
             worked++;
-            if (clock() - started >= limit) return false;
+            if (worked >= maxLive || clock() - started >= limit) return false;
         }
         const wantDetail = lp.wantDetail !== undefined ? lp.wantDetail : lp.uniforms.rrPieceDetailOn.value > 0.5;
         if (wantDetail) {
@@ -4312,12 +4377,12 @@ Reactor3D.LayeredPieces = {
             arr.minFilter = THREE.LinearMipmapLinearFilter;
             arr.generateMipmaps = true;
             arr.flipY = false;
-            arr.onUpdate = () => { if (arr.image) arr.image.data = null; };
+            arr.onUpdate = () => { if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && arr.image) arr.image.data = null; };
             arr.needsUpdate = true;
             lp.albedo = arr;
             lp.albedoCount = count;
             lp.uniforms.rrPieceMaps.value = arr;
-            if (old) old.dispose();
+            if (old) setTimeout(() => { try { old.dispose(); } catch (_) {} }, 100);
         }
         const wantDetail = lp.wantDetail !== undefined ? lp.wantDetail : lp.uniforms.rrPieceDetailOn.value > 0.5;
         if (wantDetail && (lp.detailDirty || lp.detailCount !== count)) {
@@ -4379,7 +4444,7 @@ Reactor3D.LayeredPieces = {
                 lp.detail = arr;
                 lp.uniforms.rrPieceDetails.value = arr;
                 lp.uniforms.rrPieceDetailOn.value = wantDetail ? 1 : 0;
-                if (old) old.dispose();
+                if (old) setTimeout(() => { try { old.dispose(); } catch (_) {} }, 100);
             } else {
                 lp.uniforms.rrPieceDetailOn.value = 0;
             }
@@ -4411,6 +4476,8 @@ Reactor3D.LayeredPieces = {
         mat.__reactorShaded = true;
         mat.__reactorPieces = true;
         mat.__reactorLayeredPieces = true;
+        mat.userData.rrPieceAtlasUniforms = u;
+        mat.userData.rrPieceAtlasMax = max;
         if (rock) mat.__reactorRock = true;
         if (triplanar) mat.__reactorTriplanar = 1 / (Reactor3D.ROCK_UV || 2);
         const triFast = Reactor3D.TRIPLANAR_FAST !== false;
@@ -4524,7 +4591,7 @@ Reactor3D.DrawBatches = {
     /** Move hidden batched piece chunks into one `visible = false` holder group so Three.js skips them in O(1). */
     HIDE_IN_GROUP: true,
     /** The side of a region, in cells: a multiple of PIECE_CHUNK and FOLIAGE_CHUNK. 128 drew more off-screen than it saved. */
-    REGION: 64,
+    get REGION() { const map = typeof $dataMap !== "undefined" ? $dataMap : null; return map && Math.max(map.width, map.height) > 300 ? 128 : 64; },
     COALESCE_STREAMING: true,
     /** The scenes holding chunk meshes that may be batched. */
     _scenes: new Set(),
@@ -4549,9 +4616,10 @@ Reactor3D.DrawBatches = {
         if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh) return false;
         const material = mesh.material, geometry = mesh.geometry;
         if (!material || Array.isArray(material) || !geometry || !geometry.attributes.position) return false;
-        // See-through only when its layers blend alike in any order (glass: one colour, no picture, no depth
-        // written), so its chunks drawn as one in any order look as they did sorted one by one.
-        if (material.transparent && (material.depthWrite || material.map || material.blending !== THREE.NormalBlending || !mesh.userData.pieces)) return false;
+        // See-through piece chunks without depthWrite & with NormalBlending (flat architectural windows/glass):
+        // safe to merge per-region (preserving per-pane color/opacity via RGBA vertex colors) because opaque
+        // walls already occlude rear panes via depthTest.
+        if (material.transparent && (material.depthWrite || material.blending !== THREE.NormalBlending || !mesh.userData.pieces || (material.map && !material.__reactorPieces))) return false;
         // A mirror or shiny finish is found and measured as its own mesh (mirrorCandidates, the reflection holders).
         if (mesh.userData.pieceFinish || (Reactor3D.shineOf && Reactor3D.shineOf(material))) return false;
         if (geometry.groups.length || geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
@@ -4563,6 +4631,41 @@ Reactor3D.DrawBatches = {
             if (!sort || !geometry.attributes[sort.name] || !geometry.attributes[sort.name].isInstancedBufferAttribute) return false;
         }
         return true;
+    },
+
+    /** True for transparent glass/window piece chunks (untextured or same-map) that can merge into ONE RGBA vertex-colored super-batch per region. */
+    isColorGlass(mesh) {
+        if (!mesh || !mesh.userData || !mesh.userData.pieces) return false;
+        const m = mesh.material, g = mesh.geometry;
+        if (!m || !g || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial)) return false;
+        if (!m.transparent || m.depthWrite || m.vertexColors || m.blending !== THREE.NormalBlending) return false;
+        if (m.map && (!m.__reactorPieces || m.map.isVideoTexture || m.map.isDataArrayTexture || m.map.isCubeTexture)) return false;
+        if (m.__reactorSelfLit || (Reactor3D.shineOf && Reactor3D.shineOf(m))) return false;
+        if (g.attributes && g.attributes.color) return false;
+        return true;
+    },
+
+    /** Shared RGBA vertex-colored glass super-batch material keyed by (mapId, side, lit, pieces). */
+    colorGlassMaterialFor(firstMat) {
+        const map = firstMat.map || null;
+        const key = (map ? map.id : 0) + "|" + (firstMat.side | 0) + "|" + (firstMat.__reactorLit ? 1 : 0) + "|" + (firstMat.__reactorPieces ? 1 : 0);
+        const cache = this._glassMaterials || (this._glassMaterials = new Map());
+        let mat = cache.get(key);
+        if (mat) return mat;
+        mat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            opacity: 1,
+            map: map,
+            transparent: true,
+            depthWrite: false,
+            vertexColors: true,
+            side: firstMat.side,
+            blending: THREE.NormalBlending
+        });
+        if (firstMat.__reactorPieces) mat.__reactorPieces = true;
+        if (firstMat.__reactorLit && Reactor3D.litMaterial) Reactor3D.litMaterial(mat);
+        cache.set(key, mat);
+        return mat;
     },
 
     /** What must match for chunk meshes to share a draw: group, region, material, order, layers, shadow, hooks and array layout. */
@@ -4580,9 +4683,16 @@ Reactor3D.DrawBatches = {
         const hook = mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ? this.idOf(mesh.onBeforeRender) : 0;
         const LP = Reactor3D.LayeredPieces;
         const layered = !!(LP && LP.eligible(mesh, mapScene));
+        const colorGlass = !layered && this.isColorGlass(mesh);
         const glass = !layered && mesh.material && mesh.material.transparent && mesh.userData && mesh.userData.pieces && LP && LP.GLASS_REGION > 0;
-        const useRegion = layered && LP.REGION > 0 ? LP.REGION : glass ? LP.GLASS_REGION : region;
-        const matKey = layered ? ("LP:" + LP.modeOf(mesh)) : mesh.material.id;
+        // Cap instanced foliage batch regions at 48x48 so distance-rank instanceCount thinning stays sharp!
+        const isFoliageInst = !!(mesh.userData && mesh.userData.rrFoliageChunk);
+        const useRegion = isFoliageInst ? (this.REGION_FOLIAGE || 48) : (layered && LP.REGION > 0 ? LP.REGION : glass ? LP.GLASS_REGION : region);
+        const matKey = layered
+            ? ("LP:" + LP.modeOf(mesh))
+            : colorGlass
+                ? ("GLASS:" + (mesh.material.map ? mesh.material.map.id : 0) + ":" + (mesh.material.side | 0) + ":" + (mesh.material.__reactorLit ? 1 : 0) + ":" + (mesh.material.__reactorPieces ? 1 : 0))
+                : mesh.material.id;
         return mesh.parent.id + "/" + Math.floor(cell.x / useRegion) + "," + Math.floor(cell.y / useRegion) + "/" + matKey + "/" + mesh.renderOrder
             + "/" + mesh.layers.mask + "/" + (mesh.castShadow ? 1 : 0) + (mesh.receiveShadow ? 1 : 0) + "/" + mesh.frustumCulled + "/" + hook + "/" + layout;
     },
@@ -4608,21 +4718,35 @@ Reactor3D.DrawBatches = {
      */
     flush(renderer) {
         if (renderer) this.watch(renderer);
-        if (this._restored) {
-            this._restored = false;
-            for (const mapScene of this._scenes) {
-                const state = mapScene._drawBatches;
-                // Lost as well as dirty: a batch the time budget leaves for a later frame must not be drawn meanwhile.
-                // Its arrays were let go once sent (FREE_ARRAYS), and the new context has nothing of it: three read
-                // the missing array in the draw and the game stopped. Its chunks draw as themselves until it is made.
-                if (state) { for (const batch of state.batches.values()) { batch.dirty = true; if (batch.mesh) batch.lost = true; } state.tick = -1; }
-            }
-        }
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()), started = clock();
         const unseenWarm = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > started);
-        const buildMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
+        const FB = Reactor3D.FrameBudget;
+        if (!unseenWarm && FB && !FB.canRun("drawBatches", 0.5)) return;
+        const ownMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
+        const buildMs = !unseenWarm && FB ? FB.budgetFor("drawBatches", ownMs) : ownMs;
         const shared = { started, buildMs, made: 0 };
         for (const mapScene of this._scenes) this.flushScene(mapScene, shared);
+        if (FB && !unseenWarm && shared.made > 0) FB.spend("drawBatches", clock() - started);
+    },
+
+    /** True while any tracked scene still has deferred batches, fresh chunks, or LayeredPieces texture work pending. */
+    hasMore() {
+        for (const mapScene of this._scenes) {
+            const state = mapScene._drawBatches;
+            if (!state) continue;
+            if (state.more || state.fresh.length) return true;
+            const lp = mapScene._layeredPieces;
+            if (lp && lp.list.length > 0 && (lp.albedoCount !== lp.list.length || lp.needDetailSync || lp.paramsDirty)) return true;
+        }
+        return false;
+    },
+
+    /** Mark the root-level scene child holding `parent` dirty so WebGPU prepareScene discovers depth-3+ batch changes immediately. */
+    _markWebGpuGroupDirty(parent) {
+        if (!parent) return;
+        let node = parent, topChild = parent;
+        while (node && node.parent) { topChild = node; node = node.parent; }
+        if (topChild) topChild.__rrGroupDirty = true;
     },
 
     /** A renderer's canvas watched for its context coming back. */
@@ -4630,9 +4754,30 @@ Reactor3D.DrawBatches = {
         const canvas = renderer.domElement;
         if (!canvas || typeof canvas.addEventListener !== "function" || canvas.__rrBatchesWatched) return;
         canvas.__rrBatchesWatched = true;
-        canvas.addEventListener("webglcontextrestored", () => { this._restored = true; });
+        canvas.addEventListener("webglcontextrestored", () => this.restored());
     },
-    _restored: false,
+
+    /**
+     * The context is back: every batch goes at once, its chunks drawn as themselves until it is made again. Its
+     * arrays were let go once sent (FREE_ARRAYS) and the new context has nothing of it. Done here and not at the next
+     * `flush`: a screen faster than the game's 60 draws refreshes between two updates, which flush nothing, and the
+     * first of them read the missing arrays and stopped the game (owner's 144 Hz laptop, 2026-12-22).
+     */
+    restored() {
+        for (const mapScene of this._scenes) {
+            const state = mapScene._drawBatches;
+            if (!state) continue;
+            for (const batch of state.batches.values()) {
+                if (batch.mesh) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
+                batch.dirty = true;
+                batch.lost = false;
+            }
+            state.tick = -1;
+            // The pieces' packed pictures as well: their pixels were let go once sent (syncTextures), so they drew black.
+            const lp = mapScene._layeredPieces;
+            if (lp) { lp.albedoCount = 0; lp.detailDirty = true; }
+        }
+    },
 
     /** An attribute's `onUploadCallback`: its array let go of, the GPU's copy kept. */
     _dropArray() {
@@ -4659,9 +4804,15 @@ Reactor3D.DrawBatches = {
         else if (pieceDone) state.pendingPieces = false;
         if (lpOn && !pieceStreaming && mapScene._layeredPieces) {
             const lp = mapScene._layeredPieces;
-            if (lp.needDetailSync && lp.albedoCount === lp.list.length) {
-                lp.needDetailSync = false;
-                LP.syncTextures(mapScene);
+            if ((lp.needDetailSync || lp.albedoCount !== lp.list.length) && lp.list.length > 0) {
+                const nowLP = typeof performance !== "undefined" ? performance.now() : Date.now();
+                const unseenLP = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowLP);
+                if (!unseenLP && LP.prepareCache && !LP.prepareCache(mapScene, 2.0)) {
+                    lp.needDetailSync = true;
+                } else {
+                    lp.needDetailSync = false;
+                    LP.syncTextures(mapScene);
+                }
             } else if (lp.paramsDirty && lp.albedoCount === lp.list.length) {
                 LP.syncParams(lp);
             }
@@ -4687,7 +4838,9 @@ Reactor3D.DrawBatches = {
                 const inParent = m.parent === batch.parent || (hiddenGroup && m.parent === hiddenGroup);
                 const matOk = batch.layered
                     ? (m.userData.rrBatchedMat === m.material && lpOn && LP.eligible(m, mapScene))
-                    : (m.material === batch.material && !(lpOn && LP.eligible(m, mapScene)));
+                    : batch.colorGlass
+                        ? (m.userData.rrBatchedMat === m.material && this.isColorGlass(m))
+                        : (m.material === batch.material && !(lpOn && LP.eligible(m, mapScene)));
                 if (inParent && matOk && m.userData.rrBatchedIn === batch) { members[kept++] = m; continue; }
                 this.leave(m, batch);
                 batch.dirty = true;
@@ -4705,9 +4858,10 @@ Reactor3D.DrawBatches = {
             for (const m of fresh) {
                 if (!m.parent || m.userData.rrBatchedIn || !this.eligible(m)) continue;
                 const layered = lpOn && LP.eligible(m, mapScene);
+                const colorGlass = !layered && this.isColorGlass(m);
                 const key = this.keyOf(m, mapScene);
                 let batch = state.batches.get(key);
-                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: m.material, layered, mode: layered ? LP.modeOf(m) : -1, members: [], mesh: null, dirty: true });
+                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: m.material, layered, colorGlass, mode: layered ? LP.modeOf(m) : -1, members: [], mesh: null, dirty: true });
                 batch.members.push(m);
                 m.userData.rrBatchedIn = batch;
                 m.userData.rrBatchedMat = m.material;
@@ -4717,11 +4871,17 @@ Reactor3D.DrawBatches = {
         }
         // The regions the queue still has plants to lay in, each as one number (no text made for every job), in a set kept for this.
         const regionKey = (rx, ry) => (rx + 32768) * 65536 + (ry + 32768);
-        let pendingRegions = null;
+        const folReg = this.REGION_FOLIAGE || 32;
+        let pendingRegions = null, pendingFolRegions = null;
         if (queue && queue.length) {
             pendingRegions = state.pendingRegions || (state.pendingRegions = new Set());
             pendingRegions.clear();
-            for (const job of queue) pendingRegions.add(regionKey(Math.floor(job[0] * Reactor3D.FOLIAGE_CHUNK / this.REGION), Math.floor(job[1] * Reactor3D.FOLIAGE_CHUNK / this.REGION)));
+            pendingFolRegions = state.pendingFolRegions || (state.pendingFolRegions = new Set());
+            pendingFolRegions.clear();
+            for (const job of queue) {
+                pendingRegions.add(regionKey(Math.floor(job[0] * Reactor3D.FOLIAGE_CHUNK / this.REGION), Math.floor(job[1] * Reactor3D.FOLIAGE_CHUNK / this.REGION)));
+                pendingFolRegions.add(regionKey(Math.floor(job[0] * Reactor3D.FOLIAGE_CHUNK / folReg), Math.floor(job[1] * Reactor3D.FOLIAGE_CHUNK / folReg)));
+            }
         }
         let made = 0, built = 0;
         const builtMeshes = [];
@@ -4777,7 +4937,13 @@ Reactor3D.DrawBatches = {
                 state.more = true;
                 continue;
             }
-            if (batch.members.length > 1 && (first.userData.rrFoliageChunk || first.userData.rrBushChunk !== undefined) && pendingRegions
+            if (batch.members.length > 1 && first.userData.rrFoliageChunk && pendingFolRegions
+                && pendingFolRegions.has(regionKey(Math.floor(cell.x / folReg), Math.floor(cell.y / folReg)))) {
+                if (batch.mesh) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
+                state.pending = true;
+                continue;
+            }
+            if (batch.members.length > 1 && first.userData.rrBushChunk !== undefined && pendingRegions
                 && pendingRegions.has(regionKey(Math.floor(cell.x / this.REGION), Math.floor(cell.y / this.REGION)))) {
                 if (batch.mesh) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
                 state.pending = true;
@@ -4808,7 +4974,20 @@ Reactor3D.DrawBatches = {
             built++;
             if (batch.mesh) builtMeshes.push(batch.mesh);
         }
-        if (lpOn && !pieceStreaming && layeredCacheReady && mapScene._layeredPieces) LP.syncTextures(mapScene);
+        if (lpOn && !pieceStreaming && layeredCacheReady && mapScene._layeredPieces) {
+            const lp = mapScene._layeredPieces;
+            const needAlbedo = lp.albedoCount !== lp.list.length;
+            // During live play, wait until all dirty batches finish registering materials (!state.more) before
+            // rebuilding & mipmapping the full 2D DataArrayTexture so neighbor streaming builds it ONCE instead of 5-10x!
+            if (!unseenWarm && state.more && (needAlbedo || lp.detailDirty || lp.detailCount !== lp.list.length)) {
+                lp.needDetailSync = true;
+            } else if (!needAlbedo && !unseenWarm && built > 0 && clock() - started >= buildMs) {
+                lp.needDetailSync = true;
+                state.more = true;
+            } else {
+                LP.syncTextures(mapScene);
+            }
+        }
         if (builtMeshes.length && Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate(builtMeshes);
         if (built) state.builds = (state.builds || 0) + built;
         state.counts.clear();
@@ -4820,10 +4999,12 @@ Reactor3D.DrawBatches = {
 
     /** Refreshes between looks at a scene's batches when nothing seemed to change. */
     CHECK_EVERY: 60,
+    /** Foliage instanced batch region size in tiles (48 balances low draw calls with sharp distance-rank culling). */
+    REGION_FOLIAGE: 48,
     /** Milliseconds of batches made in one refresh; the rest on the refreshes after. */
     BUILD_MS: 2,
     /** Milliseconds of batching per frame during unseen arrival loads so LayeredPieces packs in 1-2 passes instead of 30+ (0: BUILD_MS). */
-    UNSEEN_BUILD_MS: 24,
+    UNSEEN_BUILD_MS: 48,
 
     /** Whether a group holding batches has another number of children than at the last look, or has left its scene. */
     groupsChanged(state) {
@@ -4847,8 +5028,10 @@ Reactor3D.DrawBatches = {
             }
             if (ok) material = LP.materialFor(mapScene, batch.mode);
             else layerIds = null;
+        } else if (batch.colorGlass) {
+            material = this.colorGlassMaterialFor(first.material);
         }
-        const geometry = made || (first.geometry.isInstancedBufferGeometry ? this.mergeInstanced(members) : this.merge(members, layerIds));
+        const geometry = made || (first.geometry.isInstancedBufferGeometry ? this.mergeInstanced(members) : this.merge(members, layerIds, !!batch.colorGlass));
         if (this.FREE_ARRAYS) {
             // Only the batch's own arrays: an instanced template is the chunks' shared one.
             for (const name in geometry.attributes) {
@@ -4927,6 +5110,7 @@ Reactor3D.DrawBatches = {
             }
             if (casts && S._static) S._static.delete(m);
         }
+        this._markWebGpuGroupDirty(batch.parent);
         this._buildGen = ((this._buildGen || 0) + 1) | 0;
     },
 
@@ -4934,6 +5118,7 @@ Reactor3D.DrawBatches = {
     drop(batch) {
         const mesh = batch.mesh;
         if (!mesh) return;
+        this._markWebGpuGroupDirty(mesh.parent || batch.parent);
         batch.mesh = null;
         if (mesh.parent) mesh.parent.remove(mesh);
         if (Reactor3D.Shadows && Reactor3D.Shadows._static) Reactor3D.Shadows._static.delete(mesh);
@@ -4983,7 +5168,7 @@ Reactor3D.DrawBatches = {
     },
 
     /** Plain meshes end to end: each attribute copied, an index offset by the vertices before it. */
-    merge(members, layerIds) {
+    merge(members, layerIds, bakeGlass) {
         const first = members[0].geometry, names = Object.keys(first.attributes);
         let vertices = 0, indices = 0, anyIndex = false;
         for (const m of members) { vertices += m.geometry.attributes.position.count; if (m.geometry.index) anyIndex = true; }
@@ -4994,6 +5179,19 @@ Reactor3D.DrawBatches = {
             let at = 0;
             for (const m of members) { const src = m.geometry.attributes[name].array; array.set(src.length === m.geometry.attributes[name].count * a.itemSize ? src : src.subarray(0, m.geometry.attributes[name].count * a.itemSize), at); at += m.geometry.attributes[name].count * a.itemSize; }
             geometry.setAttribute(name, new THREE.BufferAttribute(array, a.itemSize, a.normalized));
+        }
+        if (bakeGlass) {
+            const rgba = new Float32Array(vertices * 4);
+            let at = 0;
+            for (let i = 0; i < members.length; i++) {
+                const m = members[i], mat = m.material, count = m.geometry.attributes.position.count;
+                const r = mat && mat.color ? mat.color.r : 1, g = mat && mat.color ? mat.color.g : 1, b = mat && mat.color ? mat.color.b : 1;
+                const op = mat && mat.opacity !== undefined ? mat.opacity : 1;
+                for (let k = 0; k < count; k++) {
+                    rgba[at++] = r; rgba[at++] = g; rgba[at++] = b; rgba[at++] = op;
+                }
+            }
+            geometry.setAttribute("color", new THREE.BufferAttribute(rgba, 4));
         }
         if (layerIds) {
             const layers = new Float32Array(vertices);
@@ -6525,7 +6723,12 @@ Reactor3D.MapScene.prototype.updateRipples = function(frame, characters) {
             }
             mesh = new THREE.Mesh(ripples.geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
             mesh.renderOrder = 7;
-            this.piecesGroup().add(mesh);
+            if (!ripples.group) {
+                ripples.group = new THREE.Group();
+                ripples.group.name = "water-ripples";
+                this.modelsGroup().add(ripples.group);
+            }
+            ripples.group.add(mesh);
         }
         mesh.visible = true;
         mesh.position.set(x, y, z);
@@ -6802,22 +7005,30 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
         }
     };
     shared.users.add(g);
-    let canvas = null, context = null;
+    let canvas = null, context = null, canFlip = false;
+    // Draw bottom-up directly on the 2D canvas when supported so getImageData matches Three.js DataArrayTexture row order
+    // (keeping normal map green upright) and packs via native TypedArray.set instead of JS per-pixel row flips.
     const read = image => {
-        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = side; canvas.height = side; context = canvas.getContext("2d", { willReadFrequently: true }); }
+        if (!canvas) {
+            canvas = document.createElement("canvas"); canvas.width = side; canvas.height = side;
+            context = canvas.getContext("2d", { willReadFrequently: true });
+            canFlip = !!(context && typeof context.save === "function" && typeof context.translate === "function" && typeof context.scale === "function" && typeof context.restore === "function");
+        }
         context.clearRect(0, 0, side, side);
-        context.drawImage(image, 0, 0, side, side);
+        if (canFlip) {
+            context.save();
+            context.translate(0, side);
+            context.scale(1, -1);
+            context.drawImage(image, 0, 0, side, side);
+            context.restore();
+        } else {
+            context.drawImage(image, 0, 0, side, side);
+        }
         return context.getImageData(0, 0, side, side).data;
     };
     const imageOf = bitmap => (bitmap ? bitmap.image || bitmap.canvas || null : null);
     const ready = bitmap => !!bitmap && !(bitmap.isReady && !bitmap.isReady()) && !!imageOf(bitmap);
-    // Rows go in bottom up, as three lays a picture, so a normal map's green stays up.
-    const store = (texture, index, pixel) => {
-        const data = texture.image.data, base = index * side * side * 4;
-        for (let y = 0; y < side; y++) {
-            const from = (side - 1 - y) * side * 4, to = base + y * side * 4;
-            for (let x = 0; x < side * 4; x += 4) pixel(data, to + x, from + x);
-        }
+    const markLayerUpdated = (texture, index) => {
         if (!texture.__rrTrackUpload) {
             texture.__rrTrackUpload = true;
             const prevOnUpdate = texture.onUpdate;
@@ -6826,8 +7037,55 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
                 if (typeof prevOnUpdate === "function") prevOnUpdate.apply(this, arguments);
             };
         }
-        if (texture.userData && texture.userData.__rrUploaded && typeof texture.addLayerUpdate === "function") texture.addLayerUpdate(index);
+        let uploaded = !!(texture.userData && texture.userData.__rrUploaded);
+        if (!uploaded && Reactor3D.isWebGPU && Reactor3D.isWebGPU()) {
+            const vp = Reactor3D._viewport, b = vp && vp._renderer && vp._renderer.backend;
+            const td = b && typeof b.get === "function" ? b.get(texture) : null;
+            if (td && td.texture) { uploaded = true; if (texture.userData) texture.userData.__rrUploaded = true; }
+        }
+        if (uploaded && typeof texture.addLayerUpdate === "function") texture.addLayerUpdate(index);
         texture.needsUpdate = true;
+    };
+    const storeAlbedo = (texture, index, pixels) => {
+        const data = texture.image.data, len = side * side * 4, base = index * len;
+        if (canFlip) {
+            data.set(pixels, base);
+            for (let i = base + 3, end = base + len; i < end; i += 4) data[i] = 255;
+        } else {
+            for (let y = 0; y < side; y++) {
+                const from = (side - 1 - y) * side * 4, to = base + y * side * 4;
+                for (let x = 0; x < side * 4; x += 4) {
+                    data[to + x] = pixels[from + x]; data[to + x + 1] = pixels[from + x + 1]; data[to + x + 2] = pixels[from + x + 2]; data[to + x + 3] = 255;
+                }
+            }
+        }
+        markLayerUpdated(texture, index);
+    };
+    const storeDetail = (texture, index, n, r) => {
+        const data = texture.image.data, len = side * side * 4, base = index * len;
+        if (canFlip) {
+            if (n && r) {
+                for (let p = 0, d = base; p < len; p += 4, d += 4) {
+                    data[d] = n[p]; data[d + 1] = n[p + 1]; data[d + 2] = n[p + 2]; data[d + 3] = r[p];
+                }
+            } else if (n) {
+                for (let p = 0, d = base; p < len; p += 4, d += 4) {
+                    data[d] = n[p]; data[d + 1] = n[p + 1]; data[d + 2] = n[p + 2]; data[d + 3] = 0;
+                }
+            } else {
+                for (let p = 0, d = base; p < len; p += 4, d += 4) {
+                    data[d] = 128; data[d + 1] = 128; data[d + 2] = 255; data[d + 3] = r ? r[p] : 0;
+                }
+            }
+        } else {
+            for (let y = 0; y < side; y++) {
+                const from = (side - 1 - y) * side * 4, to = base + y * side * 4;
+                for (let x = 0; x < side * 4; x += 4) {
+                    data[to + x] = n ? n[from + x] : 128; data[to + x + 1] = n ? n[from + x + 1] : 128; data[to + x + 2] = n ? n[from + x + 2] : 255; data[to + x + 3] = r ? r[from + x] : 0;
+                }
+            }
+        }
+        markLayerUpdated(texture, index);
     };
     const probe = this._materialProbe;
     const companion = name => {
@@ -6836,16 +7094,32 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
     };
     // (A picture that arrives after the scene that asked for it was built again is still stored: the others wear it.)
     const live = () => (sharing ? shared.refs > 0 : this._build === build && this._ground === g);
-    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const unseen = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowMs);
-    const deferReady = !!(this._staged && !unseen && typeof requestAnimationFrame === "function");
+    const isUnseen = () => {
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        return !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > now);
+    };
+    const canDefer = typeof requestAnimationFrame === "function";
     const enqueuePack = fn => {
         const q = Reactor3D._groundPackQueue || (Reactor3D._groundPackQueue = []);
         q.push(fn);
         if (q.length === 1) {
             const pump = () => {
-                const task = q.shift();
-                if (task) task();
+                // Behind a dark loading screen drain swiftly; during live play coordinate with FrameBudget
+                // and pack at most 1 ground layer per frame so arriving neighbor/level textures never stack stalls.
+                const unseenNow = isUnseen();
+                const FB = Reactor3D.FrameBudget;
+                if (!unseenNow && FB && !FB.canRun("groundPack", 0.5)) {
+                    if (q.length) requestAnimationFrame(pump);
+                    return;
+                }
+                const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+                const limit = unseenNow ? 8 : 1;
+                let ran = 0;
+                for (let k = 0; k < limit && q.length; k++) {
+                    const task = q.shift();
+                    if (task) { task(); ran++; }
+                }
+                if (FB && !unseenNow && ran > 0) FB.spend("groundPack", (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
                 if (q.length) requestAnimationFrame(pump);
             };
             requestAnimationFrame(pump);
@@ -6853,11 +7127,16 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
     };
     const whenRead = (bitmap, then) => {
         if (!bitmap) return;
+        const run = () => {
+            if (!live() || !ready(bitmap)) return;
+            if (canDefer && !isUnseen()) enqueuePack(() => { if (live() && ready(bitmap)) then(); });
+            else then();
+        };
         if (ready(bitmap)) {
-            if (deferReady) enqueuePack(() => { if (live() && ready(bitmap)) then(); });
+            if (this._staged && canDefer && !isUnseen()) enqueuePack(() => { if (live() && ready(bitmap)) then(); });
             else then();
         } else if (typeof bitmap.addLoadListener === "function") {
-            bitmap.addLoadListener(() => { if (live() && ready(bitmap)) then(); });
+            bitmap.addLoadListener(run);
         }
     };
     // Every scene wearing these pictures learns a layer has come in.
@@ -6868,7 +7147,7 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
         whenRead(bitmap, () => {
             try {
                 const pixels = read(imageOf(bitmap));
-                store(shared.array, layer, (data, to, from) => { data[to] = pixels[from]; data[to + 1] = pixels[from + 1]; data[to + 2] = pixels[from + 2]; data[to + 3] = 255; });
+                storeAlbedo(shared.array, layer, pixels);
                 shared.on[layer] = 1;
                 tell();
             } catch (error) {
@@ -6882,7 +7161,7 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
                 if (![normal, rough].filter(Boolean).every(ready)) return;
                 try {
                     const n = normal ? read(imageOf(normal)).slice() : null, r = rough ? read(imageOf(rough)).slice() : null;
-                    store(shared.detail, layer, (data, to, from) => { data[to] = n ? n[from] : 128; data[to + 1] = n ? n[from + 1] : 128; data[to + 2] = n ? n[from + 2] : 255; data[to + 3] = r ? r[from] : 0; });
+                    storeDetail(shared.detail, layer, n, r);
                     shared.detailOn[layer] = 1;
                     for (const user of shared.users) user.layerOf.forEach((at, i) => { if (at === layer) user.detailParams[i].w = 1; });
                     tell();
@@ -7022,6 +7301,63 @@ Reactor3D.groundTypesBodyGLSL = function(g) {
         "\t\t}",
         "\t}"
     ].filter(Boolean).join("\n");
+};
+
+/** Streamlined front-to-back ground splat shader on weak GPUs (avoids dynamic temp arrays and explicit textureGrad on flat ground). */
+Reactor3D.WEAK_FAST_GROUND = true;
+Reactor3D.groundTypesFastBodyGLSL = function(g, flat) {
+    const groups = g.groups || Math.ceil(g.count / 4);
+    const lines = [
+        "\t{",
+        "\t\tvec2 rrSuv = rrGroundIn.xz / rrGroundSize;",
+        "\t\tvec3 rrPaint = vec3(0.0);",
+        "\t\tfloat rrRem = 1.0;",
+        "\t\tbool rrHasWn = false;",
+        "\t\tfloat rrWn = 0.5;",
+        flat ? "\t\tfloat rrGShade = 1.0;" : [
+            "\t\tvec3 rrGL = normalize((rrGroundKey.w > 0.5 ? normalize(rrGroundKey.xyz - vRRGroundPos) : normalize(rrGroundKey.xyz)) + vec3(0.45, 0.0, 0.35));",
+            "\t\tfloat rrGShade = clamp((0.35 + 0.65 * max(dot(rrGN, rrGL), 0.0)) / (0.35 + 0.65 * max(rrGL.y, 0.05)), 0.5, 1.25);"
+        ].join("\n"),
+        "\t\tfor (int k = " + (groups - 1) + "; k >= 0; k--) {",
+        "\t\t\tif (rrRem <= 0.004) break;",
+        "\t\t\tvec4 rrWk = texture(rrGroundSplat, vec3(rrSuv, float(k)));",
+        "\t\t\tif (rrWk.x + rrWk.y + rrWk.z + rrWk.w <= 0.004) continue;"
+    ];
+    const ch = ["w", "z", "y", "x"];
+    for (let ci = 0; ci < 4; ci++) {
+        const sub = 3 - ci;
+        lines.push(
+            "\t\t\tif (rrRem > 0.004 && rrWk." + ch[ci] + " > 0.004) {",
+            "\t\t\t\tint rrIdx = k * 4 + " + sub + ";",
+            "\t\t\t\tif (rrIdx < RR_GROUND_COUNT) {",
+            "\t\t\t\t\tvec4 rrGI = texelFetch(rrGroundInfo, ivec2(rrIdx, 1), 0);",
+            "\t\t\t\t\tif (rrGI.x >= 0.5) {",
+            "\t\t\t\t\t\tfloat rrW = rrWk." + ch[ci] + ";",
+            "\t\t\t\t\t\tif (rrW < 0.996) {",
+            "\t\t\t\t\t\t\tif (!rrHasWn) { rrWn = rrGroundNoise(rrGroundAt.xz * 0.9) * 0.65 + rrGroundNoise(rrGroundAt.xz * 3.7) * 0.35; rrHasWn = true; }",
+            "\t\t\t\t\t\t\trrW = smoothstep(0.38, 0.62, rrW + (rrWn - 0.5) * 1.6 * rrW * (1.0 - rrW));",
+            "\t\t\t\t\t\t}",
+            "\t\t\t\t\t\tif (rrW > 0.004) {",
+            "\t\t\t\t\t\t\tvec4 rrGT = texelFetch(rrGroundInfo, ivec2(rrIdx, 0), 0);",
+            "\t\t\t\t\t\t\tvec3 rrTP = rrGroundAt * rrGT.w;",
+            flat
+                ? "\t\t\t\t\t\t\tvec4 rrTC = texture(rrGroundArray, vec3(rrTP.xz, rrGI.y));"
+                : "\t\t\t\t\t\t\tvec4 rrTC = texture(rrGroundArray, vec3(rrTP.xz, rrGI.y));\n\t\t\t\t\t\t\tif (rrGW.x + rrGW.z > 0.01) { vec3 rrTdx = rrGdx * rrGT.w, rrTdy = rrGdy * rrGT.w; rrTC = textureGrad(rrGroundArray, vec3(rrTP.zy, rrGI.y), rrTdx.zy, rrTdy.zy) * rrGW.x + rrTC * rrGW.y + textureGrad(rrGroundArray, vec3(rrTP.xy, rrGI.y), rrTdx.xy, rrTdy.xy) * rrGW.z; }",
+            "\t\t\t\t\t\t\trrPaint += rrRem * rrW * (rrTC.rgb * rrGT.rgb * rrGShade);",
+            "\t\t\t\t\t\t\trrRem *= (1.0 - rrW);",
+            "\t\t\t\t\t\t}",
+            "\t\t\t\t\t}",
+            "\t\t\t\t}",
+            "\t\t\t}"
+        );
+    }
+    lines.push(
+        "\t\t}",
+        "\t\tif (rrRem > 0.004) sampledDiffuseColor.rgb = rrPaint + rrRem * sampledDiffuseColor.rgb;",
+        "\t\telse sampledDiffuseColor.rgb = rrPaint;",
+        "\t}"
+    );
+    return lines.join("\n");
 };
 
 /** A ground's uniforms on a compiled floor shader. */

@@ -9,7 +9,7 @@
  * .efkefc files the engine plays directly.
  */
 (function () {
-    const TEXTURES = ['glow_soft', 'particle_hard', 'ring_soft', 'streak', 'spark', 'smoke'];
+    const TEXTURES = ['glow_soft', 'particle_hard', 'ring_soft', 'streak', 'spark', 'smoke', 'flat', 'noise', 'checker'];
     const TEX_OPTIONS = [
         { value: 'glow_soft', label: 'Soft Glow' },
         { value: 'particle_hard', label: 'Hard Particle' },
@@ -17,6 +17,24 @@
         { value: 'streak', label: 'Streak' },
         { value: 'spark', label: 'Glint' },
         { value: 'smoke', label: 'Smoke' },
+        { value: 'flat', label: 'Flat' },
+        { value: 'noise', label: 'Soft Noise' },
+        { value: 'checker', label: 'Checker' },
+        { value: 'custom', label: 'Custom Texture' },
+    ];
+    const SHAPE3D_OPTIONS = [
+        { value: 'bullet', label: 'Bullet' },
+        { value: 'arrow', label: 'Arrow' },
+        { value: 'sphere', label: 'Sphere' },
+        { value: 'cube', label: 'Cube' },
+        { value: 'cone', label: 'Cone' },
+        { value: 'cylinder', label: 'Cylinder' },
+        { value: 'torus', label: 'Torus' },
+        { value: 'sword', label: 'Sword' },
+        { value: 'rock', label: 'Rock' },
+        { value: 'gem', label: 'Crystal Gem' },
+        { value: 'sawblade', label: 'Circular Saw Blade' },
+        { value: 'helix', label: 'Double Helix' },
     ];
 
     // Per-kind editable fields. 'start'/'duration' are the layer's
@@ -72,10 +90,23 @@
             { key: 'vy',     label: 'Rise Speed', type: 'range', default: 0.012, min: 0, max: 0.08, step: 0.002 },
             { key: 'stream', label: 'Stream Forever', type: 'toggle', default: false },
         ],
+        shape3d: [...COMMON,
+            { key: 'shape',  label: 'Shape',  type: 'select', default: 'bullet', options: SHAPE3D_OPTIONS },
+            { key: 'style',  label: 'Style',  type: 'select', default: 'solid',
+              options: [
+                  { value: 'solid', label: 'Solid (textured)' },
+                  { value: 'wire', label: 'Wireframe' },
+              ] },
+            { key: 'size',   label: 'Size',   type: 'range', default: 4, min: 1, max: 20, step: 0.5 },
+            { key: 'spinX',  label: 'Spin X (°/s)', type: 'range', default: 0, min: -180, max: 180, step: 5 },
+            { key: 'spinY',  label: 'Spin Y (°/s)', type: 'range', default: 60, min: -180, max: 180, step: 5 },
+            { key: 'spinZ',  label: 'Spin Z (°/s)', type: 'range', default: 0, min: -180, max: 180, step: 5 },
+            { key: 'alpha',  label: 'Alpha',  type: 'range', default: 255, min: 0, max: 255, step: 5 },
+        ],
     };
     const LAYER_LABELS = {
         flash: 'Flash', glow: 'Glow', shockRing: 'Shock Ring', burst: 'Particle Burst',
-        tendrils: 'Tendrils', puffs: 'Smoke Puffs', motes: 'Motes',
+        tendrils: 'Tendrils', puffs: 'Smoke Puffs', motes: 'Motes', shape3d: '3D Shape',
     };
 
     // A quality burst out of the box: staged flash → double ring → sparks
@@ -94,25 +125,98 @@
         name: 'Custom Effect',
         category: 'Composer',
         composer: { schemas: LAYER_SCHEMAS, labels: LAYER_LABELS, defaults: DEFAULT_LAYERS },
-        textures: TEXTURES,
+        textures: (p) => [...TEXTURES.map(n => `Texture/rr_${n}.png`),
+                          ...(p.customTex ? [`Texture/${p.customTex}`] : [])],
         params: [
+            { key: 'customTex', label: 'Custom Texture', type: 'texture', default: '' },
             { key: 'layers', label: 'Layers', type: 'layers', default: DEFAULT_LAYERS },
             { key: 'size',   label: 'Overall Scale', type: 'range', default: 10, min: 2, max: 30, step: 1 },
         ],
+
+        buildModels(p, M) {
+            const layers = Array.isArray(p.layers) ? p.layers : DEFAULT_LAYERS;
+            const out = [];
+            const seen = new Map();
+            for (const ly of layers) {
+                if (!ly || ly.kind !== 'shape3d') continue;
+                const shape = ly.shape || 'bullet';
+                const style = (ly.tex === 'custom' && p.customTex) ? 'solid' : (ly.style || 'solid');
+                const key = `${shape}_${style}`;
+                if (seen.has(key)) continue;
+                seen.set(key, out.length);
+                const geo = M.buildGeometry(shape, { thickness: 0.055, style, frames: 1 });
+                out.push({ path: `Model/rr_comp_v${M.MESH_REV || 4}_${key}.efkmodel`, mesh: geo.mesh });
+            }
+            return out;
+        },
 
         build(p) {
             const B = RR_EfkBuilder;
             const U = RR_EfkRecipeUtil;
             const L = RR_EfkLayers;
-            const { rf, v3 } = B;
+            const { rf, rv3, v3 } = B;
+            const D2R = Math.PI / 180;
             const layers = Array.isArray(p.layers) ? p.layers : DEFAULT_LAYERS;
+            const modelIndexByKey = new Map();
+            for (const ly of layers) {
+                if (!ly || ly.kind !== 'shape3d') continue;
+                const shape = ly.shape || 'bullet';
+                const style = (ly.tex === 'custom' && p.customTex) ? 'solid' : (ly.style || 'solid');
+                const key = `${shape}_${style}`;
+                if (!modelIndexByKey.has(key)) modelIndexByKey.set(key, modelIndexByKey.size);
+            }
+            const resolveTexIdx = (texName) => {
+                if (texName === 'custom' && p.customTex) return TEXTURES.length;
+                if (texName === 'custom') return Math.max(0, TEXTURES.indexOf('flat'));
+                return Math.max(0, TEXTURES.indexOf(texName || 'glow_soft'));
+            };
 
             const nodes = layers
                 .filter((ly) => LAYER_SCHEMAS[ly.kind])
                 .map((ly) => {
+                    if (ly.kind === 'shape3d') {
+                        const shape = ly.shape || 'bullet';
+                        const useCustom = ly.tex === 'custom' && !!p.customTex;
+                        const style = useCustom ? 'solid' : (ly.style || 'solid');
+                        const isSolid = style === 'solid';
+                        const modelIndex = modelIndexByKey.get(`${shape}_${style}`) || 0;
+                        const col = U.hexToRgba(ly.color || '#d8b468');
+                        const a = Math.max(0, Math.min(255, Math.round(ly.alpha ?? 255)));
+                        const sc = Number(ly.size ?? 4);
+                        const spin = (dps) => (Number(dps) || 0) * D2R / 60;
+                        return B.makeNode(RR_EfkFormat.NODE_TYPE.MODEL, {
+                            commonValues: {
+                                ...L.BIND,
+                                maxGeneration: 1,
+                                generationTimeOffset: rf(ly.start || 0),
+                                life: rf(Math.max(4, ly.duration || 40)),
+                            },
+                            rotation: {
+                                type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                                rotation: rv3(0),
+                                velocity: rv3(v3(spin(ly.spinX), spin(ly.spinY), spin(ly.spinZ))),
+                                acceleration: rv3(0),
+                            },
+                            scaling: { type: 0, refEq: -1, scale: v3(sc, sc, sc) },
+                            rendererCommon: {
+                                colorTextureIndex: resolveTexIdx(ly.tex || (isSolid ? 'flat' : 'streak')),
+                                alphaBlend: isSolid ? 1 : 2,
+                                zWrite: isSolid ? 1 : 0,
+                                fadeInType: 1, fadeIn: { frame: 2, params: [0, 0, 0] },
+                                fadeOutType: 1, fadeOut: { frame: Math.min(8, Math.floor((ly.duration || 40) * 0.25)), params: [0, 0, 0] },
+                            },
+                            rendererParams: {
+                                modelIndex,
+                                culling: isSolid ? 1 : 2,
+                                allColor: (isSolid && useCustom)
+                                    ? U.fixedColor({ r: 255, g: 255, b: 255, a })
+                                    : U.fixedColor({ ...col, a }),
+                            },
+                        });
+                    }
                     const o = { ...ly };
                     delete o.kind;
-                    o.tex = Math.max(0, TEXTURES.indexOf(ly.tex || 'glow_soft'));
+                    o.tex = resolveTexIdx(ly.tex);
                     o.color = U.hexToRgba(ly.color || '#7fd0ff');
                     if (ly.kind === 'glow' && !ly.pulseTo) delete o.pulseTo;
                     if (ly.kind === 'burst') {

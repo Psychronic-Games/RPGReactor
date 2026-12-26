@@ -79,7 +79,7 @@ class BuildHotbar {
     // (A fence turns itself to the way it runs: PieceBuilderManager.orientFences, Reactor3D.fenceJoins.)
     static FACING = ['stair', 'ladder', 'ramp', 'doorway', 'door', 'window', 'roof', 'glass'];
     /** A door's choices, value and label. */
-    static DOOR_STYLES = [['plank', 'Plank'], ['panelled', 'Paneled'], ['arched', 'Arched'], ['double', 'Double'], ['gate', 'Gate']];
+    static DOOR_STYLES = [['plank', 'Plank'], ['panelled', 'Paneled'], ['arched', 'Arched'], ['double', 'Double'], ['gate', 'Gate'], ['sliding', 'Sliding']];
     static DOOR_OPENS = [['auto', 'On approach'], ['action', 'OK button'], ['locked', 'Locked']];
     static WINDOW_FRAMES = [['', 'None'], ['cottage', 'Cottage'], ['two', 'Two panes'], ['arched', 'Arched'], ['plain', 'Plain']];
 
@@ -692,7 +692,8 @@ class BuildHotbar {
             head = (s.placed ? this._t('build.selected') + ': ' : '') + (kind === 'wedge' ? this._t('pieces.kind.ramp') : this._t('pieces.kind.' + kind));
             const rot = piece ? (s.shape ? Math.round(((piece.angle || 0) / 90) % 4) : piece.rot) : (s.shape ? 0 : manager.rot);
             let advanced = '';
-            body += lead(piece ? this._t('build.hint.edit') : kind === 'rock' ? this._t('build.rock.hint') : s.shape ? this._t('build.hint.place') : escape(tt('Click to place one. Drag to draw, as the Draw card below is set.')));
+            const isRoundFloor = !piece && kind === 'floor' && manager.floorShape === 'round';
+            body += lead(piece ? this._t('build.hint.edit') : kind === 'rock' ? this._t('build.rock.hint') : s.shape ? this._t('build.hint.place') : isRoundFloor ? escape(tt('Smooth circular floor slab with clean edges. Click to place, or drag across tiles to size.')) : escape(tt('Click to place one. Drag to draw, as the Draw card below is set.')));
             // Windows, doorways, panes and doors go into a wall pointed at; a wall fills an opening.
             if (!piece && PieceBuilderManager.OPENINGS.includes(kind)) body += lead(escape(tt('Point at a wall to set it into the wall, where you point. The wall\'s material and height are kept.')));
             if (!piece && kind === 'wall') body += lead(escape(tt('Point at a window or doorway to wall it up.')));
@@ -711,11 +712,24 @@ class BuildHotbar {
             // A shape in hand turns too (R, or these): it goes down facing the way chosen.
             if ((!s.shape && (BuildHotbar.FACING.includes(kind) || s.placed)) || (s.shape && !piece && kind !== 'rock')) body += section(this._t('build.direction'), facing(s.shape && !piece ? manager.rot || 0 : rot));
             // In hand: how a drag lays it, and the level it is laid at. Placed: where it stands, to type or step.
-            if (!piece && (!s.shape || kind === 'rock')) body += drawCard();
+            if (!piece && kind === 'floor') {
+                const shapeBtn = (value, label) => `<button type="button" class="rr-build-chip rr-build-fshape" data-shape="${value}" aria-pressed="${(manager.floorShape || 'square') === value}"><span>${escape(tt(label))}</span></button>`;
+                body += section(tt('Floor Shape'), `<div class="rr-build-finishes rr-build-pair">${shapeBtn('square', 'Square')}${shapeBtn('round', 'Round')}</div>`);
+            }
+            if (!piece && (!s.shape || kind === 'rock') && !isRoundFloor) body += drawCard();
             if (!piece && !s.shape) body += section(tt('Height off the ground (Z)'), levelRow(manager.level, manager.levelStep(kind)), 'Q / E');
-            // A floor in hand: how many tiles square a click lays (and how wide a line of floor is).
-            if (!piece && kind === 'floor') body += section(tt('Size'), `<div class="rr-build-finishes rr-build-floorbrush">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="rr-build-chip rr-build-fbrush" data-value="${n}" aria-pressed="${manager.floorBrush === n}">${n}×${n}</button>`).join('')}</div>`
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('Tiles laid at each click; a Line of floor is this wide. For one big slab of any size, use Shape › Box.'))}</div>`);
+            // A floor in hand: Square lays N×N tile slabs; Round lays a smooth circular floor disc with clean edges.
+            if (!piece && kind === 'floor') {
+                if (isRoundFloor) {
+                    const diam = manager.floorDiameter || 6;
+                    body += section(tt('Size'), slide('rr-build-fdiam', tt('Diameter'), diam, 1, 60, 1, 'diameter', 'x', Math.max(12, diam))
+                        + `<div class="rr-build-finishes rr-build-floorbrush">${[2, 4, 6, 8, 12, 16, 24, 34].map(n => `<button type="button" class="rr-build-chip rr-build-fdiam-preset" data-value="${n}" aria-pressed="${diam === n}">${n}</button>`).join('')}</div>`
+                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Smooth circular floor slab with clean edges. Click to place, or drag across tiles to size.'))}</div>`);
+                } else {
+                    body += section(tt('Size'), `<div class="rr-build-finishes rr-build-floorbrush">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="rr-build-chip rr-build-fbrush" data-value="${n}" aria-pressed="${manager.floorBrush === n}">${n}×${n}</button>`).join('')}</div>`
+                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Tiles laid at each click; a Line of floor is this wide. Switch Floor Shape to Round for smooth circular floors.'))}</div>`);
+                }
+            }
             // A wall's, a pane's or a pillar's height: a storey (5) unless set, a garden wall lower, a hall higher.
             if (PieceBuilderManager.HEIGHT_KINDS.includes(kind)) {
                 const tall = piece ? (piece.height || PieceBuilderManager.defaultHeight(kind)) : manager.heightFor(kind);
@@ -1322,6 +1336,9 @@ class BuildHotbar {
         panel.querySelectorAll('.rr-build-edraw').forEach(el => el.addEventListener('click', () => { manager.setEraseShape(el.dataset.draw); this.renderPanel(); }));
         panel.querySelectorAll('.rr-build-eonly').forEach(el => el.addEventListener('click', () => { manager.setEraseOnly(el.dataset.value); this.renderPanel(); }));
         panel.querySelectorAll('.rr-build-fbrush').forEach(el => el.addEventListener('click', () => { manager.floorBrush = Number(el.dataset.value) || 1; manager._ghostChanged?.(); this.renderPanel(); }));
+        panel.querySelectorAll('.rr-build-fshape').forEach(el => el.addEventListener('click', () => { manager.setFloorShape(el.dataset.shape); this.renderPanel(); }));
+        panel.querySelectorAll('.rr-build-fdiam-preset').forEach(el => el.addEventListener('click', () => { manager.setFloorDiameter(Number(el.dataset.value) || 6); this.renderPanel(); }));
+        panel.querySelectorAll('input[type=number].rr-build-fdiam').forEach(el => el.addEventListener('change', () => { manager.setFloorDiameter(Number(el.value) || 6); this.renderPanel(); }));
         panel.querySelectorAll('.rr-build-diagonal').forEach(el => el.addEventListener('click', () => { manager.setDiagonal(el.dataset.diagonal); this.renderPanel(); }));
         panel.querySelectorAll('.rr-build-rectfill').forEach(el => el.addEventListener('click', () => { manager.setRectFill(el.dataset.fill); this.renderPanel(); }));
         // The level: in hand it is where the next piece goes; placed, the selection is raised or lowered (one undo step a press).
@@ -1440,6 +1457,7 @@ class BuildHotbar {
                 number.value = kind === 'rr-build-surface' ? Math.round(v * 100) : el.value;
                 if (kind === 'rr-build-surface') { if (placed || !s.piece) setSurface({ [key]: v }, false); return; }
                 if (kind === 'rr-build-height') { applyHeight(v, false); return; }
+                if (kind === 'rr-build-fdiam') { manager.floorDiameter = Math.max(1, Math.min(60, Math.round(v * 4) / 4)); manager._ghostChanged?.(); return; }
                 if (kind === 'rr-build-size') {
                     const size = (placed ? manager.selectedPiece().size : manager.sizeFor(s.kind)).slice(); size[Number(key)] = v;
                     if (placed) manager.updateSelected({ size }, false); else manager.setSize(s.kind, size);
@@ -2004,17 +2022,25 @@ class BuildHotbar {
             + (typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-roomimg', value: room[piece], url: urlOf(room[piece]), blank: tt('None'), attrs: `data-piece="${piece}"` })
                 : `<button type="button" class="rr-btn-secondary rr-build-roomimg" data-piece="${piece}">${escape(room[piece] || tt('None'))}</button>`) + '</div>';
         const drift = value => (Math.round(value * 100) / 100).toString();
+        const roomShape = room.shape || 'box';
+        const shapeBtn = (value, label) => `<button type="button" class="rr-build-chip rr-build-roomshape" data-shape="${value}" aria-pressed="${roomShape === value}"><span>${escape(tt(label))}</span></button>`;
+        const roomNote = roomShape === 'dome'
+            ? tt('The wall picture wraps 360° around the dome; add a ceiling picture for a separate dome cap.')
+            : roomShape === 'cylinder'
+                ? tt('The wall picture wraps 360° around the round wall, with a round ceiling overhead.')
+                : tt('The walls and the ceiling face inward: the camera looks past them into the room.');
         return `<div class="rr-build-note rr-build-wrap rr-build-lead">${escape(tt('The sky over the map and the room around it, from the pictures in img/parallaxes. Changes show at once.'))}</div>`
             + section(tt('Sky'), tile('sky', 'Picture')
                 + range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -32, 32, 0.05, drift(room.skyScrollX))
                 + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -32, 32, 0.05, drift(room.skyScrollY)))
-            + section(tt('Room'), range('rr-build-roomh', tt('Height (tiles)'), room.height, 1, Math.max(64, room.height), 1, room.height)
+            + section(tt('Room'), `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Room Shape'))}</span><div class="rr-build-choices">${shapeBtn('box', 'Rectangular')}${shapeBtn('dome', 'Dome')}${shapeBtn('cylinder', 'Cylinder')}</div></div>`
+                + range('rr-build-roomh', tt('Height (tiles)'), room.height, 1, Math.max(64, room.height), 1, room.height)
                 + tile('floor', 'Floor')
                 // The floor's own tint and how large its picture is laid (a scale of 2 lays it twice as big).
                 + (room.floor ? `<div class="rr-build-range"><span>${escape(tt('Tint'))}</span>${typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-floortint', room.floorTint || '#ffffff', false, !room.floorTint) : ''}<button type="button" class="rr-build-chip rr-build-floortintnone" aria-pressed="${!room.floorTint}"><span>${escape(tt('None'))}</span></button></div>`
                     + range('rr-build-floorscale', tt('Scale'), room.floorScale || 1, 0.25, 8, 0.25, (room.floorScale || 1) + '×') : '')
                 + tile('walls', 'Walls') + tile('ceiling', 'Ceiling')
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('The walls and the ceiling face inward: the camera looks past them into the room.'))}</div>`);
+                + `<div class="rr-build-note rr-build-wrap">${escape(roomNote)}</div>`);
     }
 
     /** Room and Sky's controls: a picture picked is one undo step, a slider one a drag or a run of arrow keys. */
@@ -2033,6 +2059,10 @@ class BuildHotbar {
         slider('rr-build-skysx', 'skyScrollX', v => Math.round(v * 100) / 100);
         slider('rr-build-skysy', 'skyScrollY', v => Math.round(v * 100) / 100);
         slider('rr-build-roomh', 'height', v => v);
+        panel.querySelectorAll('.rr-build-roomshape').forEach(btn => btn.addEventListener('click', () => {
+            keep();
+            if (terrain.setRoomLook({ shape: btn.dataset.shape || 'box' }, 'commit')) this.renderTerrainPanel();
+        }));
         // The floor's tint and scale lay the floor again, so each is kept when it settles, not at every step.
         const floorScale = panel.querySelector('.rr-build-floorscale');
         floorScale?.addEventListener('input', () => { panel.querySelector('.rr-build-floorscale-value').textContent = floorScale.value + '×'; });
@@ -2394,6 +2424,7 @@ class BuildHotbar {
         panel.querySelectorAll('.rr-build-nmap').forEach(el => el.addEventListener('change', () => {
             const side = el.dataset.side, was = neighborOf(side);
             commit({ neighbors: { [side]: el.value ? { map: Number(el.value), shift: was ? was.shift : 0 } : null } });
+            if (el.value) window.RRAchievements?.earn('JOIN_MAPS');
             setTimeout(() => this.panel.querySelector(`.rr-build-nmap[data-side="${side}"]`)?.focus({ preventScroll: true }), 0);
         }));
         panel.querySelectorAll('.rr-build-nshift').forEach(el => {

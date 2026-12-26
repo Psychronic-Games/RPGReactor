@@ -821,7 +821,11 @@
         for(const name of ['loadBattleback1','loadBattleback2']){
             const load=ImageManager[name];if(!load)continue;
             ImageManager[name]=function(...args){
-                if(P._creatingBattleRoom||root.SceneManager?._scene?._reactorUsesBattleRoom){
+                const tid=typeof $gameTroop!=='undefined'&&$gameTroop&&($gameTroop._troopId||0);
+                const cfg=tid>0?P.settings?.troops?.[tid]:null;
+                const cfgMap=cfg?Number(cfg.mapId):0;
+                const roomTroop=!!(cfg&&cfg.type==='room'&&(cfgMap>0||(cfgMap===-1&&typeof $gameMap!=='undefined'&&$gameMap&&$gameMap.mapId()>0)));
+                if(P._creatingBattleRoom||root.SceneManager?._scene?._reactorUsesBattleRoom||roomTroop){
                     // Keep the sprites plugins expect, without requesting an unused file.
                     if(!P._emptyBattleback?.width)P._emptyBattleback=new Bitmap(1,1);
                     return P._emptyBattleback;
@@ -1406,6 +1410,7 @@
         const room=new ReactorBattleRoomView(map,$dataTilesets[map.tilesetId],JSON.parse(JSON.stringify(config)),P.assets);
         P.preloadBattleModels();
         try{await room.build();if(scene._reactorRoomToken!==token){room.dispose();return;}
+            if(Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();Reactor3D.ShaderWarmup.unseenUntil=Math.max(Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
             const ss=scene._spriteset;room.resize(Graphics.width,Graphics.height);
             // A room on the game's context is shown by its view's pass sprite, held in a container that stays at the
             // screen's own scale (room points are turned into screen points through it); one on its own canvas is
@@ -1414,6 +1419,37 @@
             if(room.view)P.showRoomPass(sprite,room);
             ss._reactorRoom=room;ss._reactorRoomSprite=sprite;P.setupRoomEvents?.(room,ss);
             for(const bg of [ss._backgroundSprite,ss._back1Sprite,ss._back2Sprite])if(bg)bg.visible=false;
+            if(room.view&&room.view.isWebGPU?.()){
+                if(ss._blackScreen)ss._blackScreen.visible=false;
+                if(Reactor3D.WebGPU){
+                    Reactor3D.WebGPU.ensureDirectComposite(room.view,Reactor3D.GUEST_SLOT);
+                    // Pre-mount battler models and warm battle-room + battler pipelines & off-thread ImageBitmaps
+                    // asynchronously behind the dark battle fade so battle Frame 1 renders smoothly with zero freeze!
+                    const battlerLoads=[];
+                    for(const bSprite of ss.battlerSprites?.()||[]){
+                        const battler=bSprite._battler;if(!battler)continue;
+                        const actor=battler.isActor(),index=actor?$gameParty.battleMembers().indexOf(battler):battler.index();
+                        const key=(actor?'actor:':'enemy:')+index;
+                        bSprite._reactorRoomKey=key;
+                        if(!bSprite._reactorRoomPosition)bSprite._reactorRoomPosition={...B.position(room.settings,actor?'actors':'enemies',index),layer:actor?1:0};
+                        const spec=actor?Reactor3D.actorSlotSpec(battler.actorId(),'battler'):Reactor3D.databaseModelSpec('enemies',battler.enemyId());
+                        if(spec)battlerLoads.push(Promise.resolve(room.addModel(key,spec,bSprite._reactorRoomPosition)).catch(()=>{}));
+                    }
+                    if(battlerLoads.length){
+                        await Promise.race([Promise.all(battlerLoads),new Promise(r=>setTimeout(r,2200))]);
+                    }
+                    if(scene._reactorRoomToken!==token||room.disposed)return;
+                    if(Reactor3D.WebGPU.Warmup&&room.renderer&&room.scene&&room.camera){
+                        try{room.aim?.();}catch(_){}
+                        const wStart=performance.now();
+                        while((performance.now()-wStart)<2200&&scene._reactorRoomToken===token&&!room.disposed){
+                            const done=Reactor3D.WebGPU.Warmup.warmArrival(room.renderer,room.scene,room.camera,24.0);
+                            if(done)break;
+                            await new Promise(r=>setTimeout(r,16));
+                        }
+                    }
+                }
+            }
         }catch(error){room.dispose();const ss=scene._spriteset;if(ss?._reactorRoom===room){ss._reactorRoom=null;const sprite=ss._reactorRoomSprite;sprite?.removeFromParent();sprite?.bitmap?.destroy();sprite?._rrPass?.destroy();sprite?.destroy();ss._reactorRoomSprite=null;}throw error;}
     };
     /**
@@ -1426,6 +1462,7 @@
         if(!old||config?.type!=='room'||!(config.mapId>0))return;
         // Weapons carried belong to the old room: updateCarried shows them in the new one.
         P.dropCarried(ss);
+        if(root.Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();root.Reactor3D.ShaderWarmup.unseenUntil=Math.max(root.Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
         scene._reactorRoomToken={};const token=scene._reactorRoomToken;
         old.dispose();ss._reactorRoom=null;
         const sprite=ss._reactorRoomSprite;sprite?.removeFromParent();sprite?._rrPass?.destroy();sprite?.destroy();ss._reactorRoomSprite=null;

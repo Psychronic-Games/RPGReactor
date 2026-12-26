@@ -1,0 +1,81 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0.0919
+    ]
+  },
+  "lods": [
+    "Bastion MRAP LOD1.glb",
+    "Bastion MRAP LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.24,
+            0.92,
+            0.42
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          0.6325,
+          0.48,
+          1.18
+        ],
+        "radius": 0.4794,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -0.6325,
+          0.48,
+          1.18
+        ],
+        "radius": 0.4794,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          0.6325,
+          0.48,
+          -1.12
+        ],
+        "radius": 0.4794,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -0.6325,
+          0.48,
+          -1.12
+        ],
+        "radius": 0.4794,
+        "side": "right"
+      }
+    ],
+    "hardpoints": [
+      {
+        "slot": 0,
+        "at": [
+          0,
+          2,
+          0.55
+        ]
+      }
+    ]
+  }
+}

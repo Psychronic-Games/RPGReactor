@@ -13,14 +13,30 @@
     const D2R = Math.PI / 180;
     const LONG = 36000;
 
+    const BUILTIN_HYP_TEX = ['streak', 'glow_soft', 'particle_hard', 'ring_soft', 'spark', 'smoke', 'flat', 'noise', 'checker'];
     // ── Hypersphere ──────────────────────────────────────────────────────
     RR_EFK_RECIPE_REGISTRY.push({
         id: 'geo-hypersphere',
         name: 'Hypersphere',
         category: 'Geometric',
         continuous: true,
-        textures: ['streak', 'glow_soft'],
+        textures: (p) => [...BUILTIN_HYP_TEX.map(n => `Texture/rr_${n}.png`),
+                          ...(p.customTex ? [`Texture/${p.customTex}`] : [])],
         params: [
+            { key: 'style', label: 'Style', type: 'select', default: 'wire',
+              options: [
+                  { value: 'wire', label: 'Wireframe' },
+                  { value: 'solid', label: 'Solid (textured)' },
+              ] },
+            { key: 'customTex', label: 'Custom Texture', type: 'texture', default: '' },
+            { key: 'texScale',  label: 'Pattern Scale',  type: 'range',  default: 1, min: 1, max: 8, step: 1 },
+            { key: 'surfTex', label: 'Surface Texture', type: 'select', default: 'noise',
+              options: [
+                  { value: 'noise', label: 'Soft Noise' },
+                  { value: 'flat', label: 'Flat' },
+                  { value: 'checker', label: 'Checker' },
+                  { value: 'streak', label: 'Glow Streak' },
+              ] },
             { key: 'color',     label: 'Color',          type: 'color',  default: '#40e0ff' },
             { key: 'size',      label: 'Size',           type: 'range',  default: 5, min: 2, max: 14, step: 1 },
             { key: 'thickness', label: 'Edge Thickness', type: 'range',  default: 4, min: 1, max: 10, step: 1 },
@@ -45,15 +61,17 @@
         },
 
         buildModels(p, M) {
+            const style = p.customTex ? 'solid' : (p.style || 'wire');
             const geo = M.buildGeometry('hypersphere', {
                 thickness: p.thickness * 0.011,
+                style,
                 frames: this._frames(p),
                 morphTurns: p.morph,
                 shells: p.shells,
                 lat: p.latLines,
                 lon: p.lonLines,
             });
-            const tag = `s${p.shells}la${p.latLines}lo${p.lonLines}t${p.thickness}f${this._frames(p)}m${p.morph}`;
+            const tag = `${style}_v${M.MESH_REV || 4}_s${p.shells}la${p.latLines}lo${p.lonLines}t${p.thickness}f${this._frames(p)}m${p.morph}`;
             return [{ path: `Model/rr_geo_hypersphere_${tag}.efkmodel`, mesh: geo.mesh }];
         },
 
@@ -63,13 +81,35 @@
             const { rf, rv3, v3 } = B;
             const c = U.hexToRgba(p.color);
             const bindAlways = { translationBindType: 2, rotationBindType: 2, scalingBindType: 2 };
+            const isSolid = p.style === 'solid' || !!p.customTex;
+            const texIndex = p.customTex ? BUILTIN_HYP_TEX.length
+                : (isSolid ? Math.max(0, BUILTIN_HYP_TEX.indexOf(p.surfTex || 'noise')) : 0);
             const alpha = Math.min(255, Math.round(p.opacity * 8));
             const spin = (dps) => dps * D2R / 60;   // exact °/s
+            const reps = isSolid ? Math.max(1, p.texScale || 1) : 1;
 
             const body = B.makeNode(RR_EfkFormat.NODE_TYPE.MODEL, {
                 commonValues: { ...bindAlways, maxGeneration: 1, life: rf(LONG) },
-                rendererCommon: { colorTextureIndex: 0 },
-                rendererParams: { modelIndex: 0, allColor: U.fixedColor({ ...c, a: alpha }) },
+                rendererCommon: {
+                    colorTextureIndex: texIndex,
+                    alphaBlend: isSolid ? 1 : 2,
+                    zWrite: isSolid ? 1 : 0,
+                    ...(reps > 1 ? {
+                        uv: {
+                            type: 3,
+                            position: { max: { x: 0, y: 0 }, min: { x: 0, y: 0 } },
+                            size: { max: { x: reps, y: reps }, min: { x: reps, y: reps } },
+                            speed: { max: { x: 0, y: 0 }, min: { x: 0, y: 0 } },
+                        },
+                    } : {}),
+                },
+                rendererParams: {
+                    modelIndex: 0,
+                    culling: isSolid ? 2 : 2,
+                    allColor: (isSolid && p.customTex)
+                        ? U.fixedColor({ r: 255, g: 255, b: 255, a: alpha })
+                        : U.fixedColor({ ...c, a: alpha }),
+                },
             });
 
             const nodes = [body];

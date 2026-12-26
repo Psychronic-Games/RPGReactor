@@ -543,3 +543,83 @@ test('docs, sounds and the runtime file are in place', () => {
     }
     assert.ok(read('THIRD_PARTY_NOTICES.md').includes('door-locked-01'));
 });
+
+test('sliding metal blast doors part horizontally along their jambs and default to futuristic sounds', () => {
+    const THREE = loadThree();
+    const E = loadElevation();
+    assert.ok(R.DOOR_STYLES.includes('sliding'));
+    assert.ok(E.DOOR_STYLES.includes('sliding'));
+    assert.equal(R.normalizeDoor({ style: 'sliding', width: 4 }).style, 'sliding');
+    assert.equal(E.normalizeDoor({ style: 'sliding', width: 4 }).style, 'sliding');
+    assert.equal(R.doorSound({ style: 'sliding' }, 'open').name, 'door-futuristic-01');
+    assert.equal(R.doorSound({ style: 'sliding' }, 'close').name, 'door-futuristic-02');
+    for (const s of Object.values(R.SLIDING_SOUNDS)) {
+        assert.ok(fs.existsSync(path.join(repoRoot, 'template/Demo/audio/se', s.name + '.ogg')), s.name);
+    }
+
+    const map = doorMap({ style: 'sliding', width: 3, opens: 'auto', material: 'Metal-Wall' });
+    global.$gamePlayer = { x: 1, y: 1, _realX: 1, _realY: 1, direction: () => 2, isMoving: () => false };
+    global.$gameMap = { mapId: () => 16 };
+    global.$dataMap = map;
+    global.AudioManager = { playSe() {} };
+    const scene = Object.create(R.MapScene.prototype), group = new THREE.Group();
+    scene.piecesGroup = () => group;
+    scene.pieceMaterial = () => new THREE.MeshBasicMaterial();
+    try {
+        scene.addDoors(map, () => null);
+        const door = scene._doors[0];
+        assert.equal(door.leaves.length, 2, 'wide sliding door builds two parting blast leaves');
+        const leftStart = door.leaves[0].mesh.position.x;
+        const rightStart = door.leaves[1].mesh.position.x;
+        assert.equal(R.doorClearAngle(door, 1, [{ _realX: 6, _realY: 6 }]), R.DOOR_OPEN_ANGLE, 'sliding leaves never sweep into walkers');
+
+        // Approach the sliding door and advance frames so the leaves slide outward apart without rotating!
+        const walker = { x: 6, y: 6, _realX: 6, _realY: 6.1, _reactorGround: 0, direction: () => 8, isMoving: () => true };
+        for (let f = 0; f < 30; f++) scene.updateDoorsFrame([walker]);
+        assert.ok(door.leaves[0].mesh.position.x < leftStart - 1.0, 'left leaf slid outward to the left');
+        assert.ok(door.leaves[1].mesh.position.x > rightStart + 1.0, 'right leaf slid outward to the right');
+        assert.equal(door.leaves[0].mesh.rotation.y, door.leaves[0].yaw, 'left leaf stayed straight without swinging');
+        assert.equal(door.leaves[1].mesh.rotation.y, door.leaves[1].yaw, 'right leaf stayed straight without swinging');
+    } finally {
+        for (const name of ['$gamePlayer', '$gameMap', '$dataMap', 'AudioManager']) delete global[name];
+        R._doorStates = null; R._doorScene = null;
+    }
+});
+
+test('an open automatic door stays open without twitching while nearby and waits for trailing party followers to cross', () => {
+    const THREE = loadThree();
+    const map = doorMap({ style: 'sliding', width: 3, opens: 'auto', material: 'Metal-Wall' });
+    const player = { x: 6, y: 6, _realX: 6, _realY: 6.2, _reactorGround: 0, facing: 8, moving: true, direction() { return this.facing; }, isMoving() { return this.moving; }, isTransparent: () => false };
+    const follower = { x: 6, y: 9, _realX: 6, _realY: 9.0, _reactorGround: 0, facing: 8, moving: true, direction() { return this.facing; }, isMoving() { return this.moving; }, isTransparent: () => false, isVisible: () => true };
+    global.$gamePlayer = player;
+    player.followers = () => ({ _data: [follower] });
+    global.$gameMap = { mapId: () => 16, roundXWithDirection: x => x, roundYWithDirection: y => y };
+    global.$dataMap = map;
+    global.AudioManager = { playSe() {} };
+    const scene = Object.create(R.MapScene.prototype), group = new THREE.Group();
+    scene.piecesGroup = () => group;
+    scene.pieceMaterial = () => new THREE.MeshBasicMaterial();
+    try {
+        scene.addDoors(map, () => null);
+        const state = R._doorStates.get(50);
+        // 1. Approach opens the door.
+        scene.updateDoorsFrame([player, follower]);
+        assert.equal(state.open, true, 'door opens on approach');
+        // 2. Stop moving and turn away right beside the open door: hysteresis holds it open (no twitching!).
+        player.moving = false;
+        player.facing = 2;
+        for (let f = 0; f < 80; f++) scene.updateDoorsFrame([player, follower]);
+        assert.equal(state.open, true, 'turning/idling near an open door keeps it open without twitching');
+        // 3. Player walks 4 tiles inside (north of door at y=5 -> y=1) while follower is still south (y=9): door stays open for the split party!
+        player._realY = player.y = 1.0;
+        for (let f = 0; f < 80; f++) scene.updateDoorsFrame([player, follower]);
+        assert.equal(state.open, true, 'door stays open while trailing follower is still on the other side');
+        // 4. Follower crosses through to y=1.5 beside the player: once everyone is clear, the door closes cleanly.
+        follower._realY = follower.y = 1.5;
+        for (let f = 0; f < 80; f++) scene.updateDoorsFrame([player, follower]);
+        assert.equal(state.open, false, 'door closes cleanly once player and all followers are far clear');
+    } finally {
+        for (const name of ['$gamePlayer', '$gameMap', '$dataMap', 'AudioManager']) delete global[name];
+        R._doorStates = null; R._doorScene = null;
+    }
+});

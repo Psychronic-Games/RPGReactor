@@ -7390,6 +7390,15 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .fc-seg > button:first-child { margin-left: 0; border-radius: 3px 0 0 3px; }
 .fc-seg > button:last-child { border-radius: 0 3px 3px 0; }
 .fc-seg > button.is-on { position: relative; z-index: 1; background: var(--color-accent-tint-30); border-color: var(--color-accent-bright); color: var(--color-text-strong); }
+.fc-party-spots { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; background: var(--color-bg-deep); border: 1px solid var(--color-border); border-radius: 4px; }
+.fc-party-slot { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.fc-party-slot-name { flex: 0 0 76px; font-weight: 600; color: var(--color-text); white-space: nowrap; }
+.fc-party-slot-tile { flex: 0 0 64px; font-variant-numeric: tabular-nums; color: var(--color-text); white-space: nowrap; }
+.fc-party-slot-tile.is-empty { color: var(--color-text-muted); }
+.fc-party-slot .fc-party-dir { flex: 0 0 74px; min-width: 74px; height: 26px; font-size: 11px; }
+.fc-party-slot .fc-party-clear { padding: 2px 7px; min-width: 24px; }
+.fc-party-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
+.fc-party-hint { font-size: 11px; color: var(--color-text-muted); line-height: 1.3; }
 /* The event editor's top: a band of fields (a small label over each, every control one height), then the page strip. */
 .event-editor-top { flex-shrink: 0; }
 .event-editor-header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 8px 12px 10px; background-color: var(--color-bg-list-item-alt); border-bottom: 1px solid var(--color-border); }
@@ -7589,6 +7598,13 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-battle-setup-remove { flex: 0 0 auto; min-height: 24px; padding: 2px 10px; font-size: 11px; }
 .rr-battle-setup-distance { display: flex; align-items: center; gap: 6px; color: var(--color-text-muted); }
 .rr-battle-setup-distance > input { width: 56px; text-align: center; }
+.rr-battle-setup-party-slots { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px; background: var(--color-bg-deep); border: 1px solid var(--color-border); border-radius: 4px; }
+.rr-battle-setup-party-slot { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.rr-battle-setup-party-name { flex: 0 0 64px; font-weight: 600; color: var(--color-text); white-space: nowrap; }
+.rr-battle-setup-party-coord { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; color: var(--color-text); }
+.rr-battle-setup-party-coord.is-empty { color: var(--color-text-muted); }
+.rr-battle-setup-party-pick, .rr-battle-setup-party-clear, .rr-battle-setup-party-add { padding: 2px 7px; font-size: 11px; min-height: 22px; }
+.rr-battle-setup-party-add { align-self: flex-start; margin-top: 2px; }
 .rr-battle-setup-foot { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; margin: 0 -12px -12px; padding: 10px 12px 12px; border-top: 1px solid var(--color-border); }
 .rr-battle-setup-sentence { line-height: 1.4; color: var(--color-text); }
 .rr-battle-setup-sentence.is-warn { color: var(--color-warning-text, var(--color-text)); }
@@ -10187,7 +10203,8 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-vo .rr-vo-params .rr-gen-cat:first-child { margin-top: 0; }
 .rr-vo-params-actions { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .rr-vo-params-reset, .rr-vo-params-random { padding: 1px 7px; font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 500; }
-.rr-vo-sources { align-self: flex-start; }
+/* (Its rounded corners clip, so a flex column may squash it to nothing in a short window: never.) */
+.rr-vo-sources { align-self: flex-start; flex: none; }
 .rr-vo-source { display: flex; flex-direction: column; gap: 8px; }
 /* The voice changer (Record, Sound File) laid out as Text to Speech's pane: its picker, its notice, then the voice; a
    rule under it before the microphone or the file. */
@@ -10613,7 +10630,7 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-tplpick-btn { display: inline-flex; align-items: center; gap: 7px; height: 28px; min-width: 158px; max-width: 215px; padding: 2px 8px 2px 4px; border-radius: 5px; border: 1px solid var(--color-border-input); background: var(--color-bg-input); color: var(--color-text); cursor: pointer; font-size: 12px; text-align: left; }
 .rr-asm-tplpick-btn:hover { border-color: var(--color-accent); background: var(--color-bg-toolbar); }
 .rr-asm-tplpick-mini { width: 32px; height: 20px; flex: 0 0 32px; border-radius: 3px; object-fit: cover; background: #141922; border: 1px solid rgba(255,255,255,0.14); }
-.rr-asm-tplpick-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-tplpick-lbl { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-tplmenu { position: absolute; left: 0; top: calc(100% + 5px); z-index: 60; width: 510px; max-width: 86vw; max-height: 430px; overflow-y: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding: 8px; border-radius: 7px; background: var(--color-bg-panel); border: 1px solid var(--color-border-input); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72); }
 .rr-asm-tplmenu[hidden] { display: none; }
 .rr-asm-tplopt { display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 5px; border: 1px solid var(--color-border-input); background: var(--color-bg-toolbar); color: var(--color-text); cursor: pointer; text-align: left; transition: border-color 0.12s, transform 0.1s; }
@@ -10623,7 +10640,7 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-tplopt-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .rr-asm-tplopt-load { font-size: 13px; color: var(--color-text-muted); }
 .rr-asm-tplopt-info { padding: 5px 7px; display: flex; flex-direction: column; gap: 2px; background: var(--color-bg-toolbar); }
-.rr-asm-tplopt-name { font-size: 11px; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-tplopt-name { font-size: 11px; font-weight: 600; color: var(--color-text); overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-tplopt-meta { font-size: 10px; color: var(--color-text-muted); }
 .rr-asm-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr) 320px; gap: 0; overflow: hidden; }
 .rr-asm-palette { display: flex; flex-direction: column; min-height: 0; background: var(--color-bg-panel); border-right: 1px solid var(--color-border); }
@@ -10638,7 +10655,7 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-ptile:active { transform: translateY(0); }
 .rr-asm-ptile-img { width: 54px; height: 54px; object-fit: contain; display: block; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
 .rr-asm-ptile-ico { width: 54px; height: 54px; display: flex; align-items: center; justify-content: center; color: var(--color-accent-bright, var(--color-accent)); }
-.rr-asm-ptile-lbl { font-size: 10px; line-height: 1.15; text-align: center; color: var(--color-text-muted); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-ptile-lbl { font-size: 10px; line-height: 1.15; text-align: center; color: var(--color-text-muted); width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 2.3em; }
 .rr-asm-ptile:hover .rr-asm-ptile-lbl { color: var(--color-text); }
 
 .rr-asm-view { position: relative; min-width: 0; min-height: 0; background: radial-gradient(ellipse at 50% 42%, #242e3d 0%, #141922 72%, #0e1218 100%); }
@@ -10673,7 +10690,7 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-visbtn svg { display: block; pointer-events: none; }
 .rr-asm-tree-branch { flex: 0 0 auto; font-size: 11px; line-height: 1; color: var(--color-accent-bright, var(--color-accent)); opacity: 0.8; margin-right: -2px; }
 .rr-asm-partico { flex: 0 0 16px; display: flex; align-items: center; justify-content: center; color: var(--color-accent-bright, var(--color-accent)); }
-.rr-asm-partname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-partname { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-badge { font-size: 10px; padding: 1px 4px; border-radius: 3px; background: rgba(79, 195, 247, 0.2); color: var(--color-accent-bright, #76dcff); }
 .rr-asm-badge-mot { background: rgba(61, 220, 132, 0.2); color: #5ef29e; }
 .rr-asm-badge-link { background: rgba(255, 213, 79, 0.16); color: var(--color-accent-bright, #ffd54f); }
@@ -10699,15 +10716,15 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-matopt.is-active { border-color: var(--color-accent); background: rgba(79, 195, 247, 0.16); color: var(--color-text); }
 .rr-asm-matthumb { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 4px; object-fit: cover; border: 1px solid rgba(255,255,255,0.16); background: #141922; }
 .rr-asm-matopt .rr-asm-matthumb { width: 28px; height: 28px; flex: 0 0 28px; }
-.rr-asm-matlbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-matlbl { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-customtex { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: 5px; background: var(--color-bg-toolbar); border: 1px solid var(--color-border-subtle); margin-bottom: 2px; }
 .rr-asm-customtex-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rr-asm-customtex-prev { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 4px; object-fit: cover; border: 1px solid var(--color-border-input); background: #141922; }
 .rr-asm-customtex-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.rr-asm-customtex-name { font-size: 11px; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-customtex-name { font-size: 11px; color: var(--color-text); overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-customtex-btns { display: flex; gap: 5px; flex-wrap: wrap; }
 .rr-asm-customtex-norm { display: flex; align-items: center; gap: 5px; padding-top: 5px; border-top: 1px solid var(--color-border-subtle); font-size: 11px; }
-.rr-asm-customtex-nname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: 10px; }
+.rr-asm-customtex-nname { flex: 1; min-width: 0; color: var(--color-text-muted); font-size: 10px; overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-rowbtn { background: var(--color-bg-deep); border: 1px solid var(--color-border-subtle); color: var(--color-text-muted); border-radius: 3px; width: 20px; height: 20px; padding: 0; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .rr-asm-rowbtn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-text); }
 .rr-asm-rowdel:hover:not(:disabled) { border-color: #ef5350; color: #ff8a80; }
@@ -10722,7 +10739,7 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-i3d-drop.is-dragover { border-color: var(--color-accent-bright, var(--color-accent)); background: rgba(79, 195, 247, 0.10); }
 .rr-asm-i3d-pickbtns { display: flex; gap: 8px; margin-top: 2px; }
 .rr-asm-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rr-asm-flbl { flex: 0 0 68px; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-asm-flbl { flex: 0 0 68px; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--color-text-muted); overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-axis-pill { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; border-radius: 3px; font-size: 10px; font-weight: 800; line-height: 1; color: #0b1018; letter-spacing: 0; }
 .rr-asm-pill-x { background: #ff5c5c; }
 .rr-asm-pill-y { background: #3ddc84; }
@@ -10777,8 +10794,8 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-dcard:disabled { opacity: 0.55; cursor: wait; }
 .rr-asm-dcard-img { width: 100%; aspect-ratio: 4 / 3; border-radius: 4px; background: radial-gradient(ellipse at 50% 45%, #232d3b 0%, #121720 100%); display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.06); }
 .rr-asm-dcard-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.rr-asm-dcard-name { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rr-asm-dcard-grp { font-size: 10px; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -3px; }
+.rr-asm-dcard-name { font-size: 11.5px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.2; }
+.rr-asm-dcard-grp { font-size: 10px; color: var(--color-text-muted); margin-top: -3px; overflow-wrap: anywhere; line-height: 1.2; }
 
 .rr-asm-i3d-drop { border: 1.5px dashed var(--color-border-input); border-radius: 6px; padding: 14px; text-align: center; cursor: pointer; background: var(--color-bg-toolbar); display: flex; flex-direction: column; align-items: center; gap: 8px; transition: border-color 0.15s; }
 .rr-asm-i3d-drop:hover { border-color: var(--color-accent); }

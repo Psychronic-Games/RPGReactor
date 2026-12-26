@@ -788,19 +788,20 @@
      * A model's own footprint into `size`, when it has one that is known and (unless `always`) is no standing
      * figure. False for a sprite, a figure, and a model still loading (whose only measure is the size it was given).
      */
-    function measure(R, character, size, always) {
+    function measure(R, character, size, always, deferHull) {
         if (!R.characterModelSpec || !R.eventModelFootprint) return false;
         try {
             const spec = R.characterModelSpec(character);
             if (!spec) return false;
             const keys = R.collisionKeysFor ? R.collisionKeysFor(spec) : null, entry = keys && R._glbCache ? R._glbCache[keys.model] : null;
             // Asked again soon: the model arrives within moments.
-            if (keys && !(entry && entry.template)) { size.at -= 150; return false; }
+            if (keys && !(entry && entry.template)) { size.at -= 150; size._loading = true; return false; }
+            size._loading = false;
             const foot = R.eventModelFootprint(character, spec);
             if (!foot || foot.rawX == null) return false;
             if (!always && size.tall > 1.6 * Math.max(foot.rawX, foot.rawZ)) return false;
             // (Scenery with no mask keeps its heights too: one that overhangs open air stands as them, `A.props`.)
-            const hull = A.hullOf(R, spec);
+            const hull = deferHull ? null : A.hullOf(R, spec);
             size.round = false; size.spec = spec; size.mask = foot.mask || null; size.dir = 0;
             // A mask's bounds reach a walker's half width past the model itself.
             size.pad = foot.mask ? R.COLLISION_BODY_RADIUS || 0 : 0;
@@ -810,6 +811,7 @@
             // that blocks as a box (a model that reads badly as a floor plan) stays its box.
             // Heights still being worked out (A.HullWorker): its footprint for now, measured again once they are in.
             size.hull = hull === A.HULL_PENDING ? null : hull;
+            size._hullDeferred = !!deferHull;
             return true;
         } catch (error) {
             return false;
@@ -887,7 +889,9 @@
         /** Off: a model's heights are worked out where they are first asked for, on the main thread. */
         enabled: true,
         /** The longest a model's heights are waited for before they are worked out on the main thread after all. */
-        WAIT_MS: 4000,
+        WAIT_MS: 15000,
+        /** Milliseconds per idle slice spent snapshotting models for the background worker. */
+        COPY_BUDGET_MS: 2.5,
         _worker: undefined,
         _url: null,
         _failed: false,
@@ -1021,6 +1025,24 @@
          * machine. Whatever cannot go to the worker then is worked out on the main thread (the promise fails).
          */
         idleCopy: true,
+        _pumpCopy() {
+            const queue = this._copyQueue;
+            if (!queue || !queue.length) { this._copyScheduled = false; return; }
+            const t0 = clock(), budget = this.COPY_BUDGET_MS > 0 ? this.COPY_BUDGET_MS : 2.5;
+            while (queue.length) {
+                const item = queue.shift();
+                let job = null;
+                try { job = item.send(); } catch (error) { job = null; }
+                if (job) job.then(item.resolve, item.reject); else item.reject(new Error("not sent to the worker"));
+                if (clock() - t0 >= budget) break;
+            }
+            if (queue.length) {
+                if (typeof requestIdleCallback === "function") requestIdleCallback(() => this._pumpCopy(), { timeout: 32 });
+                else setTimeout(() => this._pumpCopy(), 0);
+            } else {
+                this._copyScheduled = false;
+            }
+        },
         request(R, template, json, spec) {
             if (!this.enabled || this._failed || !this.kernel || A.buildHull !== this.kernel) return null;
             const send = () => {
@@ -1039,12 +1061,12 @@
             };
             if (!this.idleCopy || typeof requestIdleCallback !== "function" || this.worker() === null) return send();
             return new Promise((resolve, reject) => {
-                this._copies = (this._copies || Promise.resolve()).then(() => new Promise(next => requestIdleCallback(() => {
-                    let job = null;
-                    try { job = send(); } catch (error) { job = null; }
-                    if (job) job.then(resolve, reject); else reject(new Error("not sent to the worker"));
-                    next();
-                }, { timeout: 250 })));
+                const queue = this._copyQueue || (this._copyQueue = []);
+                queue.push({ send, resolve, reject });
+                if (!this._copyScheduled) {
+                    this._copyScheduled = true;
+                    requestIdleCallback(() => this._pumpCopy(), { timeout: 32 });
+                }
             });
         },
         receive(data) {
@@ -1398,38 +1420,54 @@
      * bystander's model): each its footprint as tall as the model, measured every half second, not on every line.
      */
     A.props = function(fight) {
-        const kept = A._props || (A._props = { stamp: -1e9, map: null, list: [], count: 0 });
+        const kept = A._props || (A._props = { stamp: -1e9, map: null, list: [], count: 0, staticCount: 0, staticBuilt: false, staticMap: null });
         const now = typeof Graphics !== "undefined" && Graphics.frameCount || 0, map = typeof $dataMap !== "undefined" ? $dataMap : null;
         if (kept.map === map && now - kept.stamp < A.PROP_FRAMES && now >= kept.stamp) return kept;
-        kept.stamp = now; kept.map = map; kept.count = 0;
+        kept.stamp = now; kept.map = map;
         const R = world3();
-        if (!R || typeof $gameMap === "undefined" || !$gameMap || !A.is3D()) return kept;
+        if (!R || typeof $gameMap === "undefined" || !$gameMap || !A.is3D()) { kept.count = 0; return kept; }
         const events = $gameMap.events();
-        for (let i = 0; i < events.length; i++) {
-            const event = events[i];
-            if (!event || event._erased || (event.isThrough && event.isThrough()) || (event.isNormalPriority && !event.isNormalPriority())) continue;
-            // A unit is among the bodies already; a bystander is not (shots pass no test against it there), so
-            // it stands in the way here as any other event's model does.
-            const standing = fight && fight._active ? fight.unitOfEvent(event.eventId()) : null;
-            if (standing && standing.team !== "neutral") continue;
-            const body = kept.list[kept.count] || (kept.list[kept.count] = { unit: null, character: null, at: 0, x: 0, z: 0, ground: 0, top: 0, tall: 0, wide: 0, round: false, r: 0,
+        const propBase = R.PROP_EVENT_BASE || 10000;
+        const measureEvent = (event, idx, deferHull) => {
+            const body = kept.list[idx] || (kept.list[idx] = { unit: null, character: null, at: 0, x: 0, z: 0, ground: 0, top: 0, tall: 0, wide: 0, round: false, r: 0,
                 halfX: 0, halfZ: 0, pad: 0, cos: 1, sin: 0, mask: null, hull: null, only: null, spec: null, dir: 0, reach: 0, base: 0 });
             body.tall = R.characterHeightTiles ? R.characterHeightTiles(event) || 1.6 : 1.6;
             body.hull = null;
-            if (!measure(R, event, body, true)) continue;
+            body._loading = false;
+            if (!measure(R, event, body, true, deferHull)) return body._loading ? "loading" : false;
             body.only = body.hull && body.mask && body.mask.has ? body.mask : null;
-            // Scenery with no mask blocks as its box, unless its mesh stands over open air (a tree's crown over the
-            // ground round its trunk, an arch): then as its own heights, so a line passes under it.
             if (body.hull && !body.only && !A.overhangs(body.hull)) body.hull = null;
             let yaw = 0;
             try { yaw = R.eventModelWorldYaw(event, body.spec) || 0; } catch (error) { yaw = 0; }
             body.cos = Math.cos(yaw); body.sin = Math.sin(yaw);
             body.character = event;
+            body.x = event._realX + 0.5; body.z = event._realY + 0.5;
             body.ground = A.groundOf(event); body.top = body.ground + body.tall;
             body.reach = Math.max(Math.hypot(body.halfX, body.halfZ), body.hull ? body.hull.reach : 0);
-            // The ground its own cell stands on, for a line that keeps its height over the ground it passes.
             body.base = R.pieceBaseAt ? R.pieceBaseAt($dataMap, Math.floor(event._realX + 0.5), Math.floor(event._realY + 0.5)) : 0;
-            kept.count++;
+            return true;
+        };
+        // Cache static map props (id >= PROP_EVENT_BASE) once per map once all prop models have loaded,
+        // deferring per-prop overhang hull builds until a ray actually approaches that prop.
+        if (kept.staticMap !== map || !kept.staticBuilt) {
+            kept.staticMap = map;
+            let sc = 0, loading = false;
+            for (let i = 0; i < events.length; i++) {
+                const event = events[i];
+                if (!event || event._erased || !(event._eventId >= propBase) || (event.isThrough && event.isThrough()) || (event.isNormalPriority && !event.isNormalPriority())) continue;
+                const res = measureEvent(event, sc, true);
+                if (res === true) sc++; else if (res === "loading") loading = true;
+            }
+            kept.staticCount = sc;
+            kept.staticBuilt = !loading;
+        }
+        kept.count = kept.staticCount;
+        for (let i = 0; i < events.length; i++) {
+            const event = events[i];
+            if (!event || event._erased || (event._eventId >= propBase) || (event.isThrough && event.isThrough()) || (event.isNormalPriority && !event.isNormalPriority())) continue;
+            const standing = fight && fight._active ? fight.unitOfEvent(event.eventId()) : null;
+            if (standing && standing.team !== "neutral") continue;
+            if (measureEvent(event, kept.count, true) === true) kept.count++;
         }
         for (let i = kept.count; i < kept.list.length; i++) kept.list[i].character = null;
         return kept;
@@ -1461,13 +1499,42 @@
         const R = world3(), level = !!flat && !!R && !!R.pieceBaseAt && A.is3D();
         const from = level ? R.pieceBaseAt($dataMap, Math.floor(ox), Math.floor(oz)) : 0;
         let best = far;
+        const ex = ox + dx * far, ey = oy + dy * far, ez = oz + dz * far;
+        const rMinX = ox < ex ? ox : ex, rMaxX = ox > ex ? ox : ex;
+        const rMinY = oy < ey ? oy : ey, rMaxY = oy > ey ? oy : ey;
+        const rMinZ = oz < ez ? oz : ez, rMaxZ = oz > ez ? oz : ez;
+        const staticCount = props.staticCount || 0;
         for (let i = 0; i < props.count; i++) {
-            const body = props.list[i], c = body.character;
-            body.x = c._realX + 0.5; body.z = c._realY + 0.5;
+            const body = props.list[i];
+            let bx, bz;
+            if (i < staticCount) {
+                bx = body.x; bz = body.z;
+            } else {
+                const c = body.character;
+                bx = body.x = c._realX + 0.5; bz = body.z = c._realY + 0.5;
+            }
+            const reach = body.reach;
+            // Fast 3D AABB reject against the ray segment before dot/projection math or deferred hull builds.
+            if (bx + reach < rMinX || bx - reach > rMaxX || bz + reach < rMinZ || bz - reach > rMaxZ) continue;
+            if (!flat) {
+                const bLow = body.ground - 0.5, bHigh = body.top + 0.5;
+                if (bHigh < rMinY || bLow > rMaxY) continue;
+            }
             // Nowhere near the line: further from it than the body reaches.
-            const s = across > 1e-9 ? clamp(((body.x - ox) * dx + (body.z - oz) * dz) / across, 0, best) : 0;
-            const px = ox + dx * s - body.x, pz = oz + dz * s - body.z;
-            if (px * px + pz * pz > body.reach * body.reach) continue;
+            const s = across > 1e-9 ? clamp(((bx - ox) * dx + (bz - oz) * dz) / across, 0, best) : 0;
+            const px = ox + dx * s - bx, pz = oz + dz * s - bz;
+            if (px * px + pz * pz > reach * reach) continue;
+            // Resolve deferred prop overhang hulls lazily only when a ray actually approaches the prop in 3D.
+            if (body._hullDeferred && body.spec && R) {
+                const hull = A.hullOf(R, body.spec);
+                if (hull !== A.HULL_PENDING) {
+                    body._hullDeferred = false;
+                    body.hull = hull;
+                    body.only = hull && body.mask && body.mask.has ? body.mask : null;
+                    if (body.hull && !body.only && !A.overhangs(body.hull)) body.hull = null;
+                    if (body.hull && body.hull.reach > body.reach) body.reach = body.hull.reach;
+                }
+            }
             const t = level ? A.rayBody(body, ox, oy + body.base - from, oz, dx, 0, dz, best, false) : A.rayBody(body, ox, oy, oz, dx, dy, dz, best, !!flat);
             if (t >= 0 && t < best) best = t;
         }

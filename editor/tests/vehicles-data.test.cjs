@@ -54,7 +54,7 @@ test('a record with every field written keeps every one of them', () => {
     assert.deepEqual(plain(type.model), { name: 'Vehicles/kawashaki_ninja_h2', file: 'kawashaki_ninja_h2', ext: '.glb', size: 3.4, scale: 1, variant: 'red', offset: [0, 0, 0] });
     assert.deepEqual(plain(type.sheet), { characterName: 'Vehicle', characterIndex: 2 });
     assert.deepEqual(plain(type.handling), { speed: 24, toTopSpeed: 2.5, turnCircle: 4, turnRate: 140, turnInPlace: 0, brake: 0.5, coast: 3, reverse: 2,
-        lean: 35, jump: 1, step: 0.5, wade: 0.3, grip: 30 });
+        lean: 35, jump: 1, step: 0.5, wade: 0.3, grip: 30, crashSpeed: 10, crashDamage: 35 });
     assert.deepEqual(plain(type.body), { height: 2.4, radius: 0.5 });
     assert.deepEqual(plain(type.camera), { speedDistance: 40, speedFov: 9, lookAhead: 2, minDistance: 0 });
     assert.deepEqual(plain(type.sounds.engine), { name: 'engine-a', volume: 80, pitch: 110 });
@@ -117,17 +117,17 @@ test('keys later versions read are noted, not refused', () => {
 test('a number outside its range is clamped in the game and noted', () => {
     const record = rec({ handling: { speed: 80, toTopSpeed: 0.1, turnCircle: 40, jump: 5 }, body: { radius: 0 }, camera: { speedFov: 90 } });
     const type = V.typeOf(record);
-    assert.deepEqual([type.handling.speed, type.handling.toTopSpeed, type.handling.turnCircle, type.handling.jump, type.body.radius, type.camera.speedFov], [30, 0.5, 16, 2, 0.1, 40]);
+    assert.deepEqual([type.handling.speed, type.handling.toTopSpeed, type.handling.turnCircle, type.handling.jump, type.body.radius, type.camera.speedFov], [60, 0.5, 16, 2, 0.1, 40]);
     assert.deepEqual(notes(record), [
-        { key: 'clamped', level: 'note', args: { field: 'handling.speed', value: 80, min: 1, max: 30 } },
+        { key: 'clamped', level: 'note', args: { field: 'handling.speed', value: 80, min: 1, max: 60 } },
         { key: 'clamped', level: 'note', args: { field: 'handling.toTopSpeed', value: 0.1, min: 0.5, max: 10 } },
         { key: 'clamped', level: 'note', args: { field: 'handling.turnCircle', value: 40, min: 0, max: 16 } },
         { key: 'clamped', level: 'note', args: { field: 'handling.jump', value: 5, min: 0, max: 2 } },
         { key: 'clamped', level: 'note', args: { field: 'body.radius', value: 0, min: 0.1, max: 10 } },
         { key: 'clamped', level: 'note', args: { field: 'camera.speedFov', value: 90, min: 0, max: 40 } }
     ]);
-    // The ranges the file states: 1 to 30 tiles a second, 0.5 to 10 seconds, 0 to 16 tiles, a jump of 0 to 2.
-    assert.deepEqual(plain(V.RANGES.handling.speed), [1, 30]);
+    // The ranges the file states: 1 to 60 tiles a second, 0.5 to 10 seconds, 0 to 16 tiles, a jump of 0 to 2.
+    assert.deepEqual(plain(V.RANGES.handling.speed), [1, 60]);
     assert.deepEqual(plain(V.RANGES.handling.toTopSpeed), [0.5, 10]);
     assert.deepEqual(plain(V.RANGES.handling.turnCircle), [0, 16]);
     assert.deepEqual(plain(V.RANGES.handling.jump), [0, 2]);
@@ -207,7 +207,7 @@ test('a record changed in place is read again once it is forgotten', () => {
     V.forgetType(record);
     const again = V.typeOf(record);
     assert.notEqual(again, first);
-    assert.equal(again.handling.speed, 30);
+    assert.equal(again.handling.speed, 60);
     assert.deepEqual(notes(record).map(note => note.key), ['clamped']);
     assert.equal(V.typeOf(record), again);
     for (const nothing of [null, undefined, 7, 'x']) V.forgetType(nothing);

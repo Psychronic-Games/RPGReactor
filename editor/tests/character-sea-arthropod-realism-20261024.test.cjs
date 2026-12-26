@@ -128,7 +128,7 @@ test('every realism-pass starting type stays within 65,000 triangles and 128 bon
 });
 
 test('round 2: shark pectorals are thick cambered foils, grey above; deeper gills and stronger denticles', () => {
-    const r = Q.Creature.kindRecipe('shark'), b = build(r, 'save'), fin = part(b, 'Fin1_0'), sides = 20, at = (row, k) => Array.from(fin.positions.subarray((row * sides + k) * 3, (row * sides + k) * 3 + 3));
+    const r = Q.Creature.kindRecipe('shark'), b = Q.Model.build(null, r, {}, { quality: 'save', whole: true }), fin = part(b, 'Fin1_0'), sides = 20, at = (row, k) => Array.from(fin.positions.subarray((row * sides + k) * 3, (row * sides + k) * 3 + 3));
     const thick = (row, k) => Math.hypot(...at(row, k).map((v, c) => v - at(row, sides - k)[c]));
     assert.ok(thick(3, 3) > thick(3, 7) * 1.4, 'rounded leading edge thicker than the fine trailing edge');
     assert.ok(thick(2, 5) > r.size * 2.4 * .012, 'thick at the root');

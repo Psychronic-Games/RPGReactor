@@ -434,7 +434,7 @@
     /** A chunk is a draw per layer; those past the fade are not drawn at all (updateFoliageFrame). */
     R.FOLIAGE_CHUNK = 16;
     /** Where density starts to thin and where it is gone, in tiles from the eye, and how much is drawn at all. */
-    R.FOLIAGE_LOD = { full: { near: 22, far: 64, scale: 1 }, weak: { near: 12, far: 38, scale: 0.5 } };
+    R.FOLIAGE_LOD = { full: { near: 26, far: 72, scale: 1 }, weak: { near: 18, far: 52, scale: 0.55 } };
     /** The map's daylight brightens what it lights by about this much: authored colours are taken back by it, so a colour reads as itself in the sun. */
     R.FOLIAGE_LIGHT = 0.4;
     R.FOLIAGE_PUSHERS = 4;
@@ -445,7 +445,7 @@
      * most of them further off than plants are drawn at all: about 0.7 s of the main thread after a door to Open
      * Road: Forest on the Iris Xe laptop, 2 ms a chunk (2026-11-11).
      */
-    R.FOLIAGE_BACKGROUND_LEAD = 24;
+    R.FOLIAGE_BACKGROUND_LEAD = 36;
 
     let uniforms = null;
     R.foliageUniforms = function() {
@@ -491,9 +491,8 @@
             for (let r = 0; r + 1 < rows.length; r++) { const a = start + r * 2; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
             if (tip) { const a = start + (rows.length - 1) * 2; index.push(a, a + 1, a + 2); }
         };
-        const weak = !!(R.isWeakGpu && R.isWeakGpu());
-        if (kind === "grass") for (let b = 0; b < 3; b++) blade(b, weak && R.FOLIAGE_WEAK_GRASS ? [0, 0.45] : [0, 0.35, 0.68], true);
-        else if (kind === "fern") for (let b = 0; b < 6; b++) blade(b, weak && R.FOLIAGE_WEAK_FERN ? [0, 0.22, 0.44, 0.66, 0.86] : [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93], true);
+        if (kind === "grass") for (let b = 0; b < 3; b++) blade(b, [0, 0.45], true);
+        else if (kind === "fern") for (let b = 0; b < 6; b++) blade(b, [0, 0.22, 0.44, 0.66, 0.86], true);
         else if (kind === "tendrils") for (let b = 0; b < 3; b++) blade(b, [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.7, 0.8, 0.88, 0.95], true);
         // Three shards, each two crossed cards: wide at the shoulder, to a point.
         else if (kind === "crystals") for (let b = 0; b < 6; b++) blade(b, [0, 0.55], true);
@@ -767,6 +766,7 @@
     R.bushMaterial = function(place) {
         const atlas = R.leafAtlas();
         const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, map: atlas || null, alphaTest: atlas ? 0.5 : 0 });
+        material.userData.rrBush = true;
         material.onBeforeCompile = function(shader) {
             const shared = R.foliageUniforms();
             shader.uniforms.rrFolTime = shared.rrFolTime;
@@ -989,8 +989,9 @@
             jobs.sort((a, b) => Math.hypot(a[0] + 0.5 - px, a[1] + 0.5 - py) - Math.hypot(b[0] + 0.5 - px, b[1] + 0.5 - py));
         }
         const queue = [];
+        const liveNeighbor = !!(this._rrBody && !(R.ShaderWarmup && R.ShaderWarmup.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now())));
         for (const job of jobs) {
-            const near = !player || Math.hypot((job[0] + 0.5) * size - player.x, (job[1] + 0.5) * size - player.y) < 40;
+            const near = !liveNeighbor && (!player || Math.hypot((job[0] + 0.5) * size - player.x, (job[1] + 0.5) * size - player.y) < 40);
             if (near) this.layFoliageChunk(mapData, foliage, job[0], job[1]);
             else queue.push(job);
         }
@@ -1085,17 +1086,21 @@
         this.addFoliage(mapData, keys);
     };
 
+    /** Minimum queued foliage chunks on an active map before camera-distance sifting kicks in (small maps build everything at once). */
+    R.FOLIAGE_ACTIVE_SIFT_MIN = 48;
+
     /**
      * A few queued chunks a frame (game), within a small time budget; whoever walks through bends the grass.
      * `background`: a world past the map's border, which lays only the chunks within reach of the eye (siftFoliage).
      */
     R.MapScene.prototype.updateFoliageFrame = function(characters, background) {
-        if (background && R.FOLIAGE_BACKGROUND_LEAD >= 0) {
+        const waiting = (this._foliageQueue ? this._foliageQueue.length : 0) + (this._foliageFar ? this._foliageFar.length : 0);
+        const sift = R.FOLIAGE_BACKGROUND_LEAD >= 0 && (background || waiting > (R.FOLIAGE_ACTIVE_SIFT_MIN || 48));
+        if (sift) {
             // Parted again every few frames, as the eye moves.
-            const waiting = (this._foliageQueue ? this._foliageQueue.length : 0) + (this._foliageFar ? this._foliageFar.length : 0);
             if (waiting && (this._foliageSift = (this._foliageSift || 0) + 1) % 15 === 1) this.siftFoliage();
         } else if (this._foliageFar) {
-            // The map played now (a border crossed): all of it is laid, as its own would be.
+            // Small map (<= FOLIAGE_ACTIVE_SIFT_MIN): lay everything remaining as its own would be.
             if (this._foliageFar.length) this._foliageQueue = (this._foliageQueue || []).concat(this._foliageFar);
             this._foliageFar = null;
         }
@@ -1104,13 +1109,19 @@
         const shaderBusy = !!(R.ShaderWarmup && (R.ShaderWarmup._inFlight > 0 || R.ShaderWarmup.lastHidden > 0));
         const adoptQuiet = !!(this._rrAdoptQuietUntil && frame <= this._rrAdoptQuietUntil)
             || !!(R.Neighbors && R.Neighbors._builtAt === frame && frame > 0);
-        if (queue && queue.length && this._foliageMap && !shaderBusy && !adoptQuiet) {
+        // (From higher up than grass is drawn to, none is laid: it waits for whoever comes down.)
+        const high = queue && queue.length && this._foliageMap && R._viewport && R._viewport.camera ? R._viewport.camera() : null, land = this._foliageMap;
+        const aloft = !!high && !!high.position && high.position.y > lodOf().far + 6 + (R.terrainHeightAt ? R.terrainHeightAt(land, Math.max(0, Math.min(land.width, high.position.x)), Math.max(0, Math.min(land.height, high.position.z))) : 0);
+        const fastFlight = !!(typeof $gamePlayer !== "undefined" && $gamePlayer && $gamePlayer._rrDrive && ($gamePlayer._rrDrive.fly > 0 || $gamePlayer._rrDrive.speed > 0.25));
+        const flightThrottle = fastFlight && R.FOLIAGE_BUILD_STRIDE_FAST !== 1 && (frame % (R.FOLIAGE_BUILD_STRIDE_FAST || 3)) !== 0;
+        if (queue && queue.length && this._foliageMap && !shaderBusy && !adoptQuiet && !aloft && !flightThrottle) {
             const foliage = R.foliageOf(this._foliageMap);
             const start = typeof performance !== "undefined" ? performance.now() : 0;
+            const budget = fastFlight ? 0.35 : (background ? 0.4 : 0.75);
             while (queue.length && foliage) {
                 const job = queue.shift();
                 this.layFoliageChunk(this._foliageMap, foliage, job[0], job[1]);
-                if (typeof performance === "undefined" || performance.now() - start > 1.5) break;
+                if (fastFlight || background || typeof performance === "undefined" || performance.now() - start > budget) break;
             }
         }
         // Chunks wholly past the fade are not drawn at all (an empty draw still costs a draw).
@@ -1120,16 +1131,18 @@
             const at = eye.cull || (eye.cull = new THREE.Vector3());
             at.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(eye.inverse.copy(group.matrixWorld).invert());
             const far = lodOf().far + 2;
-            const bushFar = R.BUSH_CULL !== false ? Math.max(24, far * 1.4) : Infinity;
+            const bushFar = R.BUSH_CULL !== false ? Math.max(40, far * 1.65) : Infinity;
             const bushFarSq = bushFar * bushFar;
             const cache = R.FOLIAGE_CULL_CACHE !== false ? (group.userData._rrCullCache || (group.userData._rrCullCache = { x: NaN, y: NaN, z: NaN, far: -1, bFar: -1, len: -1 })) : null;
             const len = group.children.length;
-            const tol = R.FOLIAGE_CULL_MOVE > 0 ? R.FOLIAGE_CULL_MOVE : 0.05;
+            const tol = R.FOLIAGE_CULL_MOVE > 0 ? R.FOLIAGE_CULL_MOVE : 0.75;
             const moved = !cache || cache.len !== len || cache.far !== far || cache.bFar !== bushFar
                 || Math.abs(at.x - cache.x) > tol || Math.abs(at.y - cache.y) > tol || Math.abs(at.z - cache.z) > tol;
             if (moved) {
                 if (cache) { cache.x = at.x; cache.y = at.y; cache.z = at.z; cache.far = far; cache.bFar = bushFar; cache.len = len; }
                 const farSq = far * far;
+                const curLod = lodOf();
+                const nearL = curLod.near, spanL = Math.max(0.001, curLod.far - curLod.near), scaleL = curLod.scale;
                 for (let ci = 0; ci < len; ci++) {
                     const mesh = group.children[ci];
                     const batch = mesh.userData.rrBatchedIn;
@@ -1137,7 +1150,17 @@
                     const info = mesh.userData.rrFoliageChunk;
                     if (info) {
                         const dx = Math.max(info.x0 - at.x, 0, at.x - info.x1), dz = Math.max(info.z0 - at.z, 0, at.z - info.z1), dy = Math.max(info.y0 - at.y, 0, at.y - info.y1);
-                        mesh.visible = dx * dx + dy * dy + dz * dz < farSq;
+                        const d2 = dx * dx + dy * dy + dz * dz;
+                        const vis = d2 < farSq;
+                        mesh.visible = vis;
+                        // Directly update distance-rank instanceCount here so WebGPU & WebGL2 both trim distant
+                        // grass/fern clumps cleanly without relying solely on onBeforeRender!
+                        if (vis && mesh.geometry && mesh.geometry.isInstancedBufferGeometry) {
+                            const d = Math.sqrt(d2);
+                            const t = Math.max(0, Math.min(1, (d - nearL) / spanL));
+                            const keep = scaleL * (1 - t * t * (3 - 2 * t));
+                            mesh.geometry.instanceCount = Math.min(info.count, Math.ceil(info.count * Math.min(1, keep + 0.08)));
+                        }
                         continue;
                     }
                     const bb = mesh.userData.rrBushBounds;

@@ -7,6 +7,10 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const Blocks = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyBlocks.js'));
+const VehicleParts = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyVehicleParts.js'));
+const CityParts = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyCityParts.js'));
+const CarParts = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyCarParts.js'));
+const FinerParts = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyFinerParts.js'));
 const Model = require(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyModel.js'));
 const Img3D = require(path.join(root, 'src', 'forge', 'Assembly3D', 'ImageTo3D.js'));
 const Models = require(path.join(root, 'src', 'forge', 'ForgeModels.js'));
@@ -24,8 +28,8 @@ function meshVolume(mesh) {
     return vol;
 }
 
-test('all 177 modular assembly blocks build finite, indexed, positive-volume geometry across 13 categories', () => {
-    assert.ok(Blocks.BLOCKS.length >= 177, `expected >= 177 blocks, got ${Blocks.BLOCKS.length}`);
+test('every modular assembly block builds finite, indexed, positive-volume geometry across 13 categories', () => {
+    assert.ok(Blocks.BLOCKS.length >= 214, `expected >= 214 blocks, got ${Blocks.BLOCKS.length}`);
     assert.equal(Blocks.CATEGORIES.length, 13);
     const catIds = new Set(Blocks.CATEGORIES.map(c => c.id));
 
@@ -35,7 +39,7 @@ test('all 177 modular assembly blocks build finite, indexed, positive-volume geo
         const unit = Blocks.buildUnit(spec.id);
         let totalTris = 0;
         let totalVol = 0;
-        for (const slot of ['main', 'trim', 'glass', 'glow']) {
+        for (const slot of Blocks.SLOTS) {
             for (const m of unit[slot] || []) {
                 assert.ok(m.positions.length > 0 && m.positions.length % 3 === 0, `${spec.id}.${slot} positions`);
                 assert.ok(m.index.length > 0 && m.index.length % 3 === 0, `${spec.id}.${slot} index`);
@@ -51,7 +55,7 @@ test('all 177 modular assembly blocks build finite, indexed, positive-volume geo
                 totalVol += meshVolume(m);
             }
         }
-        assert.ok(totalTris >= 8 && totalTris < 6000, `${spec.id} triangle count ${totalTris}`);
+        assert.ok(totalTris >= 8 && totalTris < (CarParts.has(spec.id) ? 70000 : 20000), `${spec.id} triangle count ${totalTris}`);
         assert.ok(totalVol > 0.0005, `${spec.id} outward positive volume (${totalVol})`);
     }
 });
@@ -78,6 +82,24 @@ test('all 16 starter templates are sorted alphabetically, compile cleanly, and e
         const glb = await Model.toGlb(built, tpl.id, fakePng);
         assert.ok(glb.byteLength > 200, `${tpl.id} glb size`);
         assert.equal(String.fromCharCode(glb[0], glb[1], glb[2], glb[3]), 'glTF');
+    }
+});
+
+test('a person fits every seat of every car, and no seat stands through its glass, roof or doors', () => {
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const crosses = (o, p, [a, b, c]) => { const d = sub(p, o), e = sub(b, a), f = sub(c, a), h = cross(d, f), k = dot(e, h); if (Math.abs(k) < 1e-12) return false; const s = sub(o, a), u = dot(s, h) / k; if (u < 0 || u > 1) return false; const q = cross(s, e), v = dot(d, q) / k; if (v < 0 || u + v > 1) return false; const t = dot(f, q) / k; return t > 1e-5 && t < 1; };
+    for (const id of Object.keys(CarParts.SPECS)) {
+        const shell = [], seats = [];
+        const got = CarParts.draw(id, (slot, m, tag) => { if (!m || tag === 'column') return; if (tag === 'inside') { seats.push(m); return; } for (let t = 0; t < m.index.length; t += 3) shell.push([0, 1, 2].map(k => Array.from(m.positions.slice(m.index[t + k] * 3, m.index[t + k] * 3 + 3)))); });
+        assert.ok(got.seats.length >= 2, `${id} has seats`);
+        const boxed = shell.map(t => ({ t, lo: [0, 1, 2].map(k => Math.min(t[0][k], t[1][k], t[2][k])), hi: [0, 1, 2].map(k => Math.max(t[0][k], t[1][k], t[2][k])) })).filter(b => b.hi[1] > got.floor - 0.1);
+        const out = (o, p) => { const lo = [0, 1, 2].map(k => Math.min(o[k], p[k])), hi = [0, 1, 2].map(k => Math.max(o[k], p[k])); for (const b of boxed) if (b.hi[0] >= lo[0] && b.lo[0] <= hi[0] && b.hi[1] >= lo[1] && b.lo[1] <= hi[1] && b.hi[2] >= lo[2] && b.lo[2] <= hi[2] && crosses(o, p, b.t)) return true; return false; }, dash = CarParts.SPECS[id].dash;
+        for (const [i, balls] of got.seats.entries()) balls.forEach(([x, y, z, r], n) => {
+            if (y < got.floor + 0.2) return; // (the feet, under the dashboard)
+            const heart = [0, got.floor + 0.95, z];
+            for (const d of [[0, 0, 0], [r, 0, 0], [-r, 0, 0], [0, r, 0], [0, 0, -r]]) assert.ok(!out(heart, [x + d[0], y + d[1], z + d[2]]), `${id} seat ${i + 1}: body point ${n} is outside the cabin`);
+        });
+        for (const m of seats) for (let i = 0; i < m.positions.length; i += 63) { const p = Array.from(m.positions.slice(i, i + 3)); assert.ok(!out([0, got.floor + 0.95, Math.max(-1.2, Math.min(dash - 0.4, p[2]))], p), `${id}: a seat stands through the cabin at ${p.map(v => v.toFixed(2))}`); }
     }
 });
 

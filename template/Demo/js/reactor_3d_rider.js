@@ -785,6 +785,8 @@
         const k = state.seatIndex > 0 ? state.seatIndex : 0;
         const seat = block && Array.isArray(block.seats) ? block.seats[k] : null;
         state.seatPoint = seat && seat.seat && Array.isArray(seat.seat.at) ? seat.seat : null;
+        state.posture = seat && typeof seat.posture === "string" ? seat.posture : "";
+        state.seatedAuto = state.posture === "seated" || (!!state.seatPoint && state.posture !== "astride" && !seat.footL && !seat.footR);
         state.names = { seat: "ride." + k + ".seat", handL: "ride." + k + ".handL", handR: "ride." + k + ".handR", footL: "ride." + k + ".footL", footR: "ride." + k + ".footR" };
         const frame = frameOf(block);
         // The rider's own frame laid on the vehicle's: x to its left, y up, z to its front.
@@ -856,6 +858,7 @@
 
     /** Gives every joint back to the motion, opens the hands and forgets the boarding. */
     Rider.release = function(holder) {
+        if (holder && holder.binding) holder.binding._rrRide = null;
         const state = holder && holder.rider;
         if (!state) return;
         for (const item of state.slots) {
@@ -968,6 +971,21 @@
                 hipsLocal(state, w.v1).multiply(object.scale).applyQuaternion(state.seatQuat);
                 w.v2.set(0, 1, 0).applyQuaternion(w.qSeat);
                 state.seatPos.copy(P).addScaledVector(w.v2, Rider.HIPS_OVER * state.height).sub(w.v1);
+                // Enclosed seated vehicle (e.g. car/cockpit without explicit posture tuck): keep the seated rider's
+                // head below the vehicle's roof line so characters never clip through car roofs.
+                if (state.seatedAuto) {
+                    const vSize = vehicle.userData && vehicle.userData.glbSize;
+                    const vTall = vSize && finite(vSize.y) ? vSize.y * Math.abs(w.s1.y) : 0;
+                    if (vTall > 0.5) {
+                        const roofY = w.p1.y + vTall * 0.90;
+                        const headTopY = state.seatPos.y + state.height * 0.97;
+                        if (headTopY > roofY) {
+                            const drop = Math.min(headTopY - roofY, state.height * 0.30);
+                            state.seatPos.y -= drop;
+                            P.y -= drop;
+                        }
+                    }
+                }
                 state.seatAt.copy(P); state.seatFrame.copy(w.qSeat);
                 state.groundY = w.p1.y;
                 state.hasSeat = true; fresh = true;
@@ -1334,40 +1352,55 @@
         }
 
         // The arms: the palm on the grip, the knuckles along it, the elbow down and a little out.
+        // For a seated cabin without explicit handL/handR points, synthesize tucked steering/lap hand positions so arms never clip out of car doors.
         for (let i = 0; i < 2; i++) {
-            const arm = state.arms[i], weight = arm.live && !state.armsFree ? hold : 0;
+            const arm = state.arms[i];
+            const autoArm = !arm.live && state.seatedAuto && !state.armsFree && hold > 0;
+            const weight = (arm.live || autoArm) && !state.armsFree ? hold : 0;
             for (let k = 0; k < 3; k++) arm.slots[k].weight = weight;
             arm.reached = true; arm.share = 0;
-            if (!arm.live || weight <= 0) continue;
-            const G = w.grip[i], C = w.tube[i], S = w.v0.setFromMatrixPosition(arm.upper.matrixWorld);
-            // The hand lies half way between the arm's own line and the rider's front: the palm comes onto the grip from above.
-            const A = w.v1.copy(G).sub(S).normalize().add(F);
-            A.addScaledVector(C, -A.dot(C));
-            let target = w.v3.copy(G), oriented = arm.oriented && A.lengthSq() > 1e-8;
-            if (oriented) {
-                A.normalize();
-                const N = w.v2.crossVectors(A, C);
-                w.qHand.setFromRotationMatrix(w.m0.makeBasis(A, C, N)).multiply(arm.palmBasis);
-                // The palm faces along the cross for a right hand and against it for a left; it lies on the tube.
-                target.addScaledVector(N, (arm.sign < 0 ? -1 : 1) * Rider.PALM_OVER);
-                target.sub(w.v4.copy(arm.palmLocal).multiplyScalar(arm.handScale).applyQuaternion(w.qHand));
+            if ((!arm.live && !autoArm) || weight <= 0) continue;
+            const S = w.v0.setFromMatrixPosition(arm.upper.matrixWorld);
+            let target = w.v3, oriented = false;
+            if (autoArm) {
+                target.copy(state.seatAt)
+                    .addScaledVector(F, state.height * 0.24)
+                    .addScaledVector(U, state.height * 0.22)
+                    .addScaledVector(L, arm.sign * state.height * 0.12);
             } else {
-                // A hand with no fingers marked: the wrist short of the grip by the palm, along the line from the shoulder.
-                target.addScaledVector(w.v1.copy(G).sub(S).normalize(), -arm.palm);
+                const G = w.grip[i], C = w.tube[i];
+                // The hand lies half way between the arm's own line and the rider's front: the palm comes onto the grip from above.
+                const A = w.v1.copy(G).sub(S).normalize().add(F);
+                A.addScaledVector(C, -A.dot(C));
+                target.copy(G);
+                oriented = arm.oriented && A.lengthSq() > 1e-8;
+                if (oriented) {
+                    A.normalize();
+                    const N = w.v2.crossVectors(A, C);
+                    w.qHand.setFromRotationMatrix(w.m0.makeBasis(A, C, N)).multiply(arm.palmBasis);
+                    // The palm faces along the cross for a right hand and against it for a left; it lies on the tube.
+                    target.addScaledVector(N, (arm.sign < 0 ? -1 : 1) * Rider.PALM_OVER);
+                    target.sub(w.v4.copy(arm.palmLocal).multiplyScalar(arm.handScale).applyQuaternion(w.qHand));
+                } else {
+                    // A hand with no fingers marked: the wrist short of the grip by the palm, along the line from the shoulder.
+                    target.addScaledVector(w.v1.copy(G).sub(S).normalize(), -arm.palm);
+                }
             }
-            const pole = w.v5.copy(U).multiplyScalar(-1).addScaledVector(L, arm.sign * Rider.ELBOW_OUT);
+            const pole = w.v5.copy(U).multiplyScalar(-1).addScaledVector(L, arm.sign * (autoArm ? 0.14 : Rider.ELBOW_OUT));
             arm.reached = Rider.reachLimb(arm.upper, arm.lower, arm.hand, target, pole, limb);
             arm.share = limb.share;
             if (oriented) arm.hand.quaternion.copy(w.q0.copy(limb.endParent).invert().multiply(w.qHand));
         }
 
         // The legs: the sole on the rest, the knee ahead and a little out; the stand-side foot on the ground at a stop.
+        // For a seated cabin without explicit footL/footR points, synthesize bent-knee footwell positions strictly above the floor so legs never dangle through the chassis.
         const stand = state.standSide === "right" ? 1 : 0;
         for (let i = 0; i < 2; i++) {
             const leg = state.legs[i], judged = i === stand && footAsked;
             let down = i === stand ? footDown : 0;
             leg.live = leg.has && !!vehiclePoint(state, vehicle, leg.name, steer, w.rest[i]);
-            const weight = leg.live ? hold : down > 0 ? hold : 0;
+            const autoLeg = !leg.live && state.seatedAuto && down <= 0 && hold > 0;
+            const weight = (leg.live || autoLeg) ? hold : down > 0 ? hold : 0;
             for (let k = 0; k < 3; k++) leg.slots[k].weight = weight;
             leg.reached = true; leg.share = 0;
             if (weight <= 0 && !judged) continue;
@@ -1375,6 +1408,14 @@
             const ankle = w.ankle;
             w.qFoot.copy(frame).multiply(leg.footRest);
             if (leg.live) ankle.copy(w.rest[i]).sub(w.v4.copy(leg.sole).applyQuaternion(frame));
+            else if (autoLeg) {
+                ankle.copy(state.seatAt)
+                    .addScaledVector(F, state.height * 0.28)
+                    .addScaledVector(U, -state.height * 0.28)
+                    .addScaledVector(L, leg.sign * state.height * 0.085);
+                const floorY = state.groundY + Math.max(0.28, state.height * 0.12);
+                if (ankle.y < floorY) ankle.y = floorY;
+            }
             else ankle.setFromMatrixPosition(leg.foot.matrixWorld);
             if (down > 0 || judged) {
                 const hip = w.hip.setFromMatrixPosition(leg.upper.matrixWorld);
@@ -1414,8 +1455,8 @@
                     }
                 }
             }
-            if (weight <= 0 || !(leg.live || down > 0)) { for (let k = 0; k < 3; k++) leg.slots[k].weight = 0; continue; }
-            const pole = w.v5.copy(F).addScaledVector(L, leg.sign * Rider.KNEE_OUT).addScaledVector(U, Rider.KNEE_UP);
+            if (weight <= 0 || !(leg.live || autoLeg || down > 0)) { for (let k = 0; k < 3; k++) leg.slots[k].weight = 0; continue; }
+            const pole = w.v5.copy(F).addScaledVector(L, leg.sign * (autoLeg ? 0.12 : Rider.KNEE_OUT)).addScaledVector(U, autoLeg ? 0.35 : Rider.KNEE_UP);
             leg.reached = Rider.reachLimb(leg.upper, leg.lower, leg.foot, ankle, pole, limb);
             leg.share = limb.share;
             leg.foot.quaternion.copy(w.q0.copy(limb.endParent).invert().multiply(w.qFoot));
@@ -1470,6 +1511,11 @@
             vehicleHolder = instances.get(rideKey) || null;
         }
         if (aboard && aboard !== holder) Rider.release(aboard);
+        if (player.isTransparent && player.isTransparent()) {
+            if (aboard === holder) { Rider.release(holder); aboard = null; }
+            Rider.passConvoy(instances, player);
+            return false;
+        }
         aboard = holder;
         const wrote = Rider.seat(holder, player, holder.object, vehicleHolder);
         if (!holder.rider) {
@@ -1479,6 +1525,7 @@
             return false;
         }
         Rider.update(holder, vehicleHolder);
+        if (holder.binding) holder.binding._rrRide = { rider: holder.rider, vehicleHolder };
         Rider.passConvoy(instances, player);
         return wrote;
     };
@@ -1491,12 +1538,16 @@
         if (followers && instances) for (let i = 0; i < followers.length; i++) {
             const follower = followers[i], ride = follower._rrSeated ? follower._rrRide : null;
             if (!ride) continue;
+            if (follower.isTransparent && follower.isTransparent()) continue;
             const holder = instances.get(R.modelInstanceKey(follower));
             if (!holder || !holder.object) continue;
             const vehicleHolder = instances.get("e" + ride.id) || null;
             now.push(holder);
             Rider.seat(holder, follower, holder.object, vehicleHolder);
-            if (holder.rider) Rider.update(holder, vehicleHolder);
+            if (holder.rider) {
+                Rider.update(holder, vehicleHolder);
+                if (holder.binding) holder.binding._rrRide = { rider: holder.rider, vehicleHolder };
+            }
             else if (holder.riderRefused === holder.object) Rider.perch(holder, vehicleHolder);
         }
         // The followers seated in the leader's own vehicle (`_rrPassenger`, seats 1 on): seated at their seat's points.
@@ -1508,7 +1559,10 @@
             if (!holder || !holder.object) continue;
             now.push(holder);
             Rider.seat(holder, follower, holder.object, lead);
-            if (holder.rider) Rider.update(holder, lead);
+            if (holder.rider) {
+                Rider.update(holder, lead);
+                if (holder.binding) holder.binding._rrRide = { rider: holder.rider, vehicleHolder: lead };
+            }
             else if (holder.riderRefused === holder.object) Rider.perch(holder, lead);
         }
         for (let i = 0; i < convoy.length; i++) if (now.indexOf(convoy[i]) < 0) Rider.release(convoy[i]);

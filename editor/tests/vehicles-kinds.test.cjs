@@ -52,7 +52,7 @@ test('each function another file provides is wrapped once, however often this fi
     const bare = { console, Math, JSON, Reactor3D: {} };
     vm.createContext(bare);
     vm.runInContext(source, bare, { filename: 'reactor_3d_vehicles.js' });
-    assert.deepEqual(Object.keys(bare.Reactor3D), ['Vehicles']);
+    assert.deepEqual(Object.keys(bare.Reactor3D), ['SolidField', 'Vehicles']);
 });
 
 test('the rules a block makes are added only by a rule reader that keeps them: a rule it would misread turns nothing', () => {
@@ -76,12 +76,13 @@ test('the rules a block makes are added only by a rule reader that keeps them: a
 });
 
 test('the table of kinds: every row, its medium and its switches', () => {
-    assert.deepEqual(Object.keys(V.KINDS), ['motorcycle', 'tank', 'airship', 'shuttle', 'car', 'boat', 'hover']);
+    assert.deepEqual(Object.keys(V.KINDS), ['motorcycle', 'tank', 'airship', 'shuttle', 'plane', 'car', 'boat', 'hover']);
     const row = name => { const k = V.KINDS[name]; return [k.arrives, k.medium, k.turnsInPlace, k.leans, k.walks, k.size, k.rider]; };
     assert.deepEqual(row('motorcycle'), ['V1', 'ground', false, true, true, 3.5, 'seat']);
     assert.deepEqual(row('tank'), ['V2', 'ground', true, false, false, 12, 'inside']);
     assert.deepEqual(row('airship'), ['V3', 'air', true, false, false, 12, 'inside']);
     assert.deepEqual(row('shuttle'), ['V3', 'air', true, false, false, 9, 'inside']);
+    assert.deepEqual(row('plane'), ['V3', 'air', false, false, false, 15, 'seat']);
     assert.deepEqual(row('car'), ['Later', 'ground', false, false, false, 5, 'seat']);
     assert.deepEqual(row('boat'), ['Later', 'water', false, false, false, 6, 'seat']);
     assert.deepEqual(row('hover'), ['Later', 'ground', true, false, false, 4, 'seat']);
@@ -93,7 +94,7 @@ test('the table of kinds: every row, its medium and its switches', () => {
 test('the motorcycle row, number by number', () => {
     const k = V.KINDS.motorcycle;
     assert.deepEqual(plain(k.handling), { speed: 20, toTopSpeed: 3, turnCircle: 3, turnRate: 150, turnInPlace: 0, brake: 0.67, coast: 2.5,
-        reverse: 3, lean: 40, jump: 0.75, step: 0.75, wade: 0.45, grip: 32 });
+        reverse: 3, lean: 40, jump: 0.75, step: 0.75, wade: 0.45, grip: 32, crashSpeed: 10, crashDamage: 35 });
     assert.deepEqual(plain(k.body), { height: 2.6, radius: 0.45 });
     assert.deepEqual([k.posture, k.stance, k.encounters, k.prompt, k.leave], ['astride', 'ride', 'none', 'ride', 'getOff']);
     assert.deepEqual(plain(k.camera), { speedDistance: 35, speedFov: 11, lookAhead: 3, minDistance: 0 });

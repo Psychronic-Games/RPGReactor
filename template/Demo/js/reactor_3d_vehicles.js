@@ -59,6 +59,8 @@
     // The motorcycle's sounds are files the Demo has on disk until the editor ships a set per kind.
     const STAND_IN_SOUNDS = { engine: sound("drone-01"), engineRate: [0.6, 1.5], start: sound("powerup-01"), stop: sound("equip-01"),
         bump: sound("hit-01"), land: sound("hit-02"), scrape: null, skid: null };
+    /** The stall warning of fixed wings, unless the type names its own. */
+    const STALL_SOUND = sound("bell-01", 60, 150);
     const kind = (arrives, medium, switches, size, handling, body, rider, posture, stance, encounters, prompt, leave, minDistance) => ({
         arrives, medium, turnsInPlace: !!switches.turnsInPlace, leans: !!switches.leans, walks: !!switches.walks, size,
         handling, body, rider, posture, stance, encounters, prompt, leave,
@@ -67,28 +69,33 @@
     });
     // speed tiles/s; toTopSpeed s to 90%; turnCircle tiles across; turnRate and turnInPlace degrees/s; brake and coast s
     // from top speed; reverse tiles/s; lean degrees at the grip limit (negative leans out of the turn); jump, step and
-    // wade tiles; grip tiles/s2. Every row but the motorcycle's is a starting value until a model proves it.
+    // wade tiles; grip tiles/s2; crashSpeed the tiles/s a hit has to be over to hurt it, crashDamage the % of its HP one at
+    // top speed takes. Every row but the motorcycle's is a starting value until a model proves it.
     const KINDS = freeze({
         motorcycle: kind("V1", "ground", { leans: true, walks: true }, 3.5,
-            { speed: 20, toTopSpeed: 3, turnCircle: 3, turnRate: 150, turnInPlace: 0, brake: 0.67, coast: 2.5, reverse: 3, lean: 40, jump: 0.75, step: 0.75, wade: 0.45, grip: 32 },
+            { speed: 20, toTopSpeed: 3, turnCircle: 3, turnRate: 150, turnInPlace: 0, brake: 0.67, coast: 2.5, reverse: 3, lean: 40, jump: 0.75, step: 0.75, wade: 0.45, grip: 32, crashSpeed: 10, crashDamage: 35 },
             { height: 2.6, radius: 0.45 }, "seat", "astride", "ride", "none", "ride", "getOff", 0),
         tank: kind("V2", "ground", { turnsInPlace: true }, 12,
-            { speed: 9, toTopSpeed: 3, turnCircle: 0, turnRate: 50, turnInPlace: 50, brake: 0.4, coast: 1, reverse: 4, lean: 0, jump: 0, step: 1, wade: 0.9, grip: 32 },
+            { speed: 9, toTopSpeed: 3, turnCircle: 0, turnRate: 50, turnInPlace: 50, brake: 0.4, coast: 1, reverse: 4, lean: 0, jump: 0, step: 1, wade: 0.9, grip: 32, crashSpeed: 8, crashDamage: 10 },
             { height: 4, radius: 2.2 }, "inside", "", "", "none", "drive", "getOut", 13),
         airship: kind("V3", "air", { turnsInPlace: true }, 12,
-            { speed: 14, toTopSpeed: 4, turnCircle: 0, turnRate: 60, turnInPlace: 60, brake: 2, coast: 4, reverse: 3, lean: 10, jump: 0, step: 0, wade: 0, grip: 32 },
+            { speed: 14, toTopSpeed: 4, turnCircle: 0, turnRate: 60, turnInPlace: 60, brake: 2, coast: 4, reverse: 3, lean: 10, jump: 0, step: 0, wade: 0, grip: 32, crashSpeed: 8, crashDamage: 25 },
             { height: 6, radius: 3 }, "inside", "", "", "none", "board", "getOut", 16),
         shuttle: kind("V3", "air", { turnsInPlace: true }, 9,
-            { speed: 22, toTopSpeed: 2, turnCircle: 0, turnRate: 55, turnInPlace: 80, brake: 1, coast: 2.9, reverse: 4, lean: 35, jump: 0, step: 0, wade: 0, grip: 32 },
+            { speed: 22, toTopSpeed: 2, turnCircle: 0, turnRate: 55, turnInPlace: 80, brake: 1, coast: 2.9, reverse: 4, lean: 35, jump: 0, step: 0, wade: 0, grip: 32, crashSpeed: 8, crashDamage: 35 },
             { height: 3.4, radius: 2 }, "inside", "", "", "none", "fly", "getOut", 14),
+        // Fixed wings (`flight.fixedWing`): it rolls on its wheels, needs speed to leave the ground and to stay up.
+        plane: kind("V3", "air", {}, 15,
+            { speed: 44, toTopSpeed: 7, turnCircle: 16, turnRate: 45, turnInPlace: 0, brake: 3, coast: 14, reverse: 2, lean: 0, jump: 0, step: 0, wade: 0, grip: 32, crashSpeed: 6, crashDamage: 180 },
+            { height: 3.4, radius: 1.4 }, "seat", "seated", "drive", "none", "fly", "getOut", 20),
         car: kind("Later", "ground", {}, 5,
-            { speed: 16, toTopSpeed: 3.5, turnCircle: 5, turnRate: 110, turnInPlace: 0, brake: 0.6, coast: 2.3, reverse: 5, lean: -4, jump: 0, step: 0.75, wade: 0.45, grip: 32 },
+            { speed: 16, toTopSpeed: 3.5, turnCircle: 5, turnRate: 110, turnInPlace: 0, brake: 0.6, coast: 2.3, reverse: 5, lean: -4, jump: 0, step: 0.75, wade: 0.45, grip: 32, crashSpeed: 8, crashDamage: 35 },
             { height: 2.2, radius: 0.9 }, "seat", "seated", "drive", "none", "drive", "getOut", 0),
         boat: kind("Later", "water", {}, 6,
-            { speed: 10, toTopSpeed: 4, turnCircle: 6, turnRate: 70, turnInPlace: 0, brake: 1.7, coast: 4, reverse: 2, lean: 6, jump: 0, step: 0, wade: 0, grip: 32 },
+            { speed: 10, toTopSpeed: 4, turnCircle: 6, turnRate: 70, turnInPlace: 0, brake: 1.7, coast: 4, reverse: 2, lean: 6, jump: 0, step: 0, wade: 0, grip: 32, crashSpeed: 6, crashDamage: 25 },
             { height: 2.5, radius: 1.2 }, "seat", "seated", "drive", "normal", "board", "getOff", 10),
         hover: kind("Later", "ground", { turnsInPlace: true }, 4,
-            { speed: 16, toTopSpeed: 3, turnCircle: 4, turnRate: 120, turnInPlace: 30, brake: 1.1, coast: 3.2, reverse: 4, lean: 15, jump: 0, step: 0.75, wade: 99, grip: 32 },
+            { speed: 16, toTopSpeed: 3, turnCircle: 4, turnRate: 120, turnInPlace: 30, brake: 1.1, coast: 3.2, reverse: 4, lean: 15, jump: 0, step: 0.75, wade: 99, grip: 32, crashSpeed: 9, crashDamage: 35 },
             { height: 2.4, radius: 0.8 }, "seat", "astride", "ride", "none", "ride", "getOff", 0)
     });
     /** Presets share the mover; a type explicitly decides whether it is rideable. */
@@ -96,14 +103,14 @@
 
     // Each number of a type record: where it lives, and the range the game holds it to.
     const RANGES = freeze({
-        handling: { speed: [1, 30], toTopSpeed: [0.5, 10], turnCircle: [0, 16], turnRate: [1, 720], turnInPlace: [0, 360], brake: [0.1, 10],
-            coast: [0.2, 30], reverse: [0, 30], lean: [-45, 60], jump: [0, 2], step: [0, 3], wade: [0, 99], grip: [1, 200] },
+        handling: { speed: [1, 60], toTopSpeed: [0.5, 10], turnCircle: [0, 16], turnRate: [1, 720], turnInPlace: [0, 360], brake: [0.1, 10],
+            coast: [0.2, 30], reverse: [0, 30], lean: [-45, 60], jump: [0, 2], step: [0, 3], wade: [0, 99], grip: [1, 200], crashSpeed: [0, 100], crashDamage: [0, 1000] },
         body: { height: [0.5, 20], radius: [0.1, 10] },
         camera: { speedDistance: [0, 200], speedFov: [0, 40], lookAhead: [0, 12], minDistance: [0, 60] }
     });
     const RECORD_KEYS = freeze(["id", "name", "note", "classId", "initialLevel", "equips", "traits", "learnings", "ridable", "graphic3d", "medium", "turnsInPlace", "leans", "walks", "passability", "kind", "prompt", "model", "sheet", "rider", "encounters", "handling", "body", "sounds", "bgm", "camera", "flight"]);
     const MODEL_KEYS = freeze(["name", "file", "ext", "size", "scale", "variant", "texture", "offset", "faces"]);
-    const SOUND_KEYS = freeze(["engine", "engineRate", "idle", "accelerate", "slowdown", "start", "stop", "bump", "land", "scrape", "skid"]);
+    const SOUND_KEYS = freeze(["engine", "engineRate", "idle", "accelerate", "slowdown", "start", "stop", "bump", "land", "scrape", "skid", "stall"]);
     /** Keys later versions read; this one notes them and reads none. */
     const RESERVED_KEYS = freeze(["onBoard", "onLeave", "fire", "battle"]);
     // What someone writing a record by hand is likely to have meant.
@@ -120,14 +127,24 @@
      * A flying type's flight: `height` over the ground where the camera looks down on it (Jump and Dash change it);
      * with the camera behind it, `free` flight (on unless false; off by default for the airship, which keeps its height) up to `ceiling` tiles over the ground, Down pulling
      * the nose up unless `invertPitch`, at `pitchRate` and `rollRate` degrees a second, rising and sinking at `climb`
-     * tiles a second while it hovers.
+     * tiles a second while it hovers. `fixedWing` (on by default for the plane): it does not hover. It leaves the
+     * ground at `takeoffSpeed` tiles a second with the nose pulled up, and under `stallSpeed` its wings no longer carry
+     * it: the nose drops and it falls until it is fast enough again. Neither is ever over its top speed.
+     * `steer` "keys" (the plane's own): W, S, A and D fly it and the mouse only aims its guns; "mouse": it turns toward
+     * the aim cursor. `eject` (on for fixed wings): its pilot can leave it in the air, under a parachute. `crash`: whom a
+     * crash that destroys it kills, the "pilot" (fixed wings) or the "party".
      */
-    function flightOf(raw, kindName) {
+    function flightOf(raw, kindName, top) {
         const own = isObject(raw) ? raw : {};
         const number = (value, low, high, fallback) => finite(value) ? Math.max(low, Math.min(high, value)) : fallback;
+        const fixedWing = typeof own.fixedWing === "boolean" ? own.fixedWing : kindName === "plane";
         return { height: number(own.height, 0, 99, 3), free: typeof own.free === "boolean" ? own.free : kindName !== "airship", ceiling: number(own.ceiling, 5, 500, 60),
             pitchRate: number(own.pitchRate, 10, 360, 90), rollRate: number(own.rollRate, 10, 720, 200),
-            climb: number(own.climb, 0.5, 40, 6), invertPitch: own.invertPitch === true };
+            climb: number(own.climb, 0.5, 40, 6), invertPitch: own.invertPitch === true,
+            fixedWing, steer: own.steer === "keys" || own.steer === "mouse" ? own.steer : fixedWing ? "keys" : "mouse",
+            eject: typeof own.eject === "boolean" ? own.eject : fixedWing, crash: own.crash === "pilot" || own.crash === "party" ? own.crash : fixedWing ? "pilot" : "party",
+            takeoffSpeed: Math.min(top, number(own.takeoffSpeed, 1, 60, Math.round(top * 0.5))),
+            stallSpeed: Math.min(top, number(own.stallSpeed, 1, 60, Math.round(top * 0.36))) };
     }
 
     /** The row of a kind by its name; null for a name the table does not hold. */
@@ -224,6 +241,8 @@
         const sounds = {};
         for (const slot of ["engine", "start", "stop", "bump", "land", "scrape", "skid"]) sounds[slot] = soundOf(rawSounds[slot], base.sounds[slot], notes, slot);
         for (const slot of ["idle", "accelerate", "slowdown"]) sounds[slot] = soundOf(rawSounds[slot], null, notes, slot, "bgs");
+        const flight = flightOf(source.flight, kindName, handling.speed);
+        if (flight.fixedWing) sounds.stall = soundOf(rawSounds.stall, STALL_SOUND, notes, "stall");
         const rate = Array.isArray(rawSounds.engineRate) && rawSounds.engineRate.length === 2 && rawSounds.engineRate.every(finite)
             ? rawSounds.engineRate : base.sounds.engineRate;
         sounds.engineRate = [inRange(rate[0], 0.1, 4, notes, "sounds.engineRate"), inRange(rate[1], 0.1, 4, notes, "sounds.engineRate")];
@@ -246,7 +265,7 @@
             medium: ["ground", "water", "air"].includes(source.medium) ? source.medium : base.medium,
             turnsInPlace: typeof source.turnsInPlace === "boolean" ? source.turnsInPlace : base.turnsInPlace,
             leans: typeof source.leans === "boolean" ? source.leans : base.leans, walks: typeof source.walks === "boolean" ? source.walks : base.walks,
-            passability: source.passability === "ship" ? "ship" : "boat", flight: flightOf(source.flight, kindName),
+            passability: source.passability === "ship" ? "ship" : "boat", flight,
             played, arrives: base.arrives, promptTerm: base.prompt, leaveTerm: base.leave, posture: base.posture, stance: base.stance,
             model,
             sheet: { characterName: typeof sheet.characterName === "string" ? sheet.characterName : "",
@@ -967,13 +986,15 @@
         }
         if (source && Array.isArray(source.tracks)) {
             for (const raw of source.tracks) {
-                if (isObject(raw) && typeof raw.part === "string" && raw.part) block.tracks.push({ part: raw.part, side: raw.side === "left" || raw.side === "right" ? raw.side : "" });
+                // (`step`: one link's length, model units; the part's first shape is the belt one link further round.)
+                if (isObject(raw) && typeof raw.part === "string" && raw.part) block.tracks.push(Object.assign({ part: raw.part, side: raw.side === "left" || raw.side === "right" ? raw.side : "" },
+                    finite(raw.step) && raw.step > 0 ? { step: raw.step } : null));
             }
         }
         if (source && Array.isArray(source.seats)) {
             source.seats.forEach((raw, i) => {
                 if (!isObject(raw)) { block.problems.push({ key: "noSeatPoint", args: { seat: i } }); return; }
-                const seat = { posture: raw.posture === "seated" || raw.posture === "standing" || raw.posture === "astride" ? raw.posture : (base.posture || "astride") };
+                const seat = { posture: raw.posture === "seated" || raw.posture === "standing" || raw.posture === "astride" ? raw.posture : (base.posture || "seated") };
                 for (const name of POINTS) seat[name] = readPoint(raw[name], name, i, block.problems);
                 if (!seat.seat) { block.problems.push({ key: "noSeatPoint", args: { seat: i } }); return; }
                 block.seats.push(seat);
@@ -1123,6 +1144,7 @@
             [wheel.part].concat(wheel.with).forEach((part, i) => raw.push({ name: "vehicle-wheel-" + w + (i ? "-" + i : ""), type: "spin", trigger: "always",
                 part, radius: wheel.radius, axisVector: block.left.slice(), exact: true }));
         });
+        block.tracks.forEach((track, t) => { if (track.step > 0) raw.push({ name: "vehicle-track-" + t, type: "spin", trigger: "always", part: track.part, belt: track.step, exact: true }); });
         block.controls.forEach((control, c) => {
             if (!control.part) return;
             raw.push({ name: "vehicle-control-" + c, type: "drive", trigger: "always", part: control.part, input: control.input,
@@ -1550,6 +1572,47 @@
             s.v.set(0, 1, 0).applyQuaternion(object.quaternion);
             object.position.x -= s.v.x * lift; object.position.y += lift - s.v.y * lift; object.position.z -= s.v.z * lift;
         }
+        // Universal tank turret yaw: smoothly rotate detected turret/cannon nodes around their shared vertical pivot.
+        if (finite(character._rrTurretYaw) || object.__rrTurretApplied) {
+            applyTurretYaw(object, finite(character._rrTurretYaw) ? character._rrTurretYaw : 0);
+        }
+    }
+
+    function applyTurretYaw(object, yaw) {
+        if (typeof THREE === "undefined" || !object) return;
+        let info = object.__rrTurretInfo;
+        if (info === undefined) {
+            const nodes = [];
+            object.traverse(child => {
+                if (child === object || !child.name) return;
+                if (/turret|1_gun_01/i.test(child.name) && (!child.parent || !/turret|1_gun_01/i.test(child.parent.name || ""))) {
+                    nodes.push({ node: child, pos: child.position.clone(), quat: child.quaternion.clone() });
+                }
+            });
+            if (!nodes.length) { object.__rrTurretInfo = null; return; }
+            const box = new THREE.Box3(), tmp = new THREE.Box3();
+            for (const item of nodes) { tmp.setFromObject(item.node); if (!tmp.isEmpty()) box.union(tmp); }
+            object.updateMatrixWorld(true);
+            const pivotWorld = box.isEmpty() ? object.position.clone() : box.getCenter(new THREE.Vector3());
+            // Express pivot in each turret node's parent local space so all sibling turret meshes orbit the exact same turret ring.
+            for (const item of nodes) {
+                const p = item.node.parent;
+                item.pivot = p ? p.worldToLocal(pivotWorld.clone()) : pivotWorld.clone();
+            }
+            info = object.__rrTurretInfo = { nodes, yaw: NaN, q: new THREE.Quaternion(), v: new THREE.Vector3(), axis: new THREE.Vector3(0, 1, 0) };
+        }
+        if (!info || info.yaw === yaw) return;
+        info.yaw = yaw;
+        object.__rrTurretApplied = Math.abs(yaw) > 1e-5;
+        info.q.setFromAxisAngle(info.axis, -yaw);
+        for (let i = 0; i < info.nodes.length; i++) {
+            const item = info.nodes[i], n = item.node;
+            info.v.copy(item.pos).sub(item.pivot).applyQuaternion(info.q).add(item.pivot);
+            n.position.copy(info.v);
+            n.quaternion.copy(info.q).multiply(item.quat);
+            n.matrixAutoUpdate = true;
+            n.updateMatrix();
+        }
     }
 
     // The rider's place on the seat: the rider's file's, when it is loaded; else the seat point with the vehicle's
@@ -1892,12 +1955,506 @@
         });
     }
 
+    /**
+     * What stands on a map as it is seen, for what flies: over each half tile the top of the highest thing standing there
+     * and the underside of what hangs clear of the ground under it (a hangar's roof, an arch, a tree's crown). Read from
+     * the shapes that are drawn (pieces, props, custom openings, events that stand there as a model), so an aircraft meets a wall, a roof or a ledge where
+     * the player sees it: the ground's own height rule is for feet, and let a jet through every arched roof and a tile
+     * deep into a building's front (owner, 2026-12-23). Made a little a frame (`BUDGET` ms) on maps an aircraft is on;
+     * asked, it is one look in a table. The land itself is not in it (`groundHeightAt` has that).
+     */
+    const SolidField = R.SolidField = {
+        enabled: true, PER_TILE: 2, MOST_CELLS: 600000, BUDGET: 1.2,
+        // The same while nobody is in the air: it is only wanted once something flies, and the first ten seconds on foot paid for it.
+        BUDGET_GROUND: 0.25,
+        // Compact binary cache format ("RRSF" v1) and in-memory session LRU so map revisits & pre-baked maps hydrate in <1 ms.
+        CACHE_MAGIC: 0x46535252, CACHE_VERSION: 1, MEM_CACHE_MAX: 6,
+        // Under this much over the ground a thing is not in the way of a wheel; what hangs higher than `CLEAR` can be flown under.
+        LOW: 0.6, CLEAR: 2.2, maxTop: -1e4,
+        data: null, w: 0, h: 0, k: 2, top: null, under: null, foot: null, ground: null, jobs: [], known: null, looked: 0, ready: false, _baked: false, _fp: 0, _memCache: new Map(),
+        /** Fast deterministic 32-bit FNV-1a fingerprint of a map's static 3D geometry (dimensions, pieces, props, elevation). */
+        fingerprint(data) {
+            if (!data) return 0;
+            let h = 2166136261 >>> 0;
+            const mix = v => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
+            mix(data.width || 0); mix(data.height || 0); mix(this.PER_TILE); mix(this.MOST_CELLS);
+            const r3 = data.reactor3d;
+            if (r3) {
+                const pieces = Array.isArray(r3.pieces) ? r3.pieces : null;
+                mix(pieces ? pieces.length : 0);
+                if (pieces) {
+                    const pStep = pieces.length > 64 ? Math.ceil(pieces.length / 64) : 1;
+                    for (let i = 0; i < pieces.length; i += pStep) {
+                        const p = pieces[i];
+                        if (!p) continue;
+                        mix(Math.round((p.x || 0) * 100)); mix(Math.round((p.y || 0) * 100)); mix(Math.round((p.z || 0) * 100));
+                    }
+                }
+                const props = Array.isArray(r3.props) ? r3.props : null;
+                mix(props ? props.length : 0);
+                if (props) {
+                    for (let i = 0; i < props.length; i++) {
+                        const p = props[i];
+                        if (!p) continue;
+                        mix(Math.round((p.x || 0) * 100)); mix(Math.round((p.y || 0) * 100)); mix(Math.round((p.size || 0) * 100));
+                    }
+                }
+                const elev = Array.isArray(r3.elevation) ? r3.elevation : null;
+                mix(elev ? elev.length : 0);
+                if (elev && elev.length) {
+                    const eStep = elev.length > 128 ? Math.ceil(elev.length / 128) : 1;
+                    for (let i = 0; i < elev.length; i += eStep) mix(Math.round((elev[i] || 0) * 100));
+                }
+            }
+            return h >>> 0;
+        },
+        _mapIdFor(data) {
+            if (data && data._rrMapId > 0) return data._rrMapId;
+            if (typeof $gameMap !== "undefined" && $gameMap && typeof $dataMap !== "undefined" && data === $dataMap) return $gameMap.mapId();
+            return 0;
+        },
+        _diskPath(mapId) {
+            if (!(mapId > 0) || typeof require !== "function" || typeof process === "undefined" || !process.versions || !process.versions.nw) return "";
+            try {
+                const path = require("path");
+                const base = typeof StorageManager !== "undefined" && typeof StorageManager.fileDirectoryPath === "function"
+                    ? path.resolve(StorageManager.fileDirectoryPath(), "..")
+                    : process.cwd();
+                return path.join(base, "data", "Map" + String(mapId).padStart(3, "0") + ".r3d.sf");
+            } catch (error) { return ""; }
+        },
+        /** Serialize the built SolidField (header + top + under + foot; ground populates lazily) into a compact Uint8Array. */
+        serialize() {
+            if (!this.w || !this.h || !this.top || !this.under || !this.foot) return null;
+            const n = this.w * this.h;
+            const total = 32 + n * 4 + n * 4 + n;
+            const buf = new ArrayBuffer(total);
+            const dv = new DataView(buf);
+            dv.setUint32(0, this.CACHE_MAGIC, true);
+            dv.setUint32(4, this.CACHE_VERSION, true);
+            dv.setUint32(8, this.w, true);
+            dv.setUint32(12, this.h, true);
+            dv.setUint32(16, this.k, true);
+            dv.setUint32(20, this._fp >>> 0, true);
+            dv.setFloat32(24, this.maxTop, true);
+            dv.setUint32(28, 0, true);
+            const u8 = new Uint8Array(buf);
+            u8.set(new Uint8Array(this.top.buffer, this.top.byteOffset, n * 4), 32);
+            u8.set(new Uint8Array(this.under.buffer, this.under.byteOffset, n * 4), 32 + n * 4);
+            u8.set(this.foot, 32 + n * 8);
+            return u8;
+        },
+        /** Hydrate from a pre-baked binary buffer when header + fingerprint match `data`. Returns true on cache hit. */
+        hydrate(data, raw) {
+            if (!data || !raw) return false;
+            const u8 = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+            if (u8.byteLength < 32) return false;
+            const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+            if (dv.getUint32(0, true) !== this.CACHE_MAGIC || dv.getUint32(4, true) !== this.CACHE_VERSION) return false;
+            const w = dv.getUint32(8, true), h = dv.getUint32(12, true), k = dv.getUint32(16, true), fp = dv.getUint32(20, true);
+            const wantFp = this.fingerprint(data);
+            if (fp !== wantFp || w !== data.width * k || h !== data.height * k) return false;
+            const n = w * h;
+            if (u8.byteLength < 32 + n * 9) return false;
+            const top = new Float32Array(n), under = new Float32Array(n), foot = new Uint8Array(n);
+            new Uint8Array(top.buffer).set(u8.subarray(32, 32 + n * 4));
+            new Uint8Array(under.buffer).set(u8.subarray(32 + n * 4, 32 + n * 8));
+            foot.set(u8.subarray(32 + n * 8, 32 + n * 9));
+            this.data = data; this.w = w; this.h = h; this.k = k; this._fp = fp;
+            this.maxTop = dv.getFloat32(24, true);
+            this.top = top; this.under = under; this.foot = foot; this.ground = new Float32Array(n).fill(NaN);
+            this.jobs.length = 0; this.known = new Set(); this.looked = 600; this.ready = true; this._baked = true;
+            this._rememberMem(this._mapIdFor(data));
+            return true;
+        },
+        _rememberMem(mapId) {
+            if (!(mapId > 0) || !this.ready || !this.w || !this.top) return;
+            const cache = this._memCache;
+            if (cache.has(mapId)) cache.delete(mapId);
+            cache.set(mapId, { fp: this._fp, w: this.w, h: this.h, k: this.k, maxTop: this.maxTop, top: this.top, under: this.under, foot: this.foot, ground: this.ground });
+            while (cache.size > this.MEM_CACHE_MAX) cache.delete(cache.keys().next().value);
+        },
+        /** Save the current built SolidField to `data/Map###.r3d.sf` (NW.js / editor bake helper). */
+        saveDiskCache(mapId) {
+            const p = this._diskPath(mapId || this._mapIdFor(this.data));
+            if (!p || !this.ready) return false;
+            const bytes = this.serialize();
+            if (!bytes) return false;
+            try { require("fs").writeFileSync(p, bytes); return true; } catch (error) { return false; }
+        },
+        reset(data) {
+            this.data = data; this.jobs.length = 0; this.known = new Set(); this.looked = 0; this.ready = false; this._baked = false; this.w = 0; this.maxTop = -1e4;
+            if (!data || !(data.width > 0)) return;
+            const fp = this._fp = this.fingerprint(data);
+            const mapId = this._mapIdFor(data);
+            // 1. Instant 0.00 ms session LRU hit on map revisits (e.g. crossing tunnels/borders back and forth).
+            const hit = mapId > 0 ? this._memCache.get(mapId) : null;
+            if (hit && hit.fp === fp && hit.w === data.width * hit.k && hit.h === data.height * hit.k) {
+                this.w = hit.w; this.h = hit.h; this.k = hit.k; this.maxTop = hit.maxTop;
+                this.top = hit.top; this.under = hit.under; this.foot = hit.foot; this.ground = hit.ground;
+                this.ready = true; this._baked = true; this.looked = 600;
+                return;
+            }
+            // 2. Instant <1 ms pre-baked disk binary cache (`data/Map###.r3d.sf`) in NW.js when present.
+            const diskPath = this._diskPath(mapId);
+            if (diskPath) {
+                try {
+                    const fs = require("fs");
+                    if (fs.existsSync(diskPath) && this.hydrate(data, fs.readFileSync(diskPath))) return;
+                } catch (error) { /* fall back to incremental build */ }
+            }
+            this.k = data.width * data.height * this.PER_TILE * this.PER_TILE > this.MOST_CELLS ? 1 : this.PER_TILE;
+            this.w = data.width * this.k; this.h = data.height * this.k;
+            const n = this.w * this.h;
+            this.top = new Float32Array(n).fill(-1e4); this.under = new Float32Array(n).fill(1e4); this.foot = new Uint8Array(n); this.ground = new Float32Array(n).fill(NaN);
+        },
+        /** One look for shapes not taken in yet: the map's pieces and openings, and its props once their models are there. */
+        gather(scene) {
+            const add = object => {
+                if (!object || this.known.has(object)) return;
+                if (typeof object.name === "string" && (object.name === "batch" || object.name.startsWith("foliage:"))) return;
+                this.known.add(object);
+                object.updateWorldMatrix(true, true);
+                object.traverse(mesh => {
+                    if (typeof mesh.name === "string" && (mesh.name === "batch" || mesh.name.startsWith("foliage:"))) return;
+                    if (mesh.userData && (mesh.userData.water || mesh.userData.rrSkyDome || mesh.userData.rrStillCrowd)) return;
+                    const g = mesh.isMesh && !mesh.isSkinnedMesh && !mesh.isInstancedMesh && !mesh.isBatchedMesh ? mesh.geometry : null, m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+                    if (g && g.attributes.position && m && m.depthWrite !== false) this.jobs.push({ g, matrix: mesh.matrixWorld.clone(), at: 0 });
+                });
+            };
+            for (const child of scene.children) if (child.name === "pieces" || child.name === "custom-openings" || child.name === "doors") for (const part of child.children) if (part.name !== "batch" && !(typeof part.name === "string" && part.name.startsWith("foliage:"))) add(part);
+            const map = typeof $gameMap !== "undefined" ? $gameMap : null, from = R.PROP_EVENT_BASE || 10000;
+            const events = map && typeof map.events === "function" ? map.events() : (map && map._events || []);
+            for (let i = 0; i < events.length; i++) {
+                const e = events[i];
+                if (!e || e._erased) continue;
+                const eid = e._eventId || 0;
+                // A prop, or an event that stands there as one does: a model of its own with no skeleton, that goes nowhere and is not a vehicle.
+                if (eid < from && (e._pageIndex < 0 || e._rrVehicle || e._moveType || e._priorityType !== 1 || e._through)) continue;
+                const holder = R.modelHolderFor ? R.modelHolderFor(e) : null;
+                if (holder && holder.object && (eid >= from || !R.InstanceCull.skinned(holder.object))) add(holder.object);
+            }
+        },
+        /** Work on it for this frame, on the map played now. */
+        tick(scene, data) {
+            if (!this.enabled || !scene || !data) return;
+            if (this.data !== data) this.reset(data);
+            if (!this.w || this._baked) return;
+            const pilot = playerNow(), flying = !!(pilot && pilot._rrDrive && pilot._rrDrive.fly > 0);
+            const combatAwake = !!(typeof ReactorVehicles !== "undefined" && ReactorVehicles.Combat && ReactorVehicles.Combat.last && ReactorVehicles.Combat.last.awake > 0);
+            if (!flying && !combatAwake) {
+                this._groundStride = ((this._groundStride || 0) + 1) & 3;
+                if (this._groundStride !== 0) return;
+            }
+            if (typeof SceneManager !== "undefined" && SceneManager && SceneManager._scene && SceneManager._scene._spriteset && typeof Graphics !== "undefined" && Graphics) {
+                const adopted = SceneManager._scene._spriteset._reactor3dAdoptedAt || 0;
+                if (adopted > 0) { const age = Graphics.frameCount - adopted; if (age >= 0 && age <= 3) return; }
+            }
+            if (--this.looked <= 0) {
+                this.looked = this.ready ? 600 : 90;
+                const n = this.jobs.length;
+                this.gather(scene);
+                if (!n && !this.jobs.length && !this.ready) {
+                    this.ready = true;
+                    this._rememberMem(this._mapIdFor(data));
+                }
+            }
+            if (!this.jobs.length) return;
+            const until = performance.now() + (flying || combatAwake ? this.BUDGET : this.BUDGET_GROUND);
+            while (this.jobs.length && performance.now() < until) if (this.work(this.jobs[this.jobs.length - 1], until)) this.jobs.pop();
+            if (!this.jobs.length && this.ready) this._rememberMem(this._mapIdFor(data));
+        },
+        /** Everything there is to take in now, at once (a tool or a test). */
+        finish(scene, data) { if (this.data !== data) this.reset(data); this.gather(scene); while (this.jobs.length) if (this.work(this.jobs[this.jobs.length - 1], Infinity)) this.jobs.pop(); this.ready = true; this._rememberMem(this._mapIdFor(data)); },
+        mark(x, z, y, hangs) {
+            const i = Math.floor(x * this.k), j = Math.floor(z * this.k);
+            if (i < 0 || j < 0 || i >= this.w || j >= this.h) return;
+            const c = j * this.w + i;
+            if (y > this.top[c]) { this.top[c] = y; if (y > this.maxTop) this.maxTop = y; }
+            if (hangs) { if (y < this.under[c]) this.under[c] = y; }
+            let ground = this.ground[c];
+            if (ground !== ground) ground = this.ground[c] = R.elevationAt(this.data, Math.floor(x), Math.floor(z)) + R.terrainHeightAt(this.data, x, z);
+            // (Something of it stands between the ground and headroom: there is no going under.)
+            if (y > ground + this.LOW && y < ground + this.CLEAR) this.foot[c] = 1;
+        },
+        /** One shape's triangles, as many as fit before `until`; true when it is done. */
+        work(job, until) {
+            const P = job && job.g && job.g.attributes ? job.g.attributes.position : null;
+            if (!P) return true;
+            const I = job.g.index, n = I ? I.count : P.count, m = job.matrix.elements, cell = 1 / this.k, V = this._v || (this._v = new Float64Array(9));
+            const pa = P.isInterleavedBufferAttribute ? (P.data ? P.data.array : null) : P.array;
+            const pStride = P.isInterleavedBufferAttribute ? (P.data ? P.data.stride : 3) : (P.itemSize || 3);
+            const pOff = P.isInterleavedBufferAttribute ? P.offset : 0;
+            const ia = I ? I.array : null;
+            const canReadTris = !!(pa && (!I || ia));
+            // Never fill multi-cell AABBs when CPU vertex arrays were released (e.g. merged chunks / DrawBatches):
+            // filling a chunk's whole world AABB would turn open air across the map into a giant invisible wall.
+            if (!canReadTris) return true;
+            // O(1) whole-mesh AABB check on the first slice: skip meshes outside the map or wholly inside one cell.
+            if (job.at === 0 && job.g) {
+                if (!job.g.boundingBox && typeof job.g.computeBoundingBox === "function") job.g.computeBoundingBox();
+                const bb = job.g.boundingBox;
+                if (bb && !bb.isEmpty()) {
+                    const x0 = bb.min.x, y0 = bb.min.y, z0 = bb.min.z, x1 = bb.max.x, y1 = bb.max.y, z1 = bb.max.z;
+                    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity, bMinZ = Infinity, bMaxZ = -Infinity;
+                    for (let corner = 0; corner < 8; corner++) {
+                        const cx = corner & 1 ? x1 : x0, cy = corner & 2 ? y1 : y0, cz = corner & 4 ? z1 : z0;
+                        const wx = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+                        const wy = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+                        const wz = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+                        if (wx < bMinX) bMinX = wx; if (wx > bMaxX) bMaxX = wx;
+                        if (wy < bMinY) bMinY = wy; if (wy > bMaxY) bMaxY = wy;
+                        if (wz < bMinZ) bMinZ = wz; if (wz > bMaxZ) bMaxZ = wz;
+                    }
+                    const k = this.k;
+                    const ix0 = Math.floor(bMinX * k), ix1 = Math.floor(bMaxX * k), iz0 = Math.floor(bMinZ * k), iz1 = Math.floor(bMaxZ * k);
+                    if (ix1 < 0 || iz1 < 0 || ix0 >= this.w || iz0 >= this.h) return true;
+                    if (ix0 === ix1 && iz0 === iz1) {
+                        const c = iz0 * this.w + ix0;
+                        if (bMaxY > this.top[c]) { this.top[c] = bMaxY; if (bMaxY > this.maxTop) this.maxTop = bMaxY; }
+                        let ground = this.ground[c];
+                        if (ground !== ground) ground = this.ground[c] = R.elevationAt(this.data, Math.floor(bMinX), Math.floor(bMinZ)) + R.terrainHeightAt(this.data, (bMinX + bMaxX) * 0.5, (bMinZ + bMaxZ) * 0.5);
+                        if (bMaxY > ground + this.LOW && bMinY < ground + this.CLEAR) this.foot[c] = 1;
+                        return true;
+                    }
+                }
+            }
+            const normPos = !!P.normalized;
+            // Dense prop meshes (10k-100k tris) carpet every cell many times over; stride triangles so SolidField finishes in milliseconds.
+            const triStep = n > 9000 ? Math.max(3, Math.floor(n / 6000) * 3) : 3;
+            let ops = 0;
+            for (let t = job.at; t + 2 < n; t += triStep) {
+                if (ops >= 512) {
+                    ops = 0;
+                    if (t > job.at && performance.now() > until) { job.at = t; return false; }
+                }
+                ops++;
+                for (let q = 0; q < 3; q++) {
+                    const idx = ia ? ia[t + q] : (t + q);
+                    let x, y, z;
+                    if (normPos) { x = P.getX(idx); y = P.getY(idx); z = P.getZ(idx); }
+                    else { const o = idx * pStride + pOff; x = pa[o]; y = pa[o + 1]; z = pa[o + 2]; }
+                    V[q * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
+                    V[q * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+                    V[q * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+                }
+                const ax = V[0], ay = V[1], az = V[2], bx = V[3], by = V[4], bz = V[5], cx = V[6], cy = V[7], cz = V[8];
+                const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                const sizeSq = nx * nx + ny * ny + nz * nz;
+                if (!(sizeSq > 1e-20)) continue;
+                const hangs = ny < 0 && ny * ny > 0.0625 * sizeSq;
+                // Fast path (~85% of prop triangles): all 3 vertices fall inside the exact same heightfield cell —
+                // skip sqrt, edge stepping, and barycentric face scan completely for identical cell output.
+                const minX = ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx);
+                const maxX = ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx);
+                const minZ = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);
+                const maxZ = az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz);
+                const k = this.k;
+                const ix0 = Math.floor(minX * k), ix1 = Math.floor(maxX * k), iz0 = Math.floor(minZ * k), iz1 = Math.floor(maxZ * k);
+                if (ix0 === ix1 && iz0 === iz1) {
+                    if (ix0 >= 0 && iz0 >= 0 && ix0 < this.w && iz0 < this.h) {
+                        const c = iz0 * this.w + ix0;
+                        const maxY = ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy);
+                        if (maxY > this.top[c]) { this.top[c] = maxY; if (maxY > this.maxTop) this.maxTop = maxY; }
+                        let ground = this.ground[c];
+                        if (ground !== ground) ground = this.ground[c] = R.elevationAt(this.data, Math.floor(ax), Math.floor(az)) + R.terrainHeightAt(this.data, ax, az);
+                        if (maxY > ground + this.LOW && maxY < ground + this.CLEAR) this.foot[c] = 1;
+                        if (hangs) {
+                            const minY = ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy);
+                            if (minY < this.under[c]) this.under[c] = minY;
+                            if (minY > ground + this.LOW && minY < ground + this.CLEAR) this.foot[c] = 1;
+                        }
+                    }
+                    continue;
+                }
+                // Its edges, stepped finer than a cell (up and down too: a wall is all edge from above).
+                for (let e = 0; e < 3; e++) {
+                    const p = e * 3, r = (e + 1) % 3 * 3, dx = V[r] - V[p], dy = V[r + 1] - V[p + 1], dz = V[r + 2] - V[p + 2], steps = Math.min(400, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz), Math.abs(dy) * 0.6) / (cell * 0.7)) || 1);
+                    ops += steps;
+                    for (let s = 0; s < steps; s++) { const f = s / steps; this.mark(V[p] + dx * f, V[p + 2] + dz * f, V[p + 1] + dy * f, hangs); }
+                }
+                // Its face, at the middle of each cell it covers.
+                const flat = -ny;
+                if (Math.abs(flat) < 1e-9 || Math.abs(flat) < cell * cell * 0.5) continue;
+                const x0 = Math.max(0, ix0), x1 = Math.min(this.w - 1, ix1), z0 = Math.max(0, iz0), z1 = Math.min(this.h - 1, iz1);
+                ops += (x1 - x0 + 1) * (z1 - z0 + 1);
+                for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+                    const px = (i + 0.5) * cell - ax, pz = (j + 0.5) * cell - az, b = (px * vz - pz * vx) / flat, c = (ux * pz - uz * px) / flat;
+                    if (b < -1e-6 || c < -1e-6 || b + c > 1.000001) continue;
+                    this.mark((i + 0.5) * cell, (j + 0.5) * cell, ay + uy * b + vy * c, hangs);
+                }
+            }
+            return true;
+        },
+        cell(x, z) { const i = Math.floor(x * this.k), j = Math.floor(z * this.k); return i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : j * this.w + i; },
+        /** Whether the point is inside something that stands on the map. */
+        inside(x, y, z) {
+            if (!this.w) return false;
+            const c = this.cell(x, z);
+            if (c < 0) return false;
+            const top = this.top[c];
+            if (y >= top || top < this.ground[c] + this.LOW) return false;
+            return !!this.foot[c] || !(this.under[c] < top + 0.01) || y > this.under[c];
+        },
+        /** The top of what stands at a point (-10000: nothing). */
+        topAt(x, z) { if (!this.w) return -1e4; const c = this.cell(x, z); return c < 0 ? -1e4 : this.top[c]; }
+    };
+
+    const clothColliderCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+    /**
+     * Compact model-space cloth colliders for a vehicle seat (cached once per vehicle object & seat index).
+     * Astride vehicles (motorcycles, hoverbikes) produce 4 centerline capsules (tank/fairing, saddle/tail,
+     * lower rear wheel, lower engine); seated vehicles (cars, planes, boats, open-seat tanks/shuttles)
+     * produce seat-pan and backrest support planes plus a front dash/console capsule when grips exist.
+     */
+    function clothColliders(vehicleObject, block, seatIndex) {
+        if (!vehicleObject || !block) return null;
+        const idx = seatIndex > 0 ? seatIndex | 0 : 0;
+        let bySeat = clothColliderCache ? clothColliderCache.get(vehicleObject) : null;
+        if (bySeat && bySeat[idx]) return bySeat[idx];
+        const box = boxOf(vehicleObject);
+        const f = Array.isArray(block.f) && block.f.length === 3 ? block.f : [0, 0, 1];
+        const left = Array.isArray(block.left) && block.left.length === 3 ? block.left : [1, 0, 0];
+        if (!box) return null;
+        const sp = spanOf(box, f);
+        const L = Math.max(0.5, sp.L), W = Math.max(0.25, sp.W), H = Math.max(0.3, sp.H);
+        const seats = Array.isArray(block.seats) ? block.seats : [];
+        const seat = seats[idx] || seats[0] || null;
+        let posture = seat && seat.posture ? seat.posture : (block.kind === "motorcycle" || block.kind === "hover" ? "astride" : "seated");
+        // Enclosed multi-seat craft (shuttles, airships, tanks, cars, planes, boats) must never build astride saddle
+        // capsules scaled to the whole hull width, which would catapult rider coats up through the canopy/roof.
+        if (posture === "astride" && (block.kind === "shuttle" || block.kind === "tank" || block.kind === "airship"
+            || block.kind === "car" || block.kind === "plane" || block.kind === "boat" || seats.length > 2)) {
+            posture = "seated";
+        }
+        const sat = seat && seat.seat && Array.isArray(seat.seat.at) ? seat.seat.at : [sp.mid[0], sp.mid[1] + H * 0.55, sp.mid[2]];
+        const footL = seat && seat.footL && Array.isArray(seat.footL.at) ? seat.footL.at : null;
+        const footR = seat && seat.footR && Array.isArray(seat.footR.at) ? seat.footR.at : null;
+        const handL = seat && seat.handL && Array.isArray(seat.handL.at) ? seat.handL.at : null;
+        const handR = seat && seat.handR && Array.isArray(seat.handR.at) ? seat.handR.at : null;
+        const addF = (base, along, upOff) => [base[0] + f[0] * along, base[1] + upOff, base[2] + f[2] * along];
+        const clampV = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+        const capsules = [], planes = [];
+        if (posture === "astride") {
+            let halfFoot = W * 0.32;
+            if (footL && footR) {
+                const dx = footL[0] - footR[0], dz = footL[2] - footR[2];
+                halfFoot = Math.max(W * 0.14, Math.hypot(dx, dz) * 0.45);
+            }
+            let frontEnd = L * 0.34;
+            if (handL && handR) {
+                const hx = (handL[0] + handR[0]) * 0.5 - sat[0], hz = (handL[2] + handR[2]) * 0.5 - sat[2];
+                const hAlong = hx * f[0] + hz * f[2];
+                if (hAlong > L * 0.12) frontEnd = Math.min(L * 0.42, hAlong);
+            }
+            // Measure actual vehicle bodywork top heights & half-widths along longitudinal slices from the
+            // mesh geometry so sportbikes with raised rear tail cowls, cruisers, hoverbikes, and ATVs all get
+            // surface-hugging colliders automatically (falls back gracefully to box-based estimates).
+            let tankTop = sat[1] + H * 0.12, tankHW = halfFoot * 0.78;
+            let seatBackTop = sat[1] + H * 0.02, seatBackHW = W * 0.24;
+            let tailRearTop = sat[1] + H * 0.08, tailRearHW = W * 0.24;
+            let lowerRearHW = W * 0.23, lowerEngHW = halfFoot * 0.80;
+            let sampledMesh = false;
+            if (typeof THREE !== "undefined" && vehicleObject.traverse && vehicleObject.matrixWorld) {
+                vehicleObject.updateMatrixWorld(true);
+                const inv = new THREE.Matrix4().copy(vehicleObject.matrixWorld).invert();
+                const rel = new THREE.Matrix4(), v = new THREE.Vector3();
+                const fx = f[0], fz = f[2], lx = left[0], lz = left[2];
+                const sx = sat[0], sy = sat[1], sz = sat[2];
+                let mTankY = -Infinity, mTankW = 0;
+                let mSeatY = -Infinity, mSeatW = 0;
+                let mTailY = -Infinity, mTailW = 0;
+                let mLowRW = 0, mLowEW = 0;
+                const yFloor = box.min[1] + H * 0.15;
+                const yMid = box.min[1] + H * 0.42;
+                const coreAcross = W * 0.45;
+                vehicleObject.traverse(child => {
+                    if (!child.isMesh || !child.geometry) return;
+                    const pos = child.geometry.attributes && child.geometry.attributes.position;
+                    if (!pos || !pos.count || (!pos.array && !(pos.isInterleavedBufferAttribute && pos.data && pos.data.array))) return;
+                    rel.multiplyMatrices(inv, child.matrixWorld);
+                    const stride = Math.max(1, Math.floor(pos.count / 1200));
+                    for (let i = 0; i < pos.count; i += stride) {
+                        v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+                        const along = (v.x - sx) * fx + (v.z - sz) * fz;
+                        const across = Math.abs((v.x - sx) * lx + (v.z - sz) * lz);
+                        if (across > coreAcross) continue;
+                        sampledMesh = true;
+                        if (along >= L * 0.03 && along <= frontEnd && v.y >= yMid && v.y <= sy + H * 0.36) {
+                            if (v.y > mTankY && across <= W * 0.32) mTankY = v.y;
+                            if (across > mTankW) mTankW = across;
+                        } else if (along >= -L * 0.14 && along < L * 0.03 && v.y >= yMid) {
+                            if (v.y > mSeatY && across <= W * 0.34) mSeatY = v.y;
+                            if (across > mSeatW) mSeatW = across;
+                        } else if (along >= -L * 0.44 && along < -L * 0.14 && v.y >= yMid) {
+                            if (v.y > mTailY && across <= W * 0.36) mTailY = v.y;
+                            if (across > mTailW) mTailW = across;
+                        }
+                        if (v.y >= yFloor && v.y < sy - H * 0.06) {
+                            if (along >= -L * 0.46 && along < -L * 0.05 && across > mLowRW) mLowRW = across;
+                            if (along >= -L * 0.06 && along <= L * 0.30 && across > mLowEW) mLowEW = across;
+                        }
+                    }
+                });
+                if (sampledMesh) {
+                    if (mTankY > sy - H * 0.15) tankTop = mTankY;
+                    if (mTankW > W * 0.14) tankHW = mTankW;
+                    if (mSeatY > sy - H * 0.15) seatBackTop = Math.max(sy, mSeatY);
+                    if (mSeatW > W * 0.14) seatBackHW = mSeatW;
+                    if (mTailY > sy - H * 0.15) tailRearTop = Math.max(seatBackTop, mTailY);
+                    if (mTailW > W * 0.14) tailRearHW = mTailW;
+                    if (mLowRW > W * 0.14) lowerRearHW = mLowRW;
+                    if (mLowEW > W * 0.14) lowerEngHW = mLowEW;
+                }
+            }
+            const tankR = clampV(tankHW, W * 0.18, W * 0.36);
+            const tailR = clampV(Math.max(seatBackHW, tailRearHW), H * 0.16, W * 0.38);
+            const midTailR = clampV(Math.max(tailRearHW, lowerRearHW), H * 0.15, W * 0.40);
+            const rearR = clampV(lowerRearHW, H * 0.14, W * 0.36);
+            const engR = clampV(lowerEngHW, W * 0.18, W * 0.36);
+            const topPad = H * 0.035;
+            // 1. Fuel tank / front fairing spine
+            capsules.push({ a: addF(sat, L * 0.04, Math.max(H * 0.04, tankTop - tankR + topPad - sat[1])), b: addF(sat, frontEnd, tankTop - tankR + topPad - sat[1]), r: tankR });
+            // 2. Saddle & raised rear tail cowl (top hugs actual tail surface so coats drape cleanly over sportbike tails)
+            capsules.push({ a: addF(sat, -L * 0.02, seatBackTop - tailR + topPad - sat[1]), b: addF(sat, -L * 0.36, tailRearTop - tailR + topPad - sat[1]), r: tailR });
+            // 3. Mid-rear body / side fairings / upper exhaust under the tail cowl
+            const midRearY = box.min[1] + H * 0.50;
+            capsules.push({ a: addF(sat, -L * 0.06, midRearY - sat[1]), b: addF(sat, -L * 0.40, Math.max(midRearY, tailRearTop - tailR * 1.35) - sat[1]), r: midTailR });
+            // 4. Lower rear wheel & exhaust
+            const wheelY = box.min[1] + H * 0.30;
+            capsules.push({ a: addF(sat, -L * 0.10, wheelY - sat[1]), b: addF(sat, -L * 0.44, wheelY - sat[1]), r: rearR });
+            // 5. Lower engine & frame between the footpegs
+            const engY = box.min[1] + H * 0.32;
+            capsules.push({ a: addF(sat, -L * 0.05, engY - sat[1]), b: addF(sat, L * 0.28, engY - sat[1]), r: engR });
+        } else {
+            // Seated posture (car, plane, boat, open-seat tank/shuttle): seat pan, backrest, and cabin side walls
+            // stop coats/skirts from falling through the seat cushion, hull floor, backrest, or car doors.
+            planes.push({ origin: [sat[0], sat[1] + H * 0.015, sat[2]], normal: [0, 1, 0] });
+            const bnX = f[0] * 0.97, bnY = 0.24, bnZ = f[2] * 0.97;
+            const bnL = Math.hypot(bnX, bnY, bnZ) || 1;
+            planes.push({ origin: addF(sat, -Math.max(0.08, L * 0.05), 0), normal: [bnX / bnL, bnY / bnL, bnZ / bnL] });
+            const halfW = W * 0.44;
+            planes.push({ origin: [sp.mid[0] + left[0] * halfW, sat[1], sp.mid[2] + left[2] * halfW], normal: [-left[0], 0, -left[2]] });
+            planes.push({ origin: [sp.mid[0] - left[0] * halfW, sat[1], sp.mid[2] - left[2] * halfW], normal: [left[0], 0, left[2]] });
+            if (handL && handR) {
+                const dashR = clampV(H * 0.08, 0.06, 0.22);
+                capsules.push({ a: addF(handL, L * 0.06, -H * 0.10), b: addF(handR, L * 0.06, -H * 0.10), r: dashR });
+            }
+        }
+        const entry = { posture, capsules, planes, f: [f[0], f[1], f[2]], up: [0, 1, 0], left: [left[0], left[1], left[2]] };
+        if (clothColliderCache) {
+            if (!bySeat) clothColliderCache.set(vehicleObject, bySeat = []);
+            bySeat[idx] = entry;
+        }
+        return entry;
+    }
+
     R.Vehicles = {
         file: "reactor_3d_vehicles.js",
         KINDS, PLAYED, RANGES, STEP_MAX, POINTS,
         typeOf, stockTypeOf, typeNotes, forgetType, types: typesOf, startingEvents, startsOf, identityOf, placementOf, COPY,
         step, newState,
-        frame, forwardName, boxOf, shapeOf, forgetShape, surfaceNear, surfaceUnder,
+        frame, forwardName, boxOf, shapeOf, forgetShape, surfaceNear, surfaceUnder, clothColliders,
         read, forget, guess, findFront, findWheels, pointNames, turnAbout,
         bind, blockOf, pointWorld,
         inputs, pose, stand, heading, drive, rideOf, axles, counts,

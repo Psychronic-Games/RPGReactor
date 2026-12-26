@@ -45,7 +45,7 @@ const EXEMPT = [
     // --- Not a model's material: nothing copies or groups these (2026-11-28) ---
     ['reactor_3d_surround.js', 'if (material.transparent !== see) { material.transparent = see; material.needsUpdate = true; }', 'a sky dome fading at an open-sky crossing (L.fade): a sky, never a model part'],
     ['reactor_3d_surround.js', 'material.opacity = see ? opacity : 1;', 'a sky dome fading at an open-sky crossing (L.fade)'],
-    ['reactor_vehicles_combat.js', 's.mesh.material = side === PLAYER ? fx.sparkCool : fx.sparkWarm;', 'a spark of the combat effects pool, its own materials'],
+    ['reactor_vehicles_combat.js', 's.mesh.material = camp(side) === PLAYER ? fx.sparkCool : fx.sparkWarm;', 'a spark of the combat effects pool, its own materials'],
     ['reactor_vehicles_combat.js', 's.material.opacity = 1;', 'a combat effect (spark, blast) of its own pool'],
     ['reactor_vehicles_combat.js', 's.material.opacity = 1 - t * t;', 'a combat effect (spark, blast) fading out'],
     ['reactor_vehicles_combat.js', 'm.visible = false; m.castShadow = false;', 'a combat effect mesh made hidden (a mesh, not its material)'],

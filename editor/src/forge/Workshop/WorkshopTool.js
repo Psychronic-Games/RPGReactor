@@ -588,6 +588,7 @@ class ForgeWorkshop {
             entry.id = result.itemId;
             RRWorkshopItems.writePublished(this.projectPath, design, Object.assign({}, entry, { at: new Date().toISOString() }));
             window.RRAchievements?.earn('WORKSHOP_SHARE');
+            if (design.kind === 'project') window.RRAchievements?.earn('WORKSHOP_PROJECT');
             this._line(this._t('{name} is on the Steam Workshop.', { name: title }), 'ok');
             if (result.needsAgreement && typeof RRDialog !== 'undefined') {
                 const go = await RRDialog.confirm(this._t('The design is uploaded, but Steam keeps it hidden until you accept the Steam Workshop terms.'),

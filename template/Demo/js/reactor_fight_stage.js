@@ -119,6 +119,13 @@
                 const goal = Stage.mapGoal(step, from, home, facing, clear ? clear(k) : 0);
                 at[k] = goal;
                 const out = Object.assign({}, step, { moveMode: "position", x: goal.x, y: goal.y, z: goal.z });
+                // When an approach/target strike steps slightly backward to give large models body room,
+                // keep facing the target instead of spinning 180 degrees away before attacking.
+                if (out.face === "movement" && (step.anchor === "approach" || step.anchor === "target")) {
+                    const dx = goal.x - from.x, dy = goal.y - from.y;
+                    const fx = facing.x - from.x, fy = facing.y - from.y;
+                    if (dx * fx + dy * fy < 0) out.face = "target";
+                }
                 if (keys.length > 1 || key === "allTargets") {
                     out.id = step.id + ":" + k;
                     out.role = "target";

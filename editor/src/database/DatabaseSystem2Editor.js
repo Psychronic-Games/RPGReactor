@@ -336,6 +336,11 @@ class DatabaseSystem2Editor {
                 value: ['d3d11', 'd3d11on12', 'gl', 'vulkan'].includes(adv.graphicsBackend) ? adv.graphicsBackend : 'auto',
                 title: 'Auto lets each machine find its fastest by playing: a strong graphics card stays on Direct3D 11, a weak one is tried on OpenGL. A named backend is used on every machine.',
                 options: [['auto', 'Auto (best for each machine)'], ['d3d11', 'Direct3D 11'], ['d3d11on12', 'Direct3D 11 on 12'], ['gl', 'OpenGL'], ['vulkan', 'Vulkan']] },
+            // 3D renderer API: WebGPU is on by default with automatic WebGL2 fallback on older hardware.
+            { label: '3D Renderer', field: 'renderer3d', type: 'select',
+                value: adv.renderer3d === 'webgl' ? 'webgl' : 'webgpu',
+                title: 'WebGPU renders 3D maps directly on modern graphics hardware with automatic WebGL2 fallback on older devices. Choose WebGL2 to use the classic renderer.',
+                options: [['webgpu', 'WebGPU (Default, WebGL2 fallback)'], ['webgl', 'WebGL2']] },
         ];
         let rows = '';
         for (const f of fields) {

@@ -23,6 +23,14 @@
             // image manager, hands them over (without them a painted road and a built wall stood bare).
             const materials = typeof this.assets.materials === 'function' ? await this.assets.materials(this.map) : null;
             if (this.disposed) return false;
+            // Pre-decode all Battle Room wall/floor/parallax/material images off-thread on WebGPU so Frame 1
+            // uploads 2400x2400 surfaces in ~1-2 ms instead of 80-100 ms each!
+            if (R.isWebGPU && R.isWebGPU() && R.WebGPU && R.WebGPU.predecodeImage) {
+                const predec = bm => { const im = bm && (bm.image || bm._image || bm); if (im && im.tagName === 'IMG') R.WebGPU.predecodeImage(im, false); };
+                for (const bm of parallaxes.values()) predec(bm);
+                for (const bm of sheets) predec(bm);
+                if (materials) for (const bm of Object.values(materials)) predec(bm);
+            }
             // Geometry's published map caches are legacy lookup accelerators.
             // Preserve them while building our own scene, whose data stays local.
             const keys = ['_surface','_facade','_eventProps','BILLBOARD_TILT'];
@@ -45,8 +53,9 @@
             // guest (Viewport.renderGuest), drawn through the map's own pipeline into a pass PIXI samples,
             // and nothing is copied. Else its own canvas (no MSAA: the map's passes draw without it),
             // copied onto the battle's sprite each frame.
-            const viewport = R.battleRoomShared !== false && R.sharedContextAvailable?.() ? R.acquireViewport?.() : null;
-            this.view = viewport && viewport.isShared?.() ? viewport : null;
+            const canShare = R.battleRoomShared !== false && (R.sharedContextAvailable?.() || R.isWebGPU?.());
+            const viewport = canShare ? R.acquireViewport?.() : null;
+            this.view = viewport && (viewport.isShared?.() || viewport.isWebGPU?.()) ? viewport : null;
             if (this.view) this.renderer = this.view.renderer();
             else {
                 this.renderer = new T.WebGLRenderer({ antialias: false, alpha: false, preserveDrawingBuffer: true });
@@ -68,6 +77,10 @@
             this.light(this.scene);
             await Promise.all(R.mapProps(this.map).map(prop => this.addModel('prop:'+prop.id, prop, prop)));
             this.buildMapMedia();
+            if (this.view && this.view.isWebGPU && this.view.isWebGPU() && R.WebGPU && R.WebGPU.Materials) {
+                R.WebGPU.Materials.prepareScene(this.scene);
+                return true;
+            }
             this.render(); return true;
         }
         light(object) {
@@ -182,7 +195,15 @@
                 if (!key.startsWith('prop:') && !key.startsWith('event:')) BattleRoomView.prepareMotions(record);
                 record.shadowSize = Math.max(e.x, e.z, .001) * record.scale * .85;
                 this.light(object);
-                if (!key.startsWith('prop:') && !key.startsWith('event:') && R.cutawayMarkMaterials) { object.__rrCutBody = true; R.cutawayMarkMaterials(object); }
+                if (!key.startsWith('prop:') && !key.startsWith('event:') && R.cutawayMarkMaterials) {
+                    object.__rrCutBody = true;
+                    object.__rrPriority = true;
+                    R.cutawayMarkMaterials(object);
+                    if (typeof object.traverse === 'function') object.traverse(n => {
+                        const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : null;
+                        if (mats) for (const m of mats) if (m) m.__rrPriority = true;
+                    });
+                }
                 const hostGroup = this.world?.modelsGroup ? this.world.modelsGroup() : this.scene;
                 hostGroup.add(object); this.ensureShadow(key, record); this.place(key, position);
                 if (R.BareBones) R.BareBones.apply(object);
@@ -1000,7 +1021,12 @@
             // out to where the eye would stand stops at the first prop it meets.
             // The ray is cast every third frame and its answer kept between: the eye moves a fraction of a tile per frame.
             if(!props)return Math.max(3,Math.min(c.distance,limit));
-            const cache=this._eyeRayCache;if(cache&&this.frame-cache.frame<3&&Math.abs(cache.x-c.x)<.5&&Math.abs(cache.y-c.y)<.5&&Math.abs(cache.yaw-c.yaw)<3)return Math.max(3,Math.min(c.distance,limit,cache.limit));
+            const cache=this._eyeRayCache;
+            if(cache){
+                const dFrame=this.frame-cache.frame;
+                const still=Math.abs(cache.x-c.x)<.05&&Math.abs(cache.y-c.y)<.05&&Math.abs(cache.yaw-c.yaw)<.3&&Math.abs((cache.pitch||0)-(c.pitch||0))<.3;
+                if((still&&dFrame<30)||(dFrame<6&&Math.abs(cache.x-c.x)<.5&&Math.abs(cache.y-c.y)<.5&&Math.abs(cache.yaw-c.yaw)<3))return Math.max(3,Math.min(c.distance,limit,cache.limit));
+            }
             const T=root.THREE;if(T&&limit>3&&this.scene){
                 // The furniture as boxes, measured once per shot: the map's own objects, props and events, never the cast or what it holds or throws. A box the look-at point sits inside cannot say where its far side is and is left to the wall clamp.
                 // A box is only the first test: the ray is then cast at the shapes inside it. A tree's box is ten tiles
@@ -1010,19 +1036,48 @@
                 // tested the same way; the box alone could not say where its far side was.
                 const boxes=this.eyeBlockers();
                 if(boxes.length){
-                    const direction=new T.Vector3(dx,dz,dy).normalize(),origin=new T.Vector3(c.x+.5,c.z||0,c.y+.5),ray=this._eyeRay3||(this._eyeRay3=new T.Ray());ray.set(origin,direction);const point=new T.Vector3();
+                    const direction=(this._eyeDir||(this._eyeDir=new T.Vector3())).set(dx,dz,dy).normalize();
+                    const origin=(this._eyeOrig||(this._eyeOrig=new T.Vector3())).set(c.x+.5,c.z||0,c.y+.5);
+                    const ray=this._eyeRay3||(this._eyeRay3=new T.Ray());ray.set(origin,direction);
+                    const point=this._eyePt||(this._eyePt=new T.Vector3());
                     const caster=this._eyeCaster||(this._eyeCaster=new T.Raycaster());caster.set(origin,direction);caster.near=0;
-                    for(const box of boxes){
-                        const inside=box.containsPoint(origin);if(!inside&&!ray.intersectBox(box,point))continue;
-                        if(!inside&&point.distanceTo(origin)-.6>=limit)continue;
-                        if(!box.rrObject){limit=Math.min(limit,inside?limit:Math.max(0,point.distanceTo(origin)-.6));continue;}
+                    // Collect intersecting boxes sorted nearest-first so closer hits narrow `limit` and skip far trees.
+                    const cands=this._eyeCands||(this._eyeCands=[]);cands.length=0;
+                    for(let bi=0;bi<boxes.length;bi++){
+                        const box=boxes[bi],inside=box.containsPoint(origin);
+                        if(!inside&&!ray.intersectBox(box,point))continue;
+                        const dist=inside?0:point.distanceTo(origin);
+                        if(!inside&&dist-.6>=limit)continue;
+                        cands.push({box,inside,dist});
+                    }
+                    if(cands.length>1)cands.sort((a,b)=>a.dist-b.dist);
+                    const GD=root.Reactor3D?.GeometryDetail,states=GD&&GD._states;
+                    for(let ci=0;ci<cands.length;ci++){
+                        const {box,inside,dist}=cands[ci];
+                        if(!inside&&dist-.6>=limit)break;
+                        if(!box.rrObject){limit=Math.min(limit,inside?limit:Math.max(0,dist-.6));continue;}
                         caster.far=limit+.6;
-                        const hit=caster.intersectObject(box.rrObject,true).find(h=>BattleRoomView.shownInScene(h.object));
+                        // Raycast against the coarsest GeometryDetail LOD when available (~17x fewer triangles on dense trees/models)
+                        // while preserving exact silhouette accuracy well within the 0.6-tile pullback margin.
+                        const swapped=states?[]:null;
+                        if(swapped&&box.rrObject.traverse)box.rrObject.traverse(node=>{
+                            if(!node.isMesh||!node.geometry)return;
+                            const st=states.get(node.geometry);
+                            if(st&&st.levels&&st.levels.length&&!st.dead){
+                                const coarse=st.levels[st.levels.length-1];
+                                const cg=coarse&&(coarse.compact||coarse.geometry);
+                                if(cg&&cg!==node.geometry){swapped.push(node,node.geometry);node.geometry=cg;}
+                            }
+                        });
+                        let hit=null;
+                        try{hit=caster.intersectObject(box.rrObject,true).find(h=>BattleRoomView.shownInScene(h.object));}
+                        finally{if(swapped)for(let si=0;si<swapped.length;si+=2)swapped[si].geometry=swapped[si+1];}
                         if(hit)limit=Math.min(limit,Math.max(0,hit.distance-.6));
                     }
+                    cands.length=0;
                 }
             }
-            this._eyeRayCache={frame:this.frame,x:c.x,y:c.y,yaw:c.yaw,limit};
+            this._eyeRayCache={frame:this.frame,x:c.x,y:c.y,yaw:c.yaw,pitch:c.pitch||0,limit};
             return Math.max(3,Math.min(c.distance,limit));
         }
         static get EYE_CEILING(){return 6;}
@@ -1489,7 +1544,14 @@
                 if(r.action?.name)BattleRoomView.libraryRule(r,r.action.name);
                 const motion=r.action?.name,rule=r.rules.find(rule=>rule.trigger==='action'&&rule.name.toLowerCase()===motion?.toLowerCase());
                 const action=r.sequence?.length?this.propAction(r):r.action?{name:rule?.name||motion,frame:r.action.start}:null;
-                if(r.binding&&r.rules.length){R.applyModelAnimation(r.binding,r.rules,{frame:r.sequence?.length?r.animationFrame:this.frame,moving:!!r.moving,dashing:motion==='run',distance:0,scale:r.scale,action,seek:!!this.seekAnimations});r.matricesHeld=false;}
+                if(r.binding&&r.rules.length){
+                    R.applyModelAnimation(r.binding,r.rules,{frame:r.sequence?.length?r.animationFrame:this.frame,moving:!!r.moving,dashing:motion==='run',distance:0,scale:r.scale,action,seek:!!this.seekAnimations});
+                    r.matricesHeld=false;
+                    if(R._ensureHolderSkeletons){
+                        const skels=R._ensureHolderSkeletons(r,r.object);
+                        if(skels&&skels.length)for(let si=0;si<skels.length;si++)skels[si].__rrAnimSeq=(skels[si].__rrAnimSeq|0)+1;
+                    }
+                }
                 if(R.ClosedMouth)R.ClosedMouth.update(r.object);
                 this.fireRuleEffects(r,action);
                 if(r.recoil){this.applyRecoil(r);r.matricesHeld=false;}else this.applyRecoil(r);
@@ -1524,19 +1586,41 @@
             R.HandGrip?.update();
             if(this.scene){
                 if(!this._staticWorldUpdated){this.scene.updateMatrixWorld();this._staticWorldUpdated=true;}
-                else{for(const r of this.models.values())if(r.object&&!r.matricesHeld)r.object.updateMatrixWorld(true);for(const r of this.billboards.values())if(r.object)r.object.updateMatrixWorld(true);for(const r of this.models.values())if(r.shadow)r.shadow.updateMatrixWorld(true);}
+                else{for(const r of this.models.values())if(r.object&&!r.matricesHeld)r.object.updateMatrixWorld(false);for(const r of this.billboards.values())if(r.object)r.object.updateMatrixWorld(false);for(const r of this.models.values())if(r.shadow)r.shadow.updateMatrixWorld(false);}
                 this.scene.matrixWorldAutoUpdate=false;
             }
             if(this.view){
+                if(this.view.isWebGPU&&this.view.isWebGPU()){
+                    this.capturePace();
+                    if(R.DrawBatches)R.DrawBatches.flush(this.renderer);
+                    this.drawPaced();
+                    return;
+                }
+                this.runOwedWork();
                 // PIXI has drawn since: three forgets what it thought was bound before it draws anything.
                 this.renderer.resetState();
-                const cuts=this.ownLevelCuts(true);
-                // The room's own shadow rows and reflections, then its picture as the view's guest: the map's work
-                // target and scale, the sharpening enlargement, the colour draw's culling, detail levels and
-                // shader warm-up, and the frame counted for Auto quality (Viewport.renderGuest).
+                const scale=this.view.upscaled()?this.view.scale():1;
+                const shadowOpts=shadowed?{mapData:this.map,lights:this.uniforms,focus}:false;
+                // Keep shadows synchronous with packLightUniforms/setCandidates (~0.23 ms in battle) so shadow
+                // matrices and atlas tiles never go out of sync and flicker; only spread optional reflection cube faces.
                 this.capturePace();
-                try{R.prepareWorldFrame(this.renderer,this.world,this.scene,this.camera,shadowed?{mapData:this.map,lights:this.uniforms,focus}:false,this.view.upscaled()?this.view.scale():1);if(R.LightVolume){const prevCull=R.cullCamera;R.cullCamera=this.camera;try{R.LightVolume.frame(this.renderer,this.world,this.map,gridFocus);}finally{R.cullCamera=prevCull;}}}
-                finally{this.renderer.setRenderTarget(null);this.view._resetPixi();cuts();}
+                const wantRefl=!R.Reflections||!R.Reflections._ready||(this.frame%12)===0;
+                const spreadRefl=this._battleSpreadReady&&wantRefl&&R.SPREAD_UPDATE_WORK!==false&&this.pacedNow()&&(root.Graphics?.FramePacing?.ratio?.()||1)>=2;
+                const cuts=this.ownLevelCuts(true);
+                try{
+                    if(R.DrawBatches)R.DrawBatches.flush(this.renderer);
+                    if(shadowOpts!==false&&this.world.renderShadows)this.world.renderShadows(this.renderer,shadowOpts.mapData||null,shadowOpts);
+                    if(R.LightVolume){const prevCull=R.cullCamera;R.cullCamera=this.camera;try{R.LightVolume.frame(this.renderer,this.world,this.map,gridFocus);}finally{R.cullCamera=prevCull;}}
+                    if(wantRefl&&!spreadRefl)R.prepareReflections(this.renderer,this.world,this.scene,this.camera,scale,true);
+                }finally{this.renderer.setRenderTarget(null);this.view._resetPixi();cuts();}
+                this._battleSpreadReady=true;
+                if(spreadRefl){
+                    this._owedWork=[()=>{
+                        const rCuts=this.ownLevelCuts(true);
+                        try{R.prepareReflections(this.renderer,this.world,this.scene,this.camera,scale,true);}
+                        finally{this.renderer.setRenderTarget(null);this.view._resetPixi();rCuts();}
+                    }];
+                }
                 this.drawPaced();
                 return;
             }
@@ -1594,6 +1678,7 @@
          * shadows' rows, reflections and the pictures over the room move with the updates.
          */
         drawPaced(){
+            const gl=this.renderer?.getContext?.();if(gl?.isContextLost?.())return;
             // In slow motion an update is several refreshes long: the picture goes from the update before to the last
             // over all of them, on a screen at the game's own 60 too, so slowed motion is not shown in steps.
             const R=root.Reactor3D,slow=this.slowScale<1,ease=slow&&this.paceList?1:(this.paceEase||0)/BattleRoomView.PACE_EASE;
@@ -1609,8 +1694,23 @@
             const G=root.Graphics,F=G&&G.FramePacing,S=root.SceneManager;
             return !this.disposed&&!!this.view&&!!this.scene&&!!F&&F.enabled!==false&&typeof F.alphaNow==='function'&&!(S&&S.trueSpeed===false);
         }
-        /** A refresh with no update: the same update's picture, at this refresh's moment. Poses, lights and shadows are the update's. */
-        renderBetween(){if(!this.drawsBetween())return false;this.drawPaced();return true;}
+        /** Work left for spare refreshes between battle updates, flushed if the next update arrives first. */
+        runOwedWork(){
+            const owed=this._owedWork;this._owedWork=null;
+            if(!owed||this.disposed||!this.view)return;
+            this.renderer.resetState();
+            for(let i=0;i<owed.length;i++)owed[i]();
+        }
+        /** A refresh with no update: take one owed shadow/reflection piece if queued, then draw at this refresh's moment. */
+        renderBetween(){
+            if(!this.drawsBetween())return false;
+            if(this._owedWork&&this._owedWork.length){
+                const job=this._owedWork.shift();
+                if(job){this.renderer.resetState();job();}
+            }
+            this.drawPaced();
+            return true;
+        }
         /** Whether refreshes come faster than updates, so a picture between two updates has somewhere to go. */
         pacedNow(){const F=root.Graphics?.FramePacing;return this.drawsBetween()&&typeof F.ratio==='function'&&F.ratio()>1+(F.WHOLE||0);}
         /** Updates over which the picture goes from the updates' own moment to the paced one and back (FramePacing.EASE_FRAMES). */
@@ -1669,8 +1769,8 @@
                     if(same)continue;
                     BattleRoomView.paceSet(node,prev,live,k,alpha);
                 }
-                p.object.updateMatrixWorld?.(true);
-                if(p.extra)p.extra.updateMatrixWorld?.(true);
+                p.object.updateMatrixWorld?.(false);
+                if(p.extra)p.extra.updateMatrixWorld?.(false);
                 p.applied=true;any=true;
             }
             const c=this.paceCamera?._pace,camera=this.camera;
@@ -1693,15 +1793,16 @@
             const x=prev[k+3]*sign+(live[k+3]-prev[k+3]*sign)*alpha,y=prev[k+4]*sign+(live[k+4]-prev[k+4]*sign)*alpha,z=prev[k+5]*sign+(live[k+5]-prev[k+5]*sign)*alpha,w=prev[k+6]*sign+(live[k+6]-prev[k+6]*sign)*alpha;
             const length=Math.hypot(x,y,z,w)||1;node.quaternion.set(x/length,y/length,z/length,w/length);
             node.scale.set(prev[k+7]+(live[k+7]-prev[k+7])*alpha,prev[k+8]+(live[k+8]-prev[k+8])*alpha,prev[k+9]+(live[k+9]-prev[k+9])*alpha);
+            node.matrixWorldNeedsUpdate=true;
         }
         /** After the draw: everything `blendPace` moved, back where the game put it, its matrices with it. */
         restorePace(){
             const put=p=>{
                 const live=p.live,nodes=p.nodes;p.applied=false;
                 for(let i=0,k=0;i<nodes.length;i++,k+=10){const node=nodes[i];if(node.matrixAutoUpdate===false)continue;
-                    node.position.set(live[k],live[k+1],live[k+2]);node.quaternion.set(live[k+3],live[k+4],live[k+5],live[k+6]);node.scale.set(live[k+7],live[k+8],live[k+9]);}
+                    node.position.set(live[k],live[k+1],live[k+2]);node.quaternion.set(live[k+3],live[k+4],live[k+5],live[k+6]);node.scale.set(live[k+7],live[k+8],live[k+9]);node.matrixWorldNeedsUpdate=true;}
             };
-            for(const p of this.paceList||[])if(p.applied){put(p);p.object.updateMatrixWorld?.(true);if(p.extra)p.extra.updateMatrixWorld?.(true);}
+            for(const p of this.paceList||[])if(p.applied){put(p);p.object.updateMatrixWorld?.(false);if(p.extra)p.extra.updateMatrixWorld?.(false);}
             const c=this.paceCamera?._pace;
             if(c&&c.applied){put(c);const fov=this.paceCamera.fovLive;if(fov>0&&this.camera.fov!==fov){this.camera.fov=fov;this.camera.updateProjectionMatrix();}this.camera.updateMatrixWorld();}
         }
@@ -1856,7 +1957,7 @@
                         let shared=this._sharedMedia.get(key);
                         const bindShared=()=>{
                             if(media.disposed||media.failed||!shared.texture)return;
-                            media.texture=shared.texture;plane.material.map=media.texture;plane.material.needsUpdate=true;plane.visible=true;
+                            media.texture=shared.texture;plane.material.map=media.texture;if(plane.__rrOrigMat)plane.__rrOrigMat.map=media.texture;plane.material.needsUpdate=true;plane.visible=true;if(this.scene)this.scene.__rrMatDirty=true;
                         };
                         media._onSharedReady=bindShared;media._onSharedFail=failed;
                         if(shared){
@@ -1894,7 +1995,7 @@
                     } else {
                         const element=loaded?null:new Image();media.element=element;media.bitmap=loaded;
                         const ready=()=>{const source=loaded?loaded.image||loaded.canvas:element;if(media.disposed||media.failed||!source||!(source.naturalWidth||source.width))return;
-                            if(!media.texture){media.texture=new T.Texture(source);media.texture.colorSpace=T.SRGBColorSpace;media.texture.generateMipmaps=false;media.texture.minFilter=T.LinearFilter;media.texture.needsUpdate=true;plane.material.map=media.texture;plane.material.needsUpdate=true;}
+                            if(!media.texture){media.texture=new T.Texture(source);media.texture.colorSpace=T.SRGBColorSpace;media.texture.generateMipmaps=false;media.texture.minFilter=T.LinearFilter;media.texture.needsUpdate=true;plane.material.map=media.texture;if(plane.__rrOrigMat)plane.__rrOrigMat.map=media.texture;plane.material.needsUpdate=true;if(this.scene)this.scene.__rrMatDirty=true;}
                             plane.visible=true;
                         };
                         if(loaded){media.poll=()=>{if(loaded.isError?.())failed(new Error('the picture could not be read'));else if(loaded.isReady?.()){media.poll=null;ready();}};media.poll();}
@@ -1966,19 +2067,30 @@
             if(media.scanline){media.scanline.mesh.geometry.dispose();media.scanline.mesh.material.dispose();media.scanline.texture.dispose();}
             media.plane?.removeFromParent();media.plane?.geometry.dispose();media.plane?.material.dispose();
         }
+        useOverlayEffects() {
+            const Gr=root.Graphics;
+            return !!(this.view&&this.view.isWebGPU&&this.view.isWebGPU()&&Gr&&Gr.effekseer&&Gr._effekseerGL&&Gr._effekseerCanvas);
+        }
         updateEffects() {
             const R=root.Reactor3D,T=root.THREE,G=R.GpuEffects;
             if (!root.effekseer || !this.assets.animation || !this.assets.effectUrl) return;
-            // A room owns one native context and a bounded set of render targets.
+            // A room owns one native context and a bounded set of render targets (or uses the Graphics WebGL1 overlay on WebGPU).
             for (const [key,r] of this.models) if(r.object) for(const [index,e] of (r.effects||[]).entries()) {
                 if (!e.animation || !this.effectActive(r,e)) {const old=this.effectPlays.get(key+':'+index);if(old){this.stopEffect(old);this.effectPlays.delete(old.id);}continue;}
                 const id=key+':'+index;if(this.effectPlays.has(id)||this.effectPlays.size>=16)continue;
                 this.queueEffect(id,r,e);
             }
-            const entry=this.effectContext;if(!entry||entry.disposed)return;
+            const entry=this.effectContext;
+            const overlayMode=(!entry||entry.disposed)&&this.useOverlayEffects();
+            if(!overlayMode&&(!entry||entry.disposed))return;
+            const efx=overlayMode?root.Graphics.effekseer:entry.context;
+            const gl=overlayMode?root.Graphics._effekseerGL:null;
+            const overlay=overlayMode?root.Graphics._effekseerCanvas:null;
             try {
-                // The game advances a context it shares with the map once a frame (GpuEffects.update): advanced here too, every effect ran at twice its speed.
-                entry.context._makeContextCurrent();if(!this.effectsPaused&&!G.advancedByGame?.(entry))entry.context.update(this.effectsDelta??1);
+                // On WebGL2 shared context, GpuEffects.update advances once/frame; on WebGPU overlayMode, SceneManager.updateMain
+                // already calls Graphics.effekseer.update() once/frame.
+                efx._makeContextCurrent?.();
+                if(!overlayMode&&!this.effectsPaused&&!G.advancedByGame?.(entry))efx.update(this.effectsDelta??1);
                 for(const play of this.effectPlays.values()) {
                     if(play.failed || play.pending && Date.now()-play.createdAt>15000){this.stopEffect(play);this.effectPlays.delete(play.id);continue;}
                     if(play.pending)continue;
@@ -1987,7 +2099,7 @@
                     if(play.release&&(!play.handle?.exists||(!this.effectsPaused&&this.releaseStep(play,this.effectsDelta??1)))){this.stopEffect(play);this.effectPlays.delete(play.id);continue;}
                     if(!play.handle?.exists) {
                         if(play.started&&!play.effect.loop){if(play.transient){if(this.cueOver(play)){this.stopEffect(play);this.effectPlays.delete(play.id);}else if(play.quad)play.quad.mesh.visible=false;}else if(play.quad)play.quad.mesh.visible=false;continue;}
-                        play.handle=entry.context.play(play.native,0,0,0);play.started=true;
+                        play.handle=efx.play(play.native,0,0,0);play.started=true;
                     }
                     const h=play.handle;if(!h)continue;
                     const e=play.effect,a=play.animation,o=play.owner.object;
@@ -2002,11 +2114,78 @@
                     const axes=R.scaleAxes(e.scale),unit=(play.cue?play.cueUnit:(play.span||R.modelSpanTiles(o)||2)/26)*((a.scale||100)/100),rotate=e.rotate||[0,0,0],rotation=a.rotation||{};
                     h.setSpeed?.((a.speed??100)/100);h.setLocation(play.world.x,play.world.y,play.world.z);h.setScale(...axes.map(v=>v*unit));
                     h.setRotation((rotate[0]+(rotation.x||0))*Math.PI/180,(rotate[1]+(rotation.y||0))*Math.PI/180+o.rotation.y,(rotate[2]+(rotation.z||0))*Math.PI/180);
-                    if(!play.quad){const canvas=document.createElement('canvas');canvas.width=canvas.height=4;play.quad=R.EffekseerScene.quadFor(canvas);this.scene.add(play.quad.mesh);}
+                    if(!play.quad){
+                        const canvas=document.createElement('canvas');
+                        canvas.width=overlayMode?256:4;canvas.height=overlayMode?256:4;
+                        play.scratch=canvas;
+                        play.quad=R.EffekseerScene.quadFor(canvas);
+                        if(play.quad&&play.quad.texture)play.quad.texture.__rrUnbundled=true;
+                        this.scene.add(play.quad.mesh);
+                    }
+                    const size=this.passSize();
+                    if(overlayMode){
+                        const screenW=overlay.width||size.width,screenH=overlay.height||size.height;
+                        let drawX=0,drawY=0,drawW=screenW,drawH=screenH,s=1;
+                        if(!play.transient&&!play.cue&&R.EffekseerScene?.screenRect){
+                            const clip=this._efxClip||(this._efxClip=new T.Vector4());
+                            clip.set(play.world.x,play.world.y,play.world.z,1).applyMatrix4(this.camera.matrixWorldInverse).applyMatrix4(this.camera.projectionMatrix);
+                            const span=play.span||R.modelSpanTiles(o)||2;
+                            const radius=R.EffekseerScene.effectRadius?R.EffekseerScene.effectRadius(span,a,axes):span*2;
+                            const budget=screenW*screenH*(R.EffekseerScene.passBudget?R.EffekseerScene.passBudget():0.25);
+                            const rect=clip.w>0?R.EffekseerScene.screenRect(this.camera,play.world,radius,screenW,screenH,budget,32):null;
+                            if(!rect){play.quad.mesh.visible=false;continue;}
+                            s=rect.scale;drawW=Math.max(1,Math.round(rect.w*s));drawH=Math.max(1,Math.round(rect.h*s));drawX=Math.round(rect.x*s);drawY=Math.round(rect.y*s);
+                        }
+                        efx._makeContextCurrent?.();
+                        root.Graphics._effekseerOverlayDirty=true;
+                        gl.viewport(0,0,Math.round(screenW*s),Math.round(screenH*s));
+                        gl.enable(gl.SCISSOR_TEST);
+                        gl.scissor(drawX,drawY,drawW,drawH);
+                        gl.clearColor(0,0,0,0);
+                        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+                        // Convert WebGPU [0, 1] NDC Z projection matrix to WebGL1 [-1, +1] for Effekseer WASM.
+                        let efxProj=this.camera.projectionMatrix.elements;
+                        if(this.camera.coordinateSystem===2001){
+                            const pGl=this._efxGlProj||(this._efxGlProj=new Float32Array(16));
+                            pGl.set(efxProj);
+                            pGl[2]=2*efxProj[2]-efxProj[3];pGl[6]=2*efxProj[6]-efxProj[7];pGl[10]=2*efxProj[10]-efxProj[11];pGl[14]=2*efxProj[14]-efxProj[15];
+                            efxProj=pGl;
+                        }
+                        efx.setProjectionMatrix(efxProj);
+                        efx.setCameraMatrix(this.camera.matrixWorldInverse.elements);
+                        efx.beginDraw();
+                        efx.drawHandle(h);
+                        efx.endDraw();
+                        root.Graphics.settleEffekseerState?.();
+                        gl.disable(gl.SCISSOR_TEST);
+                        const scratch=play.scratch;
+                        const needW=Math.min(screenW,Math.max(256,Math.ceil(drawW/256)*256));
+                        const needH=Math.min(screenH,Math.max(256,Math.ceil(drawH/256)*256));
+                        let resized=false;
+                        if(scratch.width<needW||scratch.height<needH){
+                            scratch.width=Math.max(scratch.width,needW);
+                            scratch.height=Math.max(scratch.height,needH);
+                            play.quad.texture.dispose();
+                            resized=true;
+                        }
+                        const dstY=scratch.height-drawH;
+                        const ctx=scratch.getContext('2d');
+                        ctx.clearRect(0,0,scratch.width,scratch.height);
+                        ctx.drawImage(overlay,drawX,overlay.height-drawY-drawH,drawW,drawH,0,dstY,drawW,drawH);
+                        const u=play.quad.material.uniforms;
+                        u.uvScale.value.set(drawW/scratch.width,drawH/scratch.height);
+                        u.resolution.value.set(size.width,size.height);
+                        u.rectMin.value.set((drawX/s)/screenW,(drawY/s)/screenH);
+                        u.rectSize.value.set((drawW/s)/screenW,(drawH/s)/screenH);
+                        play.quad.texture.needsUpdate=true;
+                        if(resized||!play.quad._texInited){play.quad._texInited=true;this.renderer?.initTexture?.(play.quad.texture);}
+                        R.EffekseerScene.standQuad(play.quad.mesh,play.world,this.camera);
+                        play.quad.mesh.visible=true;
+                        continue;
+                    }
                     // At the pixels the room's pass is drawn at (its quad reads it by the pass's own pixels), as a map's effects are.
                     // Prop effects (e.g. Reactor Core) use a tight screen bounding box + pass budget (skipping offscreen plays)
                     // instead of drawing two full-screen 1472x832 FBOs every frame.
-                    const size=this.passSize();
                     let target=null,rectMinX=0,rectMinY=0,rectSizeX=1,rectSizeY=1;
                     if(!play.transient&&!play.cue&&R.EffekseerScene?.screenRect){
                         const clip=this._efxClip||(this._efxClip=new T.Vector4());
@@ -2026,33 +2205,39 @@
                     else play.quad.mesh.visible=false;
                     entry.context._makeContextCurrent();
                 }
-            } finally { G.restoreDefault();this.releaseContext(); }
+            } finally { if(!overlayMode){G.restoreDefault();this.releaseContext();} }
         }
         queueEffect(id,owner,effect,transient=false) {
             const R=root.Reactor3D,G=R.GpuEffects,animation=this.assets.animation?.(effect.animation);
             if(!root.effekseer||!animation?.effectName||this.effectPlays.size>=16)return false;
             // On the shared context the effects run on the viewport's own effect context, shared with the map.
-            this.effectContext ||= this.view?G.forViewport(this.view):G.create(this.renderer,0);const entry=this.effectContext;if(!entry)return false;
-            const play={id,owner,effect,animation,world:new THREE.Vector3(),pending:true,transient,createdAt:Date.now(),age:0};this.effectPlays.set(id,play);entry.loading++;
-            // This load belongs to the play, not the viewport's named effect cache.
-            // On cancellation the native loader still needs its context until it calls back.
+            // On WebGPU (where GpuEffects WebGL-shared context is unavailable), run via Graphics.effekseer WebGL1 overlay.
+            this.effectContext ||= this.view?G.forViewport(this.view):G.create(this.renderer,0);
+            const entry=this.effectContext;
+            const overlayMode=(!entry||entry.disposed)&&this.useOverlayEffects();
+            if(!overlayMode&&(!entry||entry.disposed))return false;
+            const efx=overlayMode?root.Graphics.effekseer:entry.context;
+            const play={id,owner,effect,animation,world:new THREE.Vector3(),pending:true,transient,overlay:overlayMode,_efx:overlayMode?efx:null,createdAt:Date.now(),age:0};
+            this.effectPlays.set(id,play);
+            if(!overlayMode)entry.loading++;
             let settled=false;
             play.releaseNative=()=>{
                 if(play.pending||!play.native)return;
                 const native=play.native;play.native=null;
-                if(!play.failed&&!entry.released)entry.context.releaseEffect(native);
+                if(overlayMode){if(!play.failed&&root.Graphics?.effekseer===play._efx)play._efx.releaseEffect(native);}
+                else if(!play.failed&&!entry.released)entry.context.releaseEffect(native);
             };
             const finish=failed=>{
                 if(settled)return;
                 settled=true;play.pending=false;play.failed=failed;
                 try { if(play.stopped)play.releaseNative(); }
-                finally { G.loaded(entry); }
+                finally { if(!overlayMode)G.loaded(entry); }
             };
             try {
-                entry.context._makeContextCurrent();
-                play.native=entry.context.loadEffect(this.assets.effectUrl(animation.effectName),1,()=>finish(false),()=>{finish(true);this.assets.warn?.('Missing room effect: '+animation.effectName);});
+                efx._makeContextCurrent?.();
+                play.native=efx.loadEffect(this.assets.effectUrl(animation.effectName),1,()=>finish(false),()=>{finish(true);this.assets.warn?.('Missing room effect: '+animation.effectName);});
             }catch(error){finish(true);this.assets.warn?.(error);}
-            finally{G.restoreDefault();this.releaseContext();}
+            finally{if(!overlayMode){G.restoreDefault();this.releaseContext();}}
             return true;
         }
         /**
@@ -2084,7 +2269,11 @@
                     if(!this.effectPlays.has(id)||play.release)return;
                     if(play.pending||!play.handle?.exists){this.stopEffect(play);this.effectPlays.delete(id);return;}
                     play.release={left:Math.max(0,cap),fade:Math.max(1,fade),faded:0};
-                    try{this.effectContext?.context._makeContextCurrent();play.handle.stopRoot();}catch(error){/* a lost context: the play ends with it */}finally{root.Reactor3D.GpuEffects.restoreDefault();}
+                    try{
+                        if(play.overlay)root.Graphics?.effekseer?._makeContextCurrent?.();
+                        else this.effectContext?.context._makeContextCurrent();
+                        play.handle.stopRoot();
+                    }catch(error){/* a lost context: the play ends with it */}finally{if(!play.overlay)root.Reactor3D.GpuEffects.restoreDefault();}
                 }};
         }
         /** One update of a released play (playAnimation's release); true once it is over. */
@@ -2173,16 +2362,19 @@
             if(play.hide>0){play.hide=0;for(const target of play.targets||[])target.show?.();}
             if(play.flash?.settings){play.flash.duration=0;this.clearCueFlash(play);}
             else if(play.flash?.duration>0){play.flash.duration=0;for(const target of play.targets||[])target.setBlendColor?.([0,0,0,0]);}
-            try {if(play.handle&&this.effectContext&&!this.effectContext.disposed){this.effectContext.context._makeContextCurrent();play.handle.stop();}}
+            try {
+                if(play.overlay){if(play.handle&&root.Graphics?.effekseer===play._efx){play._efx._makeContextCurrent?.();play.handle.stop();}}
+                else if(play.handle&&this.effectContext&&!this.effectContext.disposed){this.effectContext.context._makeContextCurrent();play.handle.stop();}
+            }
             finally {
                 try { play.releaseNative?.(); }
-                finally { R.GpuEffects.restoreDefault(); }
+                finally { if(!play.overlay)R.GpuEffects.restoreDefault(); }
             }
             if(play.quad){play.quad.mesh.removeFromParent();play.quad.mesh.geometry.dispose();play.quad.material.dispose();play.quad.texture.dispose();}
             play._gpuEffectTarget?.dispose();play._gpuColourTarget?.dispose();
         }
         dispose() {
-            if(this.disposed)return;this.disposed=true;this.cinematicShot=null;this.cinematicTransition=null;this.cinematicLinger=null;this.cinematicShown=null;
+            if(this.disposed)return;this.disposed=true;this._owedWork=null;this._battleSpreadReady=false;this.cinematicShot=null;this.cinematicTransition=null;this.cinematicLinger=null;this.cinematicShown=null;
             for(const interpreter of this.interpreters||[])interpreter.terminate();
             if(root.$gameTroop?._interpreter?._reactorRoom===this)delete root.$gameTroop._interpreter._reactorRoom;
             for(const sprite of this.eventSprites?.values()||[]){sprite.removeFromParent();sprite.destroy();}

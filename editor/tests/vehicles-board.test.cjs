@@ -1084,7 +1084,8 @@ test('Get On Vehicle (this), waiting, seats the party and runs its next command 
     const p = w.$gamePlayer, e = w.vehicle(31);
     w.stand(11, 10, 4);
     w.run(1);
-    assert.equal(w.V.offered(true), null, 'a command vehicle shows no label: OK runs its page');
+    assert.equal(w.V.offered(true), e, 'one whose page has commands shows its label from anywhere beside it: OK runs the page');
+    assert.equal(w.V.prompt().action, 'ok');
     w.press('ok');
     w.run(3, () => p._vehicleType === 'reactor');
     assert.equal(p._vehicleType, 'reactor');

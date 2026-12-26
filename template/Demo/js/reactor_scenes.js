@@ -53,6 +53,10 @@ Scene_Base.prototype.update = function() {
     AudioManager.checkErrors();
     AudioManager.updateBgmSequence();
     AudioManager.updateBgmPlan();
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm && Reactor3D.ShaderPrewarm._active
+        && !(this instanceof Scene_Map) && !(this instanceof Scene_Battle)) {
+        Reactor3D.ShaderPrewarm.tick();
+    }
 };
 
 Scene_Base.prototype.stop = function() {
@@ -367,6 +371,7 @@ Scene_Boot.prototype.start = function() {
 Scene_Boot.prototype.startNormalGame = function() {
     this.checkPlayerLocation();
     DataManager.setupNewGame();
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm) Reactor3D.ShaderPrewarm.begin();
     // Database › System 1 › Show Splash Screen: `img/system/Splash.png` before the title, as RPG Maker MZ shows it.
     SceneManager.goto($dataSystem.optSplashScreen ? Scene_Splash : Scene_Title);
     Window_TitleCommand.initCommandPosition();
@@ -578,12 +583,14 @@ Scene_Title.prototype.start = function() {
     this.adjustBackground();
     this.playTitleMusic();
     this.startFadeIn(this.fadeSpeed(), false);
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm) Reactor3D.ShaderPrewarm.begin();
 };
 
 Scene_Title.prototype.update = function() {
     if (!this.isBusy()) {
         this._commandWindow.open();
     }
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm) Reactor3D.ShaderPrewarm.tick();
     Scene_Base.prototype.update.call(this);
 };
 
@@ -595,6 +602,7 @@ Scene_Title.prototype.isBusy = function() {
 };
 
 Scene_Title.prototype.terminate = function() {
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm) Reactor3D.ShaderPrewarm.cancel();
     Scene_Base.prototype.terminate.call(this);
     SceneManager.snapForBackground();
     if (this._gameTitleSprite) {
@@ -866,12 +874,24 @@ Scene_Map.prototype.isReady = function() {
 };
 
 Scene_Map.prototype.onMapLoaded = function() {
+    if (typeof Reactor3D !== "undefined" && Reactor3D.ShaderPrewarm) Reactor3D.ShaderPrewarm.cancel();
     if (this._transfer) {
         $gamePlayer.performTransfer();
     }
     this.createDisplayObjects();
     // The effects this map can play load behind the fade (the scene waits for them): EffectManager.preloadMap.
-    try { EffectManager.preloadMap($dataMap); } catch (error) { console.warn("EffectManager: the map's effects could not be loaded ahead.", error); }
+    // On 3D WebGPU maps with Arrival enabled, yield 1 macrotask so clicking New Game never blocks 500+ ms
+    // synchronously inside onMapLoaded before the fade/loading loop starts.
+    if (typeof Reactor3D !== "undefined" && Reactor3D.isWebGPU && Reactor3D.isWebGPU()
+        && Reactor3D.Arrival && Reactor3D.Arrival.enabled && Reactor3D.isMap3D && Reactor3D.isMap3D($dataMap)) {
+        const mdEfx = $dataMap;
+        setTimeout(() => {
+            try { if (typeof $dataMap !== "undefined" && $dataMap === mdEfx) EffectManager.preloadMap(mdEfx); }
+            catch (error) { console.warn("EffectManager: the map's effects could not be loaded ahead.", error); }
+        }, 0);
+    } else {
+        try { EffectManager.preloadMap($dataMap); } catch (error) { console.warn("EffectManager: the map's effects could not be loaded ahead.", error); }
+    }
 };
 
 Scene_Map.prototype.onTransfer = function() {
@@ -4100,12 +4120,29 @@ Scene_Map.prototype.onMapLoaded = function() {
     if (typeof Reactor3D !== "undefined" && Reactor3D.preloadMapModels
         && typeof $dataMap !== "undefined" && $dataMap) {
         const specs = Reactor3D.collectMapModelSpecs($dataMap);
-        // Over a border the models stood in view already; any that did not arrive as they load.
+        // On 3D maps with staged Arrival enabled, Arrival already waits for every active/visible model
+        // on the map (plus party models) and warms the first draws before fading in. Do not additionally
+        // block the black loading screen on inactive-page event models (e.g. off-page enemies/ships) —
+        // let them warm quietly in the background after the map opens!
+        const arrivalHandlesActive = !!(Reactor3D.Arrival && Reactor3D.Arrival.enabled
+            && typeof Reactor3D.isMap3D === "function" && Reactor3D.isMap3D($dataMap));
         if (specs.length && !this.isBorderCrossing()) {
-            this._reactorPreloadDone = false;
-            const done = () => { this._reactorPreloadDone = true; };
-            Reactor3D.preloadMapModels($dataMap).then(done, done);
-            setTimeout(done, 8000);
+            if (arrivalHandlesActive) {
+                const md = $dataMap;
+                setTimeout(() => {
+                    try {
+                        if (typeof $dataMap !== "undefined" && $dataMap === md) {
+                            if (typeof Reactor3D.trickleMapModels === "function") Reactor3D.trickleMapModels(md);
+                            else Reactor3D.preloadMapModels(md).catch(() => null);
+                        }
+                    } catch (_) {}
+                }, 2500);
+            } else {
+                this._reactorPreloadDone = false;
+                const done = () => { this._reactorPreloadDone = true; };
+                Reactor3D.preloadMapModels($dataMap).then(done, done);
+                setTimeout(done, 8000);
+            }
         }
     }
 };

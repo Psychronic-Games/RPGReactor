@@ -7983,10 +7983,10 @@
     // The craft past which a pilot's mode is a wreck (reactor_vehicles_combat.js WRECK).
     const PILOT_WRECK = 4;
 
-    /** The ridden craft while the player flies freely, else null. A battle on the map that is not in the air (a Tactical one aboard) has its own HUD. */
+    /** The ridden vehicle while the player drives or flies freely, else null. A battle on the map that is not in the air (a Tactical one aboard) has its own HUD. */
     ReactorUI.flightNow = function() {
         const p = typeof $gamePlayer !== "undefined" ? $gamePlayer : null, d = p ? p._rrDrive : null;
-        if (!p || p._vehicleType !== "reactor" || !p._rrFree || !d || !(d.fly > 0)) return null;
+        if (!p || p._vehicleType !== "reactor" || !p._rrFree || !d) return null;
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
         if (fight && fight._active && !fight._air && typeof fight.isHere === "function" && fight.isHere()) return null;
         const V = window.ReactorVehicles;
@@ -8131,9 +8131,10 @@
         const C = V && V.Combat, crafts = C && typeof C.crafts === "function" ? C.crafts() : null, num = finiteOr;
         let own = null;
         if (crafts) for (let i = 0; i < crafts.length; i++) if (crafts[i].event === ride) { own = crafts[i]; break; }
-        const battler = own && own.battler ? own.battler : null;
+        const battler = (own && own.battler) || (ride && ride._rrBattler) || (typeof $gameParty !== "undefined" && $gameParty && $gameParty.leader ? $gameParty.leader() : null);
+        const vType = V && typeof V.type === "function" && ride && ride._rrVehicle ? V.type(ride._rrVehicle) : null;
         data.hull = battler ? 1 : 0;
-        if (battler !== state.battler) { state.battler = battler; state.lastHp = -1; data.name = battler && battler.name ? battler.name() : ""; }
+        if (battler !== state.battler) { state.battler = battler; state.lastHp = -1; data.name = (vType && vType.name) || (battler && battler.name ? battler.name() : ""); }
         data.hp = battler ? battler.hp : 0; data.mhp = battler ? battler.mhp : 0;
         data.mp = battler ? battler.mp : 0; data.mmp = battler ? battler.mmp : 0; data.tp = battler ? battler.tp : 0;
         // Hurt: a pulse, and the low-HP edge by the hull.
@@ -8141,8 +8142,8 @@
         else if (state.pulse > 0) state.pulse = Math.max(0, state.pulse - 1 / 40);
         state.lastHp = data.hp;
         data.damage.pulse = state.pulse; data.damage.angle = null;
-        data.speed = Math.abs(num(d.v, 0)); data.top = own && own.top > 0 ? own.top : 0;
-        data.throttle = num(d.thr, 0); data.alt = num(d.alt, 0);
+        data.speed = Math.abs(num(d.v, 0)); data.top = own && own.top > 0 ? own.top : (vType && vType.handling && vType.handling.speed > 0 ? vType.handling.speed : 0);
+        data.throttle = num(d.thr, 0); data.alt = num(d.alt, 0); data.warn = d.air ? num(d.warn, 0) : 0;
         const aim = V && V.Drive && V.Drive.aim;
         data.aimX = aim ? num(aim.x, 0) : 0; data.aimY = aim ? num(aim.y, 0) : 0;
         shared.radarHeading(num(d.fx, 0), num(d.fy, 0), num(d.fz, -1), num(d.ux, 0), num(d.uz, 0), data.heading);
@@ -8175,11 +8176,11 @@
         for (let i = 0; crafts && i < crafts.length; i++) {
             const c = crafts[i], e = c.event;
             if (e === ride || e._erased) continue;
-            const P = e._rrPilot, awake = !!(c.hostile && P && P.mode > 0 && P.mode < PILOT_WRECK);
-            if (c.hostile && P && P.mode >= PILOT_WRECK) continue;
+            const P = e._rrPilot, flown = !!(c.piloted || c.hostile), awake = !!(flown && P && P.mode > 0 && P.mode < PILOT_WRECK);
+            if (flown && P && P.mode >= PILOT_WRECK) continue;
             const x = awake ? P.x : e._realX + 0.5, z = awake ? P.z : e._realY + 0.5;
             const y = (awake ? P.alt : num(e._reactorAlt, num(c.restY, 0))) + (e._rrFlyLift > 0 ? e._rrFlyLift : c.lift || 0);
-            const side = c.hostile ? SIDE.enemy : c.unit && c.unit.team === "ally" ? SIDE.ally : SIDE.neutral;
+            const side = c.hostile ? SIDE.enemy : c.friend || (c.unit && c.unit.team === "ally") ? SIDE.ally : SIDE.neutral;
             const dx = x - px, dy = y - py, dz = z - pz;
             if ((needs & 1) && data.blipCount < shared.RADAR_MOST) {
                 const blip = data.blips[data.blipCount++];
@@ -8344,7 +8345,7 @@
         view.sprite.alpha = opacity;
         const mix = shared.mix;
         let key = mix(mix(mix(mix(mix(17, data.hp), data.mhp), data.mp), data.mmp), data.tp);
-        key = mix(mix(mix(mix(key, Math.round(data.speed)), Math.round(data.throttle * 100)), Math.round(data.alt)), data.hull);
+        key = mix(mix(mix(mix(mix(key, Math.round(data.speed)), Math.round(data.throttle * 100)), Math.round(data.alt)), data.hull), data.warn);
         const theme = this.fightTheme();
         if ((key !== view.key && (state.frame - view.drawn >= this.FLIGHT_REDRAW || data.hp !== view.hp)) || (view.awaited && theme.settled && theme.settled())) {
             view.key = key; view.drawn = state.frame; view.hp = data.hp; view.awaited = false;

@@ -236,11 +236,73 @@ class MapEditor3D {
      * (Reactor3D.EXTENSIONS), so the list past the core is known only once
      * the core is in.
      */
+    /** Whether the 3D map editor should try WebGPU first (File > Options > 3D Renderer, on by default). */
+    wantsWebGPU() {
+        try {
+            if (typeof location !== 'undefined' && /[?&](r3d=webgl|webgpu=0)\b/i.test(String(location.search || ''))) return false;
+            if (typeof localStorage !== 'undefined' && localStorage.getItem('rr.editorRenderer3d') === 'webgl') return false;
+        } catch (e) { /* ignore */ }
+        return typeof navigator !== 'undefined' && !!navigator.gpu;
+    }
+
+    /**
+     * Pre-initialize a hardware WebGPU renderer for the 3D map viewport while still async.
+     * On any failure or unavailable adapter, leaves `_pendingWebGPU = null` so `createCanvas()`
+     * seamlessly falls back to WebGL2.
+     */
+    async prepareWebGPU() {
+        this._pendingWebGPU = null;
+        if (!this.wantsWebGPU() || typeof THREE === 'undefined' || typeof THREE.WebGPURenderer !== 'function' || !THREE.TSL) {
+            return false;
+        }
+        const WGPU = typeof Reactor3D !== 'undefined' ? Reactor3D.WebGPU : null;
+        if (!WGPU || typeof WGPU.probeAdapter !== 'function') return false;
+        const adapter = await WGPU.probeAdapter();
+        if (!adapter) return false;
+        let canvas = null, renderer = null;
+        try {
+            canvas = document.createElement('canvas');
+            canvas.id = 'map-3d-canvas';
+            canvas.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 5;';
+            const isWin = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
+            renderer = new THREE.WebGPURenderer({
+                canvas,
+                antialias: false,
+                ...(isWin ? {} : { powerPreference: 'high-performance' })
+            });
+            await renderer.init();
+            if (!(renderer.backend && renderer.backend.isWebGPUBackend)) {
+                throw new Error('Three WebGPURenderer fell back to WebGL backend');
+            }
+            const device = renderer.backend.device || null;
+            if (device && device.lost && typeof device.lost.then === 'function') {
+                device.lost.then(info => {
+                    WGPU._deviceLost = true;
+                    console.warn('RPG Reactor Editor WebGPU device lost:', info && info.message ? info.message : info);
+                });
+            }
+            WGPU._deviceLost = false;
+            this._pendingWebGPU = { canvas, renderer, device };
+            return true;
+        } catch (error) {
+            try { if (renderer && renderer.dispose) renderer.dispose(); } catch (_) {}
+            this._pendingWebGPU = null;
+            console.info('RPG Reactor Editor 3D: falling back to WebGL2 (' + (error && error.message ? error.message : error) + ')');
+            return false;
+        }
+    }
+
     missingRuntimeScripts() {
         const w = typeof window === 'undefined' ? {} : window;
         const files = [];
         if (!w.pako) files.push('libs/pako.min.js');
-        if (!w.THREE) files.push('libs/three.js');
+        if (!w.THREE) {
+            const useWebGPUBundle = this.wantsWebGPU() && (!this.fs || !this.path || (() => {
+                const rp = this.projectController?.projectManager?.getRuntimePath?.();
+                return !rp || this.fs.existsSync(this.path.join(rp, 'libs', 'three_webgpu.js'));
+            })());
+            files.push(useWebGPUBundle ? 'libs/three_webgpu.js' : 'libs/three.js');
+        }
         if (!w.Reactor3D) {
             files.push('reactor_3d.js');
             return files;
@@ -416,6 +478,14 @@ class MapEditor3D {
             this.enabled = true;
             this.projectController?.modelPropsManager?.preview2D?.suspend();
             this._stage('canvas');
+            await this.prepareWebGPU();
+            if (!this.activationIsCurrent(generation)) {
+                if (this._pendingWebGPU?.renderer?.dispose) { try { this._pendingWebGPU.renderer.dispose(); } catch (_) {} }
+                this._pendingWebGPU = null;
+                this._clearStage();
+                this.teardown();
+                return false;
+            }
             if (!this.createCanvas()) throw new Error('The 3D map container could not be found.');
             if (!this.activationIsCurrent(generation)) {
                 this._clearStage();
@@ -754,7 +824,10 @@ class MapEditor3D {
         const sharedPixiRenderer = this._sharedPixiRenderer;
         if (this.renderer) {
             const renderer = this.renderer;
+            const wasWebGPU = !!this._isWebGPU;
             this.renderer = null;
+            this._isWebGPU = false;
+            this._pendingWebGPU = null;
             // While the renderer can still free them: a renderer's own dispose leaves every
             // graphics-card copy it was not told about, and on the context shared with the 2D
             // view nothing else ever frees those.
@@ -763,7 +836,7 @@ class MapEditor3D {
             }
             const release = typeof RRModelRelease !== 'undefined' ? RRModelRelease : null;
             // Its own context goes back to the browser; the shared one is the 2D view's.
-            if (release && this._ownCanvas) release.dropRenderer(renderer);
+            if (release && this._ownCanvas && !wasWebGPU) release.dropRenderer(renderer);
             else {
                 release?.untrack(renderer);
                 // The view's own colour and depth target first: on a context shared with the 2D view the renderer's
@@ -883,6 +956,42 @@ class MapEditor3D {
         if (this.renderer && this.canvas) return true;
 
         const app = this.projectController?.app;
+        if (this._pendingWebGPU && this._pendingWebGPU.renderer && this._pendingWebGPU.canvas) {
+            const pre = this._pendingWebGPU;
+            this._pendingWebGPU = null;
+            this._contextStrategy = 'webgpu';
+            this._isWebGPU = true;
+            this._pixiWasRunning = app?.ticker?.started === true;
+            app?.stop?.();
+            this._released2D = MapEditor3D.release2DGraphics(app?.renderer);
+            this.canvas = pre.canvas;
+            container.appendChild(this.canvas);
+            this._ownCanvas = true;
+            this.inputSurface = document.createElement('div');
+            this.inputSurface.id = 'map-3d-input';
+            this.inputSurface.style.cssText = MapEditor3D.INPUT_SURFACE_CSS;
+            container.appendChild(this.inputSurface);
+            this.createHint(container);
+            this.renderer = pre.renderer;
+            if (typeof Reactor3D !== 'undefined' && Reactor3D.WebGPU) {
+                Reactor3D._activeBackend = 'webgpu';
+                Reactor3D.WebGPU.installGuards();
+                if (typeof Reactor3D.WebGPU.configureRenderer === 'function') {
+                    Reactor3D.WebGPU.configureRenderer(this.renderer);
+                }
+                const ai = Reactor3D.WebGPU._adapterInfo || {};
+                const label = [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ') || 'hardware GPU';
+                console.info('RPG Reactor Editor 3D backend: WebGPU (' + label + ')');
+            }
+            this.reportGpuTier();
+            this.renderer.setPixelRatio(this._isWeakGpu() ? 1 : Math.min(2, window.devicePixelRatio || 1));
+            this.camera = Reactor3D.createCamera({ fov: 40 });
+            this.resize();
+            this.attachInput();
+            return true;
+        }
+        this._isWebGPU = false;
+        if (typeof Reactor3D !== 'undefined') Reactor3D._activeBackend = 'webgl';
         this._contextStrategy = this._pickContextStrategy();
         if (this._contextStrategy === 'separate') {
             // A dedicated canvas and context: the escape hatch for drivers
@@ -997,8 +1106,16 @@ class MapEditor3D {
     reportGpuTier() {
         try {
             if (typeof Reactor3D === 'undefined' || !Reactor3D.classifyGpu) return;
-            const gl = this.renderer?.getContext?.();
-            const description = Reactor3D.rendererDescription(gl);
+            // Pieces of the material Invisible are drawn here, as glass, so they can be picked.
+            Reactor3D.SHOW_UNSEEN = true;
+            let description = '';
+            if (this._isWebGPU && Reactor3D.WebGPU && Reactor3D.WebGPU._adapterInfo) {
+                const ai = Reactor3D.WebGPU._adapterInfo;
+                description = [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ');
+            } else {
+                const gl = this.renderer?.getContext?.();
+                description = Reactor3D.rendererDescription(gl);
+            }
             const tier = Reactor3D.classifyGpu(description);
             if (tier === 'unknown') return;
             Reactor3D.gpuTierOverride = tier;
@@ -3134,13 +3251,13 @@ class MapEditor3D {
         const doorKey = door ? ':door:' + [door.x - target.x, door.y - target.y, door.rot, door.width, door.style].join(',') : '';
         // A building turned or grown while picked up has a new footprint: its slab is made again.
         const intoKey = carved ? ':into:' + JSON.stringify(carved.map(p => [p.kind, p.x - into.wall.x, p.y - into.wall.y, p.z - into.wall.z, p.height || 5, p.rot, p.size, p.offset])) : '';
-        const baseKey = intoKey + doorKey + (stamp ? (bounds ? 'move:' + manager.selectedGroup + ':' + stamp.size.join('x') : 'stamp:' + manager.structure + ':' + turn + ':' + (manager.stampScale || 1)) : (erase ? 'erase' : manager.kind) + ':' + (manager.kind === 'ladder' && manager.ladderRotFor ? manager.ladderRotFor(target) ?? manager.rot : manager.rot) + ':' + JSON.stringify([manager.sizeFor ? manager.sizeFor(manager.kind) : null, manager.params && manager.params[manager.kind], manager.kind === 'stair' ? [manager.stairSteps, manager.stairWidth] : manager.kind === 'ladder' ? [manager.ladderHeight, manager.ladderWidth] : manager.kind === 'rock' ? [manager.rockVary && manager.rockSeed, manager.rockCap, manager.rockTint] : null, manager.heightFor ? manager.heightFor(manager.kind) : 5, manager.kind === 'floor' ? manager.floorBrush : 1, manager.tints ? manager.tints[manager.kind] || '' : '', manager.pillarThick, manager.roofRise]));
+        const baseKey = intoKey + doorKey + (stamp ? (bounds ? 'move:' + manager.selectedGroup + ':' + stamp.size.join('x') : 'stamp:' + manager.structure + ':' + turn + ':' + (manager.stampScale || 1)) : (erase ? 'erase' : manager.kind) + ':' + (manager.kind === 'ladder' && manager.ladderRotFor ? manager.ladderRotFor(target) ?? manager.rot : manager.rot) + ':' + JSON.stringify([manager.sizeFor ? manager.sizeFor(manager.kind) : null, manager.params && manager.params[manager.kind], manager.kind === 'stair' ? [manager.stairSteps, manager.stairWidth] : manager.kind === 'ladder' ? [manager.ladderHeight, manager.ladderWidth] : manager.kind === 'rock' ? [manager.rockVary && manager.rockSeed, manager.rockCap, manager.rockTint] : null, manager.heightFor ? manager.heightFor(manager.kind) : 5, manager.kind === 'floor' ? [manager.floorShape || 'square', manager.floorShape === 'round' ? manager.floorDiameter : manager.floorBrush] : 1, manager.tints ? manager.tints[manager.kind] || '' : '', manager.pillarThick, manager.roofRise]));
         // What will be laid, as it will be drawn there: joined to what stands beside it and stood on its own cells' ground
         // (Reactor3D.previewPieces). A stair run shows whole, every step as wide as it will be laid; so do a ladder and a floor brush.
         const plainRun = !stamp && !erase && !carved && !door;
         const run = !plainRun ? null : Reactor3D.previewPieces(manager.kind === 'stair' && manager.stairRun ? manager.stairRun(Object.assign({ id: 0, material: '' }, manager.pieceFor({ x: 0, y: 0, z: 0 })))
             : manager.kind === 'ladder' && manager.ladderRun ? manager.ladderRun(Object.assign({ id: 0, material: '' }, manager.pieceFor({ x: 0, y: 0, z: 0 }), { rot: manager.ladderRotFor(target) ?? manager.rot }))
-            : manager.kind === 'floor' && manager.floorBrush > 1 && manager.brushCells
+            : manager.kind === 'floor' && manager.floorShape !== 'round' && manager.floorBrush > 1 && manager.brushCells
                 ? manager.brushCells({ x: 0, y: 0, z: 0 }).map(cell => Object.assign({ id: 0, material: '' }, manager.pieceFor(cell)))
                 : [Object.assign({ id: 0, material: '' }, manager.pieceFor({ x: 0, y: 0, z: 0 }))], mapData, { x: target.x, y: target.y, z: target.z || 0 });
         // (Made again when what it meets changes: another neighbor, other ground.)
@@ -5876,19 +5993,37 @@ class MapEditor3D {
             }
             if (this.pointer.eventArrow) this.pointer.pan = false;
         };
+        this._flushHover = () => {
+            this._hoverRaf = 0;
+            const pending = this._pendingHover;
+            this._pendingHover = null;
+            if (!pending || this.pointer) return;
+            // One raycast answers both questions.
+            const tile = this.tileAt(pending.x, pending.y);
+            this.updateHover(pending.x, pending.y, tile);
+            // Passage: what a character can do at each side of the place under the pointer (the ray is tileAt's).
+            if (globalThis.RRMapEdgeLabels?.on) globalThis.RRMapEdgeLabels.hover(this, pending.x, pending.y, tile);
+            if (tile) window.reactor?.updateMapCoordinates?.(tile.x, tile.y);
+        };
+        this._cancelPendingHover = () => {
+            this._pendingHover = null;
+            if (this._hoverRaf) { cancelAnimationFrame(this._hoverRaf); this._hoverRaf = 0; }
+        };
         this._onPointerMove = event => {
             this._lastActiveAt = performance.now();
             // Where Ctrl+V pastes.
             this._lastPointerClient = { x: event.clientX, y: event.clientY };
             if (!this.pointer) {
-                // One raycast answers both questions.
-                const tile = this.tileAt(event.clientX, event.clientY);
-                this.updateHover(event.clientX, event.clientY, tile);
-                // Passage: what a character can do at each side of the place under the pointer (the ray is tileAt's).
-                if (globalThis.RRMapEdgeLabels?.on) globalThis.RRMapEdgeLabels.hover(this, event.clientX, event.clientY, tile);
-                if (tile) window.reactor?.updateMapCoordinates?.(tile.x, tile.y);
+                // Coalesce high-rate mouse hover moves to at most one 3D raycast per animation frame.
+                this._pendingHover = { x: event.clientX, y: event.clientY };
+                if (typeof requestAnimationFrame === 'function') {
+                    if (!this._hoverRaf) this._hoverRaf = requestAnimationFrame(this._flushHover);
+                } else {
+                    this._flushHover();
+                }
                 return;
             }
+            this._cancelPendingHover();
             const dx = event.clientX - this.pointer.x;
             const dy = event.clientY - this.pointer.y;
             this.pointer.x = event.clientX;
@@ -6150,7 +6285,7 @@ class MapEditor3D {
         input.addEventListener('pointerup', this._onPointerUp);
         input.addEventListener('pointercancel', this._onPointerUp);
         input.addEventListener('pointerleave', this._onPointerLeave);
-        input.addEventListener('pointerleave', () => this.hidePlacementGhost());
+        input.addEventListener('pointerleave', () => { this._cancelPendingHover?.(); this.hidePlacementGhost(); });
         input.addEventListener('dblclick', this._onDoubleClick);
         input.addEventListener('wheel', this._onWheel, { passive: false });
         input.addEventListener('contextmenu', this._onContextMenu);
@@ -6170,6 +6305,7 @@ class MapEditor3D {
     }
 
     detachInput() {
+        this._cancelPendingHover?.();
         const input = this.inputSurface || this.canvas;
         if (input) {
             input.removeEventListener('pointerdown', this._onPointerDown);
@@ -7278,17 +7414,21 @@ class MapEditor3D {
         this._warmupPending = false;
         const warmup = typeof Reactor3D !== 'undefined' ? Reactor3D.ShaderWarmup : null;
         // Chunks laid or taken away since the last frame, into their regions' draws (Reactor3D.DrawBatches).
-        if (typeof Reactor3D !== 'undefined' && Reactor3D.DrawBatches) Reactor3D.DrawBatches.flush(this.renderer);
-        // The shadow maps, before any pass hides a group: the same step the
-        // game's viewport takes, from the same lights the feed just synced.
+        if (typeof Reactor3D !== 'undefined' && Reactor3D.DrawBatches) {
+            Reactor3D.DrawBatches.flush(this.renderer);
+            if (Reactor3D.DrawBatches.hasMore?.()) this.requestRender();
+        }
+        // The shadow maps, light volume, reflections, and planar mirrors:
+        // On WebGPU, `WGPU.prepareFrame` handles sun shadows, clustered LightGrid, EnvProbe, and PlanarMirror
+        // natively in one unified pass — skip the WebGL-only shadow/LightVolume/Reflections/Mirrors work here!
         const previewLighting = window.reactor?.lightingManager?.previewLighting !== false;
-        if (previewLighting) this.mapScene.renderShadows?.(this.renderer, this.currentMap());
-        // The still, flickering and pulsing lights from the baked volume, the
-        // moving ones gathered once a frame (Reactor3D.LightVolume), as in the game.
-        if (previewLighting && typeof Reactor3D !== 'undefined' && Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this.renderer, this.mapScene, this.currentMap());
+        if (!this._isWebGPU) {
+            if (previewLighting) this.mapScene.renderShadows?.(this.renderer, this.currentMap());
+            if (previewLighting && typeof Reactor3D !== 'undefined' && Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this.renderer, this.mapScene, this.currentMap());
+        }
         // A face of the reflection capture, as the game takes it.
         // A frame after one that showed nothing shiny takes none, once the cube is whole (`Reflections.idle`).
-        const reflections = typeof Reactor3D !== 'undefined' ? Reactor3D.Reflections : null;
+        const reflections = !this._isWebGPU && typeof Reactor3D !== 'undefined' ? Reactor3D.Reflections : null;
         const weakGpu = this._isWeakGpu();
         const streamingProps = this._isPropStreaming();
         const warmupBusy = !!(warmup && (
@@ -7302,7 +7442,9 @@ class MapEditor3D {
         // Defer reflection probes and planar mirrors while the main pass is streaming props or warming shaders:
         // running passHide before the main pass settles floods Chromium's GPU compile queue and stalls draw frames.
         const deferExtras = streamingProps || warmupBusy;
-        if (deferExtras) {
+        if (this._isWebGPU) {
+            this._deferredExtras = false;
+        } else if (deferExtras) {
             this._deferredExtras = true;
         } else {
             this._deferredExtras = false;
@@ -7487,6 +7629,17 @@ class MapEditor3D {
      */
     renderMainPass(scene) {
         const R3 = Reactor3D, renderer = this.renderer;
+        if (this._isWebGPU && R3.WebGPU) {
+            if (!R3.WebGPU.prepareFrame(renderer, scene, this.camera)) return;
+            const useBundles = !!(R3.WebGPU.Bundles && R3.WebGPU.Bundles.enabled);
+            if (useBundles) R3.WebGPU.Bundles.beginMainPass(scene, renderer);
+            try {
+                R3.renderScene(renderer, scene, this.camera);
+            } finally {
+                if (useBundles) R3.WebGPU.Bundles.endMainPass();
+            }
+            return;
+        }
         const target = this.mainTarget();
         const walk = R3.SceneWalk && R3.SceneWalk.hold ? R3.SceneWalk.hold(scene, R3.SceneWalk.LAZY_HOLD) : null;
         try {

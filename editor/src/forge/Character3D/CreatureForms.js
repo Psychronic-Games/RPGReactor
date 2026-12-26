@@ -2,6 +2,7 @@
 (function(root) {
     'use strict';
     const Props = root.RRCharacterProps || (typeof require === 'function' ? require('./CharacterProps.js') : null);
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const Arthropods = root.RRCreatureArthropods || (typeof require === 'function' ? require('./CreatureArthropods.js') : null);
     const Flyers = root.RRCreatureFlyers || (typeof require === 'function' ? require('./CreatureFlyers.js') : null);
     const Reptiles = root.RRCreatureReptiles || (typeof require === 'function' ? require('./CreatureReptiles.js') : null);
@@ -442,7 +443,7 @@
             const side=p[0]>=0?1:-1,type=cfg.type,crisp=({greatWhite:.03,mako:.028,thresher:.035,whaleShark:.05})[type]??.075;
             let line=t<.2?.13-ease(.1,.2,t)*.12:.01-.17*ease(.2,.42,t)+.13*ease(.7,.97,t);
             if(type==='greatWhite'||type==='thresher')line+=.12*Math.exp(-(((t-.37)/.035)**2));
-            line+=(fbm(t*9+side*7.3,side*3.7+.5)-.5)*.36+(fbm(t*41+side*1.9,4.1+side)-.5)*.14;
+            line+=(fbm(t*9+side*7.3,side*3.7+.5)-.5)*.17+(fbm(t*41+side*1.9,4.1+side)-.5)*.05;
             const belly=r.pattern==='solid'?0:1-ease(line-crisp,line+crisp,y);
             let c=mix(colors.main,colors.light,belly*r.patternAmount);
             c=mix(c,colors.mark,ease(.2,1,y)*.42*(1-belly));
@@ -589,7 +590,7 @@
         // Sharks carry their coloration in a painted chart (crisp countershading,
         // pores, scars); their vertex colors keep only the gill-fold shading.
         const painted=true, vcolor=(p,n)=>painted?[1,1,1]:tint(p,n), extraUV=[];
-        const mesh=new Props.ExactMesh(), rings=[], steps=C.save?100:72, sides=cfg.whale?(C.save?64:40):(C.save?32:24);
+        const mesh=new Props.ExactMesh(), rings=[], steps=C.save?100:72, sides=cfg.whale&&cfg.type!=='orca'?(C.save?72:60):cfg.whale?(C.save?64:40):(C.save?32:24);
         const tri=(a,b,c)=>mesh.tri(a,b,c);
         // Put an exact ring at the jaw hinge; the two lip sheets meet there.
         // Extra axial samples model the branchial folds in the continuous skin.
@@ -597,14 +598,15 @@
         const gillRows = cfg.mammal ? [] : Array.from({length:C.save?113:89},(_,i)=>.182+i/(C.save?112:88)*.128);
         const ts=[...new Set(Array.from({length:steps+1},(_,i)=>i/steps).concat(cfg.hinge,mouthFront,gillRows))].sort((a,b)=>a-b);
         const gillShape = (t,y) => {
-            const end = 1-ease(.62,.86,Math.abs(y));
+            // (A shark's slits lie on the side, from the shoulder down to the flipper: never over the back.)
+            const end = cfg.shark ? (1-ease(.2,.42,y))*(1-ease(.5,.74,-y)) : 1-ease(.62,.86,Math.abs(y));
             let relief=0, shadow=0;
             for(let g=0;g<(cfg.shark?5:1);g++) {
-                const center=cfg.shark?.20+g*.022+.007*y*y:.216+.027*Math.sqrt(Math.max(0,1-(y/.86)**2));
-                const d=t-center, width=cfg.shark?.0018:.0024;
+                const center=cfg.shark?.20+g*.021-.012*y+.010*y*y:.216+.027*Math.sqrt(Math.max(0,1-(y/.86)**2));
+                const d=t-center, width=cfg.shark?.0021:.0024;
                 const fold=Math.exp(-((d/width)**2));
                 const lip=Math.exp(-(((d-width*1.8)/(width*.9))**2));
-                relief += end*(-fold*(cfg.shark?.0058:.0045)+lip*(cfg.shark?.0026:.0018) + fold*.00018*Math.sin(y*210));
+                relief += end*(-fold*(cfg.shark?.0072:.0045)+lip*(cfg.shark?.0038:.0018) + fold*.00018*Math.sin(y*210));
                 shadow = Math.max(shadow,fold*end);
             }
             return {relief,shadow};
@@ -618,7 +620,7 @@
                     const y=nose?s.upperY-s.bottom*Math.sin(a)*(1-ease(mouthFront*.45,mouthFront,t)):(lower?s.lowerY:s.upperY)+(lower?-s.bottom:s.top)*Math.sin(a);
                     const z=s.z+(lower&&!nose?frontCurve(t,Math.cos(a))-L*jawSetback*s.face:0),p=[x,y,z];
                     const pleat=cfg.whale&&cfg.type!=='orca'&&lower?((Math.cos((Math.cos(a)+1)*Math.PI*11)+1)*.5)**8*ease(.02,.08,t)*(1-ease(.35,.49,t)):0;
-                    p[1]+=L*.001*pleat;
+                    p[1]+=L*.0044*pleat;
                     // Lateral caudal keels stiffen the peduncle of fast lamnid sharks.
                     // Shark musculature: the epaxial mass swells the upper flank, a shallow
                     // groove follows the horizontal septum along the lateral line.
@@ -626,7 +628,7 @@
                     if(cfg.keel)p[0]+=Math.sign(Math.cos(a)||1)*cfg.keel*L*ease(.8,.9,t)*(1-ease(.975,1,t))*Math.exp(-((Math.sin(a)/.16)**2));
                     const normal=norm([Math.cos(a)/Math.max(s.w,1e-5),(lower?-1:1)*Math.sin(a)/Math.max(lower?s.bottom:s.top,1e-5),0]);
                     const gill=!cfg.mammal&&t>.182&&t<.31?gillShape(t,(lower?-1:1)*Math.sin(a)):{relief:0,shadow:0};
-                    const color=painted?mix([1,1,1],rgb('#2e2629'),gill.shadow*(cfg.shark?.78:.62)):mix(mul(tint(p,normal),1-pleat*.15),rgb('#45383c'),gill.shadow*.72);
+                    const color=painted?mix([1,1,1],rgb('#2e2629'),Math.max(gill.shadow*(cfg.shark?.82:.62),pleat*.7)):mix(mul(tint(p,normal),1-pleat*.15),rgb('#45383c'),gill.shadow*.72);
                     const bind=skin(p,lower&&!nose,t);
                     ids.push(mesh.vertex(add(p,mul(normal,gill.relief*L)),normal,color,bind));
                 }
@@ -667,7 +669,7 @@
         for(let i=0;i<rings.length;i++)for(let half=0;half<2;half++)for(let k=0;k<=sides;k++){const v=rings[i][half][k];axialUVs[v*2]=ts[i];axialUVs[v*2+1]=half?1-k/sides*.5:k/sides*.5;}
         if(painted)for(const [v,t,u]of extraUV){axialUVs[v*2]=t;axialUVs[v*2+1]=u;}
         marineNormals(mesh);
-        const bodyPart=finish(mesh,'Body',{kind:'aquatic',roughness:cfg.mammal?.50:.54,metalness:cfg.type==='tuna'?.18:0,normalScale:cfg.mammal?.06:cfg.shark?.09:.18});
+        const bodyPart=finish(mesh,'Body',{kind:'aquatic',roughness:cfg.mammal?.46:.54,metalness:cfg.type==='tuna'?.18:0,normalScale:cfg.mammal?.2:cfg.shark?.09:.18});
         if(r.kind==='fish'){bodyPart.uvs=axialUVs;bodyPart.axialSurface=true;}
         if(painted){
             // Coloration on the axial chart; dermal denticles tile finely on the second set.
@@ -748,7 +750,7 @@
                 const d=norm(sub(all[Math.min(all.length-1,k+1)].p,all[Math.max(0,k-1)].p)),out=norm([-d[2],0,d[0]]);
                 return add(q.p,add(mul(out,-L*.0024),[0,(half?-1:1)*L*.0011,0]));
             });
-            gums.tube(gumPath,lipRows[half].map(()=>L*(cfg.underslung?.0019:cfg.shark?.0014:cfg.whale?.0018:.0008)),7,cfg.underslung?rgb('#6e5354'):cfg.tooth?rgb('#665154'):colors.mark,p=>skin(p,!!half,clamp(.5-p[2]/L,0,cfg.hinge)));
+            gums.tube(gumPath,lipRows[half].map(()=>L*(cfg.underslung?.0019:cfg.shark?.0014:cfg.whale?.0018:.0008)),7,cfg.underslung?rgb('#6e5354'):cfg.mammal?mix(colors.mark,[.02,.02,.024],.6):cfg.tooth?rgb('#665154'):colors.mark,p=>skin(p,!!half,clamp(.5-p[2]/L,0,cfg.hinge)));
         }
         finish(inside,'Mouth interior',{kind:'mouth',roughness:.9,doubleSided:true,noSurfaceDetail:true});
         finish(gums,'Gum margins',{kind:'mouth',roughness:.62,noSurfaceDetail:true});
@@ -808,14 +810,15 @@
         const fin=(name,stations,parent,role,phase=0,white=false)=> {
             const finColor=cfg.type==='tuna'&&/Finlet|Second dorsal|Anal fin/.test(name)?rgb('#d9b94b'):colors.main;
             const pts=stations.map(s=>[s[0]*L,s[1]*L+Y,s[2]*L]), b=bone(name,parent,pts[0],pts[Math.floor(pts.length/2)],role,phase), m=new Props.ExactMesh(), frames=[];
-            m.loft(C.save?33:25,(_,t)=>{
+            const small=/Finlet/.test(name), finRows=small?9:C.save?33:25, finSides=small?8:C.save?20:16;
+            m.loft(finRows,(_,t)=>{
                 const a=profileAt(stations.map((s,i)=>[i/(stations.length-1),...s]),t), center=[a[0]*L,Y+a[1]*L,a[2]*L];
                 const ds=.002,pa=profileAt(stations.map((s,i)=>[i/(stations.length-1),...s]),Math.max(0,t-ds)),pb=profileAt(stations.map((s,i)=>[i/(stations.length-1),...s]),Math.min(1,t+ds)),axis=norm(sub(pb,pa));
                 const x=role==='dorsal'?[0,0,1]:norm(sub([0,0,1],mul(axis,axis[2]))),y=role==='dorsal'?[1,0,0]:norm(cross(axis,x));
                 const frame={center,x,y,rx:Math.max(L*.0003,a[3]*L*.5),ry:Math.max(L*.0002,a[4]*L)};frames.push(frame);return frame;
-            },C.save?20:16,(t,a,p)=>{
-                const fr=frames[Math.round(t*((C.save?33:25)-1))];
-                const under=white&&(cfg.mammal&&cfg.type!=='humpback'&&fr?Math.sin(a)*fr.y[1]<-.15:p[1]<Y+profileAt(stations.map((s,i)=>[i/(stations.length-1),...s]),t)[1]*L);
+            },finSides,(t,a,p)=>{
+                const fr=frames[Math.round(t*(finRows-1))];
+                const under=white&&(fr&&cfg.type!=='humpback'?Math.sin(a)*fr.y[1]<(cfg.shark?-.04:-.15):p[1]<Y+profileAt(stations.map((s,i)=>[i/(stations.length-1),...s]),t)[1]*L);
                 if(cfg.type==='humpback'&&role==='fin')return under?mix(colors.light,colors.main,.08*ease(.6,.75,fbm(p[0]/L*60,p[2]/L*60))):mix(colors.light,colors.main,.25+.45*ease(.45,.7,fbm(p[0]/L*40+3,p[2]/L*40)));
                 if(!cfg.shark)return under?colors.light:mix(finColor,colors.mark,Math.min(1,t)*.12);
                 // Shark fins: dark above with a darker trailing margin; paired fins pale
@@ -835,17 +838,17 @@
             if(cfg.type==='humpback'&&role==='fin'){
                 // A humpback's flipper: a row of knobs (tubercles) along its scalloped leading edge.
                 const knobs=new Props.ExactMesh();
-                for(let row=8;row<frames.length-2;row+=2){const f=frames[row],q=add(f.center,mul(f.x,f.rx*.9));knobs.sphere(q,Math.max(L*.0016,f.ry*1.5),mix(colors.light,colors.main,.15),Props.rigid(b),6,8,[1,.8,1]);}
+                for(let row=8;row<frames.length-2;row+=2){const f=frames[row],q=add(f.center,mul(f.x,f.rx*.9));knobs.sphere(q,Math.max(L*.0016,f.ry*.8),mix(colors.light,colors.main,.15),Props.rigid(b),6,8,[1,.8,1]);}
                 // Barnacles crust the flipper's tip and leading edge.
                 let sd=name.length*31+7;const rn=()=>{sd=(sd*16807)%2147483647;return sd/2147483647;};
                 for(let k=0;k<26;k++){const row=Math.floor(frames.length*(.55+.42*rn())),f=frames[Math.min(frames.length-1,row)],a=(rn()-.3)*1.6,q=add(f.center,add(mul(f.x,Math.cos(a)*f.rx*.95),mul(f.y,Math.sin(a)*f.ry*.9))),nr=norm(add(mul(f.x,Math.cos(a)),mul(f.y,Math.sin(a)*3))),rr=L*(.0012+.0012*rn());
                     knobs.tube([add(q,mul(nr,-rr*.3)),add(q,mul(nr,rr*.7))],[rr,rr*.55],6,mix(rgb('#cfc8b8'),rgb('#8a8478'),rn()*.6),Props.rigid(b));knobs.sphere(add(q,mul(nr,rr*.68)),rr*.3,rgb('#2a2622'),Props.rigid(b),4,6,[1,.4,1]);}
                 finish(knobs,name+' tubercles',{kind:'aquatic',roughness:.5,noSurfaceDetail:true});
             }
-            if(cfg.shark){
+            if(cfg.shark||cfg.mammal&&role==='fin'){
                 // Cambered hydrofoil sections: thick and rounded at the leading edge,
                 // thinning to a fine trailing edge, instead of a lenticular blade.
-                const sideCount=C.save?20:16;
+                const sideCount=finSides;
                 frames.forEach((f,row)=>{for(let k=0;k<sideCount;k++){
                     const a=k/sideCount*Math.PI*2,u=Math.cos(a),q=(1-u)/2,i=(row*sideCount+k)*3,g=Math.sqrt(q)*(1-q)**1.25/.3507,v=Math.sin(a);
                     const target=Math.sign(v)*f.ry*g;
@@ -854,7 +857,7 @@
                 m.computeNormals();
             }
             if(role==='dorsal'){
-                const count=C.save?33:25,sideCount=C.save?20:16,upper=stations.at(-1)[1]>stations[0][1];
+                const count=finRows,sideCount=finSides,upper=stations.at(-1)[1]>stations[0][1];
                 for(let i=0;i<m.p.length;i+=3){
                     const vertex=i/3,row=vertex<count*sideCount?Math.floor(vertex/sideCount):vertex===count*sideCount?0:count-1,t=row/(count-1),fade=1-ease(0,.32,t);
                     if(fade===0){for(let k=0;k<4;k++){m.j[vertex*4+k]=k===0?b:0;m.w[vertex*4+k]=k===0?1:0;}continue;}
@@ -870,7 +873,7 @@
                 marineNormals(m);
             }
             const part=finish(m,name,{kind:'aquatic',roughness:cfg.shark?.74:.42,normalScale:cfg.shark?.07:cfg.mammal?.035:.18,aquaticFin:true});
-            const count=C.save?33:25,sideCount=C.save?20:16,uv=[];
+            const count=finRows,sideCount=finSides,uv=[];
             for(let row=0;row<count;row++)for(let k=0;k<sideCount;k++)uv.push((Math.cos(k/sideCount*Math.PI*2)+1)/2,row/(count-1));
             uv.push(.5,0,.5,1);part.uvs=Float32Array.from(uv);return b;
         };
@@ -878,11 +881,11 @@
             const t=[.29,.59,.74,.86][i],s=section(t),z=s.z/L,span=cfg.pectoral*r.finSize/(1+i*.8),x=s.w/L*.72,y=(s.upperY-Y)/L-.03;
             // Shark pectorals: broad based, swept and falcate, low on the flank; pelvics
             // smaller and nearly flat under the belly.
-            if(cfg.shark&&i===0){const yy=(s.upperY-Y)/L-.045,xx=s.w/L*.62;const sp=span*.9;fin('Fin'+sign+'_'+i,[[sign*xx,yy,z+.01,.175,.0125],[sign*(xx+sp*.36),yy-sp*.08,z-.028,.145,.0088],[sign*(xx+sp*.72),yy-sp*.15,z-.095,.085,.0045],[sign*(xx+sp),yy-sp*.18,z-.15,.006,.0006]],rootBone,'fin',sign,true);continue;}
+            if(cfg.shark&&i===0){const yy=(s.upperY-Y)/L-.045,xx=s.w/L*.62;const sp=span*.9;fin('Fin'+sign+'_'+i,[[sign*xx,yy,z+.012,.205,.0185],[sign*(xx+sp*.17),yy-sp*.035,z-.004,.172,.0132],[sign*(xx+sp*.42),yy-sp*.09,z-.036,.136,.0086],[sign*(xx+sp*.72),yy-sp*.15,z-.095,.085,.0045],[sign*(xx+sp),yy-sp*.18,z-.15,.006,.0006]],rootBone,'fin',sign,true);continue;}
             if(cfg.shark){const sp=span*.62,yy=(s.lowerY-s.bottom*.62-Y)/L,xx=s.w/L*.5;fin('Fin'+sign+'_'+i,[[sign*xx,yy,z,.08,.0075],[sign*(xx+sp*.5),yy-sp*.18,z-.04,.058,.0045],[sign*(xx+sp),yy-sp*.3,z-.085,.005,.0004]],rootBone,'fin',sign,true);continue;}
             // A flipper grows out of the flank: its root sunk well inside the body, broad and fleshy where it
             // leaves the skin, thinning to a fine edge at the tip.
-            fin('Fin'+sign+'_'+i,[[sign*x*.55,y+.012,z+.01,.17/(1+i),.016],[sign*(x+span*.12),y-span*.06,z-.025,.15/(1+i),.011],[sign*(x+span*.45),y-span*.23,z-.06,.11/(1+i),.0055],[sign*(x+span*.85),y-span*.48,z-.11,.05/(1+i),.0022],[sign*(x+span),y-span*.58,z-.13,cfg.whale?.012:.002,.0003]],rootBone,'fin',sign,cfg.mammal||cfg.shark);
+            fin('Fin'+sign+'_'+i,[[sign*x*.3,y+.02,z-.004,.115/(1+i),.018],[sign*x*.95,y+.002,z-.006,.138/(1+i),.0195],[sign*(x+span*.16),y-span*.075,z-.026,.14/(1+i),.0150],[sign*(x+span*.45),y-span*.23,z-.06,.112/(1+i),.0088],[sign*(x+span*.85),y-span*.48,z-.11,.056/(1+i),.0036],[sign*(x+span),y-span*.58,z-.13,cfg.whale?.012:.002,.0003]],rootBone,'fin',sign,cfg.mammal||cfg.shark);
         }
         const ds=section(cfg.dorsalT),dY=(ds.upperY+ds.top-Y)/L-.003,dz=ds.z/L,dh=cfg.dorsal*r.dorsalHeight;
         // Bony fish carry a long-based rayed dorsal (reef perch/snapper) or a short
@@ -906,19 +909,24 @@
         }
         if(r.tailLength>0)for(const sign of [-1,1]) {
             const spread=(sign>0?cfg.upperTail:cfg.lowerTail)*r.finSize*r.tailLength,stations=cfg.mammal?
-                [[0,-.012,-.48,.1,.011],[sign*spread*.38,-.01,-.535,.13,.0055],[sign*spread*.80,-.006,-.60,.08,.0025],[sign*spread,0,-.66,.0015,.0003]]:
-                [[0,0,-.495,.08,.006],[0,sign*spread*.33,-.535,.12,.004],[0,sign*spread*.77,-.615,.07,.002],[0,sign*spread,-.69-(cfg.type==='thresher'&&sign>0?.15:0),.0015,.0003]];
+                [[-sign*.012,-.012,-.478,.105,.0135],[sign*spread*.17,-.011,-.503,.142,.0092],[sign*spread*.42,-.010,-.543,.122,.0056],[sign*spread*.78,-.006,-.604,.07,.0026],[sign*spread,0,-.668,.0015,.0003]]:
+                [[0,-sign*.013,-.474,.092,.0088],[0,sign*spread*.14,-.502,.124,.0066],[0,sign*spread*.42,-.553,.103,.0042],[0,sign*spread*.78,-.622,.062,.0021],[0,sign*spread,-.69-(cfg.type==='thresher'&&sign>0?.15:0),.0015,.0003]];
             fin('Fluke'+sign,stations,parent,'fluke');
         }
+        // The hammer's outline at a share of its half width: its middle along the head, its half depth, its thickness.
+        const foil=u=>{const front=.506-.012*Math.exp(-((u/.07)**2))-.010*Math.exp(-(((u-.52)/.07)**2))-.052*u*u,back=.335+.052*ease(.15,.6,u)+.004*u,round=Math.sqrt(Math.max(.002,1-u**14));return{y:.006+.004*(1-u),mid:(front+back)/2,half:(front-back)/2*round,thick:(.0125+.0095*Math.exp(-((u/.42)**2)))*round};};
         // The eye sits in the actual side surface with a dark iris and restrained glint.
         if(cfg.type==='hammerhead') {
-            const bar=new Props.ExactMesh();bar.loft(49,(_,t)=>{const u=Math.abs(t*2-1),round=Math.sqrt(Math.max(.002,1-u**12)),x=(t*2-1)*L*.19,rx=L*(.058-.009*u)*round;return{center:[x,Y+L*.007,L*(.435+.013*u)],x:[0,0,1],y:[0,1,0],rx,ry:L*(.017-.004*u)*round};},24,(t,a,q)=>mix(colors.light,mix(colors.main,colors.mark,.25),ease(-.35,.25,Math.sin(a))),Props.rigid(headBone),true);finish(bar,'Cephalofoil',{kind:'aquatic',roughness:.46,normalScale:.07});
+            // One broad foil grown out of the head: thick and deep over the snout, its front edge notched and drawn back to the eyes.
+            const bar=new Props.ExactMesh();bar.loft(65,(_,t)=>{const u=Math.abs(t*2-1),q=foil(u);return{center:[(t*2-1)*L*.198,Y+L*q.y,L*q.mid],x:[0,0,1],y:[0,1,0],rx:L*q.half,ry:L*q.thick};},28,(t,a,q)=>mix(colors.light,mix(colors.main,colors.mark,.18),ease(-.3,.1,Math.sin(a))),Props.rigid(headBone),true);
+            for(let i=0;i<bar.p.length;i+=3){const q=foil(Math.min(1,Math.abs(bar.p[i])/(L*.198))),k=clamp((q.mid+q.half-bar.p[i+2]/L)/Math.max(1e-6,q.half*2),0,1),g=Math.sqrt(k)*(1-k)**.9/.385,round=Math.sqrt(Math.max(0,1-(2*k-1)**2));if(round>1e-3)bar.p[i+1]=Y+L*q.y+(bar.p[i+1]-Y-L*q.y)*Math.min(1.7,g/round);}
+            bar.computeNormals();finish(bar,'Cephalofoil',{kind:'aquatic',roughness:.72,normalScale:.3});
         }
         for(let i=0;i<r.eyeCount;i++) {
             const bony=!cfg.mammal&&!cfg.shark&&!cfg.angler;
-            const sign=i%2?-1:1,t=(cfg.whale?.20:cfg.mammal?.135:cfg.shark?.12:bony?.105:.12)+Math.floor(i/2)*.025,s=section(t),radius=L*(cfg.shark?.008:cfg.whale?.005:bony?.0135:.009)*r.eyeSize;
+            const sign=i%2?-1:1,t=(cfg.whale?.20:cfg.mammal?.135:cfg.shark?.12:bony?.105:.12)+Math.floor(i/2)*.025,s=section(t),radius=L*(cfg.shark?.0102:cfg.whale?.0062:bony?.0135:.009)*r.eyeSize;
             let p=onSide(t,sign,cfg.shark?.32:bony?.3:.18),facing=[sign,.08,.15];
-            if(cfg.type==='hammerhead'){p=[sign*L*.188,Y+L*.009,L*.449];facing=[sign,0,.1];}
+            if(cfg.type==='hammerhead'){const q=foil(.93);p=[sign*L*.194,Y+L*q.y,L*(q.mid+.004)];facing=[sign,0,.12];}
             if(!p)continue;p=add(p,[-sign*radius*.18,0,0]);
             // Shark eyes: an almost black globe with a deep blue-grey iris ring and
             // the pale lower edge of the nictitating membrane; no cartoon iris.
@@ -964,8 +972,9 @@
             fin('Finlet'+sign+'_'+k,[[0,y/L,s.z/L,.028,.0015],[0,y/L+sign*.020,s.z/L-.006,.015,.001],[0,y/L+sign*.023,s.z/L-.012,.001,.0002]],tail[Math.min(5,k+1)].b,'dorsal');
         }
         if(cfg.angler) {
-            const s=section(.16),path=[[0,s.upperY+s.top-L*.006,s.z],[0,Y+L*.27,L*.36],[0,Y+L*.25,L*.53],[0,Y+L*.13,L*.57]],m=new Props.ExactMesh();
-            m.tube(path,[L*.007,L*.004,L*.003,L*.002],10,colors.main,Props.rigid(headBone));finish(m,'Lure stalk',{kind:'aquatic',roughness:.5});
+            const s=section(.16),knots=[[0,s.upperY+s.top-L*.012,s.z],[0,Y+L*.235,L*.355],[0,Y+L*.272,L*.45],[0,Y+L*.235,L*.545],[0,Y+L*.13,L*.575]],path=Growths.evenly(t=>Growths.through(knots,t),36,16),m=new Props.ExactMesh();
+            // One supple rod in a long arch, thick where it leaves the forehead, faintly jointed.
+            m.tube(path,path.map((_,i)=>L*(.0022+.0075*(1-i/36)**2.2)*(1+.05*Math.sin(i*2.1))),12,colors.main,Props.rigid(headBone));finish(m,'Lure stalk',{kind:'aquatic',roughness:.5});
             const lure=new Props.ExactMesh();lure.sphere(path.at(-1),L*.017,colors.light,Props.rigid(headBone),10,16);finish(lure,'Luminous lure',{kind:'aquatic',emissive:r.colors.light,emissiveIntensity:1.2,noSurfaceDetail:true});
         }
     }
@@ -991,7 +1000,7 @@
             if (best === count - 1) return Props.rigid(chain[best]);
             return { joints: [chain[best], chain[best + 1], 0, 0], weights: [1 - fraction, fraction, 0, 0] };
         };
-        const mesh = new Props.ExactMesh(), steps = C.save ? 49 : 33;
+        const thin = radius < L * .006, mesh = new Props.ExactMesh(), steps = thin ? 25 : C.save ? 49 : 33, sides = thin ? 6 : C.save ? 18 : 12;
         const point = t => {
             const s = clamp(t, 0, 1) * count, i = Math.min(count - 1, Math.floor(s)), u = s - i;
             const a = path[Math.max(0, i - 1)], b = path[i], c = path[i + 1], d = path[Math.min(count, i + 2)];
@@ -1008,9 +1017,9 @@
             previousAxis = x;
             const y = norm(cross(tangent, x)), r = width(t) * (shape?.wide || 1);
             const frame = { center, x, y, rx: r, ry: r * (shape?.flat || 1), t }; frames.push(frame); return frame;
-        }, C.save ? 20 : 12, shape?.color || colors.main, skin, true);
+        }, sides, shape?.color || colors.main, skin, true);
         // Ribbon arms: frilled, ruffled edges along the length (jellyfish oral arms).
-        if (shape?.frill) { const sides = C.save ? 20 : 12; frames.forEach((f, row) => { for (let k = 0; k < sides; k++) { const a = k / sides * Math.PI * 2, edge = Math.cos(a) ** 4, w = Math.sin(f.t * 46 + Math.sign(Math.cos(a)) * 1.3 + phase) * shape.frill * f.rx * edge * Math.min(1, f.t * 6), i = (row * sides + k) * 3; for (let c = 0; c < 3; c++) mesh.p[i + c] += f.y[c] * w; } }); mesh.computeNormals(); }
+        if (shape?.frill) { frames.forEach((f, row) => { for (let k = 0; k < sides; k++) { const a = k / sides * Math.PI * 2, edge = Math.cos(a) ** 4, w = Math.sin(f.t * 46 + Math.sign(Math.cos(a)) * 1.3 + phase) * shape.frill * f.rx * edge * Math.min(1, f.t * 6), i = (row * sides + k) * 3; for (let c = 0; c < 3; c++) mesh.p[i + c] += f.y[c] * w; } }); mesh.computeNormals(); }
         const armPart = finish(mesh, name, shape?.material || {}); if (!shape) C.pattern(armPart);
         // Cephalopod arms share the mantle's chromatophore mottling.
         if (suckers && armPart) for (let i = 0; i < armPart.positions.length; i += 3) {
@@ -1020,17 +1029,18 @@
         if (suckers) {
             // Two staggered rows of rimmed suckers on the oral face (one row on a club),
             // growing from the mouth and shrinking toward the tip.
-            const cups = new Props.ExactMesh(), per = C.save ? 13 : 9, lines = club ? 1 : 2;
+            const cups = new Props.ExactMesh(), crowd = Math.min(1, 10 / Math.max(1, C.r.appendages)), per = Math.round((C.save ? 17 : 13) * crowd), lines = club ? 1 : 2;
             for (let k = 0; k < per; k++) for (let line = 0; line < lines; line++) {
                 const t = club ? .76 + (k + .5) / per * .22 : .03 + (k + .25 + line * .5) / per * .92, at = point(t), armR = width(t);
                 const tangent = norm(sub(point(Math.min(1, t + .004)), point(Math.max(0, t - .004)))), side0 = cross(tangent, [0, 1, 0]), side = Math.hypot(...side0) < .1 ? [1, 0, 0] : norm(side0), down0 = norm(cross(side, tangent)), down = down0[1] > 0 ? mul(down0, -1) : down0;
-                const cr = (radius * .34 * Math.min(1, t * 5 + .3) * (1 - t * .7) + L * .0016) * (club ? 1.15 : 1), base = add(at, add(mul(down, armR * .8), mul(side, (lines > 1 ? (line ? 1 : -1) : 0) * armR * .45)));
-                const profile = [[0, 1], [.35, 1.08], [.45, .84], [.32, .6], [.1, .3]];
-                cups.loft(5, (j) => ({ center: add(base, mul(down, cr * profile[j][0])), x: side, y: tangent, rx: cr * profile[j][1], ry: cr * profile[j][1] }), C.save ? 10 : 8, (u) => u < .4 ? mix(colors.light, colors.main, .15) : mix(colors.light, [.55, .3, .3], (u - .4) * 1.2), skin, false);
-                cups.disk(add(base, mul(down, cr * .1)), down, cr * .3, mix(colors.mark, [.2, .07, .07], .5), skin, 8);
+                const cr = (radius * .27 * Math.min(1, t * 5 + .3) * (1 - t * .7) + L * .0016) * (club ? 1.15 : 1), base = add(at, add(mul(down, armR * .8), mul(side, (lines > 1 ? (line ? 1 : -1) : 0) * armR * .45)));
+                const profile = [[0, 1], [.42, 1.02], [.1, .42]];
+                cups.loft(3, (j) => ({ center: add(base, mul(down, cr * profile[j][0])), x: side, y: tangent, rx: cr * profile[j][1], ry: cr * profile[j][1] }), t < .4 ? 9 : 7, (u) => u < .6 ? mix(colors.light, colors.main, .15) : mix(colors.mark, [.2, .07, .07], .5), skin, false);
+                cups.disk(add(base, mul(down, cr * .1)), down, cr * .42, mix(colors.mark, [.2, .07, .07], .5), skin, t < .4 ? 9 : 7);
             }
             finish(cups, name + ' suckers', { roughness: 0.55, doubleSided: true });
         }
+        return { point, width, skin };
     }
     /** Octopus and squid: a mantle with a painted chromatophore chart (mottled
      * patches, dense pigment dots, paler underside), skin papillae and eyebrow
@@ -1039,7 +1049,7 @@
         const { r, L, Y, colors, finish, rootBone, headBone, eye, blade } = C, squid = r.kind === 'squid';
         const ring = t => {
             const front = Math.max(0.025, Math.sin(Math.min(1, t / 0.18) * Math.PI / 2) ** 0.65);
-            const radius = front * (squid ? L * (0.13 + 0.13 * Math.sin(t * Math.PI)) * Math.max(0.02, (1 - t) ** 0.8) : L * (0.13 + 0.17 * Math.exp(-(((t - 0.59) / 0.27) ** 2))) * Math.max(0.02, (1 - t) ** 0.38));
+            const radius = front * (squid ? L * (0.13 + 0.13 * Math.sin(t * Math.PI)) * Math.max(0.02, (1 - t) ** 0.8) : L * (t > .6 ? Math.max(.005, .288 * Math.sqrt(Math.max(0, 1 - ((t - .6) / .4) ** 2))) : 0.118 + 0.17 * Math.exp(-(((t - 0.6) / 0.25) ** 2))));
             const headScale = 1 + (r.headSize - 1) * Math.exp(-((t / 0.3) ** 2));
             return { center: [0, Y + L * 0.06 * Math.sin(t * Math.PI), L * (0.2 - t * (squid ? 0.95 : 0.73))], rx: radius * r.girth * headScale, ry: radius * (squid ? 0.9 : 1) * r.chestDepth * headScale };
         };
@@ -1048,7 +1058,8 @@
         const body = new Props.ExactMesh(), rows = C.save ? 57 : 41, sides = C.save ? 40 : 28, grid = [], uv = [];
         const at = (t, a, lift = 0) => { const q = ring(t); return [q.center[0] + Math.cos(a) * (q.rx + lift), q.center[1] + Math.sin(a) * (q.ry + lift), q.center[2]]; };
         for (let i = 0; i < rows; i++) {
-            const t = i / (rows - 1), row = [];
+            // (Rows gather toward the back end, so it closes round.)
+            const f = i / (rows - 1), t = squid ? f : 1 - (1 - f) ** 2, row = [];
             for (let k = 0; k <= sides; k++) { const a = k / sides * Math.PI * 2, p = at(t, a); row.push(body.vertex(p, [Math.cos(a), Math.sin(a), 0], [1, 1, 1], skinAt(p))); uv.push(t, k / sides); }
             grid.push(row);
         }
@@ -1076,14 +1087,21 @@
         for (let i = 0; i < r.eyeCount; i++) {
             const sign = i % 2 ? -1 : 1, row = Math.floor(i / 2), z = L * (0.12 - row * 0.035), radius = L * 0.028 * r.eyeSize;
             const hit = bodyRay(C, [0, Y + L * 0.015, z], [sign, 0, 0]);
-            if (hit) eye(add(hit, [-sign * radius * 0.27, 0, 0]), radius, Props.rigid(headBone), i, [sign * 0.8, 0, 0.6]);
+            if (!hit) continue;
+            const ball = add(hit, [-sign * radius * 0.27, 0, 0]), look = norm([sign * 0.8, 0, 0.6]);
+            eye(ball, radius, Props.rigid(headBone), i, [sign * 0.8, 0, 0.6]);
+            // Set in a mound of the head's own skin, a soft lid round it.
+            const lid = new Props.ExactMesh(), ex = norm(cross(look, [0, 1, 0])), ey = cross(ex, look);
+            lid.sphere(add(ball, mul(look, -radius * .5)), radius * 1.24, (t, a, p) => mix(colors.main, colors.mark, .18 + .3 * ease(.4, .7, fbm(p[0] / L * 40, p[1] / L * 40 + p[2] / L * 30, 2))), Props.rigid(headBone), r.eyeCount > 4 ? 7 : C.save ? 14 : 10, r.eyeCount > 4 ? 12 : C.save ? 24 : 18, [1, 1.06, 1.25]);
+            lid.tube(Array.from({ length: 25 }, (_, k) => { const a = k / 24 * Math.PI * 2; return add(add(ball, mul(look, radius * .52)), add(mul(ex, Math.cos(a) * radius * .88), mul(ey, Math.sin(a) * radius * .82))); }), radius * .15, 7, mix(colors.main, colors.mark, .45), Props.rigid(headBone));
+            finish(lid, 'Eyelid ' + i, { kind: 'aquatic', roughness: .45 });
         }
         // Papillae: small fleshy bumps over the mantle top, larger "horns" over the eyes.
         const bumps = new Props.ExactMesh(), count = squid ? 0 : C.save ? 170 : 120;
         for (let k = 0; k < count; k++) {
             const t = .12 + hash2(k, 3) * .8, a = Math.PI * (.1 + .8 * hash2(7, k)), p = at(t, a, -L * .002), q = ring(t), n = norm([Math.cos(a) / q.rx, Math.sin(a) / q.ry, 0]);
             const s = L * (.0035 + .005 * hash2(k, 11) ** 2);
-            bumps.sphere(p, s, mix(colors.main, k % 3 ? colors.mark : colors.light, .3), skinAt(p), 4, 7, [1, .8 + .4 * Math.abs(n[1]), 1]);
+            bumps.sphere(p, s, mix(colors.main, k % 3 ? colors.mark : colors.light, .3), skinAt(p), 3, 6, [1, .8 + .4 * Math.abs(n[1]), 1]);
         }
         if (!squid) for (const sign of [-1, 1]) { const p = at(.17, Math.PI / 2 - sign * .55, -L * .003); bumps.tube([p, add(p, [sign * L * .008, L * .022, -L * .004])], [L * .007, L * .0008], 8, mix(colors.main, colors.mark, .3), Props.rigid(headBone)); }
         finish(bumps, 'Skin papillae', { kind: 'aquatic', roughness: .5 });
@@ -1092,6 +1110,7 @@
         siphon.tube([s0, add(s0, mul(norm(dir), L * .05)), add(s0, mul(norm(dir), L * .09))], [L * .026, L * .02, L * .016], 14, mix(colors.main, colors.light, .3), Props.rigid(headBone));
         siphon.disk(add(s0, mul(norm(dir), L * .0905)), norm(dir), L * .011, mix(colors.mark, [.15, .05, .05], .5), Props.rigid(headBone), 14);
         finish(siphon, 'Siphon', { kind: 'aquatic', roughness: .45 });
+        const arms = [];
         for (let a = 0; a < r.appendages; a++) {
             const angle = a / Math.max(1, r.appendages) * Math.PI * 2, long = squid && a >= r.appendages - 2;
             const length = L * r.appendageLength * (squid ? (long ? 1.05 : 0.58) : 0.75), path = [];
@@ -1099,7 +1118,30 @@
                 path.push([Math.cos(turn) * L * spread, Y - L * 0.05 - (squid ? Math.sin(angle) * L * (0.08 + t * 0.1) : L * 0.2 * Math.sin(t * Math.PI * 0.92)), L * 0.13 + (squid ? t * length : Math.sin(turn) * L * spread + t * L * 0.08)]); }
             const origin = [0, Y, L * 0.05], hit = bodyRay(C, origin, sub(path[0], origin));
             if (hit) path[0] = lerp(origin, hit, 0.88);
-            appendage(C, 'Arm' + a, path, headBone, L * (long ? 0.026 : squid ? 0.039 : 0.052), angle, true, long, hit?.skin);
+            arms.push(appendage(C, 'Arm' + a, path, headBone, L * (long ? 0.026 : squid ? 0.039 : 0.056), angle, true, long, hit?.skin));
+        }
+        const flesh = (p, lower = 0) => { const n = fbm(p[0] / L * 14, p[2] / L * 14 + p[1] / L * 9, 3), h = hash2(Math.floor(p[0] / L * 90), Math.floor(p[2] / L * 90 + p[1] / L * 60)); return mix(mix(mix(colors.main, colors.light, lower), colors.mark, ease(.52, .68, n) * .45 * r.patternAmount), [.3, .09, .06], (h > .7 ? .3 : 0) * r.patternAmount); };
+        if (arms.length > 2) {
+            // The head the arms grow from: one mass of flesh over their roots.
+            const crown = new Props.ExactMesh(), at = squid ? [0, Y - L * .005, L * .146] : [0, Y - L * .078, L * .128];
+            crown.sphere(at, 1, (t, a, p) => flesh(p, ease(0, .06, (at[1] - p[1]) / L) * .3), skinAt, C.save ? 22 : 16, C.save ? 36 : 26, squid ? [L * .098 * r.girth, L * .082 * r.chestDepth, L * .058] : [L * .142 * r.girth, L * .074 * r.chestDepth, L * .128]);
+            finish(crown, 'Arm crown', { kind: 'aquatic', roughness: .42 });
+        }
+        if (!squid && arms.length > 2) {
+            // The web: a skirt of skin slung between each arm and the next, its free edge cut in a deep curve.
+            const web = new Props.ExactMesh(), rows = C.save ? 14 : 10, cols = C.save ? 12 : 8;
+            const blend = (A, B, v) => { const map = new Map(); for (const [s, w] of [[A, 1 - v], [B, v]]) for (let k = 0; k < 4; k++) if (s.weights[k]) map.set(s.joints[k], (map.get(s.joints[k]) || 0) + s.weights[k] * w); const top = [...map].filter(([, w]) => w > 1e-6).sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((t, [, w]) => t + w, 0); return { joints: top.map(([j]) => j), weights: top.map(([, w]) => w / sum) }; };
+            for (let a = 0; a < arms.length; a++) {
+                const A = arms[a], B = arms[(a + 1) % arms.length], grid = [];
+                for (let i = 0; i <= rows; i++) grid.push(Array.from({ length: cols + 1 }, (_, k) => {
+                    const v = k / cols, t = i / rows * .44 * (1 - .56 * Math.sin(Math.PI * v) ** .8), pa = A.point(t), pb = B.point(t), p = lerp(pa, pb, v), slack = Math.sin(Math.PI * v) * Math.hypot(...sub(pa, pb));
+                    p[1] += -slack * .10 * i / rows + (A.width(t) * (1 - v) + B.width(t) * v) * .25;
+                    return web.vertex(p, [0, 1, 0], mix(flesh(p), colors.mark, .12), blend(A.skin(pa), B.skin(pb), v));
+                }));
+                for (let i = 0; i < rows; i++) for (let k = 0; k < cols; k++) { const p = grid[i][k], q = grid[i][k + 1], s = grid[i + 1][k], t = grid[i + 1][k + 1]; web.tri(p, s, q); web.tri(q, s, t); }
+            }
+            web.computeNormals();
+            finish(web, 'Arm web', { kind: 'aquatic', roughness: .68, doubleSided: true });
         }
         if (squid) for (const sign of [-1, 1]) blade('Mantle fin' + sign, [[sign * L * 0.06, Y, -L * 0.59], [sign * L * 0.28, Y, -L * 0.43], [sign * L * 0.12, Y, -L * 0.18]], rootBone, 'fin', sign);
     }
@@ -1369,23 +1411,43 @@
         body.computeNormals();
         finish(body, 'Body', { kind: 'aquatic', roughness: .9 });
         // Dense setae over the opisthosoma and prosoma margins.
-        const count = C.save ? 900 : 600;
+        const count = C.save ? 2000 : 1700;
         for (let i = 0; i < count; i++) {
             const a = i * 2.399963, y = 1 - (i + .5) / count * 2, rad = Math.sqrt(1 - y * y), n = [Math.cos(a) * rad, y, Math.sin(a) * rad];
-            const p = [n[0] * aw * .97, Y + ah * .35 + n[1] * ah * .97, az + n[2] * al * .97], len = L * (.006 + .004 * Math.sin(i * 1.7) ** 2);
-            hair.tube([p, add(p, mul(norm(add(n, [0, .2, -.9])), len * 1.6))], [L * .0016, L * .0002], 3, mix(base, pale, (i % 7) / 14), Props.rigid(abdomen), false);
+            // On the abdomen's own surface (the loft above), all the way over its back.
+            const at = (1 - n[2]) / 2, ring = Math.sqrt(Math.max(.003, 1 - n[2] * n[2])), th = Math.atan2(n[1], n[0]), p = [Math.cos(th) * aw * ring ** .85 * (1 - .15 * at) * .985, Y + ah * (.35 + .1 * Math.sin(at * Math.PI)) + Math.sin(th) * ah * ring ** .8 * .985, az + n[2] * al * .99], len = L * (.0075 + .0055 * Math.sin(i * 1.7) ** 2), up = n[1], x = Math.abs(n[0]), t = (1 - n[2]) / 2;
+            // Each hair takes the marking it stands on: a dark heart line, pale chevrons behind it.
+            const heart = up > .1 ? Math.exp(-((x / (.16 * (1 - t) + .02)) ** 2)) * (1 - ease(.38, .52, t)) : 0, bar = up > 0 ? Math.exp(-((((t - .45 + x * .35) * 9 % 1 + 1) % 1 - .5) ** 2 / .02)) * ease(.4, .5, t) * (1 - ease(.85, .95, t)) * (1 - ease(.35, .55, x)) : 0;
+            const tone = mix(mix(mix(base, pale, (i % 7) / 16), dark, Math.max(heart, up < -.2 ? .5 : 0) * .85 * r.patternAmount), pale, bar * .75 * r.patternAmount);
+            hair.tube([p, add(p, mul(norm(add(n, [0, .1, -1.5])), len * 1.7))], [L * .0024, L * .0002], 3, tone, Props.rigid(abdomen), false);
+        }
+        for (let i = 0; i < count * .3; i++) {
+            const a = i * 2.399963, y = 1 - (i + .5) / (count * .3) * 1.15, rad = Math.sqrt(Math.max(0, 1 - y * y)), n = [Math.cos(a) * rad, Math.max(0, y), Math.sin(a) * rad], head = ease(.25, .7, (n[2] + 1) / 2);
+            if (n[2] > .82) continue;
+            const p = [n[0] * pw * .97 * (1 - .22 * head), Y + ph * (.1 + .25 * head) + n[1] * ph * .98 * (1 + .25 * head), pz + n[2] * pl * .97];
+            hair.tube([p, add(p, mul(norm(add(n, [0, .15, -1.2])), L * .009))], [L * .002, L * .0002], 3, mix(mix(dark, base, .45), pale, Math.max(Math.exp(-((n[0] / .16) ** 2)), ease(.72, .9, Math.abs(n[0])) * .8) * .7 * r.patternAmount), Props.rigid(p[2] > pz ? headBone : rootBone), false);
         }
         finish(hair, 'Setae', { roughness: .8, noSurfaceDetail: true });
         // Chelicerae: stout bulging bases angled down, curved dark fangs folded beneath.
+        // One joint of a limb: swollen along its middle, drawn in at both ends and closed round.
+        const joint = (m, pts, r0, r1, swell, color, skin, sides = C.save ? 11 : 10) => {
+            const n = r.limbPairs > 6 ? 5 : C.save ? 9 : 8, line = Growths.evenly(t => Growths.through(pts, t), n, 2), end = (p, q, r) => add(p, mul(norm(sub(p, q)), r * .5));
+            const rad = t => (r0 + (r1 - r0) * t) * (1 + swell * Math.sin(Math.PI * Math.pow(t, .8))) * (1 - .2 * Math.exp(-((t / .07) ** 2)) - .2 * Math.exp(-(((1 - t) / .07) ** 2)));
+            m.tube([end(line[0], line[1], r0), ...line, end(line[n], line[n - 1], r1)], [r0 * .4, ...line.map((_, i) => rad(i / n)), r1 * .4], sides, color, skin);
+        };
         const mouth = new Props.ExactMesh();
         for (const s of [-1, 1]) {
             const a0 = [s * L * .022 * h, Y + ph * .55, pz + pl * .9], a1 = [s * L * .026 * h, Y - ph * .45, pz + pl * 1.12];
-            mouth.tube([a0, lerp(a0, a1, .5), a1], [L * .014 * h, L * .016 * h, L * .011 * h], 12, mix(dark, base, .25), Props.rigid(headBone));
+            joint(mouth, [a0, add(lerp(a0, a1, .5), [0, 0, L * .006]), a1], L * .0155 * h, L * .0125 * h, .16, t => mix(mix(dark, base, .35), dark, t), Props.rigid(headBone), 14);
             const f0 = add(a1, [0, -L * .006, -L * .002]);
             mouth.tube([f0, add(f0, [-s * L * .012, -L * .006, -L * .006]), add(f0, [-s * L * .022, -L * .002, -L * .012])], [L * .006 * h, L * .004 * h, L * .0005], 8, rgb('#120f0e'), Props.rigid(headBone));
             // Pedipalps: short five-segment feelers beside the chelicerae.
             const p0 = [s * L * .04 * h, Y - ph * .2, pz + pl * .85], p1 = add(p0, [s * L * .03, L * .03, L * .05]), p2 = add(p1, [s * L * .01, -L * .045, L * .03]);
-            mouth.tube([p0, p1], [L * .009, L * .008], 8, base, Props.rigid(headBone)); mouth.tube([p1, lerp(p1, p2, .5), p2], [L * .008, L * .008, L * .006], 8, mix(base, dark, .3), Props.rigid(headBone));
+            const pm = lerp(p1, p2, .52);
+            joint(mouth, [p0, add(lerp(p0, p1, .5), [0, L * .004, 0]), p1], L * .0092, L * .0086, .14, base, Props.rigid(headBone), 10);
+            joint(mouth, [p1, lerp(p1, pm, .5), pm], L * .0084, L * .0076, .12, mix(base, dark, .25), Props.rigid(headBone), 10);
+            joint(mouth, [pm, lerp(pm, p2, .5), p2], L * .0082, L * .0066, .22, mix(base, dark, .5), Props.rigid(headBone), 10);
+            for (let j = 0; j < 26; j++) { const [q0, q1] = j < 9 ? [p0, p1] : j < 17 ? [p1, pm] : [pm, p2], q = lerp(q0, q1, (j % 9 + .5) / 9), a = j * 2.4, o = [Math.cos(a), Math.sin(a) * .7, Math.sin(a) * .5]; mouth.tube([add(q, mul(o, L * .006)), add(q, add(mul(o, L * .014), [0, -L * .004, L * .004]))], [L * .0013, L * .0002], 3, j % 3 ? pale : dark, Props.rigid(headBone), false); }
         }
         finish(mouth, 'Chelicerae and pedipalps', { roughness: .5 });
         // Eight simple eyes: a front row of four, two large posterior medians, two posterior laterals.
@@ -1409,14 +1471,23 @@
             const phase = pair * Math.PI + (s < 0 ? Math.PI : 0);
             const a = bone('Leg' + s + '_' + pair + '_0', headBone, root, knee, 'legUpper', phase), b = bone('Leg' + s + '_' + pair + '_1', a, knee, foot, 'legLower', phase);
             C.bones[a].motionScale = .5; C.bones[b].motionScale = .6;
-            const m = new Props.ExactMesh(), rr = L * .0105, band = t => mix(base, dark, ease(.6, .8, Math.abs(Math.sin(t * Math.PI * 5))) * .6 * r.patternAmount);
-            m.tube([lerp(root, knee, -.08), lerp(root, knee, .12)], [rr * 1.6, rr * 1.4], 10, dark, Props.rigid(a));
+            const m = new Props.ExactMesh(), rr = L * .0105, band = shift => t => mix(mix(base, pale, .12), dark, Math.max(ease(.72, .9, t), ease(.16, .04, t) * .7, ease(.6, .85, Math.sin((t + shift) * Math.PI * 4)) * .45) * .75 * r.patternAmount);
+            joint(m, [lerp(root, knee, -.08), lerp(root, knee, .04), lerp(root, knee, .16)], rr * 1.7, rr * 1.45, .1, mix(dark, base, .25), Props.rigid(a));
             const femur = [lerp(root, knee, .1), add(lerp(root, knee, .55), [0, L * .012, 0]), knee];
-            m.tube(femur, [rr * 1.35, rr * 1.3, rr * 1.05], 10, band(.2), Props.rigid(a));
-            m.sphere(knee, rr * 1.1, mix(base, dark, .4), Props.rigid(b), 6, 10);
-            m.tube([knee, lerp(knee, ankle, .5), ankle], [rr * 1.0, rr * .9, rr * .75], 10, band(.6), Props.rigid(b));
-            m.tube([ankle, lerp(ankle, foot, .6), foot], [rr * .72, rr * .55, rr * .3], 10, band(.9), Props.rigid(b));
+            // Femur, patella, tibia, metatarsus and tarsus, each its own swollen joint.
+            const patella = lerp(knee, ankle, .24), heel = add(lerp(ankle, foot, .62), [0, L * .004, 0]);
+            joint(m, femur, rr * 1.35, rr * 1.12, .28, band(.1), Props.rigid(a));
+            joint(m, [knee, add(lerp(knee, patella, .5), [0, L * .003, 0]), patella], rr * 1.12, rr * 1.0, .14, mix(base, dark, .45), Props.rigid(b));
+            joint(m, [patella, lerp(patella, ankle, .5), ankle], rr * 1.0, rr * .82, .18, band(.35), Props.rigid(b));
+            joint(m, [ankle, lerp(ankle, heel, .5), heel], rr * .78, rr * .56, .06, band(.6), Props.rigid(b));
+            joint(m, [heel, lerp(heel, foot, .5), foot], rr * .56, rr * .34, .08, mix(dark, base, .35), Props.rigid(b));
             for (const fork of [-1, 1]) m.tube([foot, add(foot, [dir[0] * L * .006, -L * .001, fork * L * .003])], [rr * .18, rr * .03], 4, dark, Props.rigid(b));
+            // Hair all round each joint, lying toward the foot, with paired spines standing out of it.
+            for (let j = 0; j < (C.save ? 66 : 48) * Math.min(1, 5 / r.limbPairs); j++) {
+                const part = j % 3, [q0, q1, sg, th] = part === 0 ? [femur[0], knee, a, 1.25] : part === 1 ? [knee, ankle, b, 1] : [ankle, foot, b, .6], f = hash2(j, pair * 7 + (s > 0 ? 3 : 0)), q = lerp(q0, q1, .04 + .92 * f), d = norm(sub(q1, q0)), ax = norm(cross(d, [0, 1, 0])), ay = cross(ax, d), g2 = j * 2.4, o = add(mul(ax, Math.cos(g2)), mul(ay, Math.sin(g2))), base2 = add(q, mul(o, rr * th * .8));
+                if (part === 0) base2[1] += L * .012 * Math.sin(Math.PI * f);
+                hair.tube([base2, add(base2, add(mul(o, L * .006), mul(d, L * .008)))], [L * .0012, L * .0002], 3, j % 4 ? mix(base, pale, .35) : dark, Props.rigid(sg), false);
+            }
             for (let j = 1; j < 16; j++) {
                 const [p0, p1, seg] = j < 6 ? [femur[0], knee, a] : j < 11 ? [knee, ankle, b] : [ankle, foot, b], t = (j % 5 + .5) / 5;
                 const q = lerp(p0, p1, t), out = norm(add(sub(q, [0, q[1], 0]), [0, 0, 0]));
@@ -1775,12 +1846,25 @@
                 h = crown * (.10 + keels * .025) + (cell - .5) * .012 * crown;
                 shade = 241 + crown * 9 + (cell - .5) * 7; rough = .84 - crown * .22 - keels * crown * .05;
             } else if (kind === 'marineSkin') {
-                h = grain * .018; shade = 253 + grain * 2; rough = .8 + grain * .04;
+                // Smooth wet skin with fine lengthwise ridges, faint scratches and uneven sheen.
+                const wrap = (a, n) => ((a % n) + n) % n, value = (x, y, px, py) => { const i = Math.floor(x), j = Math.floor(y), a = ease(0, 1, x - i), b = ease(0, 1, y - j), at = (p, q) => noise(wrap(p, px) + 11, wrap(q, py) + 3); return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b; };
+                const ridge = value(u * 10, v * 96, 10, 96), cloud = value(u * 7, v * 7, 7, 7), line = Math.exp(-(((value(u * 5, v * 9, 5, 9) - .5) / .006) ** 2)) * value(u * 9 + 3, v * 5, 9, 5);
+                h = ridge * .05 + cloud * .03 - line * .05; shade = 243 + ridge * 6 + cloud * 6 + line * 5; rough = .74 + cloud * .14 + ridge * .05;
+            } else if (kind === 'fur') {
+                // Short dense hair: fine streaks down the coat, gathered in uneven locks.
+                const wrap = (a, n) => ((a % n) + n) % n, value = (x, y, px, py) => { const i = Math.floor(x), j = Math.floor(y), a = ease(0, 1, x - i), b = ease(0, 1, y - j), at = (p, q) => noise(wrap(p, px) + 3, wrap(q, py) + 5); return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b; };
+                const lock = value(u * 26, v * 14, 26, 14), hair = value(u * 200 + lock * 3, v * 22, 200, 22) * .6 + value(u * 110 + lock * 4, v * 16, 110, 16) * .4;
+                h = hair * .10 + lock * .05; shade = 206 + hair * 38 + lock * 14; rough = .92 - hair * .08;
             } else {
-                const pore = Math.max(0, grain) ** 8;
-                const cells = Math.sin(u * tau * 47) * Math.cos(v * tau * 49);
-                h += cells * .07 - pore * .09;
-                shade = 241 + cells * 9 - pore * 20; rough = .72 + pore * .20;
+                // Living skin: uneven pebbles, each a cell of its own size, in soft creases (never a woven grid).
+                const cols = 46, rows = 46, gx = u * cols, gy = v * rows; let d1 = 9, d2 = 9, cell = 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    const cx = Math.floor(gx) + dx, cy = Math.floor(gy) + dy, wx = ((cx % cols) + cols) % cols, wy = ((cy % rows) + rows) % rows;
+                    const d = Math.hypot(gx - cx - .5 - (noise(wx, wy) - .5) * .8, gy - cy - .5 - (noise(wy + 91, wx + 37) - .5) * .8);
+                    if (d < d1) { d2 = d1; d1 = d; cell = noise(wx + 13, wy + 7); } else if (d < d2) d2 = d;
+                }
+                const crease = 1 - ease(0, .28, d2 - d1);
+                h += (1 - d1 * d1) * .07 - crease * .05; shade = 246 + (cell - .5) * 10 - crease * 6; rough = .72 + crease * .16;
             }
             height[y * size + x] = h;
             const k = (y * size + x) * 4;
@@ -1804,7 +1888,7 @@
     function detailSurfaces(C, options) {
         // Catalog thumbnails carry the same surface identity as the editor.
         const size = C.save ? 1024 : options.static ? 256 : 512;
-        const r = C.r, kind = r.morphology === 'avian' ? 'feathers' : r.kind==='worm'&&r.wormType==='goauld'?'symbioteSkin':r.kind==='worm'&&r.wormType==='roundworm'?'marineSkin':r.kind === 'shark' ? 'denticles' : r.morphology === 'cetacean' || r.kind === 'stingray' ? 'marineSkin' : r.kind === 'fish' ? 'scales' : r.morphology === 'arthropod' ? 'chitin' : r.morphology === 'worm' ? 'annuli' : 'pores';
+        const r = C.r, kind = r.morphology === 'avian' ? 'feathers' : r.morphology === 'bat' ? 'fur' : r.kind==='worm'&&r.wormType==='goauld'?'symbioteSkin':r.kind==='worm'&&r.wormType==='roundworm'?'marineSkin':r.kind === 'shark' ? 'denticles' : r.morphology === 'cetacean' || r.kind === 'stingray' ? 'marineSkin' : r.kind === 'fish' ? 'scales' : r.morphology === 'arthropod' ? 'chitin' : r.morphology === 'worm' ? 'annuli' : 'pores';
         let finPictures=null, facetPictures=null;
         for (const part of C.parts) {
             if (part.noSurfaceDetail || (part.kind === 'eye' && !part.facetSurface) || /suckers|mouth|Antennae|Horns|lure|ribs|core/i.test(part.name)) continue;
@@ -1868,6 +1952,8 @@
         }
         adorn(C);
         const textures = detailSurfaces(C, options);
+        // A saved body carries only the triangles that show (`whole` keeps the full grid it was drawn on).
+        if (C.save && !options.whole) for (const part of C.parts) Growths.economise(part, C.L);
         // Axial length changes proportions independently of overall Size.
         // (A snake's length is its spine's, built in; stretching its coil would squash its head.)
         const axis = r.morphology === 'jellyfish' ? 1 : 2, stretch = r.morphology === 'reptile' && r.kind === 'snake' ? 1 : r.bodyLength;

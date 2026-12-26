@@ -2,7 +2,7 @@
 (function(scope) {
     'use strict';
     const modules = ['HumanTargets', 'FaceFieldData', 'HeadMeshData', 'HumanBody', 'CharacterHeadMesh', 'CharacterDrape', 'CharacterOutfit', 'CharacterFabric', 'CharacterWear', 'CharacterMarks', 'CharacterAtlas', 'CharacterSimplify',
-        'CharacterOutfitTransfer', 'CharacterClothes', 'CharacterPowerArmor', 'CharacterWasteland', 'ConstructionSurface', 'ConstructionPatterns', 'CharacterCyberGear', 'CharacterProps', 'CharacterGarmentDetails', 'CharacterReconConstruction', 'CharacterCyberwear', 'CharacterFit', 'CharacterWardrobe', 'CharacterSpecies', 'CharacterBodyArtMotifs', 'CharacterBodyArt', 'CharacterSkin', 'CharacterBodyMods',
+        'CharacterOutfitTransfer', 'CharacterClothes', 'CharacterPowerArmor', 'CharacterWasteland', 'ConstructionSurface', 'ConstructionPatterns', 'CharacterCyberGear', 'CharacterProps', 'CharacterGarmentDetails', 'CharacterReconConstruction', 'CharacterCyberwear', 'CharacterFit', 'CharacterWardrobe', 'CharacterGrowths', 'CharacterSpecies', 'CharacterBodyArtMotifs', 'CharacterBodyArt', 'CharacterSkin', 'CharacterBodyMods',
         'CharacterHair', 'CreatureGear', 'CreatureArthropods', 'CreatureFlyers', 'CreatureReptiles', 'CreatureForms', 'CreatureMouth', 'CreatureBody', 'CharacterGlb', 'CharacterShading', 'CharacterDetail', 'CharacterPoses',
         'MerfolkBody', 'CharacterCentaur', 'CharacterCloth', 'CharacterExpressions', 'SlimeBody', 'CharacterModel'];
     importScripts('../../../runtime/reactor_3d_motions.js', '../../utils/QuadricDecimator.js', 'CharacterPreviewTextures.js', '../Props/PropPaint.js', ...modules.map(name => name + '.js'));
@@ -11,7 +11,7 @@
     const caches = new Map(), dynamic = new Set(), fetched = new Map();
     let context = {}, contextError = null, packPromise = null, packURL = null;
     const PART_FIELDS = ['name', 'softGloss', 'kind', 'color', 'texture', 'keepColors', 'normalTexture', 'normalScale', 'normalTexCoord', 'metallicRoughnessTexture', 'metallicRoughnessTexCoord', 'occlusionTexture', 'occlusionTexCoord', 'occlusionStrength', 'sheen', 'fabric', 'iridescence', 'iridescenceIOR', 'iridescenceThicknessRange', 'iridescenceThicknessTexture', 'emissive', 'emissiveIntensity', 'emissiveTexture', 'roughness', 'metalness', 'doubleSided', 'opacity', 'cutout', 'alphaCutoff', 'onSkin', 'envMapIntensity', 'wet'];
-    const GEOMETRY_FIELDS = ['positions', 'normals', 'uvs', 'uvs1', 'colors', 'index', 'edge', 'lidWall', 'tone'];
+    const GEOMETRY_FIELDS = ['positions', 'normals', 'uvs', 'uvs1', 'colors', 'alphas', 'index', 'edge', 'lidWall', 'tone'];
     async function checkedFetch(url) {
         const response = await fetch(url);
         if (!response.ok) throw new Error('Character preview asset failed (' + response.status + '): ' + url);

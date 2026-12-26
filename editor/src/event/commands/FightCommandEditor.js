@@ -60,6 +60,29 @@ class FightCommandEditor {
     static TURNS = [['team', 'Team turns'], ['initiative', 'Initiative order']];
     /** How a Tactical battle on a 3D map is seen: from the isometric battle view, or through the map's own camera. */
     static VIEWS = [['isometric', 'Isometric'], ['map', "The map's own camera"]];
+    /** Where the party (leader + followers) starts when a Tactical battle begins. */
+    static PARTY_STARTS = [['', 'Where they stand'], ['line', 'Side by side'], ['wedge', 'Wedge'], ['twoRows', 'Two rows'], ['custom', 'Custom tiles…']];
+    /** Normalizes a stored `partySpots` list into `{ x, y, direction } | null` slots. */
+    static normalizePartySpots(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = raw.map(spot => {
+            if (!spot || typeof spot !== 'object') return null;
+            if (spot.x === null || spot.x === undefined || spot.y === null || spot.y === undefined || spot.x === '' || spot.y === '') return null;
+            const x = Math.floor(Number(spot.x)), y = Math.floor(Number(spot.y));
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+            const dir = Math.floor(Number(spot.direction) || 0);
+            return { x: Math.max(0, x), y: Math.max(0, y), direction: [2, 4, 6, 8].includes(dir) ? dir : 0 };
+        });
+        while (out.length && out[out.length - 1] === null) out.pop();
+        return out;
+    }
+    /** How many party slots to offer in Custom tiles (at least 4, or the game's max battle members). */
+    static partySlotCount(context, spots) {
+        const sys = context && context.system;
+        const maxM = Number.isInteger(sys && sys.maxBattleMembers) && sys.maxBattleMembers > 0 ? sys.maxBattleMembers
+            : Math.max(4, Math.floor(Number(sys && sys.reactorBattle && sys.reactorBattle.partySize) || 0));
+        return Math.min(12, Math.max(4, maxM, Array.isArray(spots) ? spots.length : 0));
+    }
     /** What a step costs in a Tactical battle: 0 shuts the tile, 1 is the ordinary step. */
     static COSTS = [['0', 'Blocked'], ['2', 'Slow (2 steps)'], ['3', 'Slow (3 steps)'], ['1', 'Normal']];
     static TERRAINS = [['region', 'Region'], ['terrain', 'Terrain Tag']];
@@ -342,6 +365,8 @@ class FightCommandEditor {
         const args = fresh ? {} : stored;
         const int = FightCommandEditor._int, bool = FightCommandEditor._bool;
         if (name === 'StartMapBattle') {
+            const partyStart = ['line', 'wedge', 'twoRows', 'custom'].includes(args.partyStart) ? args.partyStart : '';
+            const partySpots = FightCommandEditor.normalizePartySpots(args.partySpots);
             return Object.assign({
                 mode: typeof args.mode === 'string' ? args.mode : '',
                 // A command stored before "Who fights" existed takes every unit on the map.
@@ -349,6 +374,8 @@ class FightCommandEditor {
                 troopId: Math.max(0, int(args.troopId)),
                 turns: args.turns === 'team' || args.turns === 'initiative' ? args.turns : '',
                 view: args.view === 'map' || args.view === 'isometric' ? args.view : '',
+                partyStart,
+                partySpots,
                 onTransfer: args.onTransfer === 'keep' ? 'keep' : 'escape',
                 canEscape: fresh ? true : bool(args.canEscape),
                 canLose: bool(args.canLose),
@@ -433,6 +460,8 @@ class FightCommandEditor {
         shown.goaltext = onMap && (form.objective === 'switch' || form.objective === 'variable');
         if (name === 'StartMapBattle') {
             shown.tactical = mode === 'tactical';
+            shown.partystart = mode === 'tactical';
+            shown.partyspots = mode === 'tactical' && form.partyStart === 'custom';
             shown.wait = !!form.wait;
             shown.troop = form.troopId > 0;
         }
@@ -594,6 +623,11 @@ class FightCommandEditor {
             built.troopId = Math.max(0, int(form.troopId));
             built.turns = form.turns;
             optional('view', form.view, '');
+            const partyStart = ['line', 'wedge', 'twoRows', 'custom'].includes(form.partyStart) ? form.partyStart : '';
+            optional('partyStart', partyStart, '');
+            const partySpots = partyStart === 'custom' ? FightCommandEditor.normalizePartySpots(form.partySpots) : [];
+            if (partySpots.length) built.partySpots = partySpots;
+            else delete built.partySpots;
             goal();
             built.onTransfer = form.onTransfer;
             built.canEscape = !!form.canEscape;
@@ -707,6 +741,10 @@ class FightCommandEditor {
             if (resolved !== 'classic' && args.who !== 'near') more.push(t('every unit on this map'));
             if (resolved === 'tactical' && args.view === 'map') more.push(t("the map's own camera"));
             if (resolved === 'tactical' && args.view === 'isometric') more.push(t('the isometric view'));
+            if (resolved === 'tactical' && args.partyStart) {
+                const labels = { line: 'party side by side', wedge: 'party in a wedge', twoRows: 'party in two rows', custom: 'custom party start' };
+                if (labels[args.partyStart]) more.push(t(labels[args.partyStart]));
+            }
             if (more.length) line += ' · ' + more.join(' · ');
             if (!bool(args.wait)) line += ' ' + t('(the event carries on)');
             return line;
@@ -828,6 +866,8 @@ class FightCommandEditor {
             body += row(t('Battle mode'), select('mode', F.modeChoices(form, context), form.mode));
             body += row(t('Enemies'), '<span class="fc-enemies"></span>');
             body += goalRows();
+            body += row(t('Party start'), select('partyStart', tr(F.PARTY_STARTS), form.partyStart), 'fc-when-partystart');
+            body += row('', '<div class="fc-party-spots"></div>', 'fc-when-partyspots');
             body += check('canEscape', t('The party can escape'), form.canEscape);
             body += check('canLose', t('The game goes on if the party loses'), form.canLose);
             body += check('wait', t('Wait here until the battle ends'), form.wait);
@@ -920,6 +960,75 @@ class FightCommandEditor {
             const folded = el.classList.contains('fc-more') && !modal.classList.contains('fc-more-open');
             el.hidden = off || folded;
         });
+        let partySlotRows = name === 'StartMapBattle' ? F.partySlotCount(context, form.partySpots) : 0;
+        let lastPartyMapId = 0;
+        const drawPartySpots = () => {
+            if (name !== 'StartMapBattle') return;
+            const host = $('party-spots');
+            if (!host) return;
+            if (!Array.isArray(form.partySpots)) form.partySpots = [];
+            const dirs = [[0, t('Keep')], [2, t('Down')], [4, t('Left')], [6, t('Right')], [8, t('Up')]];
+            let html = '';
+            for (let i = 0; i < partySlotRows; i++) {
+                const spot = form.partySpots[i] || null;
+                const label = i === 0 ? t('Leader') : t('Follower {n}', { n: i });
+                const coord = spot ? `(${spot.x}, ${spot.y})` : t('(as is)');
+                html += `<div class="fc-party-slot" data-slot="${i}">`
+                    + `<span class="fc-party-slot-name">${esc(label)}</span>`
+                    + `<span class="fc-party-slot-tile${spot ? '' : ' is-empty'}">${esc(coord)}</span>`
+                    + `<button type="button" class="fc-party-pick rr-btn-browse" data-slot="${i}">${esc(t('Pick…'))}</button>`
+                    + `<select class="fc-party-dir database-field-value" data-slot="${i}"${spot ? '' : ' disabled'}>${options(dirs, spot ? spot.direction || 0 : 0)}</select>`
+                    + `<button type="button" class="fc-party-clear rr-btn-browse" data-slot="${i}" title="${esc(t('Clear'))}"${spot ? '' : ' hidden'}>&times;</button>`
+                    + `</div>`;
+            }
+            html += `<div class="fc-party-foot">`
+                + (partySlotRows < 12 ? `<button type="button" class="fc-party-add rr-btn-browse">${esc(t('+ Add follower'))}</button>` : '')
+                + `<span class="fc-party-hint">${esc(t('Leave a slot blank to keep that member where they stand.'))}</span>`
+                + `</div>`;
+            host.innerHTML = html;
+            host.querySelectorAll('.fc-party-pick').forEach(btn => btn.addEventListener('click', async () => {
+                if (closed || asking) return;
+                const slot = Number(btn.dataset.slot);
+                const cur = form.partySpots[slot] || null;
+                const partyActors = (context.system && Array.isArray(context.system.partyMembers)) ? context.system.partyMembers : [];
+                const actorId = Number(partyActors[slot]) || Number(partyActors[0]) || 1;
+                asking = true;
+                let picked = null;
+                try {
+                    picked = await this.pickTile(modal, {
+                        unit: { team: 'ally', record: 'actor', id: actorId },
+                        x: cur ? cur.x : null,
+                        y: cur ? cur.y : null,
+                        direction: cur && cur.direction ? cur.direction : 8,
+                        mapId: lastPartyMapId || 0,
+                        scope: hooks && hooks.type ? hooks.type : ''
+                    }, context);
+                } finally {
+                    asking = false;
+                }
+                if (closed || !picked) return;
+                if (picked.mapId > 0) lastPartyMapId = picked.mapId;
+                while (form.partySpots.length <= slot) form.partySpots.push(null);
+                const dir = [2, 4, 6, 8].includes(Number(picked.direction)) ? Number(picked.direction) : (cur && cur.direction ? cur.direction : 0);
+                form.partySpots[slot] = { x: Math.max(0, Math.floor(Number(picked.x) || 0)), y: Math.max(0, Math.floor(Number(picked.y) || 0)), direction: dir };
+                drawPartySpots();
+            }));
+            host.querySelectorAll('.fc-party-dir').forEach(sel => sel.addEventListener('change', () => {
+                const slot = Number(sel.dataset.slot);
+                if (form.partySpots[slot]) form.partySpots[slot].direction = [2, 4, 6, 8].includes(Number(sel.value)) ? Number(sel.value) : 0;
+            }));
+            host.querySelectorAll('.fc-party-clear').forEach(btn => btn.addEventListener('click', () => {
+                const slot = Number(btn.dataset.slot);
+                if (slot < form.partySpots.length) form.partySpots[slot] = null;
+                drawPartySpots();
+            }));
+            const addBtn = host.querySelector('.fc-party-add');
+            if (addBtn) addBtn.addEventListener('click', () => {
+                partySlotRows = Math.min(12, partySlotRows + 1);
+                drawPartySpots();
+            });
+        };
+
         const refresh = () => {
             read();
             const shown = F.shown(name, form, context);
@@ -931,6 +1040,7 @@ class FightCommandEditor {
                 const starts = F.startsLine(context);
                 $('starts').hidden = !starts;
                 $('starts-text').textContent = starts;
+                if (shown.partyspots) drawPartySpots();
             }
             if (name === 'StartMapBattle' || name === 'ChangeBattleGoal') {
                 const words = $('goalText');
@@ -999,9 +1109,29 @@ class FightCommandEditor {
                 refresh();
             }, true));
             $('pick-tile').addEventListener('click', async () => {
+                if (closed || asking) return;
+                const cellRadio = modal.querySelector('.fc-at[value="cell"]');
+                if (cellRadio && !cellRadio.checked) {
+                    cellRadio.checked = true;
+                    form.at = 'cell';
+                    refresh();
+                }
                 const [record, id] = String($('who').value).split(':');
-                const picked = await this.pickTile(modal, { unit: { team: $('team').value, record, id: Number(id) || 0 }, x: form.tileX, y: form.tileY, direction: form.direction }, context);
+                asking = true;
+                let picked = null;
+                try {
+                    const req = {
+                        unit: { team: $('team').value, record, id: Number(id) || 0 },
+                        x: form.tileX, y: form.tileY, direction: form.direction
+                    };
+                    if (hooks && hooks.type) req.scope = hooks.type;
+                    picked = await this.pickTile(modal, req, context);
+                } finally {
+                    asking = false;
+                }
+                if (closed) return;
                 F.picked(form, picked);
+                if (picked && cellRadio) { cellRadio.checked = true; form.at = 'cell'; }
                 // The form follows its controls: the height the pick left is written into its field.
                 $('height').value = form.height;
                 refresh();
@@ -1095,14 +1225,23 @@ class FightCommandEditor {
     }
 
     /**
-     * One tile of the open map, picked by the user: `{ x, y, direction }`, or
-     * null when nothing was picked. Battle Setup's pick on the live map is
-     * used when it is there (the dialogs step aside for it); otherwise the
-     * map's picture in the position picker.
+     * One tile of a map, picked by the user: `{ x, y, direction }`, or null
+     * when nothing was picked. From a map event with the live map visible in
+     * Event Mode, Battle Setup's pick on the live map is used (the dialogs
+     * step aside for it). From Common Events / Troops (or whenever the
+     * Database overlay covers the live map, or Event Mode is off), opens the
+     * TransferPlayerEditor map picker modal right on top — with the full map
+     * tree when editing a Common Event or Troop so any map can be chosen.
      */
     pickTile(modal, request, context) {
+        const scope = (request && request.scope) || '';
+        const inDatabase = scope === 'common' || scope === 'troop'
+            || (typeof document !== 'undefined' && !!document.getElementById('database-viewer')?.classList.contains('active'));
+        const app = typeof window !== 'undefined' && window.reactor ? window.reactor : null;
+        const eventManager = app && app.eventManager ? app.eventManager : null;
+        const canLivePick = !inDatabase && !!context.map && (!eventManager || !!eventManager.eventMode);
         const setup = typeof RRBattleSetup !== 'undefined' ? RRBattleSetup : null;
-        if (setup && typeof setup.pickTile === 'function') {
+        if (canLivePick && setup && typeof setup.pickTile === 'function') {
             const hidden = [modal, document.getElementById('event-editor-modal')].filter(element => element && element.style.display !== 'none')
                 .map(element => [element, element.style.display]);
             hidden.forEach(([element]) => { element.style.display = 'none'; });
@@ -1110,13 +1249,17 @@ class FightCommandEditor {
             return Promise.resolve().then(() => setup.pickTile(request)).then(picked => { back(); return picked || null; }, () => { back(); return null; });
         }
         const map = context.map, controller = this._projectController();
-        if (!map || typeof TransferPlayerEditor === 'undefined' || !controller) return Promise.resolve(null);
-        const mapId = Number(map.id) || Number(controller.tilemapManager && controller.tilemapManager.currentMapId) || 0;
+        if (typeof TransferPlayerEditor === 'undefined' || !controller) return Promise.resolve(null);
+        const mapId = Number(request && request.mapId) || Number(map && map.id) || Number(controller.tilemapManager && controller.tilemapManager.currentMapId) || 0;
+        if (!inDatabase && !(mapId > 0)) return Promise.resolve(null);
         return new Promise(resolve => {
             new TransferPlayerEditor(this._manager(), controller).showMapPicker({
-                mapId, x: request.x === null ? (context.event ? context.event.x : 0) : request.x, y: request.y === null ? (context.event ? context.event.y : 0) : request.y,
-                title: this._t('Pick a tile'), thisMapOnly: true,
-                onConfirm: location => resolve({ x: location.x, y: location.y }),
+                mapId,
+                x: request.x === null ? (context.event ? context.event.x : 0) : request.x,
+                y: request.y === null ? (context.event ? context.event.y : 0) : request.y,
+                title: this._t('Pick a tile'),
+                thisMapOnly: !inDatabase,
+                onConfirm: location => resolve({ x: location.x, y: location.y, mapId: location.mapId }),
                 onCancel: () => resolve(null)
             });
         });

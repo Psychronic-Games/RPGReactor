@@ -386,6 +386,7 @@ class ModelPropsManager {
             // The 3D view lets go of the one it showed selected too (its rings stayed, while Delete did nothing).
             this.mapEditor3D()?.selectProp?.(null);
             this._changed([id]);
+            if (typeof window !== 'undefined') window.RRAchievements?.earn('PLACE_MODEL');
         }
         return id;
     }

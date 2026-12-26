@@ -2836,17 +2836,23 @@ class VoiceoverStudio {
         const id = this.revoice.changer;
         try { return RRAudioEngine.supported(id) && RRAudioEngine.builds(id) && !this._changerMissing(id).length; } catch (_) { return false; }
     }
-    /** The packs a changer still needs here (the engine, its model, and the models it asks first: the accent changer's speech to text). */
+    /**
+     * The packs a changer still needs here (the engine, its model, and the models it asks first: the accent changer's speech
+     * to text). The accent changer always brings the 522 real voices: they came only once "A real accented voice" was
+     * picked, and nothing said so (owner, 2026-12-23).
+     */
     _changerMissing(id) {
         const changer = VO_CHANGERS.find(c => c.id === id), packs = [];
         for (const model of [id, ...(changer.extra || [])]) for (const pack of RRAudioEngine.needs(model).packs) if (!packs.some(p => p.id === pack.id)) packs.push(pack);
-        if (this.revoice.target === 'real') { const voices = RRForgeModels.pack('voice-accents'); if (!RRForgeModels.status(voices).installed) packs.push(voices); }
+        if (id === 'itts' || this.revoice.target === 'real') { const voices = RRForgeModels.pack('voice-accents'); if (!RRForgeModels.status(voices).installed) packs.push(voices); }
         return packs;
     }
     async _setChanger(id) {
         if (!VO_CHANGERS.some(c => c.id === id) || id === this.revoice.changer) return;
         this.revoice.changer = id;
-        this._showRevoice(); this._revoiceChanged();
+        // The accent changer opens on its real voices, unless a voice to become is picked already.
+        if (id === 'itts' && !this.revoice.target) this.revoice.target = 'real';
+        this._saveConfig(); this._showRevoice(); this._revoiceChanged();
     }
     _revoiceWanted() { return this.source !== 'speech' && !!this.revoice.target && this._revoiceReady(); }
     /** Where a voice changer stands here (as `_engineState` for the voice models). */
@@ -3045,6 +3051,7 @@ class VoiceoverStudio {
         if (run !== this._revoiceRun) return; // a later request plays its own voice
         if (!ok) return;
         await this._renderVoice();
+        if (this._revoiceWanted() && this._converted) window.RRAchievements?.earn('VOICE_CHANGE');
         if (run === this._revoiceRun) this._play('voice', 0);
     }
     /** A voice setting changed: kept, and the voice shown marked out of date until Change Voice (owner, 2026-12-16: a change quietly remade the voice, with no button to say how). */
@@ -3481,7 +3488,7 @@ class VoiceoverStudio {
                 sfxWriteFileAtomicSync(fs, target, Buffer.from(data));
                 const inProject = path.relative(projectPath, target);
                 this._status(`${this._t('Saved:')} ${inProject.startsWith('..') ? target : inProject.split(path.sep).join('/')}`);
-                window.RRAchievements?.earn?.('FORGE_SOUND');
+                window.RRAchievements?.earn('FORGE_VOICE');
             } catch (error) { RRDialog.alert(`${this._t('Failed to save:')} ${error.message}`, { title: this._dialogTitle(), kind: 'error' }); }
         };
         if (!anywhere) {

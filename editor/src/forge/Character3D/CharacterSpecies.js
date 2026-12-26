@@ -16,6 +16,7 @@
     const Props = root.RRCharacterProps || (typeof require === 'function' ? require('./CharacterProps.js') : null);
     const Outfit = root.RRCharacterOutfit || (typeof require === 'function' ? require('./CharacterOutfit.js') : null);
     const { add, sub, mul, dot, norm, lerp, cross } = Props.vec;
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const linear = hex => Outfit.linear(hex);
     const mixRgb = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -158,64 +159,84 @@
         return { p: [R.center[0] + Math.sin(angle) * (R.rx + out), y, R.center[2] + Math.cos(angle) * (R.rz + out)], n: norm([Math.sin(angle) / R.rx, 0, Math.cos(angle) / R.rz]), R };
     }
 
-    function horns(m, L, f) {
-        const head = L.boneIndex('Head'), skin = Props.rigid(head), s = f.size;
-        const base = linear(f.color), tip = linear(f.color2 || f.color);
-        const color = t => mixRgb(base, tip, t * t);
-        const H = L.crown - L.brow;
+    /**
+     * Where each kind of horn grows and how it runs. `az` and `el` point from the middle of the skull to its
+     * seat (radians round from the face, and up); `knots` are the horn's own line from there, the left one's,
+     * in meters at size 1; the rest is its build (RRCharacterGrowths.horn).
+     */
+    const HORNS = {
+        demon: [{ az: 0.62, el: 0.72, r: 0.0225, knots: [[0.014, 0.04, 0.012], [0.042, 0.1, 0.004], [0.056, 0.158, -0.05], [0.046, 0.2, -0.115], [0.03, 0.245, -0.165]], rings: 13, clear: 0.62, depth: 0.11, keel: 0.16, taper: 0.82 }],
+        bull: [{ az: 1.28, el: 0.5, r: 0.029, knots: [[0.05, 0.004, 0.006], [0.12, 0.0, 0.026], [0.185, 0.034, 0.05], [0.218, 0.1, 0.062], [0.212, 0.172, 0.05]], rings: 11, clear: 0.4, depth: 0.07, taper: 0.72 }],
+        goat: [{ az: 0.42, el: 0.86, r: 0.0235, knots: [[0.008, 0.05, -0.004], [0.022, 0.12, -0.036], [0.042, 0.168, -0.1], [0.064, 0.17, -0.18], [0.086, 0.13, -0.24]], rings: 24, clear: 0.95, depth: 0.12, keel: 0.22, flat: 1.3, taper: 0.8 }],
+        dragon: [{ az: 0.8, el: 0.7, r: 0.0235, knots: [[0.018, 0.03, -0.03], [0.044, 0.056, -0.1], [0.058, 0.078, -0.18], [0.05, 0.118, -0.26], [0.034, 0.172, -0.32]], rings: 12, clear: 0.6, depth: 0.09, keel: 0.2 },
+            { az: 1.3, el: 0.36, r: 0.0135, knots: [[0.018, 0.008, -0.022], [0.038, 0.012, -0.064], [0.046, 0.024, -0.112], [0.042, 0.05, -0.15]], rings: 7, clear: 0.55, depth: 0.08 }],
+        nubs: [{ az: 0.5, el: 0.66, r: 0.0135, knots: [[0.003, 0.012, 0.004], [0.006, 0.024, 0.004], [0.008, 0.032, 0.001]], rings: 4, clear: 0.7, depth: 0.08, taper: 0.5 }]
+    };
+    /** A point of the skull's skin the given way from its middle, past the ears; its normal, and the size of the head against an adult's. */
+    function skullSeat(skin, L, az, el) {
+        const R = L.ring(L.brow, 0.02), mid = [R.center[0], L.brow, R.center[2]], dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+        const hit = skin.ray(mid, dir, skin.near(add(mid, mul(dir, R.rz)), R.rz * 1.6), !!skin.skip);
+        return hit && Object.assign(hit, { head: Math.max(0.6, Math.min(1.8, R.rx / 0.074)) });
+    }
+
+    /** Horns, each rooted in the skull with a collar of its skin; the horns into `horny`, the skin into `roots`. */
+    function horns(horny, roots, skin, L, f) {
+        const bone = L.boneIndex('Head'), rigid = Props.rigid(bone), base = linear(f.color), tip = linear(f.color2 || f.color);
+        /** One horn: from under the skin, out near square to it, and on along its own line. */
+        const grow = (az, el, side, o) => {
+            const at = skullSeat(skin, L, az * side, el);
+            if (!at) return;
+            const k = f.size * at.head, r = o.r * Math.sqrt(f.size) * at.head, way = norm([o.knots[0][0] * side, o.knots[0][1], o.knots[0][2]]);
+            // Square out of the skull by its own thickness, then over onto its line.
+            const axis = norm(add(at.n, mul(way, 0.3))), start = add(at.p, mul(axis, r * 1.15)), line = o.knots.map(p => add(start, mul([p[0] * side, p[1], p[2]], k)));
+            const knots = [add(at.p, mul(at.n, -r * 1.2)), at.p, start, ...line], sideways = norm(cross(axis, [0, 0, 1])), points = Growths.evenly(t => Growths.through(knots, t), o.rows || 72, 14);
+            const outline = Growths.horn(horny, Object.assign({ base, tip, skin: rigid, side: sideways, sides: 22, rows: 72 }, o, { radius: r, points }));
+            skin.collar(roots, at, Growths.neckOf(points, at, r, outline, sideways), { bone, spread: o.spread || 1.75 });
+        };
         if (f.type === 'unicorn') {
-            const at = headPoint(L, L.brow + H * 0.35, 0, -0.004);
-            const pts = [];
-            for (let k = 0; k <= 12; k++) { const t = k / 12; pts.push(add(at.p, [0, t * 0.2 * s, t * 0.08 * s])); }
-            m.tube(pts, t => 0.016 * s * (1 - t) + 0.0015, 10, (t, a) => mixRgb(base, tip, 0.5 + 0.5 * Math.sin(a * 2 + t * 40)), skin);
+            // Straight and tapering, spun with a deep spiral groove.
+            grow(0, 0.62, 1, { r: 0.017, knots: [0.25, 0.5, 0.75, 1].map(t => [0, t * 0.225, t * 0.105]), flutes: 2, groove: 0.3, twist: 34, taper: 0.95, fade: 0.8, rows: 96 });
             return;
         }
         if (f.type === 'antlers') {
             for (const side of [1, -1]) {
-                const at = headPoint(L, L.crown - H * 0.2, side * 0.75, -0.006);
-                const main = [];
-                for (let k = 0; k <= 10; k++) { const t = k / 10; main.push(add(at.p, [side * t * 0.12 * s, t * 0.26 * s, -t * 0.06 * s + Math.sin(t * 3) * 0.03 * s])); }
-                m.tube(main, t => 0.012 * s * (1 - t * 0.7), 6, color, skin);
-                for (const [k, len] of [[3, 0.1], [6, 0.09], [8, 0.07]]) {
-                    const from = main[k];
-                    m.tube([from, add(from, [side * len * 0.2 * s, len * 0.6 * s, len * 0.8 * s]), add(from, [side * len * 0.3 * s, len * s, len * 0.9 * s])], t => 0.007 * s * (1 - t * 0.8), 5, color, skin);
+                const at = skullSeat(skin, L, side * 0.72, 0.86);
+                if (!at) continue;
+                const k = f.size * at.head, r = 0.0145 * Math.sqrt(f.size) * at.head, place = p => add(at.p, mul([p[0] * side, p[1], p[2]], k));
+                const axis = norm(add(mul(at.n, 0.7), [side * 0.25, 0.5, -0.1])), beam = [add(at.p, mul(axis, -r)), at.p, ...[[0.024, 0.042, -0.024], [0.086, 0.12, -0.052], [0.15, 0.215, -0.034], [0.163, 0.315, 0.03], [0.13, 0.395, 0.078]].map(place)];
+                const points = Growths.evenly(t => Growths.through(beam, t), 60, 14), run = t => Growths.through(points, t);
+                // The burr: a knobbled crown of bone where the antler leaves its stalk.
+                const thick = t => r * (0.95 - 0.62 * t) * (1 + 0.55 * Math.exp(-(((t - 0.075) / 0.018) ** 2)));
+                const bony = (t, a) => 1 + 0.07 * Math.sin(a * 5 + t * 14) + 0.05 * Math.sin(a * 9 - t * 31);
+                const paint = (t, from) => mul(mixRgb(base, tip, Math.pow(from + (1 - from) * t, 1.4)), 0.8 + 0.2 * t);
+                Growths.tube(horny, { points, sides: 14, radius: (t, a) => thick(t) * bony(t, a) * (t > 0.94 ? Math.sqrt(Math.max(0.05, 1 - ((t - 0.94) / 0.06) ** 2)) : 1), uv: (t, u, along) => [u * 2, along / r / 3], color: t => paint(t, 0), skin: rigid });
+                // Tines off the front of the beam: the brow tine low over the forehead, the rest rising forward.
+                for (const [t, reach] of [[0.13, [0.012, 0.062, 0.098]], [0.42, [0.052, 0.088, 0.07]], [0.66, [0.066, 0.108, 0.03]], [0.82, [-0.052, 0.112, 0.024]]]) {
+                    const from = run(t), end = add(from, mul([reach[0] * side, reach[1], reach[2]], k)), mid = add(lerp(from, end, 0.5), mul([0, -0.35 * reach[1], 0.18 * reach[2]], k * 0.5)), tr = thick(t) * 0.8;
+                    Growths.tube(horny, { points: Array.from({ length: 19 }, (_, q) => Growths.through([from, mid, end], q / 18)), sides: 12, radius: (u, a) => tr * (Math.pow(1 - u, 0.7) * 0.92 + 0.08) * bony(u, a), uv: (u, x, along) => [x * 2, along / r / 3], color: u => paint(u, t), skin: rigid });
                 }
+                skin.collar(roots, at, Growths.neckOf(points, at, r, r * 0.98), { bone, spread: 1.9 });
             }
             return;
         }
-        for (const side of [1, -1]) {
-            let at, path;
-            if (f.type === 'ram') {
-                // Up and back off the crown, down behind the ear and forward under it, curling in to the cheek.
-                at = headPoint(L, L.crown - H * 0.18, side * 1.05, -0.01);
-                const R0 = 0.062 * s;
-                // The coil opens outward as it turns, so the tip stands clear of the cheek.
-                path = t => { const a = t * Math.PI * 1.55, r = R0 * (1 - t * 0.3); return add(at.p, [side * (0.006 + 0.13 * t * t) * s, -R0 + Math.cos(a) * r, -0.02 * s - Math.sin(a) * r]); };
-            } else if (f.type === 'bull') {
-                at = headPoint(L, L.crown - H * 0.25, side * 1.2, -0.008);
-                path = t => add(at.p, [side * t * 0.2 * s, Math.pow(t, 2.2) * 0.12 * s, t * 0.06 * s]);
-            } else if (f.type === 'goat') {
-                at = headPoint(L, L.crown - H * 0.12, side * 0.5, -0.006);
-                path = t => add(at.p, [side * t * 0.03 * s, Math.sin(t * 1.4) * 0.12 * s, -Math.pow(t, 1.6) * 0.16 * s]);
-            } else if (f.type === 'dragon') {
-                at = headPoint(L, L.crown - H * 0.25, side * 0.7, -0.006);
-                path = t => add(at.p, [side * t * 0.05 * s, t * 0.06 * s + Math.pow(t, 2) * 0.02, -t * 0.24 * s]);
-            } else if (f.type === 'nubs') {
-                at = headPoint(L, L.brow + H * 0.25, side * 0.45, -0.004);
-                path = t => add(at.p, mul(norm(add(at.n, [0, 1.2, 0])), t * 0.025 * s));
-            } else {
-                // Demon: up from the brow, sweeping back.
-                at = headPoint(L, L.brow + H * 0.3, side * 0.42, -0.006);
-                path = t => add(at.p, [side * t * 0.035 * s, Math.sin(t * 1.6) * 0.13 * s, -Math.pow(t, 1.8) * 0.1 * s]);
+        if (f.type === 'ram') {
+            // Out of the skull up and back, then round in a coil beside the ear that opens away from the head as it turns.
+            for (const side of [1, -1]) {
+                const at = skullSeat(skin, L, side * 0.92, 0.74);
+                if (!at) continue;
+                const s = f.size * at.head, r = 0.034 * Math.sqrt(f.size) * at.head, R0 = 0.07 * s, a0 = -0.95, turns = 6.9;
+                const coil = t => { const a = a0 + turns * t, q = R0 * (1 - 0.34 * t); return [side * (0.016 * t + 0.092 * Math.pow(t, 1.15)) * s, Math.cos(a) * q, -Math.sin(a) * q]; };
+                const o0 = coil(0), axis = norm(add(at.n, mul(norm(sub(coil(0.03), o0)), 0.25)));
+                // Square out of the skull by its own thickness, then over into the coil.
+                const start = add(at.p, mul(axis, r * 1.0)), knots = [add(at.p, mul(at.n, -r * 1.4)), at.p, start, ...Array.from({ length: 40 }, (_, q) => add(start, sub(coil(0.055 + 0.945 * q / 39), o0)))];
+                const points = Growths.evenly(t => Growths.through(knots, t), 150, 5);
+                const sideways = norm(cross(axis, [side, 0, 0]));
+                const outline = Growths.horn(horny, { points, radius: r, sides: 24, side: sideways, flat: 0.86, rings: 34, clear: 0.97, depth: 0.12, keel: 0.1, taper: 0.62, fade: 2.2, base, tip, skin: rigid });
+                skin.collar(roots, at, Growths.neckOf(points, at, r, outline, sideways), { bone, spread: 1.6 });
             }
-            const r0 = (f.type === 'nubs' ? 0.012 : f.type === 'bull' ? 0.024 : f.type === 'ram' ? 0.042 : 0.018) * Math.sqrt(s);
-            // Growth rings round a ram's and a goat's horn.
-            const rings = f.type === 'ram' ? 70 : f.type === 'goat' ? 40 : 0;
-            const steps = f.type === 'ram' ? 56 : 14;
-            const fine = [];
-            for (let k = 0; k <= steps; k++) fine.push(path(k / steps));
-            m.tube(fine, t => r0 * (1 - t * (f.type === 'ram' ? 0.85 : 0.92)) * (1 + (rings ? 0.07 * Math.max(0, Math.sin(t * rings)) * (1 - t) : 0)), f.type === 'ram' ? 10 : 9, color, skin);
+            return;
         }
+        for (const o of HORNS[f.type] || HORNS.demon) for (const side of [1, -1]) grow(o.az, o.el, side, o);
     }
 
     function rng(seed) { let q = (seed >>> 0) || 1; return () => { q ^= q << 13; q >>>= 0; q ^= q >> 17; q ^= q << 5; q >>>= 0; return q / 4294967296; }; }
@@ -315,8 +336,8 @@
             // down from the seat, then sweeping back and up in a loose question mark, the tip turned over.
             cat: { r: t => (0.021 - 0.007 * t + 0.012 * Math.exp(-t * 14)) * s * (t > 0.9 ? Math.sqrt(Math.max(0.04, 1 - ((t - 0.9) / 0.1) ** 2)) : 1), path: t => [Math.sin(t * 2.6) * 0.05 * len * t, len * (-0.62 * t + 0.62 * t * t + 0.05 * t * t * t), -len * (0.42 * t + 0.2 * t * t - 0.12 * t * t * t)] },
             // Hanging as a wolf's or a fox's does at rest: out from the rump, then down in a soft curve.
-            fox: { r: t => (0.022 + 0.024 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.9)) * s * (1 - 0.55 * t * t), path: t => [Math.sin(t * 2.4) * 0.03 * len * t, -len * (0.12 * t + 0.5 * t * t), -len * (0.42 * t - 0.12 * t * t)] },
-            demon: { r: t => 0.012 * s * (1 - t * 0.5), path: t => [Math.sin(t * 4) * 0.05 * len, -0.35 * Math.sin(t * Math.PI * 0.7) * len + t * 0.15 * len, -t * len * 0.85] },
+            fox: { r: t => (0.024 + 0.036 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.9)) * s * (1 - 0.55 * t * t), path: t => [Math.sin(t * 2.4) * 0.03 * len * t, -len * (0.12 * t + 0.5 * t * t), -len * (0.42 * t - 0.12 * t * t)] },
+            demon: { r: t => (0.0085 + 0.0125 * Math.pow(1 - t, 1.6) + 0.008 * Math.exp(-t * 16)) * s, path: t => [Math.sin(t * 4) * 0.05 * len, -0.35 * Math.sin(t * Math.PI * 0.7) * len + t * 0.15 * len, -t * len * 0.85] },
             monkey: { r: t => 0.012 * s, path: t => { const curl = Math.max(0, t - 0.7) / 0.3; return [0, Math.sin(t * Math.PI * 0.8) * 0.3 * len + Math.sin(curl * 5) * 0.06, -t * len * 0.8 + (1 - Math.cos(curl * 5)) * 0.04]; } },
             // A bull's: thin, hanging straight from the rump to the hocks.
             bull: { r: t => 0.015 * s * (1 - 0.35 * t) + 0.002, path: t => [Math.sin(t * 2.2) * 0.012 * len * t, -len * (0.22 * t + 0.62 * t * t), -len * (0.16 * t - 0.06 * t * t)] },
@@ -328,7 +349,7 @@
     }
 
     /** Fur on a tail: [count at full budget, length, width, lift, droop, how far it stands out from the tail (0 along it, 1 straight out)]. */
-    const TAIL_FUR = { bull: [520, 0.008, 0.0026, 0.15, 0, 0.1], fox: [3200, 0.095, 0.0075, 0.35, 0.1, 0.36], cat: [4200, 0.026, 0.0042, 0.3, 0, 0.28], rabbit: [520, 0.026, 0.0045, 0.9, 0, 0.85], monkey: [520, 0.007, 0.0024, 0.15, 0, 0.1] };
+    const TAIL_FUR = { bull: [520, 0.008, 0.0026, 0.15, 0, 0.1], fox: [1100, 0.095, 0.0150, 0.35, 0.1, 0.36], cat: [1700, 0.026, 0.0078, 0.3, 0, 0.28], rabbit: [520, 0.026, 0.0045, 0.9, 0, 0.85], monkey: [520, 0.007, 0.0024, 0.15, 0, 0.1] };
 
     /** The tail's base: the back of the pelvis, just above the seat. */
     function tailBase(pack, L) {
@@ -357,14 +378,14 @@
         return out;
     }
 
-    function tail(m, hard, pack, L, f, bones, boneBase, coat, spinesF) {
+    function tail(m, hard, pack, L, f, bones, boneBase, coat, spinesF, body, sheets) {
         const s = f.size, len = 0.9 * (f.length || 1);
         const shape = tailShape(f.type, len, s);
         const reptile = f.type === 'lizard' || f.type === 'dragon';
         // A reptile's tail grows out of the hips from inside them, so its root has no rim.
-        const base = add(tailBase(pack, L), [0, 0, reptile ? 0.045 * s : 0.015]);
+        const base = add(tailBase(pack, L), [0, 0, reptile ? 0.045 * s : 0.03]);
         const count = reptile ? 48 : 24;
-        const pts = Array.from({ length: count + 1 }, (_, k) => add(base, shape.path(k / count)));
+        const pts = Array.from({ length: count + 1 }, (_, k) => add(add(base, shape.path(k / count)), ['cat', 'bull', 'fox', 'monkey'].includes(f.type) ? [0, 0, -0.05 * s * Math.min(1, k / count / 0.12) ** 0.8] : [0, 0, 0]));
         // The tail's bones: a chain from the hips, five along the tail (a cyber tail's segments ride them too).
         const chain = 5, hips = L.boneIndex('Hips');
         const at = t => pts[Math.min(count, Math.round(t * count))];
@@ -406,7 +427,26 @@
             }
             return { roots };
         }
-        if (reptile) return { part: reptileTail(hard, pts, shape, f, skinAt, spinesF) };
+        // Out of the seat's own skin: a collar of it up round the root.
+        const seat = body && body.ray(add(pts[0], [0, 0, 0.02]), [0, 0, -1], body.near(pts[0], 0.2 * s + 0.05), true);
+        if (seat && f.type !== 'rabbit' && !reptile) {
+            const line = Array.from({ length: 241 }, (_, q) => Growths.through(pts, q / 240));
+            body.collar(sheets.roots, seat, Growths.neckOf(line, seat, shape.r(0.06), (a, t) => shape.r(t) * 0.98, [1, 0, 0]), { bone: first, spread: 2.1, dark: 0.9, sides: 40 });
+        }
+        // (The hips' color over the tail, where the skin lies open to the light.)
+        const above = body && body.ray(add(pts[0], [0, 0.09, 0.04]), [0, 0, -1], body.near(add(pts[0], [0, 0.09, 0]), 0.2), true);
+        if (reptile) return { part: reptileTail(sheets ? sheets.horny : null, pts, shape, f, skinAt, spinesF, above && body.color(above)) };
+        if (f.type === 'demon' && sheets) {
+            // Smooth hide from the root, a low ridge along its top, to a barbed spade.
+            const total = count, near = p => { let best = 0, bd = Infinity; for (let k = 0; k <= total; k++) { const d = (p[0] - pts[k][0]) ** 2 + (p[1] - pts[k][1]) ** 2 + (p[2] - pts[k][2]) ** 2; if (d < bd) { bd = d; best = k; } } return best / total; };
+            const hold = p => skinAt(near(p)), run = t => Growths.through(pts, t), own = body && body.color(seat) || main, paint = t => mixRgb(own, main, Math.min(1, t * 2.5)).map(v => v * (1 - 0.35 * t));
+            Growths.tube(sheets.tail, { points: Array.from({ length: 73 }, (_, q) => run(q / 72)), side: [1, 0, 0], sides: 18, radius: (t, a) => shape.r(t) * (1 + 0.1 * Math.pow(Math.max(0, Math.sin(a)), 8)), uv: (t, u) => [0.52 + 0.46 * (u < 0.5 ? u * 2 : 2 - u * 2), 0.02 + 0.96 * (1 - Math.abs(t * 4 % 2 - 1))], color: paint, skin: hold });
+            const end = pts[count], dir = norm(sub(pts[count], pts[count - 2])), flat = norm(cross(dir, [0, 1, 0])), z = s * 1.15;
+            // The spade: swept barbs, hollow-edged to a point, thick along its middle.
+            const half = [[0, 0.008], [0.06, 0.012], [0.1, 0.03], [0.125, 0.043], [0.2, 0.0385], [0.36, 0.028], [0.55, 0.0185], [0.75, 0.0105], [0.92, 0.0045], [1, 0.001]], wide = t => { for (let q = 0; q + 1 < half.length; q++) if (t <= half[q + 1][0]) { const u = (t - half[q][0]) / (half[q + 1][0] - half[q][0]); return (half[q][1] + (half[q + 1][1] - half[q][1]) * u) * z; } return 0.001 * z; };
+            Growths.tube(sheets.tail, { points: Array.from({ length: 41 }, (_, q) => add(end, mul(dir, (-0.012 + q / 40 * 0.115) * z))), side: flat, sides: 20, flat: t => 0.24 + 0.5 * Math.exp(-t * 26), radius: (t, a) => wide(t) * (0.55 + 0.45 * Math.pow(Math.abs(Math.cos(a)), 0.7)), uv: (t, u) => [0.52 + 0.46 * (u < 0.5 ? u * 2 : 2 - u * 2), t], color: t => paint(1).map(v => v * (0.85 - 0.3 * t)), skin: () => skinAt(1) });
+            return {};
+        }
         // Lighter underneath; a cat's tip and a bushy tail's tip in their own color.
         const colorAt = (t, under) => {
             // A bushy tail darkens to its tip, as a wolf's does.
@@ -420,12 +460,6 @@
             for (let k = 0; k <= count; k++) { const d = (p[0] - pts[k][0]) ** 2 + (p[1] - pts[k][1]) ** 2 + (p[2] - pts[k][2]) ** 2; if (d < bd) { bd = d; best = k; } }
             return skinAt(best / count);
         }, true);
-        if (f.type === 'demon') {
-            // The spade at the tip.
-            const end = pts[count], dir = norm(sub(pts[count], pts[count - 2]));
-            const side = norm(cross(dir, [0, 1, 0]));
-            m.loft(6, (i, t) => ({ center: add(end, mul(dir, t * 0.06 * s)), x: side, y: norm(cross(side, dir)), rx: 0.03 * s * Math.sin(Math.max(0.1, Math.min(1, t * 1.6)) * Math.PI * 0.75) + 0.001, ry: 0.004 }), 8, main, skinAt(1), true);
-        }
         const furSpec = TAIL_FUR[f.type];
         if (!furSpec || !coat) return {};
         const roots = [];
@@ -468,9 +502,9 @@
      * underside's below, with faint darker bands. A row of spines runs down
      * its top when the back has a ridge, and a dragon's always carries plates.
      */
-    function reptileTail(hard, pts, shape, f, skinAt, spinesF) {
+    function reptileTail(horny, pts, shape, f, skinAt, spinesF, own) {
         const s = f.size, n = pts.length - 1, SIDES = 28;
-        const frames = pathFrames(pts), main = linear(f.color), belly = linear(f.color2 || f.color);
+        const frames = pathFrames(pts), picked = linear(f.color), main = own ? mixRgb(picked, own, 0.6) : picked, belly = linear(f.color2 || f.color);
         const dragon = f.type === 'dragon';
         const pos = [], nrm = [], uv = [], col = [], jn = [], wt = [], idx = [];
         const smooth = (a, b, x) => { const q = Math.max(0, Math.min(1, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
@@ -487,7 +521,8 @@
                 pos.push(...p); nrm.push(...norm(add(mul(F.side, c / rx), mul(F.up, si / ry))));
                 uv.push(u, Math.min(1, t));
                 const under = smooth(0.3, 0.75, -si);
-                const rgb = mixRgb(main.map(x => x * band), belly, under);
+                // At its root the hips' own color, so the tail runs on out of them.
+                const rgb = mixRgb(mixRgb(main.map(x => x * band), belly, under), (own || main).map(x => x * 1.1), smooth(0.2, 0.02, t));
                 col.push(...rgb);
                 jn.push(...sk.joints); wt.push(...sk.weights);
             }
@@ -504,20 +539,21 @@
         const ridge = spinesF && (spinesF.type === 'ridge' || spinesF.type === 'both');
         if (dragon || ridge) {
             const spineColor = linear(ridge ? spinesF.color : f.color2 || f.color), ss = ridge ? spinesF.size : 1;
-            const rows = dragon ? 16 : 20;
+            const rows = dragon ? 17 : 20;
             for (let q = 0; q < rows; q++) {
                 const t = 0.04 + 0.9 * q / (rows - 1), k = Math.round(t * n), Fk = frames[k], r = shape.r(t);
-                const root = add(pts[k], mul(Fk.up, r * (1 + 0.12 * t) * 0.9));
-                const h = (dragon ? 0.045 : 0.022) * s * ss * (1 - t * 0.7) + 0.003;
-                if (dragon) {
-                    // A flat, back-swept plate.
-                    const back = mul(Fk.d, h * 0.7), sk = skinAt(t);
-                    hard.loft(5, (i, v) => ({ center: add(add(root, mul(Fk.up, v * h)), mul(back, v)), x: Fk.d, y: Fk.side, rx: Math.max(0.0012, h * 0.55 * (1 - v)), ry: Math.max(0.0008, 0.004 * s * (1 - v)) }), 6, spineColor, sk, true);
-                } else hard.tube([root, add(root, add(mul(Fk.up, h * 0.6), mul(Fk.d, h * 0.4))), add(root, add(mul(Fk.up, h), mul(Fk.d, h * 0.8)))], [0.006 * s * ss * (1 - t * 0.6) + 0.001, 0.003 * s, 0.0006], 6, spineColor, skinAt(t));
+                const root = add(pts[k], mul(Fk.up, r * (1 + 0.12 * t) * (1 - 0.22 * Math.exp(-t * 10)) * 0.97));
+                const h = (dragon ? 0.085 : 0.05) * s * ss * (1 - t * 0.72) + 0.004, w = h * (dragon ? 0.4 : 0.34);
+                if (!horny) continue;
+                // A flat, back-swept blade of horn, rooted in the hide.
+                const knots = [add(root, mul(Fk.up, -w * 0.7)), root, add(root, add(mul(Fk.up, h * 0.6), mul(Fk.d, h * 0.3))), add(root, add(mul(Fk.up, h), mul(Fk.d, h * 0.75)))];
+                Growths.horn(horny, { points: Growths.evenly(v => Growths.through(knots, v), 12, 3), radius: w, flat: 0.3, side: Fk.d, sides: 10, rings: 4, clear: 0.6, depth: 0.05, taper: 0.8, base: mul(spineColor, 0.6), tip: spineColor, skin: skinAt(t) });
             }
         }
         return { name: 'Tail', positions: Float32Array.from(pos), normals: Float32Array.from(nrm), uvs: Float32Array.from(uv), colors: Float32Array.from(col),
-            joints: Uint8Array.from(jn), weights: Float32Array.from(wt), index: Uint32Array.from(idx), texture: 'scales.png', keepColors: true, roughness: 0.7, metalness: 0, kind: 'skin' };
+            joints: Uint8Array.from(jn), weights: Float32Array.from(wt), index: Uint32Array.from(idx), texture: 'scales.png', keepColors: true, roughness: 0.5, metalness: 0, kind: 'skin',
+            // No sheen: it takes its tint from the picture, and this one is gray, which laid a white bloom over the hide.
+            skinFinish: { roughness: 0.52, specularIntensity: 0.4, sheen: 0, clearcoat: 0, clearcoatRoughness: 0.4 } };
     }
 
     /**
@@ -584,135 +620,53 @@
     }
     const fract = x => x - Math.floor(x);
 
-    function wings(m, L, f) {
-        if (f.type === 'insect') return;
-        const spine = L.boneIndex('Spine2'), skin = Props.rigid(spine), s = f.size;
-        const y = L.bone('Spine2').head[1] + 0.1;
-        const z0 = L.backAt(y, 0.06);
-        const main = linear(f.color), second = linear(f.color2 || f.color);
-        for (const side of [1, -1]) {
-            const root = [side * 0.07, y, (isFinite(z0) ? z0 : -0.12) - 0.02];
-            // The leading edge: up and out to the wrist, then out and down to the tip.
-            const shoulder = add(root, [side * 0.18 * s, 0.16 * s, -0.12 * s]);
-            const wrist = add(root, [side * 0.55 * s, 0.32 * s, -0.22 * s]);
-            const tip = add(root, [side * 0.95 * s, 0.05 * s, -0.25 * s]);
-            // Fairy wings are their own veined, see-through part (fairyWing).
-            if (f.type === 'fairy') continue;
-            const arm = [root, shoulder, wrist, tip];
-            if (f.type === 'bat') {
-                m.tube([root, shoulder, wrist], t => 0.014 * s * (1 - t * 0.5), 6, second, skin);
-                const fingers = [tip, add(root, [side * 0.8 * s, -0.25 * s, -0.22 * s]), add(root, [side * 0.55 * s, -0.42 * s, -0.18 * s]), add(root, [side * 0.25 * s, -0.4 * s, -0.12 * s])];
-                for (const fg of fingers) m.tube([wrist, lerp(wrist, fg, 0.5), fg], t => 0.008 * s * (1 - t * 0.7), 5, second, skin);
-                // The membrane between the fingers, scalloped at the trailing edge, both sides drawn.
-                const edge = [shoulder, ...fingers.map((fg, k) => fg)];
-                const hubs = [shoulder].concat(fingers);
-                const membrane = [];
-                for (let k = 0; k + 1 < hubs.length; k++) {
-                    const a = hubs[k], b = hubs[k + 1];
-                    const sag = add(lerp(a, b, 0.5), mul(norm(sub(lerp(a, b, 0.5), wrist)), -0.06 * s));
-                    membrane.push([wrist, a, sag], [wrist, sag, b]);
-                }
-                membrane.push([wrist, hubs[hubs.length - 1], root], [root, wrist, shoulder]);
-                for (const [a, b, c] of membrane) {
-                    const n = norm(cross(sub(b, a), sub(c, a)));
-                    const i0 = m.vertex(a, n, main, skin), i1 = m.vertex(b, n, main, skin), i2 = m.vertex(c, n, main, skin);
-                    m.tri(i0, i1, i2);
-                    const j0 = m.vertex(a, mul(n, -1), main, skin), j1 = m.vertex(b, mul(n, -1), main, skin), j2 = m.vertex(c, mul(n, -1), main, skin);
-                    m.tri(j0, j2, j1);
-                }
-                void edge;
-                continue;
-            }
-            // Feathered wings are built as feathers on their own part (featheredWing).
-            if (f.type === 'feathered') continue;
-            m.tube(arm, t => 0.03 * s * (1 - t * 0.6), 8, main, skin);
-            const rows = [[1, 0.42, 14, main], [0.62, 0.26, 16, mixRgb(main, second, 0.4)], [0.35, 0.14, 18, second]];
-            for (const [reach, length, count, color] of rows) {
-                for (let k = 0; k < count; k++) {
-                    const t = k / (count - 1);
-                    const seg = t < 0.5 ? lerp(shoulder, wrist, t * 2) : lerp(wrist, tip, (t - 0.5) * 2);
-                    const from = lerp(lerp(root, shoulder, 0.5), seg, Math.min(1, 0.25 + t));
-                    const handward = t > 0.5 ? (t - 0.5) * 2 : 0;
-                    const dir = norm([side * (0.15 + handward * 0.9), -1 + handward * 0.35, -0.1]);
-                    const flen = length * s * reach * (0.55 + 0.45 * t + handward * 0.5);
-                    const to = add(from, mul(dir, flen));
-                    const right = norm(cross(dir, [0, 0, 1]));
-                    m.loft(5, (i, q) => ({ center: lerp(from, to, q), x: right, y: [0, 0, 1], rx: (0.022 + 0.012 * t) * s * Math.sin(Math.max(0.2, q) * Math.PI * 0.9) + 0.003, ry: 0.0025 }), 6, color, skin, true);
-                }
-            }
-        }
+    /**
+     * Where a wing grows: on the shoulder blade, by a ray out through the back, and the line down the back its
+     * membrane runs to. `k` is the body's size against an adult's.
+     */
+    function wingSeat(skin, L, side, down) {
+        const y = L.bone('Spine2').head[1] + 0.085 * L.height / 1.75, k = L.height / 1.75, back = L.backAt(y, 0.06), front = L.frontAt(y, 0.06);
+        const z = isFinite(back) && isFinite(front) ? (back * 0.55 + front * 0.45) : L.bone('Spine2').head[2], list = skin.near([side * 0.05 * k, y - 0.16 * k, z - 0.08 * k], 0.42 * k);
+        const at = skin.ray([0, y, z], norm([side * 0.8, 0.04, -1]), list, true);
+        if (!at) return null;
+        const hem = [];
+        for (let q = 0; q <= down; q++) { const h = y - (0.02 + 0.3 * q / Math.max(1, down)) * k, hit = skin.ray([0, h, z], norm([side * (0.6 - 0.24 * q / Math.max(1, down)), 0, -1]), list, true); if (hit) hem.push(hit); }
+        return { at, hem, k };
     }
 
     /**
-     * A feathered wing as a bird's (and a painted angel's) is made: an arm
-     * from the shoulder blade up over the shoulder to the wrist and out to the
-     * hand, half spread behind the back; on it the flight feathers (primaries
-     * fanning from the hand, secondaries along the forearm, tertials by the
-     * body), overlapped by three rows of coverts growing shorter toward the
-     * leading edge and the scapulars over the root. Each feather is a curved
-     * card on the feather picture (`feather.png`), tinted from the wing's
-     * color at its tip to its second color at its base. Returns a part.
+     * Wings of skin or of feathers, from the shoulder blades: each on its own arm, which comes out of a collar of
+     * the back's skin. `sheets` holds the parts they are drawn in.
      */
-    function featheredWing(L, f) {
-        const spine = L.boneIndex('Spine2'), s = f.size;
-        const y = L.bone('Spine2').head[1] + 0.1, z0 = L.backAt(y, 0.06);
-        const main = linear(f.color), second = linear(f.color2 || f.color);
-        const pos = [], nrm = [], uv = [], col = [], idx = [];
-        const card = (from, dir, across, len, wid, bend, tint, lane) => {
-            // Along the feather in four segments, curving back off the wing a little; two vertices across.
-            const out = norm(cross(dir, across)), base = pos.length / 3;
-            for (let k = 0; k <= 4; k++) {
-                const t = k / 4, c = add(add(from, mul(dir, len * t)), mul(out, bend * len * t * t));
-                const w = wid * (k === 0 ? 0.55 : 1);
-                for (const e of [-1, 1]) {
-                    const p = add(c, mul(across, e * w * 0.5));
-                    pos.push(...p); nrm.push(...out); uv.push(lane * 0.5 + (e < 0 ? 0 : 0.5), 1 - t);
-                    const rgb = mixRgb(second, main, Math.min(1, t * 1.3)).map(x => x * tint);
-                    col.push(...rgb);
-                }
-            }
-            for (let k = 0; k < 4; k++) { const a = base + k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-        };
+    function wings(sheets, skin, L, f) {
+        const spine = L.boneIndex('Spine2'), main = linear(f.color), second = linear(f.color2 || f.color);
         for (const side of [1, -1]) {
-            const root = [side * 0.07, y, (isFinite(z0) ? z0 : -0.12) - 0.015];
-            // The arm: up and out behind the shoulder, the wrist high, the hand reaching out and a little down.
-            const knots = [root, add(root, [side * 0.12 * s, 0.12 * s, -0.08 * s]), add(root, [side * 0.3 * s, 0.32 * s, -0.16 * s]),
-                add(root, [side * 0.5 * s, 0.42 * s, -0.22 * s]), add(root, [side * 0.7 * s, 0.34 * s, -0.27 * s])];
-            const armAt = t => {
-                const x = t * (knots.length - 1), i = Math.min(knots.length - 2, Math.floor(x)), u = x - i;
-                const p0 = knots[Math.max(0, i - 1)], p1 = knots[i], p2 = knots[i + 1], p3 = knots[Math.min(knots.length - 1, i + 2)];
-                return [0, 1, 2].map(k => 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * u + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * u * u + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * u * u * u));
-            };
-            const alongAt = t => norm(sub(armAt(Math.min(1, t + 0.01)), armAt(Math.max(0, t - 0.01))));
-            // The way a feather hangs at t: down by the body, fanning out to point along the hand at the tip.
-            const hangAt = t => {
-                const spread = Math.pow(Math.max(0, (t - 0.55) / 0.45), 1.4);
-                return norm(add(mul([side * 0.12, -1, -0.12], 1 - spread), mul(alongAt(t), spread * 1.15)));
-            };
-            const across = (t, dir) => { let a = norm(sub(alongAt(t), mul(dir, dot(alongAt(t), dir)))); if (!isFinite(a[0])) a = [side, 0, 0]; return a; };
-            const lay = (t, len, wid, depth, tint, lane) => {
-                const dir = hangAt(t), a = across(t, dir), from = add(armAt(t), [0, 0, -depth]);
-                card(from, dir, a, len, wid, 0.06, tint, lane);
-            };
-            // Flight feathers: tertials, secondaries and primaries, longest at the hand, the last few shorter.
-            const flight = [];
-            for (let k = 0; k < 5; k++) flight.push([0.12 + k * 0.05, 0.36 + k * 0.03, 0.13]);
-            for (let k = 0; k < 13; k++) flight.push([0.37 + k * 0.035, 0.5 + k * 0.012, 0.15]);
-            for (let k = 0; k < 10; k++) flight.push([0.83 + k * 0.019, 0.72 + Math.sin(Math.min(1, k / 7) * Math.PI * 0.5) * 0.22 - (k > 7 ? (k - 7) * 0.12 : 0), 0.12]);
-            flight.forEach(([t, len, w], k) => lay(t, len * s, w * s, 0.002 + k * 0.0006, 0.93 + 0.07 * ((k * 7) % 3) / 2, 0));
-            // Coverts in three rows over the flight feathers' bases, then the small ones along the leading edge.
-            const rows = [[0.32, 0.12, 24, 0.012], [0.18, 0.09, 28, 0.02], [0.09, 0.06, 32, 0.027]];
-            for (const [len, w, count, depth] of rows) for (let k = 0; k < count; k++) {
-                const t = 0.08 + 0.9 * k / (count - 1);
-                lay(t, len * s * (1 - 0.25 * t), w * s, depth + k * 0.0003, 0.97, 1);
+            const seat = wingSeat(skin, L, side, 5);
+            if (!seat || seat.hem.length < 2) continue;
+            // (A tall body's wings grow with it; a short one's keep their full spread.)
+            const { at, hem } = seat, s = f.size * Math.max(1, seat.k), P = p => add(at.p, mul([p[0] * side, p[1], p[2]], s)), own = skin.color(at) || second;
+            const near = p => hem.reduce((b, h) => { const d = Math.hypot(...sub(h.p, p)); return d < b[1] ? [h, d] : b; }, [at, Infinity])[0];
+            const hold = (p, share) => (share > 0 ? skin.bind(near(p).bones, spine, 1 - share) : Props.rigid(spine));
+            if (f.type === 'bat') {
+                const axis = norm(add(at.n, mul(norm([side * 0.24, 0.1, -0.2]), 0.9)));
+                const neck = Growths.membraneWing(sheets.hide, {
+                    arm: [at.p, P([0.24, 0.1, -0.2]), P([0.43, 0.5, -0.25])], out: axis, inward: mul(at.n, -1), thick: 0.034 * s,
+                    tips: [P([1.12, 0.3, -0.36]), P([1.04, -0.22, -0.32]), P([0.74, -0.52, -0.27]), P([0.4, -0.64, -0.21])],
+                    lead: [P([0.68, 0.61, -0.29]), P([0.94, 0.53, -0.33])],
+                    hem: hem.map(h => add(h.p, mul(h.n, -0.003))), up: [side * 0.75, 0.66, 0], forward: [0, 0.2, 1], bow: 0.11, belly: 0.085, scallop: 0.2, mirrored: side < 0, skin: hold,
+                    paint: { hide: t => mixRgb(mixRgb(own, second, Math.min(1, t * 5)), mul(second, 0.72), t), membrane: (u, v) => mul(mixRgb(main, second, 0.3 * (1 - u) + 0.12 * Math.sin(v * Math.PI)), 1.12 - 0.3 * u), claw: [0.05, 0.04, 0.035] }
+                });
+                skin.collar(sheets.roots, at, neck, { bone: spine, spread: 2.2, dark: 0.85 });
+                continue;
             }
-            // Scapulars over the root, laid down the back.
-            for (let k = 0; k < 6; k++) lay(0.02 + k * 0.02, (0.2 - k * 0.012) * s, 0.09 * s, 0.03 + k * 0.001, 1, 1);
+            // Feathers: the arm up and out behind the shoulder, the wrist high, the hand reaching out and a little down.
+            const knots = [at.p, P([0.12, 0.12, -0.08]), P([0.3, 0.32, -0.16]), P([0.5, 0.42, -0.22]), P([0.7, 0.34, -0.27])], axis = norm(add(at.n, mul(norm([side * 0.12, 0.12, -0.08]), 0.8)));
+            const inner = add(at.p, mul(at.n, -0.045 * s)), outer = add(at.p, mul(axis, 0.035 * s));
+            const points = Growths.evenly(t => Growths.through([inner, knots[0], outer, ...knots.slice(1)], t), 36, 10);
+            Growths.tube(sheets.arms, { points, side: [0, 1, 0], sides: 14, flat: 0.75, radius: t => (0.036 - 0.024 * t) * s, uv: (t, u) => [0.52 + 0.46 * (u < 0.5 ? u * 2 : 2 - u * 2), t], color: t => mixRgb(mixRgb(own, second, Math.min(1, t * 6)), main, t), skin: p => hold(p, 0) });
+            skin.collar(sheets.roots, at, Growths.neckOf(points, at, 0.034 * s, a => 0.0335 * s * Math.hypot(Math.cos(a), Math.sin(a) * 0.75), [0, 1, 0]), { bone: spine, spread: 2.1, dark: 0.9 });
+            Growths.featherWing(sheets.feathers, { knots, size: s, side, main, second, skin: hold });
         }
-        const n = pos.length / 3;
-        return { name: 'Wings', positions: Float32Array.from(pos), normals: Float32Array.from(nrm), uvs: Float32Array.from(uv), colors: Float32Array.from(col),
-            joints: new Uint8Array(n * 4).map((_, i) => (i % 4 === 0 ? spine : 0)), weights: new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)),
-            index: Uint32Array.from(idx), texture: 'feather.png', cutout: true, alphaCutoff: 0.4, keepColors: true, doubleSided: true, roughness: 0.8, metalness: 0 };
     }
 
     /**
@@ -720,26 +674,33 @@
      * blades, each a thin membrane cupped a little, broad toward its tip, on
      * the wing picture (`fairywing.png`: veins branching from the base, cross
      * veins between them, a darker edge, see-through between), tinted from
-     * the wing's second color at the base to its color at the tip.
+     * the wing's second color at the base to its color at the tip. Each starts
+     * under the skin, on a small stalk of its own.
      */
-    function fairyWing(L, f) {
+    function fairyWing(L, f, skin, sheets) {
         const spine = L.boneIndex('Spine2'), s = f.size;
-        const y = L.bone('Spine2').head[1] + 0.08, z0 = L.backAt(y, 0.05);
         const main = linear(f.color), second = linear(f.color2 || f.color);
         const pos = [], nrm = [], uv = [], col = [], idx = [];
         const U = 32, V = 12;
         for (const side of [1, -1]) {
-            const root = [side * 0.05, y, (isFinite(z0) ? z0 : -0.12) + 0.004];
-            // Fore wing up and out, hind wing out and down; [direction, length, width, sweep back].
-            for (const [dir, len, wid, lane] of [[[side * 0.75, 0.6, -0.28], 0.46, 0.17, 0], [[side * 0.85, -0.42, -0.3], 0.32, 0.12, 1]]) {
-                const d = norm(dir), across = norm(cross([0, 0, -1], d)), out = norm(cross(d, across));
+            const seat = wingSeat(skin, L, side, 5), at = seat && seat.at, k = Math.max(1, L.height / 1.75);
+            // Fore wing up and out, hind wing out and down; [direction, length, width, sweep back, how far down the back].
+            for (const [dir, len, wid, lane, low] of [[[side * 0.75, 0.6, -0.28], 0.5, 0.17, 0, 0], [[side * 0.85, -0.42, -0.3], 0.36, 0.125, 1, 1]]) {
+                const own = low && seat && seat.hem[low] ? seat.hem[low] : at, base0 = own ? own.p : [side * 0.05, L.bone('Spine2').head[1] + 0.08, -0.12], out0 = own ? own.n : [0, 0, -1];
+                const d = norm(dir), across = norm(cross([0, 0, -1], d)), out = norm(cross(d, across)), root = add(base0, mul(out0, -0.006 * k));
+                if (own && sheets) {
+                    // The stalk: out of a small collar of skin, thinning into the wing's main vein.
+                    const axis = norm(add(mul(out0, 0.8), d)), r = 0.0075 * Math.sqrt(s) * k, along = u => add(add(root, mul(d, len * s * k * u)), mul(out, (0.024 * Math.sin(Math.PI * u) + 0.03 * u * u) * s * k));
+                    Growths.tube(sheets.stalks, { points: Array.from({ length: 25 }, (_, q) => along(q / 24 * 0.8)), sides: 10, radius: t => r * (0.1 + 0.9 * Math.pow(1 - t, 3)), uv: (t, u) => [0.52 + 0.46 * u, t], color: mul(second, 0.8), skin: Props.rigid(spine) });
+                    skin.collar(sheets.roots, own, { at: along(0.035), axis: d, radius: r * 0.82 }, { bone: spine, spread: 2.2, dark: 0.8 });
+                }
                 const base = pos.length / 3;
                 for (let i = 0; i < U; i++) for (let j = 0; j <= V; j++) {
                     const u = i / U, v = j / V * 2 - 1;
-                    // Broad toward the tip, narrow at the base; the leading edge straighter than the trailing.
-                    const w = wid * s * Math.pow(Math.sin(Math.PI * (0.03 + u * 0.97)), 0.55) * (v < 0 ? 0.55 : 1) * (0.35 + 0.65 * u);
-                    const cup = 0.02 * s * (1 - v * v) * Math.sin(Math.PI * u);
-                    const p = add(add(add(root, mul(d, len * s * u)), mul(across, w * v * (lane ? -1 : 1) * side)), mul(out, cup));
+                    // Broad toward the tip, narrow at the base; the leading edge straighter than the trailing, which waves.
+                    const w = wid * s * k * Math.pow(Math.sin(Math.PI * (0.03 + u * 0.97)), 0.6) * (v < 0 ? 0.55 : 1 + 0.07 * Math.sin(u * 15) * u) * (0.26 + 0.74 * Math.pow(u, 0.8));
+                    const cup = (0.024 * (1 - v * v) * Math.sin(Math.PI * u) + 0.03 * u * u) * s * k;
+                    const p = add(add(add(root, mul(d, len * s * k * u)), mul(across, w * v * (lane ? -1 : 1) * side)), mul(out, cup));
                     pos.push(...p); nrm.push(...out); uv.push(lane * 0.5 + (v + 1) * 0.25, u);
                     col.push(...mixRgb(second, main, u));
                 }
@@ -748,7 +709,7 @@
                     idx.push(a, b, a + 1, a + 1, b, b + 1);
                 }
                 const tip = pos.length / 3;
-                pos.push(...add(root, mul(d, len * s))); nrm.push(...out);
+                pos.push(...add(add(root, mul(d, len * s * k)), mul(out, 0.03 * s * k))); nrm.push(...out);
                 uv.push(lane * 0.5 + 0.25, 1); col.push(...main);
                 for (let j = 0; j < V; j++) {
                     const a = base + (U - 1) * (V + 1) + j;
@@ -858,36 +819,29 @@
         }
     }
 
-    function spines(m, pack, L, f) {
-        const s = f.size, color = linear(f.color);
-        const an = Outfit.anatomy(pack), P = L.P;
-        if (f.type === 'ridge' || f.type === 'both') {
-            // Down the middle of the back, from the neck to the seat.
-            const skin = Props.spineSkin(L);
-            for (let k = 0; k < 14; k++) {
-                const target = 3.9 - k * 0.27;
-                let best = null;
-                for (const v of pack._bodyIds) {
-                    if (an.member[v * 5] < 0.7 || Math.abs(P[v * 3]) > 0.015 || Math.abs(an.s[v * 5] - target) > 0.12) continue;
-                    if (!best || P[v * 3 + 2] < best[2]) best = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
-                }
-                if (!best) continue;
-                const h = (0.025 + 0.02 * Math.sin(k / 13 * Math.PI)) * s;
-                m.tube([add(best, [0, 0, 0.006]), add(best, [0, h * 0.4, -h * 0.6]), add(best, [0, h * 0.7, -h])], [0.012 * s, 0.006 * s, 0.001], 6, color, skin);
+    /** Spines down the back or over the head: flat back-swept blades of horn, each seated in the skin it stands on. */
+    function spines(horny, roots, skin, L, f, ridge = true, crest = true) {
+        const s = f.size, k = L.height / 1.75, tip = linear(f.color), base = mul(tip, 0.62);
+        const blade = (at, lean, h, w) => {
+            const own = Props.rigid([...at.bones].sort((a, b) => b[1] - a[1])[0][0]), hold = at.bones.size > 1 ? skin.bind(at.bones, null, 0) : own, up = at.n;
+            const knots = [add(at.p, mul(up, -w * 0.5)), at.p, add(at.p, add(mul(up, h * 0.55), mul(lean, h * 0.3))), add(at.p, add(mul(up, h), mul(lean, h * 0.95)))];
+            const across = norm(sub(lean, mul(up, dot(lean, up)))), points = Growths.evenly(t => Growths.through(knots, t), 16, 3);
+            const outline = Growths.horn(horny, { points, radius: w, flat: 0.3, side: across, sides: 12, rings: 5, clear: 0.6, depth: 0.05, taper: 0.8, base, tip, skin: hold });
+            skin.collar(roots, at, Growths.neckOf(points, at, w * 0.4, outline, across), { spread: 1.5, sides: 18, dark: 0.7 });
+        };
+        if (ridge && (f.type === 'ridge' || f.type === 'both')) {
+            // Down the middle of the back, from the neck to the seat: largest between the shoulders.
+            const top = L.neck.center[1] + 0.02 * k, low = L.bone('Hips').head[1] + 0.03 * k, count = 17;
+            for (let q = 0; q < count; q++) {
+                const t = q / (count - 1), y = top + (low - top) * t, back = L.backAt(y, 0), z = isFinite(back) ? back + 0.06 * k : L.neck.center[2];
+                const at = skin.ray([0, y, z], [0, 0, -1], skin.near([0, y, z - 0.05 * k], 0.12 * k), true);
+                if (at) { at.n = norm([0, at.n[1], at.n[2]]); blade(at, [0, -1, -0.12], (0.03 + 0.042 * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.12))) * s * k, (0.013 + 0.009 * Math.sin(Math.PI * Math.min(1, t * 1.1 + 0.1))) * s * k); }
             }
         }
-        if (f.type === 'crest' || f.type === 'both') {
-            const head = L.boneIndex('Head'), skin = Props.rigid(head);
-            const H = L.crown - L.brow;
-            for (let k = 0; k < 6; k++) {
-                const a = Math.PI * (0.05 + k * 0.17);
-                const y = L.crown - H * 0.1 - Math.pow(k / 5, 1.6) * H * 0.8;
-                const at = headPoint(L, Math.min(y, L.crown - 0.008), Math.PI - a + Math.PI, -0.004);
-                const p = [0, at.p[1], at.p[2]];
-                const out = norm([0, 0.8, -0.6]);
-                const h = 0.04 * s * (1 - k * 0.08);
-                m.tube([p, add(p, mul(out, h * 0.5)), add(p, mul(out, h))], [0.01 * s, 0.005 * s, 0.001], 6, color, skin);
-            }
+        if (crest && (f.type === 'crest' || f.type === 'both')) for (let q = 0; q < 8; q++) {
+            // Over the head from the hairline to the nape.
+            const el = 0.95 + q * 0.27, at = skullSeat(skin, L, 0, el);
+            if (at) { at.n = norm([0, at.n[1], at.n[2]]); blade(at, norm([0, Math.cos(el), -Math.sin(el)]), (0.062 - 0.004 * q) * s * at.head, (0.016 - 0.0008 * q) * s * at.head); }
         }
     }
 
@@ -955,7 +909,7 @@
      * group per feature, with the body vertex it rides on) for the caller
      * to lay as tufts on the body fur's picture.
      */
-    function antennae(m, L, f, onInsectHead) {
+    function antennae(m, L, f, onInsectHead, body, roots) {
         const skin = Props.rigid(L.boneIndex('Head')), ring = L.ring(L.brow, 0.025);
         for (const side of [-1, 1]) {
             if (f.type === 'andorian') {
@@ -970,15 +924,17 @@
                     if (d < best) { best = d; if (front === -Infinity) base = p; }
                     if (Math.abs(p[0] - target[0]) < 0.008 && Math.abs(p[1] - target[1]) < 0.005 && p[2] > front) { front = p[2]; base = p; }
                 }
+                const root = body && body.ray(add(base, [0, 0, -0.03]), norm([side * 0.2, 0.75, 0.62]), body.near(base, 0.08), true);
+                if (root) { base = root.p; body.collar(roots, root, { at: add(root.p, [side * 0.0004 * f.size, 0.009 * f.size, 0.0028 * f.size]), axis: [side * 0.05, 1, 0.3], radius: 0.0062 * f.size }, { bone: L.boneIndex('Head'), spread: 2.3, dark: 0.95 }); }
                 base = add(base, [0, -0.005 * f.size, -0.002 * f.size]);
                 const pts = Array.from({ length: 18 }, (_, i) => { const t = i / 17; return add(base, [side * 0.012 * t * t * f.size, 0.068 * t * f.size, (0.018 * t + 0.008 * t * t) * f.size]); });
                 const color = linear(f.color), tip = pts[pts.length - 1];
-                m.tube(pts, t => (0.0065 - 0.002 * Math.sin(Math.PI * t) + 0.001 * t) * f.size, 14, color, skin);
-                m.loft(7, (i, t) => {
-                    const radius = (0.0075 + 0.003 * Math.sin(t * Math.PI * 0.8)) * f.size;
-                    return { center: add(tip, [0, t * 0.008 * f.size, 0]), x: [1, 0, 0], y: [0, 0, 1], rx: radius, ry: radius };
-                }, 16, color, skin, false);
-                m.sphere(add(tip, [0, 0.005 * f.size, 0]), 0.007 * f.size, linear(f.color2), skin, 6, 16, [1, 0.25, 1]);
+                // One piece of flesh: a wrinkled stalk swelling into a soft cup, its hollow in the second color.
+                const way = norm(sub(tip, pts[pts.length - 3])), cup = [[0.35, 0.0068], [0.7, 0.0088], [1.05, 0.0102], [1.35, 0.0106], [1.55, 0.0098], [1.58, 0.0082], [1.45, 0.0062], [1.25, 0.0038], [1.18, 0.0008]];
+                const line = Growths.evenly(t => Growths.through(pts, t), 40, 2).slice(0, 39), rings = line.map((p, q) => { const t = q / 38; return [p, (0.0068 - 0.0021 * Math.sin(Math.PI * Math.min(1, t * 1.05)) + 0.00022 * Math.sin(t * 60)) * f.size, color]; });
+                for (const [q, [up, r]] of cup.entries()) rings.push([add(tip, mul(way, up * 0.0085 * f.size)), r * f.size, q > 5 ? mul(linear(f.color2), 0.75) : q > 4 ? linear(f.color2) : color]);
+                const x = norm(cross(way, [0, 0, 1])), y = cross(way, x);
+                m.loft(rings.length, i => ({ center: rings[i][0], x, y, rx: rings[i][1], ry: rings[i][1] }), 20, t => rings[Math.round(t * (rings.length - 1))][2], skin, true);
                 continue;
             }
             // On an insect head they rise from its brow, between the compound eyes.
@@ -1555,6 +1511,10 @@
         const o = options || {};
         const coat = o.coat ? Object.assign({ length: 1, budget: 1 }, o.coat) : null;
         const hard = new Props.Mesh(), soft = new Props.Mesh();
+        // The body's own skin, which horns, wings, tails and stalks are seated on (its pictures come with `body`).
+        const surface = o.body || built.parts[0], source = pack.body.source;
+        const skin = new Growths.BodySkin(surface, { index: pack.body.index, picture: o.skinPicture, skip: v => L.isEar(source[v]) });
+        const sheets = { horny: new Growths.Sheet(), roots: new Growths.Sheet(), hide: new Growths.Sheet(), arms: new Growths.Sheet(), stalks: new Growths.Sheet(), tail: new Growths.Sheet(), feathers: new Growths.Sheet() };
         const bones = [], fur = [], extra = [];
         const insect = new Props.Mesh(), insectEyes = new Props.Mesh();
         const insectBrow = F.insectHead.type !== 'none' ? insectHead(insect, insectEyes, L, F.insectHead, pack, o) : null;
@@ -1569,7 +1529,7 @@
         const Mods = root.RRCharacterBodyMods || (typeof require === 'function' ? require('./CharacterBodyMods.js') : null);
         const cyber = t => /^cyber/.test(t) && !!Mods;
         if (cyber(F.horns.type)) extra.push(...Mods.cyberHorns(L, F.horns));
-        else if (F.horns.type !== 'none') horns(hard, L, F.horns);
+        else if (F.horns.type !== 'none' && !o.headLater) horns(sheets.horny, sheets.roots, skin, L, F.horns);
         // An insect head is made first: its antennae rise from its brow.
         if (F.fangs.type !== 'none') fangs(hard, L, F.fangs,pack);
         if (cyber(F.ears.type)) extra.push(...Mods.cyberEars(L, F.ears));
@@ -1578,27 +1538,35 @@
             if (roots.length) fur.push({ roots, anchor: nearest([0, L.crown - 0.01, L.ring(L.brow)?.center[2] || 0], L.headIds) });
         }
         if (F.tail.type !== 'none') {
-            const made = tail(soft, hard, pack, L, F.tail, bones, built.bones.length, coat, F.spines) || {};
+            const made = tail(soft, hard, pack, L, F.tail, bones, built.bones.length, coat, F.spines, skin, sheets) || {};
             if (made.part) extra.push(made.part);
             if (made.parts) extra.push(...made.parts);
             if (made.roots && made.roots.length) fur.push({ roots: made.roots, anchor: nearest(tailBase(pack, L), pack._bodyIds) });
         }
         if (cyber(F.wings.type)) extra.push(...Mods.cyberWings(L, F.wings));
-        else if (F.wings.type !== 'none') wings(soft, L, F.wings);
-        const featherPart = F.wings.type === 'feathered' ? featheredWing(L, F.wings) : ['fairy', 'insect'].includes(F.wings.type) ? fairyWing(L, F.wings) : null;
+        else if (F.wings.type === 'bat' || F.wings.type === 'feathered') wings(sheets, skin, L, F.wings);
+        const veined = ['fairy', 'insect'].includes(F.wings.type) ? fairyWing(L, F.wings, skin, sheets) : null;
         const bill = new Props.Mesh();
         if (F.beak.type !== 'none') beak(bill, L, F.beak);
         if (F.tusks.type !== 'none') tusks(hard, pack, L, F.tusks);
-        if (F.spines.type !== 'none') spines(hard, pack, L, F.spines);
+        if (F.spines.type !== 'none') spines(sheets.horny, sheets.roots, skin, L, F.spines, true, !o.headLater);
         if (F.whiskers.type !== 'none') whiskers(soft, L, F.whiskers);
         const lenses = new Props.Mesh();
         if (F.alienEyes.type !== 'none') alienEyes(lenses, built, pack, F.alienEyes);
-        if (F.antennae.type !== 'none') antennae(hard, L, F.antennae, insectBrow);
+        if (F.antennae.type !== 'none' && !o.headLater) antennae(hard, L, F.antennae, insectBrow, skin, sheets.roots);
         const parts = [];
-        if (featherPart) parts.push(featherPart);
+        if (veined) parts.push(veined);
         parts.push(...extra);
         if (!lenses.empty) parts.push(lenses.part('Alien eyes', { roughness: 0.06, metalness: 0, kind: 'eye', doubleSided: true, envMapIntensity: 0.15, noShade: true }));
         if (!hard.empty) parts.push(hard.part('Horns and claws', { roughness: 0.4, metalness: 0 }));
+        if (!sheets.horny.empty) parts.push(sheets.horny.part('Horns', Growths.HORN));
+        if (!sheets.hide.empty) parts.push(sheets.hide.part('Wings', Growths.HIDE));
+        if (!sheets.feathers.empty) parts.push(sheets.feathers.part('Wings', { texture: 'feather.png', cutout: true, alphaCutoff: 0.4, doubleSided: true, roughness: 0.8, metalness: 0 }));
+        if (!sheets.tail.empty) parts.push(sheets.tail.part('Tail', Growths.HIDE));
+        if (!sheets.arms.empty) parts.push(sheets.arms.part('Wing arms', Growths.HIDE));
+        if (!sheets.stalks.empty) parts.push(sheets.stalks.part('Wing stalks', Object.assign({}, Growths.HIDE, { roughness: 0.4 })));
+        // The skin the growths come out of, drawn as the body is.
+        if (!sheets.roots.empty) parts.push(skin.part(sheets.roots, 'Growth roots'));
         if (!insect.empty) parts.push(insect.part('Insect head', { roughness: 0.38, metalness: 0 }));
         // The insect's own chitin (its head, its neck, its second arms) wears the shell picture.
         for (const p of parts) if (/^(Insect head|Secondary arms|Secondary arm joints)$/.test(p.name)) shellSurface(p, 0.05);
@@ -1610,7 +1578,23 @@
         return { parts, bones, features: F, fur, insectCut: insect.insectCut || null };
     }
 
-    const api = { FEATURES, SPECIES, BY_ID, SKIN_TONES, skinTones, HEAD_PRESETS, heads, headPreset, headId, normalizeFeatures, speciesRecipe, build, followMotion, tailShape, compoundEyeTexture, chitinShellTexture, featherTexture, fairyWingTexture, scaleTexture, neckSurface };
+    /**
+     * What grows on the head (horns, antennae, a crest), on a head put on after the body was built: the same growths,
+     * seated on that head's own skin. `head` is its part, `picture` its skin's.
+     */
+    function headGrowths(features, L, head, picture) {
+        const F = normalizeFeatures(features), skin = new Growths.BodySkin(head, { picture }), horny = new Growths.Sheet(), roots = new Growths.Sheet(), hard = new Props.Mesh(), parts = [];
+        if (F.horns.type !== 'none' && !/^cyber/.test(F.horns.type)) horns(horny, roots, skin, L, F.horns);
+        if (F.antennae.type !== 'none') antennae(hard, L, F.antennae, null, skin, roots);
+        if (F.spines.type !== 'none') spines(horny, roots, skin, L, F.spines, false, true);
+        if (!hard.empty) parts.push(hard.part('Horns and claws', { roughness: 0.4, metalness: 0 }));
+        if (!horny.empty) parts.push(horny.part('Horns', Growths.HORN));
+        if (!roots.empty) parts.push(skin.part(roots, 'Growth roots'));
+        for (const p of parts) p.kind = p.kind || 'feature';
+        return parts;
+    }
+
+    const api = { headGrowths, FEATURES, SPECIES, BY_ID, SKIN_TONES, skinTones, HEAD_PRESETS, heads, headPreset, headId, normalizeFeatures, speciesRecipe, build, followMotion, tailShape, compoundEyeTexture, chitinShellTexture, featherTexture, fairyWingTexture, scaleTexture, neckSurface };
     root.RRCharacterSpecies = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

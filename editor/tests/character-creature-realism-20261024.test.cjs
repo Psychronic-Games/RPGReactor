@@ -101,7 +101,8 @@ test('quadruped coats: no periodic pore lattice on hair, crest manes and hair ta
         assert.ok(q.summary.triangles < (k === 'cat' ? 100000 : 65000), k + ' triangles ' + q.summary.triangles);
         assert.ok(b.bones.length <= 128);
         const body = b.parts.find(p => p.name === 'Body');
-        if (k !== 'drake') assert.ok(!body.normalTexture, k + ': hair carries no periodic skin-pore relief');
+        if (k !== 'drake') // (A cat's relief is drawn from its own painted coat, once over the body: it cannot repeat.)
+        assert.ok(!body.normalTexture || body.normalTexture === 'creature-fur-relief.png', k + ': hair carries no periodic skin-pore relief');
     }
     const horse = Q.Creature.kindRecipe('horse');
     const fur = r => Q.Creature.build(r, { quality: 'preview' }).parts.filter(p => p.name === 'Fur').reduce((s, p) => s + p.index.length / 3, 0);

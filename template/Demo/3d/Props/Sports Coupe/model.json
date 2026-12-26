@@ -1,0 +1,72 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.006
+    ]
+  },
+  "lods": [
+    "Sports Coupe LOD1.glb",
+    "Sports Coupe LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.584,
+            0.73,
+            0.12
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "hardpoints": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          1.286,
+          0.56,
+          2.34
+        ],
+        "radius": 0.56,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          1.33,
+          0.56,
+          -2.26
+        ],
+        "radius": 0.56,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -1.286,
+          0.56,
+          2.34
+        ],
+        "radius": 0.56,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -1.33,
+          0.56,
+          -2.26
+        ],
+        "radius": 0.56,
+        "side": "right"
+      }
+    ]
+  }
+}

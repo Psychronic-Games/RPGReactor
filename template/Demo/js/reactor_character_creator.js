@@ -322,13 +322,16 @@ const ReactorCharacters = {
     async template(glb, textureCap, preview) {
         // Its pictures decoded in the parse worker at this character's size, off the main thread (merged at once below).
         const machine = Reactor3D.textureCap ? Reactor3D.textureCap() : 2048, cap = textureCap > 0 ? Math.min(machine, textureCap) : machine;
-        const parsed = await Reactor3D.parseGlbAsync(glb.slice(0), preview ? undefined : { decode: cap });
-        const template = parsed && parsed.json
-            ? Reactor3D.buildGlbTemplate(parsed.json, parsed.bin, "", parsed.bitmaps, textureCap > 0 ? { textureCap } : undefined)
-            : Reactor3D.readModel(glb, ".glb", "", "");
+        const make = async () => {
+            const parsed = await Reactor3D.parseGlbAsync(glb.slice(0), preview ? undefined : { decode: cap });
+            return parsed && parsed.json
+                ? Reactor3D.buildGlbTemplate(parsed.json, parsed.bin, "", parsed.bitmaps, textureCap > 0 ? { textureCap } : undefined)
+                : Reactor3D.readModel(glb, ".glb", "", "");
+        };
+        const template = await make();
         if (!preview && Reactor3D.LayeredParts) {
             // The build and the merge in frames of their own (a crowd arrives one character after another).
-            try { await Reactor3D.LayeredParts.nextFrame(); await Reactor3D.LayeredParts.apply(template); } catch (error) { console.warn("Reactor3D: a character's parts stay apart:", error && error.message || error); }
+            try { await Reactor3D.LayeredParts.nextFrame(); await Reactor3D.LayeredParts.apply(template, make); } catch (error) { console.warn("Reactor3D: a character's parts stay apart:", error && error.message || error); }
         }
         return template;
     },

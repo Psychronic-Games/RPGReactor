@@ -146,6 +146,42 @@ function renderHypersphereFrame(ctx, w, h, frameIdx, totalFrames, params) {
         ctx.fill();
     }
 
+    // Optional custom texture pass across the 4D hypersphere shell quads (depth-sorted).
+    const tex = params.texture && typeof getTextureImage === 'function' ? getTextureImage(params.texture) : null;
+    const texOp = params.textureOpacity !== undefined ? params.textureOpacity : 1.0;
+    if (tex && tex.complete && tex.naturalWidth > 0 && texOp > 0.01 && typeof drawTexturedTriangle === 'function') {
+        const tw = tex.naturalWidth, th = tex.naturalHeight;
+        const stride = lonLines + 1;
+        const perShell = (latLines + 1) * stride;
+        const quads = [];
+        for (let s = 0; s < shellCount; s++) {
+            const base = s * perShell;
+            for (let j = 0; j < latLines; j++) {
+                const v0 = j / latLines, v1 = (j + 1) / latLines;
+                for (let k = 0; k < lonLines; k++) {
+                    const u0 = k / lonLines, u1 = (k + 1) / lonLines;
+                    const i00 = base + j * stride + k;
+                    const i10 = base + j * stride + k + 1;
+                    const i11 = base + (j + 1) * stride + k + 1;
+                    const i01 = base + (j + 1) * stride + k;
+                    const p00 = projected[i00], p10 = projected[i10], p11 = projected[i11], p01 = projected[i01];
+                    const depth = (p00.depth + p10.depth + p11.depth + p01.depth) * 0.25;
+                    quads.push({ p00, p10, p11, p01, u0, u1, v0, v1, depth });
+                }
+            }
+        }
+        quads.sort((a, b) => a.depth - b.depth);
+        ctx.save();
+        for (let q = 0; q < quads.length; q++) {
+            const { p00, p10, p11, p01, u0, u1, v0, v1, depth } = quads[q];
+            const normD = Math.max(0, Math.min(1, (depth + 2) * 0.25));
+            ctx.globalAlpha = texOp * (0.28 + 0.58 * normD);
+            drawTexturedTriangle(ctx, tex, [u0 * tw, v0 * th, u1 * tw, v0 * th, u1 * tw, v1 * th], [p00.x, p00.y, p10.x, p10.y, p11.x, p11.y]);
+            drawTexturedTriangle(ctx, tex, [u0 * tw, v0 * th, u1 * tw, v1 * th, u0 * tw, v1 * th], [p00.x, p00.y, p11.x, p11.y, p01.x, p01.y]);
+        }
+        ctx.restore();
+    }
+
     // Depth-bucketed batched edge strokes (6 bins -> <=18 strokes instead of 1,500+).
     const BINS = 6;
     const bins = Array.from({ length: BINS }, () => []);
@@ -235,7 +271,9 @@ RR_ANIMATION_REGISTRY.push({
             type: 'slider', min: 3, max: 16, step: 1, default: 6 },
         { key: 'lonLines', label: 'Longitude Lines',
             description: 'Longitude resolution per shell.',
-            type: 'slider', min: 4, max: 24, step: 1, default: 12 }
+            type: 'slider', min: 4, max: 24, step: 1, default: 12 },
+        { key: 'texture',         label: 'Texture',         type: 'texture', default: '' },
+        { key: 'textureOpacity',  label: 'Texture Opacity', type: 'slider', min: 0, max: 1, step: 0.05, default: 1.0 }
     ],
     render: renderHypersphereFrame
 });

@@ -48,6 +48,11 @@
 //     `rrUnit`) is on the Enemy side, naming the enemy that pilots it. It sits
 //     where it stands until the player flies within `WAKE` tiles, then
 //     dogfights. Its HP is its vehicle's battler's: give its type a class.
+//   A wingman: the same on the Ally side. It takes off once a battle in the air
+//     has begun and flies for the player. Each pilot hunts a craft of the other
+//     side (`pickFoe`): near, before its nose, and not already hunted by many.
+//   Fixed wings (Database > Vehicles, its flight): a pilot rolls until it is
+//     fast enough to take off, one behind another waits for the way to be clear.
 //   Its guns: the weapon the vehicle has equipped (Database > Vehicles, its
 //     equipment). The weapon's Action and First Person Battles card gives the
 //     fire rate, spread, magazine and reload, and its projectile each bolt's
@@ -147,7 +152,20 @@
      * `avoid` seconds ahead it looks for a course that would ram the player (0: it does not look).
      */
     Combat.AI = { turn: 0.85, cruise: 0.9, slow: 0.45, near: 10, breakTicks: 150, rest: 120, clear: 8, margin: 24, spread: 1.2,
-        burst: 100, pause: 50, react: 180, bank: 60, gain: 4, ease: 6, bankEase: 4, orbit: 30, avoid: 1.5 };
+        burst: 100, pause: 50, react: 180, bank: 60, gain: 4, ease: 6, bankEase: 4, orbit: 30, avoid: 1.5,
+        // Whom it hunts: looked at again after `hunt` ticks; each other pilot on the same craft counts as `crowd` tiles
+        // further, one behind it as `behind`. Taking off, it waits for `gap` tiles clear ahead and climbs at `climb`
+        // degrees. Fixed wings are flown no slower than `least` times their stall speed.
+        hunt: 240, crowd: 45, behind: 40, gap: 26, climb: 14, least: 1.25,
+        // Fixed wings turn with `wingTurn` of their pitch rate, fire at `wingCone` degrees off the nose with shots straying `wingSpread`, and come down
+        // again from over `high` of their ceiling. Every craft keeps `apart` times the two bodies' girth from any other.
+        // `round`: how hard a building in the way turns them aside.
+        // `stray`: past this many tiles from the player in a battle, a pilot leans back toward them, so a fight over a
+        // wide map stays round whoever is playing it.
+        round: 2.6, stray: 130,
+        wingTurn: 0.95, wingCone: 15, wingSpread: 3.4, high: 0.45, apart: 4.6 };
+    /** Ticks between two of the other craft's shots heard. */
+    Combat.SHOT_EVERY = 4;
     /**
      * An aim point for the player's guns, in world tiles (x east, y up, z south), written by the flight camera each
      * frame; `on` false: the nose. With `ray` the line it lies on is given too (from `ox, oy, oz` along the unit
@@ -165,13 +183,21 @@
      * player's craft meeting one; a kill, the craft struck so losing its last HP. In a battle or out of one.
      */
     Combat.feedback = { hits: 0, kills: 0 };
-    /** The left mouse button, as this file's own listeners see it. */
+    /** The left mouse button and fire key (`F`), as this file's own listeners see them. */
     Combat.mouse = { down: false };
+    Combat.keyFire = false;
 
-    const BOLTS = 96, SPARKS = 24, BLASTS = 4, MARKS = 6, GUNS_MOST = 8;
-    const BOLT_LENGTH = 5, BOLT_WIDTH = 0.18, GLOW = 3.2;
+    const BOLTS = 256, BITS = 420, PUFFS = 90, MARKS = 14, GUNS_MOST = 8;
+    // The lights and fragments, and the puffs of fire and smoke (`bit`, `puff`): kept in flat arrays, the oldest giving way.
+    const B_at = new Float32Array(BITS * 3), B_v = new Float32Array(BITS * 3), B_rgb = new Float32Array(BITS * 3), B_wide = new Float32Array(BITS), B_life = new Int16Array(BITS), B_all = new Int16Array(BITS), B_power = new Float32Array(BITS), B_trail = new Float32Array(BITS), B_weight = new Float32Array(BITS);
+    const F_at = new Float32Array(PUFFS * 3), F_v = new Float32Array(PUFFS * 3), F_size = new Float32Array(PUFFS), F_life = new Int16Array(PUFFS), F_all = new Int16Array(PUFFS), F_heat = new Float32Array(PUFFS), F_wait = new Int16Array(PUFFS), F_seed = new Float32Array(PUFFS);
+    let nextBit = 0, nextPuff = 0;
+    const SHOT = { cool: [1, 0.4, 0.01], warm: [1, 0.02, 0.01], fire: [1, 0.33, 0.04], flash: [1, 0.7, 0.35] };
+    const BOLT_LENGTH = 5;
     const ASLEEP = 0, FIGHT = 1, BREAK = 2, PATROL = 3, WRECK = 4, GONE = 5;
-    const PLAYER = 0, HOSTILE = 1, NEUTRAL = 2;
+    const PLAYER = 0, HOSTILE = 1, NEUTRAL = 2, FRIEND = 3;
+    /** The side a craft or a bolt is on: the player's and its wingmen's are one. */
+    const camp = side => (side === FRIEND ? PLAYER : side);
     const DIR8 = Object.freeze([8, 9, 6, 3, 2, 1, 4, 7]), DIR4 = Object.freeze([8, 6, 2, 4]);
 
     const finite = Number.isFinite;
@@ -188,7 +214,9 @@
     // The craft of the map: one record each, made when the map's events are gathered.
     const crafts = [];
     const known = { events: null, count: -1, mapId: -1 };
-    let hostiles = 0, frame = 0;
+    let pilots = 0, winged = 0, frame = 0, heard = -1e9;
+    // The craft a pilot hunts now, as TGT is the player's.
+    const T = { on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, craft: null };
     // The ridden craft as the player's: where its middle is, how fast it goes, and whether it is a target now.
     const TGT = { on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, craft: null };
     const PV = { seen: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
@@ -207,7 +235,7 @@
     // The closest points of two lines (`closest`): the share along each, and how far apart.
     const CP = { s: 0, t: 0, d2: 0, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
     // The player's craft shot down: its tumbling wreck (a nose and a top), the ticks since, what follows.
-    const LOSS = { on: false, t: 0, craft: null, event: null, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, was: false, boomed: false, rider: false, over: false };
+    const LOSS = { on: false, t: 0, craft: null, event: null, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, was: false, boomed: false, rider: false, over: false, crash: false };
     // The battle the map's craft were last matched to its units for (`linkUnits`), and the leader's unit.
     const LINK = { serial: -1, count: -1, map: -1, leader: null };
     // The 3D bodies (per scene) and the HUD (per map scene); null until a scene is there to hold them.
@@ -218,6 +246,9 @@
 
     //-------------------------------------------------------------------------
     // Data: who is hostile, what its guns do, where its muzzles are. Read when the map's craft are gathered.
+
+    // A ground vehicle of the player's whose HP is gone, until the next tick (`groundLoss`).
+    const GROUND = { event: null };
 
     function authoredOf(event) {
         if (event._rrAuthored) return event._rrAuthored;
@@ -239,6 +270,12 @@
         return spec && spec.team === "enemy" && Combat.pilotOf(event) ? Combat.WAKE : 0;
     };
 
+    /** The side a vehicle event's pilot fights on: "enemy", "ally" (a wingman), or "" for a craft nobody flies. */
+    Combat.teamOf = function(event) {
+        const spec = event ? unitOf(event) : null;
+        return spec && (spec.team === "enemy" || spec.team === "ally") && Combat.pilotOf(event) ? spec.team : "";
+    };
+
     /** The enemy (Database › Enemies) that pilots a craft, or null. */
     Combat.pilotOf = function(event) {
         const spec = event ? unitOf(event) : null, list = root.$dataEnemies;
@@ -248,7 +285,12 @@
     function unitOf(event) {
         const data = authoredOf(event), F = root.ReactorFight;
         if (!data || !F || typeof F.unitSpecOf !== "function") return null;
-        try { return F.unitSpecOf(data, null); } catch (error) { return null; }
+        try {
+            const spec = F.unitSpecOf(data, null);
+            // Change Unit Side, used on it before its battle.
+            const side = spec && spec.record && typeof F.eventSide === "function" ? F.eventSide(event) : "";
+            return side && side !== spec.team ? Object.assign({}, spec, { team: side }) : spec;
+        } catch (error) { return null; }
     }
 
     /** The sound of a weapon's attack: its animation's first sound, as its attack plays it in a battle. */
@@ -459,6 +501,8 @@
                 const anchor = grip ? new THREE.Vector3(grip[0], grip[1], grip[2]).multiplyScalar(k).applyQuaternion(gun.quaternion) : new THREE.Vector3();
                 gun.position.copy(local).sub(anchor);
                 gun.name = "hardpoint-" + h;
+                // (Its meshes are not the craft's: the craft's distance levels swapped into them, each gun was drawn as its hull.)
+                gun.traverse(node => { if (node.userData) delete node.userData.lodIndex; });
                 object.add(gun);
                 craft.mounts.push(gun);
             }).catch(() => null);
@@ -467,13 +511,13 @@
 
     function newPilot() {
         return { v: 1, mode: ASLEEP, t: 0, age: 0, x: 0, z: 0, alt: 0, g: 0, vel: 0, vy: 0, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0,
-            wx: 0, wy: 0, wz: 0, bx: 0, by: 0, bz: 0, hx: 0, hz: 0, halt: 0, orbit: 0 };
+            wx: 0, wy: 0, wz: 0, bx: 0, by: 0, bz: 0, hx: 0, hz: 0, halt: 0, orbit: 0, roll: 0 };
     }
 
     /** The map's vehicle events as craft, made again when its event list is another. */
     function rebuild(map) {
         known.events = map._events; known.count = map._events ? map._events.length : 0; known.mapId = map._mapId; known.placed = V.placed || 0;
-        crafts.length = 0; hostiles = 0;
+        crafts.length = 0; pilots = 0; winged = 0;
         LOSS.on = false; LOSS.craft = null; LOSS.event = null; LOSS.over = false; LINK.serial = -1;
         rocksReset(map);
         for (const bolt of bolts) { bolt.live = false; bolt.from = null; }
@@ -488,14 +532,17 @@
             const handling = type.handling || {}, flight = type.flight || {}, body = type.body || {};
             const size = type.model && type.model.size > 0 ? type.model.size : 4;
             const lift = body.height > 0 ? body.height / 2 : 1;
-            const wake = Combat.hostileOf(event);
+            const wake = Combat.hostileOf(event), friend = !(wake > 0) && Combat.teamOf(event) === "ally";
             const top = handling.speed > 0 ? handling.speed : 20;
-            const turn = Math.max(handling.turnRate > 0 ? handling.turnRate : 60, (flight.pitchRate > 0 ? flight.pitchRate : 90) * 0.7) * Combat.AI.turn * DEG;
+            const turn = Math.max(handling.turnRate > 0 ? handling.turnRate : 60, (flight.pitchRate > 0 ? flight.pitchRate : 90) * (flight.fixedWing ? Combat.AI.wingTurn : 0.7)) * Combat.AI.turn * DEG;
             let restY = finite(event._reactorGround) ? event._reactorGround : 0;
             if (!finite(event._reactorGround) && R && R.characterGround && data && R.isMap3D && R.isMap3D(data)) {
                 try { restY = R.characterGround(data, event) || 0; } catch (error) { restY = 0; }
             }
-            const craft = { event, type, record: recordOf(event), hostile: wake > 0, wake, side: wake > 0 ? HOSTILE : NEUTRAL, battler: null, asked: false,
+            const craft = { event, type, record: recordOf(event), hostile: wake > 0, friend, piloted: wake > 0 || friend, wake: friend ? Combat.WAKE : wake,
+                side: wake > 0 ? HOSTILE : friend ? FRIEND : NEUTRAL, battler: null, asked: false,
+                wing: !!flight.fixedWing, stall: flight.stallSpeed > 0 ? flight.stallSpeed : 0, takeoff: flight.takeoffSpeed > 0 ? flight.takeoffSpeed : 0,
+                foe: null, foeAt: 0, hunted: 0,
                 size, lift, radius: size * Combat.HIT_SHARE, half: Math.max(0, size * (0.5 - Combat.HIT_SHARE)), top, turn, toTop: handling.toTopSpeed > 0 ? handling.toTopSpeed : 2,
                 ceiling: flight.ceiling > 0 ? flight.ceiling : 60, near: Math.max(Combat.AI.near, size * 0.8), restY,
                 gun: newGun(), guns: muzzlesOf(type, size, lift), gunsBy: [], cools: new Float64Array(GUNS_MOST), shots: new Int32Array(GUNS_MOST),
@@ -503,12 +550,14 @@
                 mounts: [], mounted: false, popAt: -1e9, looks: 0, bumpWith: null, bumpAt: -1e9, rockWith: -1, rockAt: -1e9, unit: null };
             for (let g = 0; g < GUNS_MOST; g++) craft.gunsBy.push(newGun());
             // The battler of an enemy and of the ridden craft now; another's when it is first ridden (one is made for each that is asked).
-            if (craft.hostile || event._rrBoarded) battlerOf(craft); else gunOf(craft);
+            if (craft.piloted || event._rrBoarded) battlerOf(craft); else gunOf(craft);
             Combat.lookGuns(craft);
             crafts.push(craft);
+            // (Any airplane standing on the map, the player's own or a pilot's: what it can run into is worth knowing.)
+            if (flight.fixedWing) winged++;
             const battler = craft.battler;
-            if (!craft.hostile) continue;
-            hostiles++;
+            if (!craft.piloted) continue;
+            pilots++;
             if (!event._rrPilot || typeof event._rrPilot !== "object" || event._rrPilot.v !== 1) event._rrPilot = newPilot();
             const pilot = event._rrPilot;
             // A map entered again: an enemy shot down before is back (as an erased event is), whole and asleep.
@@ -538,6 +587,11 @@
 
     const ROCKS = { n: 0, x: null, y: null, z: null, r: null, pending: [], looks: 0, wait: 0, map: -1,
         cell: 16, cols: 0, rows: 0, start: null, items: null, stamp: null, query: 0, near: null, nearN: 0 };
+
+    const HIT_FLASH_COLOR = [255, 240, 220, 170];
+    // Precomputed per-tick craft positions & axes for stepBolts (fixed pool, zero per-tick allocation).
+    const BC_STRIDE = 9, BC_MAX = 512;
+    const BC_data = new Float64Array(BC_MAX * BC_STRIDE), BC_camp = new Int8Array(BC_MAX), BC_ref = new Array(BC_MAX);
 
     /** A map entered: its props are looked at for colliders (`rocksLook`), and nothing is known of any yet. */
     function rocksReset(map) {
@@ -674,6 +728,20 @@
         return out;
     };
 
+    /** Whether a ridden vehicle has at least one equipped weapon ready to fire. */
+    Combat.isArmed = function(event) {
+        if (!event || !(event._rrVehicle > 0) || !root.$gameMap) return false;
+        gather(root.$gameMap);
+        const craft = craftOf(event);
+        if (!craft) return false;
+        if (!craft.asked) battlerOf(craft);
+        if (craft.type && craft.type.medium === "air") return !!craft.gun.on;
+        const b = craft.battler;
+        if (!b || typeof b.weapons !== "function") return false;
+        const weapons = b.weapons();
+        return Array.isArray(weapons) && weapons.length > 0 && !!craft.gun.on;
+    };
+
     //-------------------------------------------------------------------------
     // The tick's path. Nothing from here to the end of `Combat.tick` creates an object.
 
@@ -749,6 +817,7 @@
         e._rrSpeed = P.vel; e._rrSteer = 0; e._rrFlyLift = craft.lift;
         e._rrFree = 1; e._through = true;
         e._rrPose = ((e._rrPose | 0) + 1) % 1000000000;
+        if (craft.wing && V.Drive && V.Drive.gear) V.Drive.gear(e, craft.type, P.alt - ground, P.vel, P.fy * P.vel);
     }
 
     /** Whether a map is set in space (`reactor3d.space`): no ground, no ceiling, nothing falls. */
@@ -779,17 +848,95 @@
         rotate(P, P.fy * P.uz - P.fz * P.uy, P.fz * P.ux - P.fx * P.uz, P.fx * P.uy - P.fy * P.ux, 22 * DEG);
         square(P);
         P.vel = craft.top * 0.35; P.vy = 0; P.wx = 0; P.wy = 0; P.wz = 0;
-        P.mode = FIGHT; P.t = 0; P.age = 0; P.orbit = 0;
+        P.mode = FIGHT; P.t = 0; P.age = 0; P.orbit = 0; P.roll = 0;
+        craft.foe = null; craft.foeAt = 0;
+        if (!craft.wing) return;
+        // Fixed wings: on the ground it rolls first (`rollTick`); put up in the air, it is flying already.
+        const R = world(), data = root.$dataMap, ground = !groundless(data) && R && R.groundHeightAt ? R.groundHeightAt(data, P.x, P.z, P.alt) : -Infinity;
+        if (P.alt > ground + 1) { P.vel = craft.top * Combat.AI.cruise; return; }
+        P.roll = 1; P.vel = 0;
+        P.fx = Math.sin(yaw); P.fy = 0; P.fz = -Math.cos(yaw); P.ux = 0; P.uy = 1; P.uz = 0;
     }
 
-    /** Where the player's craft will be when a bolt from (mx, my, mz) reaches it, into LEAD. */
+    /** Whether another craft stands or rolls on a pilot's way within `gap` tiles ahead. */
+    function wayTaken(craft, P, gap) {
+        const wide = craft.size * 0.6;
+        for (let i = 0; i < crafts.length; i++) {
+            const c = crafts[i], e = c.event;
+            if (c === craft || e._erased || e._pageIndex < 0) continue;
+            const alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
+            if (alt > P.alt + 5) continue;
+            const x = e._realX + 0.5 - P.x, z = e._realY + 0.5 - P.z, along = x * P.fx + z * P.fz;
+            if (along > 1 && along < gap && Math.abs(x * P.fz - z * P.fx) < wide) return true;
+        }
+        return false;
+    }
+
+    /** A tick of a pilot's take-off: it waits for the way ahead, rolls until it is fast enough, and climbs out. */
+    function rollTick(craft, P) {
+        const AI = Combat.AI, R = world(), data = root.$dataMap, map = root.$gameMap;
+        if (P.vel < 1 && wayTaken(craft, P, AI.gap)) { P.vel = 0; writeCraft(craft); return; }
+        const fast = P.vel >= craft.takeoff;
+        P.vel += craft.top / craft.toTop * DT;
+        if (P.vel > craft.top) P.vel = craft.top;
+        if (fast) {
+            const up = Math.sin(AI.climb * DEG), turn = Math.min(up - P.fy, 25 * DEG * DT);
+            if (turn > 0) { rotate(P, P.fy * P.uz - P.fz * P.uy, P.fz * P.ux - P.fx * P.uz, P.fx * P.uy - P.fy * P.ux, turn); square(P); }
+        }
+        P.x = Math.max(0.5, Math.min(map.width() - 0.5, P.x + P.fx * P.vel * DT));
+        P.z = Math.max(0.5, Math.min(map.height() - 0.5, P.z + P.fz * P.vel * DT));
+        const ground = groundless(data) || !R || !R.groundHeightAt ? P.alt : R.groundHeightAt(data, P.x, P.z, P.alt);
+        P.alt = fast ? Math.max(ground, P.alt + P.fy * P.vel * DT) : ground;
+        P.g = ground;
+        // Clear of the ground: it is the pilot's to fly from here.
+        if (P.alt > ground + AI.clear) { P.roll = 0; P.age = 0; P.halt = P.alt; }
+        writeCraft(craft);
+    }
+
+    /** Whether `other` can be hunted by `craft`: flying, on the other side. (Fixed wings still on the ground are let take off.) */
+    function fair(craft, other) {
+        if (!other || other.side === NEUTRAL || camp(other.side) === camp(craft.side)) return false;
+        const e = other.event;
+        if (e._erased || e._pageIndex < 0) return false;
+        if (other.side === PLAYER) { const p = root.$gamePlayer, d = p ? p._rrDrive : null; return TGT.on && !(other.wing && d && !d.air); }
+        const P = e._rrPilot;
+        return !!P && P.mode > ASLEEP && P.mode < WRECK && !P.roll && !P.held;
+    }
+
+    /** The craft a pilot hunts: the nearest of the other side, each already hunted by others and any behind it counted as further. */
+    function pickFoe(craft, P) {
+        const AI = Combat.AI;
+        let best = Infinity, foe = null;
+        for (let i = 0; i < crafts.length; i++) {
+            const c = crafts[i];
+            if (!fair(craft, c)) continue;
+            const e = c.event, alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
+            const x = e._realX + 0.5 - P.x, y = alt - P.alt, z = e._realY + 0.5 - P.z, far = Math.hypot(x, y, z);
+            const score = far + (c.hunted - (craft.foe === c ? 1 : 0)) * AI.crowd + (x * P.fx + y * P.fy + z * P.fz < 0 ? AI.behind : 0);
+            if (score < best) { best = score; foe = c; }
+        }
+        craft.foe = foe; craft.foeAt = frame + AI.hunt;
+    }
+
+    /** What a pilot hunts now, into T (`on` false: nobody). */
+    function hunt(craft, P) {
+        if (frame >= craft.foeAt || !fair(craft, craft.foe)) pickFoe(craft, P);
+        const c = craft.foe;
+        T.on = !!c; T.craft = c;
+        if (!c) return;
+        if (c.side === PLAYER) { T.x = TGT.x; T.y = TGT.y; T.z = TGT.z; T.vx = TGT.vx; T.vy = TGT.vy; T.vz = TGT.vz; T.speed = TGT.speed; return; }
+        const F = c.event._rrPilot;
+        T.x = F.x; T.y = F.alt + c.lift; T.z = F.z; T.vx = F.fx * F.vel; T.vy = F.fy * F.vel; T.vz = F.fz * F.vel; T.speed = F.vel;
+    }
+
+    /** Where the craft hunted (T) will be when a bolt from (mx, my, mz) reaches it, into LEAD. */
     function lead(craft, mx, my, mz, svx, svy, svz) {
         const speed = craft.gun.speed;
-        let lx = TGT.x, ly = TGT.y, lz = TGT.z;
+        let lx = T.x, ly = T.y, lz = T.z;
         const dist = Math.hypot(lx - mx, ly - my, lz - mz);
         let t = dist / speed;
         for (let i = 0; i < 2; i++) {
-            lx = TGT.x + (TGT.vx - svx) * t; ly = TGT.y + (TGT.vy - svy) * t; lz = TGT.z + (TGT.vz - svz) * t;
+            lx = T.x + (T.vx - svx) * t; ly = T.y + (T.vy - svy) * t; lz = T.z + (T.vz - svz) * t;
             t = Math.hypot(lx - mx, ly - my, lz - mz) / speed;
         }
         LEAD.x = lx; LEAD.y = ly; LEAD.z = lz; LEAD.dist = dist;
@@ -882,7 +1029,7 @@
         // A magazine: emptied, this gun waits out its reload.
         if (gun.magazine > 0 && ++craft.shots[i] >= gun.magazine) { craft.shots[i] = 0; craft.cools[i] = gun.reload > gun.every ? gun.reload : gun.every; craft.loading[i] = craft.cools[i]; }
         Combat.last.fired++;
-        spark(px, py, pz, 0.5 + craft.size * 0.02, 3, side);
+        spark(px + dx * craft.size * 0.02, py + dy * craft.size * 0.02, pz + dz * craft.size * 0.02, 0.5 + craft.size * 0.04, 4, side);
         shotSound(craft, gun, px, py, pz, side);
     }
 
@@ -890,26 +1037,55 @@
         const audio = typeof root.AudioManager !== "undefined" ? root.AudioManager : null;
         if (!audio || typeof audio.playSe !== "function") return;
         let volume = Combat.SOUND.volume;
+        // (Twenty craft firing are not twenty sounds a tick.)
+        if (side !== PLAYER) { if (frame - heard < Combat.SHOT_EVERY) return; }
         if (side !== PLAYER && TGT.on) {
             const far = Math.hypot(x - TGT.x, y - TGT.y, z - TGT.z) / gun.range;
             volume *= far >= 1 ? 0 : 1 - far;
             if (volume < 4) return;
         }
+        if (side !== PLAYER) heard = frame;
         SE.name = gun.sound; SE.volume = Math.round(volume); SE.pitch = Combat.SOUND.pitch - 10 + Math.floor(Math.random() * 21); SE.pan = 0;
         audio.playSe(SE);
     }
 
-    /** Whether the player holds the guns' trigger: the left button with the mouse taken by the view, or a pad's right trigger. */
-    Combat.firing = function firing() {
+    /** Whether the player holds the guns' trigger: the left button (pointer-locked in air, or any click aboard an armed ground vehicle), `F` key on ground, or a pad's right trigger. */
+    Combat.firing = function firing(ground) {
         const input = root.Input, pad = input && input.padAnalog;
         if (pad && pad.rt > 0.5) return true;
+        if (ground && Combat.keyFire) return true;
         if (!Combat.mouse.down && !(root.TouchInput && typeof root.TouchInput.isPressed === "function" && root.TouchInput.isPressed())) return false;
+        if (ground) return true;
         const doc = typeof document !== "undefined" ? document : null, canvas = root.Graphics ? root.Graphics._canvas : null;
         if (doc && canvas && doc.pointerLockElement === canvas) return true;
         // Where the view could not take the mouse, a held button fires all the same.
         const R = world(), look = R && R.Camera && R.Camera.look;
         return !!(look && look.refused);
     };
+
+    /** A ground vehicle's middle, attitude (including turret yaw if any) and velocity, into SH. */
+    function fromGround(craft, d) {
+        const e = craft.event;
+        const hullYaw = finite(e._rrYaw) ? e._rrYaw : finite(d.yaw) ? d.yaw : 0;
+        const yaw = hullYaw + (finite(e._rrTurretYaw) ? e._rrTurretYaw : 0);
+        const pitch = finite(e._rrPitch) ? e._rrPitch : 0;
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        SH.mx = e._realX + 0.5;
+        SH.my = (finite(d.alt) ? d.alt : finite(e._reactorAlt) ? e._reactorAlt : craft.restY) + liftOf(craft);
+        SH.mz = e._realY + 0.5;
+        SH.fx = Math.sin(yaw) * cp; SH.fy = sp; SH.fz = -Math.cos(yaw) * cp;
+        SH.ux = -Math.sin(yaw) * sp; SH.uy = cp; SH.uz = Math.cos(yaw) * sp;
+        SH.rx = SH.fy * SH.uz - SH.fz * SH.uy; SH.ry = SH.fz * SH.ux - SH.fx * SH.uz; SH.rz = SH.fx * SH.uy - SH.fy * SH.ux;
+        const v = finite(d.v) ? d.v : 0, hx = Math.sin(hullYaw), hz = -Math.cos(hullYaw);
+        SH.vx = hx * v; SH.vy = 0; SH.vz = hz * v;
+    }
+
+    /** Signed shortest angular difference in radians (-PI..PI). */
+    function angleDelta(from, to) {
+        let d = (to - from) % TAU;
+        if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU;
+        return d;
+    }
 
     /** The ridden craft's middle, attitude and velocity, into SH. */
     function fromDrive(craft, d) {
@@ -938,9 +1114,48 @@
      */
     function afterDrive(sceneActive, altBefore) {
         const p = root.$gamePlayer, map = root.$gameMap, d = p ? p._rrDrive : null;
-        if (!d || !map || !(d.fly > 0) || p._vehicleType !== "reactor") return;
+        if (!d || !map || p._vehicleType !== "reactor") return;
         const event = typeof V.ridden === "function" ? V.ridden() : null;
         if (!event) return;
+        const flying = d.fly > 0;
+        if (!flying) {
+            const type = typeof V.type === "function" ? V.type(event._rrVehicle) : null;
+            if (!type || type.medium === "air") return;
+            gather(map);
+            const craft = craftOf(event);
+            if (!craft || !Combat.isArmed(event)) return;
+            craft.side = PLAYER;
+            if (craft.battler && craft.battler.isDead()) return;
+            coolDown(craft);
+            // Tanks track their turret smoothly toward the camera's horizontal aim direction.
+            const aim = Combat.aim;
+            const isTank = craft.type && craft.type.kind === "tank";
+            if (isTank) {
+                const hullYaw = finite(event._rrYaw) ? event._rrYaw : finite(d.yaw) ? d.yaw : 0;
+                let wantRel = 0;
+                if (aim && aim.on) {
+                    const adx = aim.x - (event._realX + 0.5), adz = aim.z - (event._realY + 0.5);
+                    if (adx * adx + adz * adz > 1) wantRel = angleDelta(hullYaw, Math.atan2(adx, -adz));
+                }
+                const cur = finite(event._rrTurretYaw) ? event._rrTurretYaw : 0;
+                const diff = angleDelta(cur, wantRel), step = 100 * DEG * DT;
+                const next = cur + (Math.abs(diff) <= step ? diff : (diff > 0 ? step : -step));
+                if (Math.abs(next - cur) > 1e-5) {
+                    event._rrTurretYaw = next;
+                    event._rrPose = ((event._rrPose | 0) + 1) % 1000000000;
+                }
+            }
+            const busy = (root.$gameMessage && root.$gameMessage.isBusy()) || (typeof map.isEventRunning === "function" && map.isEventRunning());
+            if (!sceneActive || busy || (fightHere() && !airFight()) || (typeof p.canMove === "function" && !p.canMove()) || !Combat.firing(true)) return;
+            fromGround(craft, d);
+            const on = !!(aim && aim.on), under = on && aim.ray ? underCursor(craft, aim) : null;
+            const gimbal = isTank ? 28 * DEG : 18 * DEG;
+            if (under) aimAt(SH, true, under.x, under.y, under.z, gimbal);
+            else aimAt(SH, on, aim.x, aim.y, aim.z, gimbal);
+            const fired = fireReady(craft, SH, PLAYER, 0);
+            if (fired > 0 && isTank && V.Feel && typeof V.Feel.kick === "function") V.Feel.kick(0.28, true);
+            return;
+        }
         gather(map);
         const craft = craftOf(event);
         if (!craft) return;
@@ -1046,13 +1261,18 @@
     function pilotTick(craft, calm) {
         const e = craft.event, P = e._rrPilot, AI = Combat.AI, map = root.$gameMap;
         if (!P || P.mode === GONE || e._erased || e._pageIndex < 0) return;
-        if (e._rrBoarded) { P.mode = ASLEEP; return; }
+        if (e._rrBoarded && !e._rrConvoyAir) { P.mode = ASLEEP; return; }
         if (P.mode === WRECK) { wreckTick(craft); return; }
         const on = TGT.on && !calm;
         if (P.mode === ASLEEP) {
             if (!on) return;
+            // A wingman takes off for a battle, and starts none.
+            if (craft.friend && !airFight()) return;
             // One the battle in the air has as a unit takes off wherever it is; another, when the player comes near.
             if (!craft.unit) {
+                // (A map whose battles only its events start: a craft flying past wakes nobody.)
+                const F = root.ReactorFight;
+                if (F && typeof F.mapStart === "function" && F.mapStart(root.$dataMap).kind === "event") return;
                 const gx = e._realX + 0.5 - TGT.x, gy = craft.restY + craft.lift - TGT.y, gz = e._realY + 0.5 - TGT.z;
                 if (gx * gx + gy * gy + gz * gz > craft.wake * craft.wake) { P.held = false; return; }
                 if (P.held) return;
@@ -1065,15 +1285,17 @@
         // Awake with no battle (one escaped from, one that ended): near the player again, it starts one. One held
         // (it flew on as its battle ended: `finish`) starts none until the player has been out of its wake once,
         // as the units of a battle on the ground wait for the leader to be out of their reach.
-        if (on && !craft.unit && P.age % 60 === 0) {
+        if (on && craft.hostile && !craft.unit && P.age % 60 === 0) {
             const gx = P.x - TGT.x, gy = P.alt + craft.lift - TGT.y, gz = P.z - TGT.z;
             if (gx * gx + gy * gy + gz * gz > craft.wake * craft.wake) P.held = false;
             else if (!P.held) engage(craft);
         }
         Combat.last.awake++;
         coolDown(craft);
+        if (P.roll) { if (!calm) rollTick(craft, P); return; }
+        hunt(craft, P);
         // (One held neither chases nor fires: it circles where it woke, as with nobody to fight.)
-        if (!TGT.on || P.held) P.mode = PATROL;
+        if (!T.on || P.held) P.mode = PATROL;
         else if (P.mode === PATROL) { P.mode = FIGHT; P.t = 0; }
         const top = craft.top, mx = P.x, my = P.alt + craft.lift, mz = P.z;
         let dx = 0, dy = 0, dz = 0, want = top * AI.cruise, dist = Infinity;
@@ -1091,13 +1313,13 @@
                 // On a course that would ram the player within `avoid` seconds (the two passing closer than their
                 // bodies and a half), it breaks away now, whatever its rest.
                 let ram = false;
-                if (AI.avoid > 0 && TGT.craft) {
-                    const qx = TGT.x - mx, qy = TGT.y - my, qz = TGT.z - mz;
-                    const wx = TGT.vx - P.fx * P.vel, wy = TGT.vy - P.fy * P.vel, wz = TGT.vz - P.fz * P.vel, w2 = wx * wx + wy * wy + wz * wz;
+                if (AI.avoid > 0 && T.craft) {
+                    const qx = T.x - mx, qy = T.y - my, qz = T.z - mz;
+                    const wx = T.vx - P.fx * P.vel, wy = T.vy - P.fy * P.vel, wz = T.vz - P.fz * P.vel, w2 = wx * wx + wy * wy + wz * wz;
                     const soonest = w2 > 1 ? -(qx * wx + qy * wy + qz * wz) / w2 : -1;
                     if (soonest > 0 && soonest < AI.avoid) {
                         const miss = Math.hypot(qx + wx * soonest, qy + wy * soonest, qz + wz * soonest);
-                        ram = miss < (craft.radius + TGT.craft.radius) * Combat.COLLIDE_SHARE * 1.5;
+                        ram = miss < (craft.radius + T.craft.radius) * Combat.COLLIDE_SHARE * 1.5;
                     }
                 }
                 if (ram || (P.t <= 0 && ((dist < craft.near && ahead > 0.8) || dist < craft.near * 0.5))) {
@@ -1105,12 +1327,12 @@
                     const side = Math.random() < 0.5 ? -1 : 1, n = dist > 1e-6 ? dist : 1;
                     const rx = P.fy * P.uz - P.fz * P.uy, ry = P.fz * P.ux - P.fx * P.uz, rz = P.fx * P.uy - P.fy * P.ux;
                     // (Up while it is not well over the player, else level and a little down.)
-                    P.bx = -dx / n * 0.3 + rx * side + P.fx * 0.6; P.by = (P.alt < TGT.y + 10 ? 0.35 : -0.15) + ry * side * 0.2; P.bz = -dz / n * 0.3 + rz * side + P.fz * 0.6;
+                    P.bx = -dx / n * 0.3 + rx * side + P.fx * 0.6; P.by = (P.alt < T.y + 10 ? 0.35 : -0.15) + ry * side * 0.2; P.bz = -dz / n * 0.3 + rz * side + P.fz * 0.6;
                     const bn = Math.hypot(P.bx, P.by, P.bz) || 1;
                     P.bx /= bn; P.by /= bn; P.bz /= bn;
                     P.mode = BREAK; P.t = AI.breakTicks;
                 } else {
-                    const chase = TGT.speed + 4, off = (dx * P.fx + dy * P.fy + dz * P.fz) / (Math.hypot(dx, dy, dz) || 1);
+                    const chase = T.speed + 4, off = (dx * P.fx + dy * P.fy + dz * P.fz) / (Math.hypot(dx, dy, dz) || 1);
                     want = dist > 50 ? top : chase < top * AI.slow ? top * AI.slow : chase > top ? top : chase;
                     // Far off its nose and near: it slows for a tighter turn, rather than circling round for ever.
                     if (off < 0.5 && dist < 80) want = top * AI.slow;
@@ -1130,14 +1352,50 @@
             dx = h > 1e-6 ? dx * k : P.fx; dz = h > 1e-6 ? dz * k : P.fz; dy = y;
         }
         // Over the ground: here and where it will be in a second, a few tiles clear.
-        const R = world(), data = root.$dataMap, look = P.vel * 1.2, space = groundless(data);
+        // (Faster craft look further: fixed wings two seconds.)
+        const R = world(), data = root.$dataMap, look = P.vel * (craft.wing ? 2 : 1.2), space = groundless(data);
         // (In space or a sky with no ground: no ground to keep clear of and no ceiling.)
         const here = space ? -Infinity : R && R.groundHeightAt ? R.groundHeightAt(data, mx, mz, P.alt) : 0;
         const ahead = space ? -Infinity : R && R.groundHeightAt ? R.groundHeightAt(data, mx + P.fx * look, mz + P.fz * look, P.alt) : 0;
         const floor = (here > ahead ? here : ahead) + AI.clear, soon = P.alt + P.fy * P.vel * 1.5;
         // Pulled up before the ground is near: on where a dive would take it in a second and a half, and hard when it is low already.
         if (P.alt < floor || soon < floor) { const up = P.alt < floor - 4 ? 0.85 : soon < floor - 6 ? 0.7 : 0.45; if (dy < up) dy = up; }
+        // A tower on its way that stands higher than it flies (the ground asked for at its own height is the street's):
+        // round it on the side that is lower, and over it where its roof is near. Asked every third tick, kept between.
+        if (!space && craft.wing && R && R.groundHeightAt) {
+            if (P.age % 3 === 0) {
+                const over = P.alt + 500, near = R.groundHeightAt(data, mx + P.fx * look * 0.35, mz + P.fz * look * 0.35, over), far = R.groundHeightAt(data, mx + P.fx * look * 0.75, mz + P.fz * look * 0.75, over);
+                let high = near > far ? near : far;
+                const field = R.SolidField;
+                if (field && field.data === data) for (let q = 1; q <= 4; q++) { const t = field.topAt(mx + P.fx * look * 0.22 * q, mz + P.fz * look * 0.22 * q); if (t > high) high = t; }
+                if (high + 5 > P.alt) {
+                    const c = 0.77, s = 0.64, reach = look * 0.65;
+                    const right = R.groundHeightAt(data, mx + (P.fx * c - P.fz * s) * reach, mz + (P.fz * c + P.fx * s) * reach, over), left = R.groundHeightAt(data, mx + (P.fx * c + P.fz * s) * reach, mz + (P.fz * c - P.fx * s) * reach, over);
+                    if (!P.dodge || Math.abs(right - left) > 6) P.dodge = right <= left ? 1 : -1;
+                    P.rise = high - P.alt < 26 ? 1 : 0;
+                } else { P.dodge = 0; P.rise = 0; }
+            }
+            if (P.dodge) { dx += -P.fz * P.dodge * AI.round; dz += P.fx * P.dodge * AI.round; if (P.rise && dy < 0.5) dy = 0.5; }
+        }
         if (!space && P.alt > here + craft.ceiling - 4 && dy > -0.1) dy = -0.1;
+        else if (!space && craft.wing && P.alt > here + craft.ceiling * AI.high) dy -= 0.25;
+        // Clear of the others round it, whoever they are.
+        for (let i = 0; i < crafts.length; i++) {
+            const c = crafts[i], Q = c.event._rrPilot;
+            if (c === craft) continue;
+            let qx, qy, qz;
+            if (c.side === PLAYER) { if (!TGT.on) continue; qx = TGT.x; qy = TGT.y; qz = TGT.z; }
+            else if (c.piloted && Q && Q.mode > ASLEEP && Q.mode < WRECK) { qx = Q.x; qy = Q.alt + c.lift; qz = Q.z; }
+            else continue;
+            const ax = mx - qx, ay = my - qy, az = mz - qz, room = (craft.radius + c.radius) * AI.apart, gap = ax * ax + ay * ay + az * az;
+            if (gap >= room * room || gap < 1e-6) continue;
+            const far = Math.sqrt(gap), push = 2.4 * (1 - far / room) / far;
+            dx += ax * push; dy += ay * push; dz += az * push;
+        }
+        if (AI.stray > 0 && TGT.on && craft.unit) {
+            const ax = TGT.x - mx, az = TGT.z - mz, far = Math.hypot(ax, az);
+            if (far > AI.stray) { const pull = Math.min(1.1, (far - AI.stray) / 70) / far; dx += ax * pull; dz += az * pull; }
+        }
         // Inside the map: turned back toward its middle near an edge.
         const width = map.width(), height = map.height(), M = AI.margin;
         if (mx < M) dx += (M - mx) / M * 1.5; else if (mx > width - M) dx -= (mx - width + M) / M * 1.5;
@@ -1160,11 +1418,16 @@
         }
         n = Math.hypot(dx, dy, dz) || 1;
         dx /= n; dy /= n; dz /= n;
-        steer(P, dx, dy, dz, craft.turn);
+        // Hit, an airplane may throw itself into a barrel roll before it comes round again.
+        if (P.spin > 0) {
+            rotate(P, P.fy * P.uz - P.fz * P.uy, P.fz * P.ux - P.fx * P.uz, P.fx * P.uy - P.fy * P.ux, 60 * DEG * DT); square(P);
+            rotate(P, P.fx, P.fy, P.fz, (P.spinTo || 1) * TAU / 1.35 * DT); square(P); P.spin -= DT;
+        } else steer(P, dx, dy, dz, craft.turn);
         // Its speed: toward what it wants, never so slow it would hang.
         const accel = top / craft.toTop * DT, gap = want - P.vel;
         P.vel += gap > accel ? accel : gap < -accel ? -accel : gap;
-        if (P.vel < top * 0.3) P.vel = top * 0.3;
+        const least = craft.wing ? Math.min(top, craft.stall * AI.least) : top * 0.3;
+        if (P.vel < least) P.vel = least;
         P.x += P.fx * P.vel * DT; P.z += P.fz * P.vel * DT; P.alt += P.fy * P.vel * DT;
         if (P.x < 0.5) P.x = 0.5; else if (P.x > width - 0.5) P.x = width - 0.5;
         if (P.z < 0.5) P.z = 0.5; else if (P.z > height - 0.5) P.z = height - 0.5;
@@ -1174,13 +1437,13 @@
         P.g = ground;
         writeCraft(craft);
         // The guns: the player inside the cone and in range, in bursts; the guns themselves turn to the lead point.
-        if (P.mode !== FIGHT || !on || P.age <= AI.react || !craft.gun.on || dist > craft.gun.range * 0.9) return;
+        if (P.mode !== FIGHT || calm || !T.on || P.age <= AI.react || !craft.gun.on || dist > craft.gun.range * 0.9) return;
         if ((P.age % (AI.burst + AI.pause)) >= AI.burst) return;
-        const lx = TGT.x - P.x, ly = TGT.y - (P.alt + craft.lift), lz = TGT.z - P.z, ln = Math.hypot(lx, ly, lz);
-        if (!(ln > 1e-6) || (lx * P.fx + ly * P.fy + lz * P.fz) / ln < Math.cos(Combat.CONE * DEG)) return;
+        const lx = T.x - P.x, ly = T.y - (P.alt + craft.lift), lz = T.z - P.z, ln = Math.hypot(lx, ly, lz);
+        if (!(ln > 1e-6) || (lx * P.fx + ly * P.fy + lz * P.fz) / ln < Math.cos((craft.wing ? AI.wingCone : Combat.CONE) * DEG)) return;
         fromPilot(craft, P);
-        aimAt(SH, true, LEAD.x, LEAD.y, LEAD.z, Combat.GIMBAL * DEG);
-        fireReady(craft, SH, HOSTILE, AI.spread);
+        aimAt(SH, true, LEAD.x, LEAD.y, LEAD.z, (craft.wing ? AI.wingCone + 3 : Combat.GIMBAL) * DEG);
+        fireReady(craft, SH, craft.side, craft.wing ? AI.wingSpread : AI.spread);
     }
 
     /** A shot-down craft: it falls, tumbling, until it meets the ground. */
@@ -1190,22 +1453,60 @@
         // (In space it drifts away tumbling; in a sky with no ground it falls; with nothing to meet, both are gone in time.)
         const space = groundless(data);
         if (!inSpace(data)) P.vy -= Combat.FALL * DT;
-        P.vel *= 0.99;
-        rotate(P, P.fx, P.fy, P.fz, 200 * DEG * DT);
+        // (Left by its pilot it flies on, its nose sinking; shot down, it tumbles.)
+        if (P.glide) { P.vy += Combat.FALL * DT * 0.9; if (P.fy > -0.7) rotate(P, P.fy * P.uz - P.fz * P.uy, P.fz * P.ux - P.fx * P.uz, P.fx * P.uy - P.fy * P.ux, -11 * DEG * DT); }
+        else { P.vel *= 0.99; rotate(P, P.fx, P.fy, P.fz, 200 * DEG * DT); }
         square(P);
         P.x += P.fx * P.vel * DT; P.z += P.fz * P.vel * DT; P.alt += (P.fy * P.vel + P.vy) * DT;
         if (P.x < 0.5) P.x = 0.5; else if (P.x > map.width() - 0.5) P.x = map.width() - 0.5;
         if (P.z < 0.5) P.z = 0.5; else if (P.z > map.height() - 0.5) P.z = map.height() - 0.5;
         const ground = space ? -Infinity : R && R.groundHeightAt ? R.groundHeightAt(data, P.x, P.z, P.alt) : 0;
         P.g = space ? P.alt : ground;
-        if (P.alt <= ground || P.t > Combat.WRECK_MOST) { if (P.alt < ground) P.alt = ground; writeCraft(craft); crash(craft); return; }
+        // Flown over the map's edge, it is gone; into something that stands higher, it blows up against it.
+        if (P.glide && (P.x === 0.5 || P.z === 0.5 || P.x === map.width() - 0.5 || P.z === map.height() - 0.5)) { P.mode = GONE; lost(craft); return; }
+        if (P.alt <= ground || P.t > (P.glide ? Combat.EJECT.most : Combat.WRECK_MOST)) { if (P.alt < ground && ground < P.alt + 2) P.alt = ground; writeCraft(craft); crash(craft); return; }
         writeCraft(craft);
-        if (P.t % 6 === 0) spark(P.x, P.alt + craft.lift, P.z, craft.size * 0.08, 10, HOSTILE);
+        if (P.t % 6 === 0 && !P.glide) spark(P.x, P.alt + craft.lift, P.z, craft.size * 0.08, 10, HOSTILE);
+    }
+    /** A wreck out of the map: one the player flew stands whole again when the map is next entered. */
+    function lost(craft) {
+        if (BAIL.event === craft.event) { BAIL.on = false; BAIL.event = null; }
+        if (craft.event._rrWrecked && typeof V.lose === "function") V.lose(craft.event);
+        else if (typeof craft.event.erase === "function") craft.event.erase();
     }
 
     //-------------------------------------------------------------------------
     // Craft meeting in the air.
 
+    /** Tiles over the ground a fall is from for a worn parachute to open by itself. */
+    Combat.CHUTE_FALL = 9;
+    /** The parachute an actor wears (an armor's `rrParachute`), or null. */
+    function chuteWorn(actor) {
+        if (!actor || typeof actor.armors !== "function") return null;
+        const list = actor.armors();
+        for (let i = 0; i < list.length; i++) if (list[i] && list[i].rrParachute) return list[i];
+        return null;
+    }
+    /** A tick under the parachute: it opens at the top of the throw, and is let go of on the ground or in the water. */
+    function chuteTick(p) {
+        const c = p._rrChute, map = root.$gameMap;
+        c.t++;
+        if (c.map !== map.mapId() || p._vehicleType !== "walk") { p._rrChute = null; p._reactorChute = 0; return; }
+        if (!c.open && !c.down && c.t > 6 && !(p._reactorVz > 0)) { c.open = true; p._reactorChute = Combat.EJECT.fall; if (V.Feel && V.Feel.kick) V.Feel.kick(0.5, true); }
+        if (c.open && c.spread < 1) c.spread = Math.min(1, c.spread + 0.028);
+        const landed = c.t > 20 && (p._reactorSwim || !(p._reactorAir > 0.02));
+        // A battle in the air is lost with the craft ONLY if no living ally aircraft remain in flight.
+        if (c.lost && (landed || c.t > 240)) {
+            c.lost = false;
+            const fight = airFight();
+            if (fight && !fight._ending && root.ReactorFight && !hasAliveAllyAir(fight)) fight.end(root.ReactorFight.LOSE);
+        }
+        if (landed && c.open) { c.open = false; c.down = 1; p._reactorChute = 0; }
+        if (c.down) { c.spread = Math.max(0, c.spread - 1 / 45); if (++c.down > 45) p._rrChute = null; }
+    }
+    function boomTick() {
+        for (let i = BOOMS.length - 1; i >= 0; i--) { const b = BOOMS[i]; if (--b.t > 0) continue; BOOMS.splice(i, 1); explode(b.craft, b.x, b.y, b.z, b.scale); }
+    }
     /** A craft's body as it flies now, into `B`: false for one that is not in the air to be met (asleep, a wreck, the player's on foot or shot down). */
     function bodyOf(craft, B) {
         const e = craft.event;
@@ -1220,7 +1521,7 @@
             B.fx = d.fx; B.fy = d.fy; B.fz = d.fz;
         } else {
             const P = e._rrPilot;
-            if (craft.side !== HOSTILE || !P || P.mode === ASLEEP || P.mode >= WRECK) return false;
+            if (!craft.piloted || !P || P.mode === ASLEEP || P.mode >= WRECK || P.roll) return false;
             B.x = P.x; B.y = P.alt + craft.lift; B.z = P.z;
             B.vx = P.fx * P.vel; B.vy = P.fy * P.vel; B.vz = P.fz * P.vel;
             B.fx = P.fx; B.fy = P.fy; B.fz = P.fz;
@@ -1240,7 +1541,8 @@
             p._reactorAlt = d.alt;
             e._realX = p._realX; e._realY = p._realY; e._x = p._x; e._y = p._y; e._reactorAlt = d.alt;
             e._rrPose = ((e._rrPose | 0) + 1) % 1000000000;
-            d.v *= keep;
+            // (Fixed wings glance off and fly on: stopped in the air they would fall.)
+            d.v = Math.max(d.v * keep, craft.wing ? Math.min(d.v, craft.stall * Combat.AI.least) : 0);
             return;
         }
         const P = craft.event._rrPilot, R = world(), data = root.$dataMap;
@@ -1259,7 +1561,7 @@
     }
 
     /** Every two craft in the air that meet: apart along the line between them, slowed, and hurt by how fast they met. */
-    function collide() {
+    function collide(calm) {
         for (let i = 0; i < crafts.length; i++) {
             const a = crafts[i];
             if (!bodyOf(a, BA)) continue;
@@ -1281,7 +1583,8 @@
                 const half = (reach - gap) / 2;
                 shove(a, BA, -nx * half, -ny * half, -nz * half, nx, ny, nz);
                 shove(b, BB, nx * half, ny * half, nz * half, -nx, -ny, -nz);
-                if (closing < Combat.COLLIDE_MIN) continue;
+                // (Two of one side are only kept apart.)
+                if (closing < Combat.COLLIDE_MIN || calm || camp(a.side) === camp(b.side)) continue;
                 if ((a.bumpWith === b && frame - a.bumpAt < Combat.COLLIDE_REST) || (b.bumpWith === a && frame - b.bumpAt < Combat.COLLIDE_REST)) continue;
                 a.bumpWith = b; a.bumpAt = frame; b.bumpWith = a; b.bumpAt = frame;
                 bump(a, b, closing, CP.ax + nx * BA.r, CP.ay + ny * BA.r, CP.az + nz * BA.r);
@@ -1348,13 +1651,16 @@
         LOSS.t++;
         if (d && e && p._vehicleType === "reactor") {
             d.thr = 0; d.v *= 0.96;
-            rotate(LOSS, LOSS.fx, LOSS.fy, LOSS.fz, 260 * DEG * DT);
-            rotate(LOSS, LOSS.fy * LOSS.uz - LOSS.fz * LOSS.uy, LOSS.fz * LOSS.ux - LOSS.fx * LOSS.uz, LOSS.fx * LOSS.uy - LOSS.fy * LOSS.ux, -50 * DEG * DT);
+            // (Blown up where it hit, it does not tumble: the view would turn over with it.)
+            if (!LOSS.crash) {
+                rotate(LOSS, LOSS.fx, LOSS.fy, LOSS.fz, 260 * DEG * DT);
+                rotate(LOSS, LOSS.fy * LOSS.uz - LOSS.fz * LOSS.uy, LOSS.fz * LOSS.ux - LOSS.fx * LOSS.uz, LOSS.fx * LOSS.uy - LOSS.fy * LOSS.ux, -50 * DEG * DT);
+            }
             square(LOSS);
             const att = attitudeOf(LOSS);
             e._rrYaw = att.yaw; e._rrPitch = att.pitch; e._rrLean = att.roll;
             e._rrPose = ((e._rrPose | 0) + 1) % 1000000000;
-            if (LOSS.t % 5 === 0) spark(e._realX + 0.5, d.alt + liftOf(LOSS.craft), e._realY + 0.5, LOSS.craft.size * 0.1, 10, HOSTILE);
+            if (LOSS.t % 5 === 0 && !LOSS.crash) spark(e._realX + 0.5, d.alt + liftOf(LOSS.craft), e._realY + 0.5, LOSS.craft.size * 0.1, 10, HOSTILE);
         }
         if (LOSS.t === Combat.LOSS.boom) lossBoom();
         // Mended (a battle lost that can be lost gets its fallen up), or off it: the wreck is over.
@@ -1363,8 +1669,12 @@
         // No battle here to decide what follows (flown into a rock, rammed): the party went with its craft, and the
         // game is over as when the party falls on the map, once the blast has had its moment. (A battle lost ends
         // the game itself, or mends the craft where the map lets play go on; the map's Note has no say outside one.)
-        if (LOSS.boomed && !LOSS.over && LOSS.t >= Combat.LOSS.over && !fightHere()) {
+        const alone = LOSS.boomed && !LOSS.over && !fightHere(), flight = LOSS.craft && LOSS.craft.type && LOSS.craft.type.flight;
+        const pilot = !!flight && flight.crash === "pilot";
+        if (alone && pilot && LOSS.t === Combat.LOSS.over - 30 && root.$gameScreen) root.$gameScreen.startFadeOut(30);
+        if (alone && LOSS.t >= Combat.LOSS.over) {
             LOSS.over = true;
+            if (pilot) { pilotLost(LOSS.craft); return; }
             if (root.SceneManager && typeof root.SceneManager.goto === "function" && typeof root.Scene_Gameover !== "undefined") root.SceneManager.goto(root.Scene_Gameover);
         }
     }
@@ -1427,25 +1737,49 @@
         if (liveBolts <= 0) return;
         const R = world(), data = root.$dataMap, map = root.$gameMap, width = map.width(), height = map.height();
         const space = groundless(data), deep = !!(R && R.groundHeightAt && data && R.isMap3D && R.isMap3D(data)) && !space;
-        const D = root.$gamePlayer ? root.$gamePlayer._rrDrive : null;
+        const D = root.$gamePlayer ? root.$gamePlayer._rrDrive : null, solid = deep && R.SolidField && R.SolidField.data === data && R.SolidField.w ? R.SolidField : null;
+        const solidTop = solid && finite(solid.maxTop) ? solid.maxTop + 1 : Infinity;
+        // Precompute live target crafts once per tick instead of computing sin/cos per bolt x per craft.
+        const cLen = crafts.length < BC_MAX ? crafts.length : BC_MAX;
+        let nCraft = 0;
+        for (let j = 0; j < cLen; j++) {
+            const c = crafts[j], e = c.event;
+            if (e._erased || e._pageIndex < 0) continue;
+            const P = e._rrPilot;
+            if (P && P.mode === GONE) continue;
+            const alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
+            let ax = 0, ay = 0, az = -1;
+            if (P && P.mode > ASLEEP) { ax = P.fx; ay = P.fy; az = P.fz; }
+            else if (c.side === PLAYER && D && D.fly > 0) { ax = D.fx; ay = D.fy; az = D.fz; }
+            else if (finite(e._rrYaw)) { ax = Math.sin(e._rrYaw); az = -Math.cos(e._rrYaw); }
+            const o = nCraft * BC_STRIDE;
+            BC_data[o] = e._realX + 0.5; BC_data[o + 1] = alt + liftOf(c); BC_data[o + 2] = e._realY + 0.5;
+            BC_data[o + 3] = ax; BC_data[o + 4] = ay; BC_data[o + 5] = az;
+            BC_data[o + 6] = c.half; BC_data[o + 7] = c.radius; BC_data[o + 8] = c.half + c.radius;
+            BC_camp[nCraft] = camp(c.side);
+            BC_ref[nCraft++] = c;
+        }
         let count = 0;
         for (let i = 0; i < BOLTS; i++) {
             const b = bolts[i];
             if (!b.live) continue;
             const sx = b.vx * DT, sy = b.vy * DT, sz = b.vz * DT, step = b.speed * DT;
+            const bCamp = camp(b.side);
             let best = 2, struck = null;
-            for (let j = 0; j < crafts.length; j++) {
-                const c = crafts[j], e = c.event;
-                if (c === b.from || c.side === b.side || e._erased || e._pageIndex < 0) continue;
-                const P = e._rrPilot;
-                if (P && P.mode === GONE) continue;
-                const alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
-                // Its length: the pilot's nose, the ride's, else level along the way it faces.
-                let ax = 0, ay = 0, az = -1;
-                if (P && P.mode > ASLEEP) { ax = P.fx; ay = P.fy; az = P.fz; }
-                else if (c.side === PLAYER && D && D.fly > 0) { ax = D.fx; ay = D.fy; az = D.fz; }
-                else if (finite(e._rrYaw)) { ax = Math.sin(e._rrYaw); az = -Math.cos(e._rrYaw); }
-                const t = meets(b.x, b.y, b.z, sx, sy, sz, e._realX + 0.5, alt + liftOf(c), e._realY + 0.5, ax, ay, az, c.half, c.radius);
+            // A wall, a roof or a tree in its way: skip when bolt stays cleanly above the highest rasterized solid.
+            let wall = 2;
+            if (solid && (b.y <= solidTop || b.y + sy <= solidTop)) {
+                for (let d = 0.35; d <= step; d += 0.7) { const f = d / step; if (solid.inside(b.x + sx * f, b.y + sy * f, b.z + sz * f)) { wall = f; break; } }
+            }
+            const minBy = b.y < b.y + sy ? b.y : b.y + sy, maxBy = b.y > b.y + sy ? b.y : b.y + sy;
+            for (let j = 0; j < nCraft; j++) {
+                const c = BC_ref[j];
+                if (c === b.from || BC_camp[j] === bCamp) continue;
+                const o = j * BC_STRIDE, reach = BC_data[o + 8];
+                const cy = BC_data[o + 1];
+                // Cheap vertical slab rejection skips all parked ground vehicles when dogfighting overhead.
+                if (minBy > cy + reach || maxBy < cy - reach) continue;
+                const t = meets(b.x, b.y, b.z, sx, sy, sz, BC_data[o], cy, BC_data[o + 2], BC_data[o + 3], BC_data[o + 4], BC_data[o + 5], BC_data[o + 6], BC_data[o + 7]);
                 if (t >= 0 && t < best) { best = t; struck = c; }
             }
             // A rock in its way first: it stops there, with a spark.
@@ -1461,6 +1795,11 @@
                     b.live = false; b.from = null; liveBolts--;
                     continue;
                 }
+            }
+            if (wall < best) {
+                spark(b.x + sx * wall, b.y + sy * wall, b.z + sz * wall, 0.9, 8, b.side);
+                b.live = false; b.from = null; liveBolts--;
+                continue;
             }
             if (struck) {
                 const hx = b.x + sx * best, hy = b.y + sy * best, hz = b.z + sz * best;
@@ -1480,79 +1819,112 @@
         Combat.last.bolts = count;
     }
 
-    /** A spark, a muzzle flash or a puff of a wreck: one of the pool, `size` tiles across, gone in `frames` frames. */
+    /** A bit of light or a glowing fragment: from (x, y, z) at (vx, vy, vz) tiles a second, `wide` tiles thick, gone in `frames` ticks. */
+    function bit(x, y, z, vx, vy, vz, wide, frames, color, power, trail, weight) {
+        const k = nextBit; nextBit = (nextBit + 1) % BITS;
+        if (B_life[k] <= 0) fxLive++;
+        const o = k * 3;
+        B_at[o] = x; B_at[o + 1] = y; B_at[o + 2] = z; B_v[o] = vx; B_v[o + 1] = vy; B_v[o + 2] = vz;
+        B_rgb[o] = color[0]; B_rgb[o + 1] = color[1]; B_rgb[o + 2] = color[2];
+        B_wide[k] = wide; B_life[k] = B_all[k] = frames; B_power[k] = power; B_trail[k] = trail; B_weight[k] = weight;
+    }
+    /** A ball of fire and the smoke it turns into: `size` tiles across at its widest, over `frames` ticks; `heat` 1 fire, 0 smoke. */
+    function puff(x, y, z, vx, vy, vz, size, frames, heat, wait) {
+        const k = nextPuff; nextPuff = (nextPuff + 1) % PUFFS;
+        if (F_life[k] <= 0) fxLive++;
+        const o = k * 3;
+        F_at[o] = x; F_at[o + 1] = y; F_at[o + 2] = z; F_v[o] = vx; F_v[o + 1] = vy; F_v[o + 2] = vz;
+        F_size[k] = size; F_life[k] = F_all[k] = frames; F_heat[k] = heat; F_wait[k] = wait; F_seed[k] = Math.random() * 100;
+    }
+    function either(r) { return (Math.random() - 0.5) * 2 * r; }
+    /**
+     * A muzzle flash (a few frames), a hit (a flash and sparks that fly and fall) or, held longer, a puff of smoke with
+     * fire in it: `size` tiles across, over `frames` ticks, in the colors of whose shot it was.
+     */
     function spark(x, y, z, size, frames, side) {
-        if (!fx) { const scene = mapScene(); if (scene) buildFx(scene); if (!fx) return; }
-        const s = fx.sparks[fx.nextSpark];
-        fx.nextSpark = (fx.nextSpark + 1) % SPARKS;
-        if (s.life < 0) fxLive++;
-        s.life = 0; s.frames = frames; s.size = size;
-        s.mesh.material = side === PLAYER ? fx.sparkCool : fx.sparkWarm;
-        s.mesh.position.set(x, y, z);
-        s.mesh.scale.setScalar(size);
-        s.mesh.visible = true;
+        const color = camp(side) === PLAYER ? SHOT.cool : SHOT.warm;
+        if (frames >= 10) { puff(x, y, z, either(0.6), 0.8, either(0.6), size * 1.5, frames * 3, 0.55, 0); bit(x, y, z, 0, 0, 0, size * 0.35, 4, SHOT.fire, 1.2, 0, 0); return; }
+        bit(x, y, z, 0, 0, 0, size * (frames <= 4 ? 0.42 : 0.42), frames <= 4 ? 4 : 5, frames <= 4 ? color : SHOT.fire, 1.5, 0, 0);
+        if (frames <= 4) return;
+        const n = 7 + Math.min(7, Math.round(size * 2)), fast = 5 + size * 4;
+        for (let i = 0; i < n; i++) bit(x, y, z, either(fast), Math.random() * fast * 0.9 - fast * 0.15, either(fast), 0.035 + size * 0.012, 14 + Math.floor(Math.random() * 16), i % 3 ? SHOT.fire : color, 1, 0.05, 16);
+        puff(x, y, z, either(0.5), 0.5, either(0.5), size * 0.8, 20, 0.35, 0);
     }
 
-    /** A fireball: one of the pool, swelling to `size` tiles and fading. */
+    /** An explosion `size` tiles across: a flash, fire that rolls out and darkens into smoke, and burning pieces trailing down. */
     function blast(x, y, z, size) {
-        // (Made here when nothing has flown yet: a craft can blow up before a bolt is fired.)
-        if (!fx) { const scene = mapScene(); if (scene) buildFx(scene); if (!fx) return; }
-        const s = fx.blasts[fx.nextBlast];
-        fx.nextBlast = (fx.nextBlast + 1) % BLASTS;
-        if (s.life < 0) fxLive++;
-        s.life = 0; s.size = size;
-        s.mesh.position.set(x, y, z);
-        s.mesh.scale.setScalar(size * 0.2);
-        s.material.opacity = 1;
-        s.mesh.visible = true;
+        bit(x, y, z, 0, 0, 0, size * 0.75, 7, SHOT.flash, 1.6, 0, 0);
+        for (let i = 0; i < 9; i++) { const out = size * 0.32; puff(x + either(out * 0.6), y + either(out * 0.45), z + either(out * 0.6), either(out * 1.5), Math.random() * out * 1.3, either(out * 1.5), size * (0.45 + Math.random() * 0.4), 40 + Math.floor(Math.random() * 34), 1, Math.floor(i * 0.7)); }
+        for (let i = 0; i < 4; i++) puff(x + either(size * 0.2), y + size * 0.1, z + either(size * 0.2), either(0.8), 1.6 + Math.random() * 1.4, either(0.8), size * (0.7 + Math.random() * 0.4), 90 + Math.floor(Math.random() * 40), 0, 10 + i * 5);
+        const fast = 6 + size * 1.6;
+        for (let i = 0; i < 22; i++) bit(x, y, z, either(fast), Math.random() * fast, either(fast), 0.05 + size * 0.008, 24 + Math.floor(Math.random() * 34), SHOT.fire, 1.1, 0.075, 14);
     }
 
-    /** What flies and flashes, placed for this frame. */
+    /** What flies and flashes, placed for this frame: every shot, flash and fragment in one draw, fire and smoke in another. */
+    /** The lights' and smoke's programs built before the first shot: begun at the trigger, a new map's first second of fire was not seen. */
+    function warmFx() {
+        const scene = mapScene();
+        if (!scene || (fx && fx.scene === scene && fx.group === scene.modelsGroup() && !(fx.warm > 0))) return;
+        if (fx && (fx.scene !== scene || fx.group !== scene.modelsGroup())) dropFx();
+        if (!fx) { buildFx(scene); if (!fx) return; fx.warm = 360; fx.streaks.geometry.instanceCount = 0; fx.puffs.geometry.instanceCount = 0; }
+        fx.warm--;
+        fx.streaks.visible = fx.warm > 0 || fx.streaks.geometry.instanceCount > 0; fx.puffs.visible = fx.warm > 0 || fx.puffs.geometry.instanceCount > 0;
+    }
+    /** One light laid into the streaks' lists at place `n`: from its head to its tail, `wide` thick, in the color at `at` of `color`. */
+    function lay(n, hx, hy, hz, tx, ty, tz, wide, color, at, power) {
+        const o = n * 4, A = fx.head.array, B = fx.tail.array, C = fx.tint.array;
+        A[o] = hx; A[o + 1] = hy; A[o + 2] = hz; A[o + 3] = wide; B[o] = tx; B[o + 1] = ty; B[o + 2] = tz; B[o + 3] = power;
+        C[o] = color[at]; C[o + 1] = color[at + 1]; C[o + 2] = color[at + 2]; C[o + 3] = 1;
+    }
+    /** The first `n` of a list sent to the graphics card. */
+    function sendList(list, n) { list.clearUpdateRanges(); list.addUpdateRange(0, n * 4); list.needsUpdate = true; }
     function drawFx() {
-        const R = world(), scene = mapScene();
+        const scene = mapScene();
         if (!scene) return;
         // Another scene, or the same one with its models' group made again (another map): the bodies are made there.
         if (fx && (fx.scene !== scene || fx.group !== scene.modelsGroup())) dropFx();
         if (!fx) { if (liveBolts <= 0 && fxLive <= 0) return; buildFx(scene); if (!fx) return; }
-        const vp = R && R.viewport ? R.viewport() : null, camera = vp && vp.camera ? vp.camera() : null, eye = camera ? camera.position : null;
+        let n = 0;
         for (let i = 0; i < BOLTS; i++) {
-            const b = bolts[i], pair = fx.bolts[i];
-            if (!b.live) { if (pair.core.visible) { pair.core.visible = false; pair.glow.visible = false; } continue; }
-            const ux = b.vx / b.speed, uy = b.vy / b.speed, uz = b.vz / b.speed;
-            const length = b.run + 0.5 < BOLT_LENGTH ? b.run + 0.5 : BOLT_LENGTH;
-            const cx = b.x - ux * length / 2, cy = b.y - uy * length / 2, cz = b.z - uz * length / 2;
-            const far = eye ? Math.hypot(cx - eye.x, cy - eye.y, cz - eye.z) : 0;
-            // Never thinner on the picture than about a pixel and a half: a far bolt is drawn wider.
-            const w = far * 0.003 > BOLT_WIDTH ? far * 0.003 : BOLT_WIDTH;
-            fx.v.set(ux, uy, uz);
-            pair.core.quaternion.setFromUnitVectors(fx.z, fx.v);
-            pair.glow.quaternion.copy(pair.core.quaternion);
-            pair.core.position.set(cx, cy, cz); pair.glow.position.set(cx, cy, cz);
-            pair.core.scale.set(w, w, length); pair.glow.scale.set(w * GLOW, w * GLOW, length * 1.08);
-            const hostile = b.side !== PLAYER;
-            pair.core.material = hostile ? fx.coreWarm : fx.coreCool;
-            pair.glow.material = hostile ? fx.glowWarm : fx.glowCool;
-            pair.core.visible = true; pair.glow.visible = true;
+            const b = bolts[i];
+            if (!b.live) continue;
+            // (A bigger craft's shots are longer and thicker, as its guns are.)
+            const big = b.from && b.from.size > 6 ? Math.min(2.4, b.from.size / 6) : 1, most = BOLT_LENGTH * 1.8 * big, length = b.run + 0.4 < most ? b.run + 0.4 : most, k = length / b.speed;
+            lay(n++, b.x, b.y, b.z, b.x - b.vx * k, b.y - b.vy * k, b.z - b.vz * k, 0.06 + 0.05 * big, camp(b.side) !== PLAYER ? SHOT.warm : SHOT.cool, 0, 1.15);
         }
-        if (fxLive <= 0) return;
         let live = 0;
-        for (let i = 0; i < SPARKS; i++) {
-            const s = fx.sparks[i];
-            if (s.life < 0) continue;
-            if (++s.life > s.frames) { s.life = -1; s.mesh.visible = false; continue; }
-            s.mesh.scale.setScalar(s.size * (1 - s.life / (s.frames + 1)));
-            live++;
+        if (fxLive > 0) {
+            for (let i = 0; i < BITS; i++) {
+                if (B_life[i] <= 0) continue;
+                if (--B_life[i] <= 0) continue;
+                live++;
+                const o = i * 3, left = B_life[i] / B_all[i];
+                B_v[o + 1] -= B_weight[i] * DT;
+                B_at[o] += B_v[o] * DT; B_at[o + 1] += B_v[o + 1] * DT; B_at[o + 2] += B_v[o + 2] * DT;
+                const t = B_trail[i];
+                lay(n++, B_at[o], B_at[o + 1], B_at[o + 2], B_at[o] - B_v[o] * t, B_at[o + 1] - B_v[o + 1] * t, B_at[o + 2] - B_v[o + 2] * t, B_wide[i] * (t ? 0.4 + 0.6 * left : 0.55 + 0.45 * left), B_rgb, o, B_power[i] * left);
+            }
         }
-        for (let i = 0; i < BLASTS; i++) {
-            const s = fx.blasts[i];
-            if (s.life < 0) continue;
-            const t = ++s.life / 36;
-            if (t >= 1) { s.life = -1; s.mesh.visible = false; continue; }
-            s.mesh.scale.setScalar(s.size * (0.2 + 0.8 * Math.sqrt(t)));
-            s.material.opacity = 1 - t * t;
-            live++;
+        fx.streaks.geometry.instanceCount = n; fx.streaks.visible = n > 0 || fx.warm > 0;
+        if (n > 0) { sendList(fx.head, n); sendList(fx.tail, n); sendList(fx.tint, n); }
+        let m = 0;
+        if (fxLive > 0) {
+            const P = fx.place.array, Q = fx.state.array;
+            for (let i = 0; i < PUFFS; i++) {
+                if (F_life[i] <= 0) continue;
+                live++;
+                if (F_wait[i] > 0) { F_wait[i]--; continue; }
+                if (--F_life[i] <= 0) { live--; continue; }
+                const o = i * 3, t = 1 - F_life[i] / F_all[i], q = m * 4, drag = Math.exp(-2.6 * DT);
+                F_at[o] += F_v[o] * DT; F_at[o + 1] += F_v[o + 1] * DT; F_at[o + 2] += F_v[o + 2] * DT;
+                F_v[o] *= drag; F_v[o + 1] = F_v[o + 1] * drag + 0.9 * DT; F_v[o + 2] *= drag;
+                P[q] = F_at[o]; P[q + 1] = F_at[o + 1]; P[q + 2] = F_at[o + 2]; P[q + 3] = F_size[i] * (0.35 + 0.65 * Math.sqrt(t));
+                Q[q] = F_seed[i]; Q[q + 1] = t; Q[q + 2] = F_heat[i]; Q[q + 3] = 1; m++;
+            }
+            fxLive = live;
         }
-        fxLive = live;
+        fx.puffs.geometry.instanceCount = m; fx.puffs.visible = m > 0 || fx.warm > 0;
+        if (m > 0) { sendList(fx.place, m); sendList(fx.state, m); }
     }
 
     function mapScene() {
@@ -1587,7 +1959,7 @@
         let used = 0;
         for (let i = 0; i < crafts.length && used < MARKS; i++) {
             const c = crafts[i], P = c.event._rrPilot;
-            if (c.side !== HOSTILE || !P || P.mode === ASLEEP || P.mode >= WRECK || !camera || !R.projectToScreen) continue;
+            if (c.side !== HOSTILE || !P || P.mode === ASLEEP || P.mode >= WRECK || P.roll || !camera || !R.projectToScreen) continue;
             const mark = hud.marks[used++];
             R.projectToScreen(camera, P.x, P.alt + c.lift + c.radius * 0.7, P.z, PROJ);
             const inside = PROJ.visible && PROJ.x >= 0 && PROJ.x <= width && PROJ.y >= 0 && PROJ.y <= height;
@@ -1616,22 +1988,44 @@
     Combat.tick = function tick(sceneActive) {
         const map = root.$gameMap;
         if (!map || !map._events) return;
+        if (GROUND.event) groundLoss();
         gather(map);
+        // What stands on the map as it is seen, taken in a little a frame where airplanes are (Reactor3D.SolidField).
+        const field = world() && world().SolidField;
+        // (Where only craft that hover stand, once the player is aboard one: a town with a parked airship pays nothing.)
+        const pilot = root.$gamePlayer, aloft = !!pilot && !!pilot._rrDrive && pilot._rrDrive.fly > 0;
+        const riddenNow = pilot && pilot._rrFree && pilot._vehicleType === "reactor" && typeof V.ridden === "function" ? V.ridden() : null;
+        const riddenType = riddenNow && typeof V.type === "function" ? V.type(riddenNow._rrVehicle) : null;
+        const groundArmed = !aloft && !!riddenNow && !!riddenType && riddenType.medium !== "air" && Combat.isArmed(riddenNow);
+        if (field && field.enabled && (winged || aloft) && !groundless(root.$dataMap)) { const live = mapScene(); let top = live ? live.modelsGroup() : null; while (top && top.parent) top = top.parent; if (top) field.tick(top, root.$dataMap); }
+        if (pilots > 0 || aloft || groundArmed) warmFx();
+        if (aloft || (canopy && canopy.warm > 0)) warmChute();
         // The props' rocks as they come in; a map with rocks is looked at while the player rides there.
         if (ROCKS.pending.length && --ROCKS.wait <= 0) rocksLook();
         const rider = root.$gamePlayer, rocky = ROCKS.n > 0 && !!rider && !!rider._rrFree && rider._vehicleType === "reactor";
-        if (hostiles === 0 && liveBolts <= 0 && fxLive <= 0 && !hudShown && !LOSS.on && !rocky) return;
+        if (pilots === 0 && liveBolts <= 0 && fxLive <= 0 && !hudShown && !LOSS.on && !rocky && !BAIL.on && !BOOMS.length && aiChutesLive <= 0 && !groundArmed && !(rider && (rider._rrChute || rider._rrPackWas || rider._reactorAir > Combat.CHUTE_FALL)) && !(canopy && canopy.shown)) return;
         // (A battle on the ground here holds the craft; one in the air is this file's to fly.)
         if (fightHere() && !airFight()) return;
         frame++;
         const p = root.$gamePlayer;
         const ride = p && p._rrFree && p._vehicleType === "reactor" && typeof V.ridden === "function" ? V.ridden() : null;
-        for (let i = 0; i < crafts.length; i++) { const c = crafts[i]; c.side = c.event === ride ? PLAYER : c.hostile ? HOSTILE : NEUTRAL; }
+        for (let i = 0; i < crafts.length; i++) {
+            const c = crafts[i];
+            if (c.event._rrConvoyAir && c.event._rrBoarded && c.event !== ride) {
+                c.friend = true; c.piloted = true;
+                if (!c.event._rrPilot || typeof c.event._rrPilot !== "object" || c.event._rrPilot.v !== 1) c.event._rrPilot = newPilot();
+            }
+            c.side = c.event === ride ? PLAYER : c.hostile ? HOSTILE : c.friend ? FRIEND : NEUTRAL;
+            c.hunted = 0;
+        }
+        for (let i = 0; i < crafts.length; i++) { const c = crafts[i], P = c.event._rrPilot; if (c.foe && P && P.mode > ASLEEP && P.mode < WRECK) c.foe.hunted++; }
         const message = root.$gameMessage;
-        const calm = !sceneActive || (typeof map.isEventRunning === "function" && map.isEventRunning()) || (!!message && message.isBusy());
+        const air = airFight();
+        // (An event that only waits for this battle's end holds nobody.)
+        const calm = !sceneActive || (typeof map.isEventRunning === "function" && map.isEventRunning() && !(air && typeof air.waitingInterpreter === "function" && air.waitingInterpreter()))
+            || (!!message && message.isBusy());
         noteTarget(ride);
         // A battle in the air: the map's craft matched to its units, and each aircraft unit's height kept.
-        const air = airFight();
         if (air && (air._serial !== LINK.serial || air._units.length !== LINK.count || air._mapId !== LINK.map)) linkUnits(air);
         if (air) {
             for (let i = 0; i < crafts.length; i++) { const c = crafts[i], u = c.unit; if (u) u.z = finite(c.event._reactorAlt) ? c.event._reactorAlt : c.restY; }
@@ -1639,8 +2033,17 @@
             if (lead && d && finite(d.alt)) lead.z = d.alt;
         }
         Combat.last.awake = 0;
-        for (let i = 0; i < crafts.length; i++) if (crafts[i].side === HOSTILE) pilotTick(crafts[i], calm);
-        collide();
+        for (let i = 0; i < crafts.length; i++) if (crafts[i].piloted && crafts[i].side !== PLAYER) pilotTick(crafts[i], calm);
+        if (BAIL.on) { const left = craftOf(BAIL.event), P = left && left.event._rrPilot; if (P && P.mode === WRECK && !left.event._erased) wreckTick(left); else { BAIL.on = false; BAIL.event = null; } }
+        if (BOOMS.length) boomTick();
+        if (aiChutesLive > 0) aiChuteTick();
+        if (air && !ride && !LOSS.on && !(p && p._rrChute) && !air._ending && !hasAliveAllyAir(air) && root.ReactorFight) {
+            air.end(root.ReactorFight.LOSE);
+        }
+        if (p && !p._rrChute && p._reactorAir > Combat.CHUTE_FALL && p._vehicleType === "walk" && p._reactorVz < 0 && !p._reactorSwim && chuteWorn(root.$gameParty.leader())) openChute(p);
+        if (p && p._rrChute) chuteTick(p);
+        else if (p && p._rrPackWas) takeOffChute(p);
+        collide(calm);
         collideRocks();
         stepBolts();
         if (LOSS.on) lossTick();
@@ -1648,10 +2051,414 @@
         // (Its muzzles are its type's, read on an earlier map too: the weapons are put on each model of it that has none.)
         if (frame % 60 === 0) for (let i = 0; i < crafts.length; i++) { if (!crafts[i].guns.model) Combat.lookGuns(crafts[i]); else Combat.remount(crafts[i]); }
         drawFx();
+        drawChute(p);
+        drawAiChutes();
         drawHud(ride);
     };
 
     // (The end of the tick's path.)
+
+    // The parachute and the pack on the player's back it comes out of: made the first time one opens in a scene.
+    // (Drawn only while a pack is worn, so not in the part of the file that makes nothing.)
+    let canopy = null;
+    const PACK = { of: null, bones: null, made: false };
+    /** The joints of the player's figure the pack hangs by: null where it has none (a figure with no rig). */
+    function packBones(object) {
+        if (PACK.of === object) return PACK.bones;
+        const found = {};
+        object.traverse(node => { const u = node.userData, part = u && u.__reactorRigBone && u.parts && u.parts[0]; if (part && !found[part.name]) found[part.name] = node; });
+        PACK.of = object;
+        return PACK.bones = found.Hips && found.LeftUpperArm && found.RightUpperArm && (found.Neck || found.Chest) ? { hips: found.Hips, neck: found.Neck || found.Chest, left: found.LeftUpperArm, right: found.RightUpperArm } : null;
+    }
+    /**
+     * The pack put on the player's back this frame, and where its risers leave it (into `canopy.top`): by the hips, the
+     * neck and the shoulders of the figure as it is posed now, so it leans and swings with the body; by the figure's
+     * height and facing where it has no joints.
+     */
+    function placePack(p) {
+        const R = world(), k = canopy, holder = R && R.modelHolderFor ? R.modelHolderFor(p) : null, object = holder && holder.object, bones = object ? packBones(object) : null;
+        const up = k.v[0], side = k.v[1], back = k.v[2], at = k.v[3], a = k.v[4], b = k.v[5];
+        let tall = 0;
+        if (bones) {
+            a.setFromMatrixPosition(bones.hips.matrixWorld); b.setFromMatrixPosition(bones.neck.matrixWorld);
+            up.copy(b).sub(a); tall = up.length(); at.copy(a).addScaledVector(up, 0.66);
+            a.setFromMatrixPosition(bones.right.matrixWorld); b.setFromMatrixPosition(bones.left.matrixWorld); side.copy(b).sub(a);
+        }
+        // (Its left is +x where it faces +z.)
+        if (!(tall > 0.05) || !(side.lengthSq() > 1e-4)) {
+            const high = R && R.characterHeightTiles ? R.characterHeightTiles(p) : 1.8, look = { 2: 0, 4: -1, 6: 1, 8: 2 }[p.direction ? p.direction() : 2] || 0, turn = look * Math.PI / 2;
+            tall = high * 0.3; up.set(0, 1, 0); side.set(Math.cos(turn), 0, -Math.sin(turn));
+            at.set(p._realX + 0.5, (finite(p._reactorAlt) ? p._reactorAlt : 0) + high * 0.68, p._realY + 0.5);
+        }
+        const wide = side.length() || tall * 0.6;
+        up.normalize(); side.addScaledVector(up, -side.dot(up)).normalize(); // (The wearer's front: left x up.)
+        const unit = tall / 0.52 * 1.15;
+        k.pack.matrix.makeBasis(side, up, back.crossVectors(side, up)).scale(a.set(unit, unit, unit)).setPosition(at);
+        k.pack.matrixWorldNeedsUpdate = true;
+        k.top.copy(at).addScaledVector(up, 0.3 * unit).addScaledVector(back, -0.1 * unit);
+        k.unit = unit; k.wide = wide; k.turn = Math.atan2(back.x, back.z);
+    }
+    /** The worn parachute's own model shown, or not while the pack with the open flap stands in for it. */
+    function wornPack(p, show) {
+        const R = world(), holder = p && R && R.modelHolderFor ? R.modelHolderFor(p) : null, list = holder && holder.worn;
+        if (!list || !list.length || !R.databaseModelSpec) return;
+        const item = chuteWorn(root.$gameParty.leader()), spec = item ? R.databaseModelSpec("armors", item.id) : null;
+        for (const worn of list) if (worn.__rrPut && (spec ? worn.__rrPut.spec.name === spec.name : show)) worn.visible = show;
+    }
+    /** The canopy and the pack for this scene, made if they are not there. */
+    function readyCanopy(T, parent) {
+        if (canopy && canopy.parent === parent) return;
+        if (canopy) { for (const top of [canopy.group, canopy.pack]) if (top.parent) top.parent.remove(top); for (const part of canopy.parts) { part.geometry.dispose(); part.material.dispose(); } }
+        canopy = buildCanopy(T); canopy.parent = parent; canopy.warm = 0; parent.add(canopy.group, canopy.pack);
+        PACK.of = null;
+    }
+    /** Made while the player flies, and drawn far below the map a few seconds: begun at the ejection, the pack was not seen until its programs were built. */
+    function warmChute() {
+        const scene = mapScene(), T = typeof THREE !== "undefined" ? THREE : null, parent = scene ? scene.modelsGroup() : null;
+        if (!parent || !T || (canopy && canopy.shown)) return;
+        if (!canopy || canopy.parent !== parent) {
+            readyCanopy(T, parent); canopy.warm = 300;
+            canopy.group.position.set(0, -900, 0); canopy.pack.matrix.makeTranslation(0, -900, 0); canopy.pack.matrixWorldNeedsUpdate = true;
+        }
+        if (canopy.warm > 0) { canopy.warm--; canopy.group.visible = canopy.pack.visible = canopy.warm > 0; }
+    }
+    function drawChute(p) {
+        // (From the ejection until the canopy is folded; before and after it is what the wearer has on: Reactor3D.Worn.)
+        const c = p ? p._rrChute : null, worn = !!c && p._vehicleType === "walk", on = !!c && (c.open || c.down > 0);
+        if (!worn) { if (canopy && canopy.shown) { canopy.group.visible = false; canopy.pack.visible = false; canopy.shown = false; wornPack(p, true); } return; }
+        wornPack(p, false);
+        const scene = mapScene(), T = typeof THREE !== "undefined" ? THREE : null, parent = scene ? scene.modelsGroup() : null;
+        if (!parent || !T) return;
+        readyCanopy(T, parent);
+        canopy.shown = true; canopy.warm = 0;
+        placePack(p);
+        canopy.pack.visible = !(typeof p.isTransparent === "function" && p.isTransparent());
+        // Packed, its flap is shut; once the canopy is out it stands open.
+        const out = on ? (c.down ? 1 : Math.min(1, c.spread * 4)) : 0;
+        canopy.flap.rotation.x = -2.1 * out;
+        canopy.group.visible = on;
+        if (!on) return;
+        // Out of the pack: a thin streamer drawn up from it first, then it fills. Down, it sinks and folds beside its wearer.
+        const e = c.spread, drawn = Math.min(1, e / 0.45), fill = e <= 0.3 ? 0 : (e - 0.3) / 0.7, soft = fill * fill * (3 - 2 * fill);
+        const open = c.down ? Math.max(0, 1 - c.down / 45) : soft, wide = c.down ? 1 + (1 - open) * 0.25 : 0.05 + 0.95 * soft, sway = Math.sin(c.t * 0.035) * 0.06 * open;
+        const g = canopy.group;
+        g.position.copy(canopy.top);
+        g.rotation.set(sway, canopy.turn, sway * 0.7, "YXZ");
+        g.scale.set(wide, Math.max(0.05, c.down ? open : 0.12 + 0.88 * drawn), wide);
+        g.updateMatrixWorld(true);
+    }
+
+
+    //-------------------------------------------------------------------------
+    // Out by the ejection seat: the pilot under a parachute, the craft flying on to its crash.
+
+    /** HP fraction at or below which an airborne AI pilot with an ejection seat bails out under a parachute. */
+    Combat.AI_EJECT_HP = 0.22;
+    /** The seat's push up (tiles a tick), how fast a parachute lets one down (tiles a tick), and the longest an empty craft flies. */
+    Combat.EJECT = { up: 1.5, push: 0.34, fall: 0.07, most: 1500 };
+    Combat.EJECT_SOUND = { name: "explosion-01", volume: 60, pitch: 150, pan: 0 };
+    // The craft left in the air (no pilot of its own flies it), and the blasts still to come of a crash.
+    const BAIL = { on: false, event: null };
+    const BOOMS = [];
+    // Lightweight pool of descending 3D parachutes for ejecting AI pilots (both ally and enemy).
+    const AI_CHUTES_MAX = 16;
+    const aiChutes = [];
+    for (let i = 0; i < AI_CHUTES_MAX; i++) aiChutes.push({ live: false, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, yaw: 0, t: 0, spread: 0, down: 0, mesh: null });
+    let aiChutesLive = 0, aiChuteProto = null, aiChuteParent = null;
+
+    /** Whether any living non-player ally (or party convoy) aircraft remains airborne/standing in this fight. */
+    function hasAliveAllyAir(fight) {
+        for (let i = 0; i < crafts.length; i++) {
+            const c = crafts[i], e = c.event;
+            if (c.side === PLAYER || e._erased || e._pageIndex < 0) continue;
+            if (!c.friend && !e._rrConvoyAir) continue;
+            const P = e._rrPilot;
+            if (P && P.mode >= WRECK) continue;
+            if (c.unit && (c.unit.gone || c.unit.defeated)) continue;
+            const b = c.unit && fight ? fight.battler(c.unit) : c.battler;
+            if (b && b.isDead()) continue;
+            return true;
+        }
+        return false;
+    }
+    Combat.hasAliveAllyAir = hasAliveAllyAir;
+
+    /** Player boarded a fresh aircraft during an active air dogfight after ejecting: re-bind them to the fight. */
+    Combat.rejoinAir = function(event) {
+        const fight = airFight();
+        if (!fight || !event) return false;
+        gather(root.$gameMap);
+        fight._air.craft = event._eventId;
+        LINK.serial = -1;
+        const craft = craftOf(event);
+        if (craft) { craft.side = PLAYER; if (!craft.asked) battlerOf(craft); }
+        linkUnits(fight);
+        return true;
+    };
+
+    /** Spawn a descending 3D parachute for an ejecting AI pilot. */
+    function spawnAiChute(x, y, z, vx, vz, yaw) {
+        let slot = null;
+        for (let i = 0; i < AI_CHUTES_MAX; i++) if (!aiChutes[i].live) { slot = aiChutes[i]; break; }
+        if (!slot) slot = aiChutes[0];
+        if (!slot.live) aiChutesLive++;
+        slot.live = true; slot.x = x; slot.y = y; slot.z = z;
+        slot.vx = vx * 0.25; slot.vz = vz * 0.25; slot.vy = Combat.EJECT.push * 0.9;
+        slot.yaw = yaw; slot.t = 0; slot.spread = 0; slot.down = 0;
+    }
+
+    /** AI pilot bails out of a critically damaged airborne aircraft under a parachute. */
+    function aiEject(craft) {
+        const e = craft.event, P = e._rrPilot;
+        if (!craft || !P || P.mode >= WRECK || e._rrAiEjected) return false;
+        const flight = craft.type && craft.type.flight;
+        if (!flight || flight.eject !== true) return false;
+        if (!(P.alt > P.g + 6)) return false;
+        e._rrAiEjected = true;
+        const yaw = finite(e._rrYaw) ? e._rrYaw : 0;
+        spawnAiChute(P.x, P.alt + craft.lift + 1.4, P.z, P.fx * P.vel * DT, P.fz * P.vel * DT, yaw);
+        spark(P.x, P.alt + craft.lift + 1, P.z, 1.4, 14, craft.side);
+        if (TGT.on) {
+            const far = Math.hypot(P.x - TGT.x, P.alt - TGT.y, P.z - TGT.z);
+            if (far < 140) {
+                SE.name = Combat.EJECT_SOUND.name; SE.volume = Math.round(Combat.EJECT_SOUND.volume * (1 - far / 160));
+                SE.pitch = Combat.EJECT_SOUND.pitch; SE.pan = 0;
+                playSound(SE);
+            }
+        }
+        P.mode = WRECK; P.glide = true; P.t = 0; P.vy = 0;
+        e._rrWrecked = true;
+        // If a party convoy follower was piloting this jet, unseat them cleanly.
+        if (e._rrConvoyAir && typeof V.Convoy === "object" && typeof V.Convoy.riders === "function") {
+            const match = V.Convoy.riders().find(r => r.event === e);
+            if (match && typeof V.unseatFollower === "function") V.unseatFollower(match.follower);
+        }
+        const fight = airFight();
+        if (fight && craft.unit && !craft.unit.defeated) {
+            const b = fight.battler(craft.unit);
+            if (b && !b.isDead()) b.setHp(0);
+            fight.defeat(craft.unit);
+        } else if (craft.battler && !craft.battler.isDead()) {
+            craft.battler.setHp(0);
+        }
+        emit("vehicleEject", craft, 0);
+        return true;
+    }
+
+    /** Check whether a damaged AI aircraft should eject now (HP <= AI_EJECT_HP). */
+    function maybeAiEject(craft) {
+        if (!craft || !craft.piloted || craft.side === PLAYER || !(Combat.AI_EJECT_HP > 0)) return false;
+        const P = craft.event._rrPilot;
+        if (!P || P.mode <= ASLEEP || P.mode >= WRECK || P.roll) return false;
+        const fight = airFight();
+        const b = craft.unit && fight ? fight.battler(craft.unit) : craft.battler;
+        if (!b || !(b.mhp > 0)) return false;
+        if (b.hp / b.mhp <= Combat.AI_EJECT_HP) return aiEject(craft);
+        return false;
+    }
+
+    function aiChuteTick() {
+        const R = world(), data = root.$dataMap, space = groundless(data);
+        let live = 0;
+        for (let i = 0; i < AI_CHUTES_MAX; i++) {
+            const c = aiChutes[i];
+            if (!c.live) continue;
+            c.t++;
+            if (c.down > 0) {
+                c.spread = Math.max(0, c.spread - 1 / 45);
+                if (++c.down > 45) { c.live = false; if (c.mesh) c.mesh.visible = false; continue; }
+                live++; continue;
+            }
+            c.vx *= 0.96; c.vz *= 0.96;
+            if (c.t > 8 && c.vy <= 0) {
+                c.spread = Math.min(1, c.spread + 0.032);
+                c.vy = -Combat.EJECT.fall * 1.1;
+            } else {
+                c.vy -= 0.015;
+            }
+            c.x += c.vx; c.z += c.vz; c.y += c.vy;
+            const ground = space ? -200 : R && R.groundHeightAt && data ? R.groundHeightAt(data, c.x, c.z, c.y) : 0;
+            if (c.y <= ground + 0.4 || c.t > 2400) { c.y = Math.max(c.y, ground + 0.4); c.down = 1; }
+            live++;
+        }
+        aiChutesLive = live;
+    }
+
+    function drawAiChutes() {
+        const scene = mapScene(), T = typeof THREE !== "undefined" ? THREE : null, parent = scene ? scene.modelsGroup() : null;
+        if (!parent || !T) return;
+        if (aiChuteParent !== parent) {
+            for (let i = 0; i < AI_CHUTES_MAX; i++) { if (aiChutes[i].mesh && aiChutes[i].mesh.parent) aiChutes[i].mesh.parent.remove(aiChutes[i].mesh); aiChutes[i].mesh = null; }
+            aiChuteProto = null; aiChuteParent = parent;
+        }
+        if (aiChutesLive <= 0) return;
+        if (!aiChuteProto) aiChuteProto = buildCanopy(T).group;
+        for (let i = 0; i < AI_CHUTES_MAX; i++) {
+            const c = aiChutes[i];
+            if (!c.live) { if (c.mesh) c.mesh.visible = false; continue; }
+            if (!c.mesh) { c.mesh = aiChuteProto.clone(); parent.add(c.mesh); }
+            const e = c.spread, drawn = Math.min(1, e / 0.45), fill = e <= 0.3 ? 0 : (e - 0.3) / 0.7, soft = fill * fill * (3 - 2 * fill);
+            const open = c.down ? Math.max(0, 1 - c.down / 45) : soft, wide = c.down ? 1 + (1 - open) * 0.25 : 0.06 + 0.94 * soft;
+            const sway = Math.sin(c.t * 0.035 + i) * 0.07 * open;
+            c.mesh.visible = true;
+            c.mesh.position.set(c.x, c.y, c.z);
+            c.mesh.rotation.set(sway, c.yaw, sway * 0.7, "YXZ");
+            c.mesh.scale.set(wide, Math.max(0.05, c.down ? open : 0.14 + 0.86 * drawn), wide);
+            c.mesh.updateMatrixWorld(true);
+        }
+    }
+
+    /** Whether the ridden craft is going down, its HP gone. */
+    Combat.falling = function() { return LOSS.on && !LOSS.boomed; };
+    /** Whether the player can leave this craft in the air: its type has the seat, and it is not blown up yet. */
+    Combat.canEject = function(event) {
+        const type = event && typeof V.type === "function" ? V.type(event._rrVehicle) : null;
+        return !!type && !!type.flight && type.flight.eject === true && !LOSS.boomed;
+    };
+    /** Out of it: the player is thrown up and comes down under a parachute; the craft flies on, or falls, and crashes. */
+    Combat.eject = function(event) {
+        const p = root.$gamePlayer, d = p ? p._rrDrive : null, map = root.$gameMap;
+        if (!d || !(d.air > 0) || !map || typeof V.bail !== "function") return false;
+        gather(map);
+        const craft = craftOf(event);
+        if (!craft) return false;
+        const P = newPilot(), burning = LOSS.on;
+        P.x = event._realX + 0.5; P.z = event._realY + 0.5; P.alt = d.alt; P.g = d.alt;
+        P.fx = d.fx; P.fy = d.fy; P.fz = d.fz; P.ux = d.ux; P.uy = d.uy; P.uz = d.uz; square(P);
+        P.vel = Math.max(0, d.v); P.vy = -(d.sink > 0 ? d.sink : 0); P.mode = WRECK; P.glide = !burning;
+        if (burning) lossOver();
+        if (!V.bail(Combat.EJECT.up, Combat.EJECT.push)) return false;
+        event._rrPilot = P; event._rrWrecked = true;
+        BAIL.on = !craft.piloted; BAIL.event = event; craft.side = NEUTRAL;
+        putOnChute(p);
+        const activeAir = airFight();
+        p._rrChute = { t: 0, open: false, spread: 0, map: map.mapId(), lost: !!activeAir && !hasAliveAllyAir(activeAir) };
+        p._reactorChute = 0;
+        const look = world() && world().Camera && world().Camera.look;
+        if (look && finite(look.pitch)) look.pitch = 12;
+        if (craft.unit && activeAir) craft.unit.defeated = true;
+        spark(P.x, P.alt + craft.lift + 1, P.z, 1.6, 16, HOSTILE); spark(P.x, P.alt + craft.lift + 2.4, P.z, 1, 22, HOSTILE);
+        playSound(Combat.EJECT_SOUND);
+        if (root.$gameScreen && root.$gameScreen.startShake) root.$gameScreen.startShake(4, 8, 14);
+        emit("vehicleEject", craft, 0);
+        return true;
+    };
+    /** A crash to remember: one great blast, others after it round where it lies, the screen lit and shaken. */
+    function dramatic(craft, x, y, z) {
+        explode(craft, x, y, z, 2);
+        for (let i = 0; i < 4; i++) BOOMS.push({ t: 7 + i * 8, craft, x: x + (Math.random() - 0.5) * craft.size * 0.7, y: y + Math.random() * craft.size * 0.25, z: z + (Math.random() - 0.5) * craft.size * 0.7, scale: 1.1 - i * 0.15 });
+        const screen = root.$gameScreen, p = root.$gamePlayer, away = p ? Math.hypot(p._realX + 0.5 - x, p._realY + 0.5 - z) : 0;
+        if (!screen || away > 60) return;
+        if (screen.startShake) screen.startShake(9, 9, 45);
+        if (screen.startFlash) screen.startFlash([255, 214, 160, away > 20 ? 70 : 170], 24);
+    }
+    /**
+     * The player's craft gone with its pilot in it, outside a battle (a type's `flight.crash` "pilot"): the pilot is dead,
+     * and the rest of the party stands where it was boarded, the next of them in front. Nobody left: the game is over.
+     */
+    function pilotLost(craft) {
+        const p = root.$gamePlayer, party = root.$gameParty, d = p._rrDrive, dry = d && d.dry || [], event = craft.event, leader = party && party.leader ? party.leader() : null;
+        if (leader) leader.setHp(0);
+        if (!party || party.isAllDead()) { root.SceneManager.goto(root.Scene_Gameover); return; }
+        lossOver();
+        V.putOnFoot();
+        V.lose(event);
+        const place = finite(dry[8]) && finite(dry[9]) ? 8 : finite(dry[0]) ? 0 : -1;
+        p.locate(place >= 0 ? Math.round(dry[place]) : p.x, place >= 0 ? Math.round(dry[place + 1]) : p.y);
+        p._reactorAlt = undefined; p._reactorAir = 0; p._reactorVz = 0; p._reactorPeak = undefined; p._reactorGround = undefined;
+        const next = party.allMembers().findIndex(actor => actor.isAlive());
+        if (next > 0) party.swapOrder(0, next);
+        // Said in the project's own words: the Death state's.
+        const state = leader && root.$dataStates ? root.$dataStates[leader.deathStateId()] : null, message = root.$gameMessage;
+        if (state && state.message1 && message && !message.isBusy()) message.add(state.message1.includes("%1") ? state.message1.replace("%1", leader.name()) : leader.name() + state.message1);
+        root.$gameScreen.startFadeIn(40);
+        emit("vehiclePilotLost", craft, 0);
+    }
+
+    /**
+     * The pilot's parachute, an accessory like any other (an armor whose `rrParachute` is set, with a model of its own to
+     * wear). One already worn is used. Otherwise one of the party's, or the seat's own where they have none, is put on as
+     * the pilot leaves the craft, in place of what was there; `takeOffChute` puts that back once they are down. A project
+     * with no such armor keeps the pack for the way down only.
+     */
+    function putOnChute(p) {
+        const party = root.$gameParty, actor = party ? party.leader() : null;
+        if (!actor || typeof actor.changeEquip !== "function" || chuteWorn(actor) || p._rrPackWas) return;
+        const own = party.armors().find(item => item && item.rrParachute), item = own || (root.$dataArmors || []).find(armor => armor && armor.rrParachute);
+        if (!item) return;
+        const slots = actor.equipSlots(), had = actor.equips();
+        let slot = -1;
+        for (let i = 0; i < slots.length; i++) if (slots[i] === item.etypeId && actor.isEquipChangeOk(i) && (slot < 0 || (had[slot] && !had[i]))) slot = i;
+        if (slot < 0 || !actor.canEquip(item)) return;
+        const was = had[slot] ? had[slot].id : 0;
+        if (!own) party.gainItem(item, 1);
+        actor.changeEquip(slot, item);
+        if (actor.equips()[slot] !== item) { if (!own) party.loseItem(item, 1, false); return; }
+        p._rrPackWas = { actor: actor.actorId(), slot, item: item.id, was, lent: !own };
+    }
+    /** Down again: what the pilot wore before goes back on, and the seat's parachute is left behind. One the player changed meanwhile stays changed. */
+    function takeOffChute(p) {
+        const was = p._rrPackWas, party = root.$gameParty, item = root.$dataArmors ? root.$dataArmors[was.item] : null, actor = root.$gameActors ? root.$gameActors.actor(was.actor) : null;
+        p._rrPackWas = null;
+        if (!item || !actor || !party) return;
+        if (actor.equips()[was.slot] === item) {
+            const before = was.was ? root.$dataArmors[was.was] : null;
+            actor.changeEquip(was.slot, before && party.hasItem(before) ? before : null);
+        }
+        if (was.lent && party.hasItem(item)) party.loseItem(item, 1, false);
+    }
+    /** A worn parachute opens on a long fall, with no aircraft in it. */
+    function openChute(p) { p._rrChute = { t: 7, open: false, spread: 0, map: root.$gameMap.mapId(), lost: false }; }
+
+    function buildCanopy(T) {
+        const group = new T.Group(), RADIUS = 3.1, HIGH = 4.1, GORES = 16, ROWS = 10, R = world();
+        // Each gore bulges between its cords and the hem draws in at them, as a filled canopy does; a vent at its crown.
+        const place = [], colors = [], pale = new T.Color("#f4efe4"), bright = new T.Color("#ff7a1f"), STEPS = 4;
+        const point = (row, i) => { const t = row / ROWS, a = i / (GORES * STEPS) * Math.PI * 2, in01 = (i % STEPS) / STEPS, puff = Math.sin(in01 * Math.PI), pol = (0.045 + 0.4 * t) * Math.PI;
+            const r = RADIUS * Math.sin(pol) * (1 + 0.055 * puff * (0.3 + t)), y = RADIUS * 0.74 * (Math.cos(pol) - Math.cos(0.445 * Math.PI)) + 0.1 * puff * t + HIGH + (row === ROWS ? 0.16 * puff : 0); return [Math.cos(a) * r, y, Math.sin(a) * r]; };
+        for (let row = 0; row < ROWS; row++) for (let i = 0; i < GORES * STEPS; i++) {
+            const a = point(row, i), b = point(row, i + 1), c = point(row + 1, i), d = point(row + 1, i + 1), color = Math.floor(i / STEPS) % 2 ? bright : pale;
+            for (const q of [a, b, c, b, d, c]) { place.push(...q); const lit = 0.72 + 0.28 * Math.min(1, (q[1] - HIGH) / (RADIUS * 0.7)); colors.push(color.r * lit, color.g * lit, color.b * lit); }
+        }
+        const dome = new T.BufferGeometry(); dome.setAttribute("position", new T.Float32BufferAttribute(place, 3)); dome.setAttribute("color", new T.Float32BufferAttribute(colors, 3)); dome.computeVertexNormals();
+        const cloth = new T.Mesh(dome, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+        // The cords, half to each riser: the two straps that come up out of the pack at the shoulders.
+        const cords = [], rim = RADIUS * Math.sin(0.445 * Math.PI);
+        for (let i = 0; i < GORES; i++) { const a = i / GORES * Math.PI * 2, x = Math.cos(a) * rim; cords.push(x, HIGH, Math.sin(a) * rim, x < -0.01 || (Math.abs(x) <= 0.01 && i % 2) ? -0.2 : 0.2, 0.55, 0); }
+        for (const x of [-0.2, 0.2]) for (const z of [-0.02, 0, 0.02]) cords.push(x, 0.55, z, x * 0.8, 0, z);
+        const lines = new T.BufferGeometry(); lines.setAttribute("position", new T.Float32BufferAttribute(cords, 3));
+        const lined = new T.LineSegments(lines, new T.LineBasicMaterial({ color: 0xe8e2d2 }));
+        cloth.frustumCulled = false; lined.frustumCulled = false;
+        group.add(cloth, lined);
+        // The pack, in a figure's own measure (0.52 from hips to neck): up +y, the wearer's left +x, the wearer's front +z.
+        const pack = new T.Group(), shell = [], tint = [], put = (geometry, color, x, y, z, rx = 0, ry = 0, rz = 0) => {
+            const g = geometry.index ? geometry.toNonIndexed() : geometry; g.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(1, 1, 1)));
+            const p = g.attributes.position, n = g.attributes.normal, shade = new T.Color(color); for (let i = 0; i < p.count; i++) { shell.push(p.getX(i), p.getY(i), p.getZ(i)); const lit = 0.62 + 0.3 * Math.max(0, n.getY(i)) + 0.12 * Math.abs(n.getX(i)); tint.push(shade.r * lit, shade.g * lit, shade.b * lit); }
+        };
+        const pillow = (w, h, d, bulge) => { const g = new T.BoxGeometry(w, h, d, 6, 8, 3), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / w * 2, y = p.getY(i) / h * 2, z = p.getZ(i) / d * 2, r = 1 - 0.1 * (x * x * y * y); p.setXYZ(i, p.getX(i) * r * (1 - 0.06 * z * z), p.getY(i) * r * (1 - 0.05 * z * z), p.getZ(i) * (1 + bulge * (1 - x * x) * (1 - y * y))); } g.computeVertexNormals(); return g; };
+        const CLOTH = "#5b6440", DARK = "#33372a", STRAP = "#2b2d28", METAL = "#a9adb0", BACK = -0.235;
+        put(pillow(0.34, 0.43, 0.15, 0.55), CLOTH, 0, 0, BACK);
+        put(pillow(0.27, 0.13, 0.07, 0.4), DARK, 0, -0.13, BACK - 0.1);
+        for (const x of [-0.09, 0.09]) put(new T.BoxGeometry(0.03, 0.44, 0.012), STRAP, x, 0, BACK - 0.112);
+        for (const x of [-0.09, 0.09]) put(new T.BoxGeometry(0.042, 0.026, 0.016), METAL, x, -0.045, BACK - 0.122);
+        const strap = (list, w, t) => { const at = list.map(q => new T.Vector3(...q)); for (let i = 0; i + 1 < at.length; i++) { const a = at[i], b = at[i + 1], along = b.clone().sub(a), g = new T.BoxGeometry(w, along.length() + t, t); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), along.normalize())); put(g, STRAP, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); } };
+        for (const s of [-1, 1]) {
+            strap([[0.11 * s, 0.17, BACK + 0.06], [0.125 * s, 0.245, -0.1], [0.13 * s, 0.262, 0], [0.13 * s, 0.225, 0.09], [0.12 * s, 0.1, 0.155], [0.125 * s, -0.04, 0.155], [0.175 * s, -0.15, 0.07], [0.17 * s, -0.17, BACK + 0.06]], 0.046, 0.016);
+            put(new T.BoxGeometry(0.056, 0.036, 0.02), METAL, 0.12 * s, 0.06, 0.162);
+        }
+        strap([[-0.12, 0.05, 0.166], [0.12, 0.05, 0.166]], 0.03, 0.014);
+        put(new T.TorusGeometry(0.026, 0.008, 5, 10), "#d8372c", 0.12, 0.0, 0.176);
+        const shellGeometry = () => { const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(shell.splice(0), 3)); g.setAttribute("color", new T.Float32BufferAttribute(tint.splice(0), 3)); g.computeVertexNormals(); return g; };
+        const plain = () => new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
+        const body = new T.Mesh(shellGeometry(), plain());
+        // Its top flap, hinged at its front edge: thrown open when the canopy goes.
+        put(pillow(0.32, 0.03, 0.2, 0.5), DARK, 0, 0.012, -0.09);
+        const flap = new T.Mesh(shellGeometry(), plain());
+        flap.position.set(0, 0.215, BACK + 0.08);
+        body.frustumCulled = false; flap.frustumCulled = false;
+        pack.add(body, flap); pack.matrixAutoUpdate = false;
+        return { group, pack, flap, parts: [cloth, lined, body, flap], parent: null, shown: false, v: Array.from({ length: 6 }, () => new T.Vector3()), top: new T.Vector3(), unit: 1, wide: 1, turn: 0 };
+    }
 
     //-------------------------------------------------------------------------
     // A hit, a craft shot down: each happens once, and may make what it shows (a number, an animation).
@@ -1686,7 +2493,7 @@
         Combat.last.hits++;
         spark(x, y, z, 1 + craft.size * 0.03, 8, bolt.side);
         const shooter = bolt.from;
-        if (!shooter || craft.side === NEUTRAL || shooter.side === NEUTRAL || craft.side === bolt.side) return;
+        if (!shooter || craft.side === NEUTRAL || shooter.side === NEUTRAL || camp(craft.side) === camp(bolt.side)) return;
         // The player's hit (and, the craft's last HP taken, kill) for a HUD's marks.
         const mine = bolt.side === PLAYER, alive = mine && standing(craft);
         if (mine) Combat.feedback.hits++;
@@ -1697,7 +2504,12 @@
         if (fight) {
             // In a battle: the fight's own damage path, from the shooter's unit to the target's.
             const subject = unitFor(fight, shooter), target = unitFor(fight, craft);
-            if (subject && target) { landFight(fight, subject, target, bolt.share, craft, shooter); if (alive && !standing(craft)) Combat.feedback.kills++; return; }
+            if (subject && target) {
+                landFight(fight, subject, target, bolt.share, craft, shooter);
+                if (standing(craft)) maybeAiEject(craft);
+                if (alive && !standing(craft)) Combat.feedback.kills++;
+                return;
+            }
         }
         const party = typeof root.$gameParty !== "undefined" ? root.$gameParty : null;
         const subject = shooter.battler || (bolt.side === PLAYER && party && party.leader ? party.leader() : null);
@@ -1718,6 +2530,7 @@
         emit("vehicleHit", craft, damage);
         if (alive && target.isDead()) Combat.feedback.kills++;
         if (target.isDead()) destroy(craft);
+        else maybeAiEject(craft);
     }
 
     /** Whether a craft still has HP: its pilot's unit's in a battle in the air, else its own battler's. */
@@ -1728,13 +2541,20 @@
 
     /** A craft's HP is gone: an enemy blows up and falls; the player's own blows up and is gone (`beginLoss`). */
     function destroy(craft) {
-        if (craft.side === PLAYER) { beginLoss(craft); return; }
+        if (craft.side === PLAYER && craft.type.medium === "air") { beginLoss(craft); return; }
         Combat.last.destroyed++;
+        if (craft.side === PLAYER) GROUND.event = craft.event;
+        else if (!craft.piloted && V.Mount && V.Mount.wreck) V.Mount.wreck(craft.event, true);
         const e = craft.event, alt = finite(e._reactorAlt) ? e._reactorAlt : craft.restY;
         explode(craft, e._realX + 0.5, alt + liftOf(craft), e._realY + 0.5, 0.8);
         emit("vehicleDestroyed", craft, 0);
         const P = e._rrPilot;
-        if (!craft.hostile || !P || craft.side === PLAYER) return;
+        if (!craft.piloted || !P || craft.side === PLAYER) return;
+        // Shot down while airborne with an ejection seat: pilot still bails out before impact if not already ejected.
+        if (P.mode > ASLEEP && P.mode < WRECK && !e._rrAiEjected && craft.type && craft.type.flight && craft.type.flight.eject === true && P.alt > P.g + 6) {
+            e._rrAiEjected = true;
+            spawnAiChute(P.x, P.alt + craft.lift + 1.4, P.z, P.fx * P.vel * DT, P.fz * P.vel * DT, finite(e._rrYaw) ? e._rrYaw : 0);
+        }
         // Shot where it stands, it goes down where it is.
         if (P.mode === ASLEEP) { wakeUp(craft); P.fy = 0; P.uy = 1; P.ux = 0; P.uz = 0; square(P); P.vel = 0; }
         P.mode = WRECK; P.t = 0; P.vy = 0;
@@ -1756,6 +2576,8 @@
     }
 
     function hurt(craft, share) {
+        const P = craft.event._rrPilot;
+        if (craft.wing && P && P.mode === FIGHT && !(P.spin > 0) && Math.random() < 0.3) { P.spin = 1.35; P.spinTo = Math.random() < 0.5 ? -1 : 1; }
         const fight = airFight(), unit = fight ? unitFor(fight, craft) : null;
         if (unit) { hurtUnit(fight, unit, share); return; }
         const battler = craft.battler;
@@ -1792,18 +2614,19 @@
         LOSS.on = false; LOSS.craft = null; LOSS.event = null;
         if (e) { e._transparent = LOSS.was; e._rrPose = ((e._rrPose | 0) + 1) % 1000000000; }
         if (LOSS.boomed && p && p._vehicleType === "reactor") p._transparent = LOSS.rider;
-        LOSS.boomed = false;
+        LOSS.boomed = false; LOSS.crash = false;
     }
 
     /** The second, larger blast: the wreck is gone from sight, and its rider with it. */
     function lossBoom() {
         const craft = LOSS.craft, e = LOSS.event, p = root.$gamePlayer, d = p ? p._rrDrive : null;
         const alt = d && finite(d.alt) ? d.alt : finite(e._reactorAlt) ? e._reactorAlt : craft.restY;
-        explode(craft, e._realX + 0.5, alt + liftOf(craft), e._realY + 0.5, 1.6);
+        if (LOSS.crash) dramatic(craft, e._realX + 0.5, alt + liftOf(craft), e._realY + 0.5);
+        else explode(craft, e._realX + 0.5, alt + liftOf(craft), e._realY + 0.5, 1.6);
         e._transparent = true;
-        // In a battle in the air the party's craft gone is the battle lost: its end follows the blast.
+        // In a battle in the air the party's craft gone is the battle lost ONLY if no living ally aircraft remain.
         const fight = airFight();
-        if (fight && !fight._ending && root.ReactorFight) fight.end(root.ReactorFight.LOSE);
+        if (fight && !fight._ending && root.ReactorFight && !hasAliveAllyAir(fight)) fight.end(root.ReactorFight.LOSE);
         LOSS.boomed = true; LOSS.rider = !!(p && p._transparent);
         if (p && p._vehicleType === "reactor") p._transparent = true;
     }
@@ -1811,9 +2634,9 @@
     /** A wreck met the ground: the last blast, and it is gone (until the map is entered again, as an erased event). */
     function crash(craft) {
         const e = craft.event, P = e._rrPilot;
-        explode(craft, P.x, P.alt + craft.lift * 0.5, P.z, 1);
+        if (e._rrWrecked) dramatic(craft, P.x, P.alt + craft.lift * 0.5, P.z); else explode(craft, P.x, P.alt + craft.lift * 0.5, P.z, 1);
         P.mode = GONE;
-        if (typeof e.erase === "function") e.erase();
+        lost(craft);
         emit("vehicleCrashed", craft, 0);
     }
 
@@ -1833,49 +2656,97 @@
     // The bodies and the HUD: made once a scene, used in turn.
 
     const parts = { made: false };
+    /**
+     * The shots' and fires' two meshes. A streak is a card along its way, turned to the eye: white-hot along its middle,
+     * its color glowing out round it, thinning and fading to its tail; one with no length is a round flash. Laid with
+     * light and cover both (premultiplied), so it glows in space and still shows on a bright day's sky, where light
+     * alone added nothing (owner, 2026-12-23). Never thinner on the picture than about a pixel.
+     */
     function buildFx(scene) {
         const T = typeof THREE !== "undefined" ? THREE : null;
         if (!T || !scene) return;
         if (!parts.made) {
-            const glow = color => { const m = new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false, fog: false }); m.toneMapped = false; return m; };
-            const solid = color => { const m = new T.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, fog: false }); m.toneMapped = false; return m; };
-            parts.box = new T.BoxGeometry(1, 1, 1);
-            parts.ball = new T.IcosahedronGeometry(1, 1);
-            // (A fireball is seen large: round, where a spark's few faces never show.)
-            parts.round = new T.IcosahedronGeometry(1, 3);
-            parts.coreCool = solid("#e8fbff"); parts.glowCool = glow("#36c4ff");
-            parts.coreWarm = solid("#fff1df"); parts.glowWarm = glow("#ff5a36");
-            parts.sparkCool = solid("#c4f2ff"); parts.sparkWarm = solid("#ffcf7a");
+            const laid = (vertexShader, fragmentShader) => { const m = new T.ShaderMaterial({ vertexShader, fragmentShader, transparent: true, depthWrite: false, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { uCover: { value: 0.8 } }, side: T.DoubleSide }); m.toneMapped = false; return m; };
+            parts.streak = laid(`
+                attribute vec4 rrHead; attribute vec4 rrTail; attribute vec4 rrTint;
+                varying vec2 vAt; varying float vLong; varying float vWide; varying vec3 vTint; varying float vPower;
+                void main() {
+                    vec4 a = viewMatrix * vec4(rrHead.xyz, 1.0), b = viewMatrix * vec4(rrTail.xyz, 1.0);
+                    vec3 eye = normalize(a.xyz + b.xyz), way = b.xyz - a.xyz;
+                    way -= eye * dot(way, eye);
+                    float len = length(way);
+                    vec3 along = len > 1e-4 ? way / len : normalize(cross(eye, vec3(0.0, 1.0, 0.01)));
+                    vec3 side = normalize(cross(eye, along));
+                    float wide = max(rrHead.w, -a.z * 0.0011), reach = wide * 7.0;
+                    vec3 at = mix(a.xyz, b.xyz, position.y) + along * (position.y * 2.0 - 1.0) * reach + side * position.x * reach;
+                    vAt = vec2(position.x * reach, position.y * len + (position.y * 2.0 - 1.0) * reach);
+                    vLong = len; vWide = wide; vTint = rrTint.rgb; vPower = rrTail.w;
+                    gl_Position = projectionMatrix * vec4(at, 1.0);
+                }`, `
+                uniform float uCover;
+                varying vec2 vAt; varying float vLong; varying float vWide; varying vec3 vTint; varying float vPower;
+                void main() {
+                    float t = vLong > 1e-4 ? clamp(vAt.y / vLong, 0.0, 1.0) : 0.0, thin = 1.0 - 0.78 * t;
+                    float d = length(vec2(vAt.x, vAt.y - t * vLong)) / (vWide * thin), fade = pow(1.0 - t, 1.35);
+                    float core = exp(-d * d * 0.9), halo = exp(-d * 0.95) * 0.75, edge = 1.0 - smoothstep(4.6, 6.8, length(vec2(vAt.x, vAt.y - t * vLong)) / vWide);
+                    float light = (core + halo) * fade * edge * vPower;
+                    vec3 color = mix(vTint, vec3(1.0, 0.98, 0.92), clamp(core * 1.25 * (1.0 - 0.6 * t), 0.0, 1.0));
+                    float a = clamp(light, 0.0, 1.0);
+                    if (a < 0.004) discard;
+                    gl_FragColor = vec4(color * light, a * uCover);
+                    #include <colorspace_fragment>
+                    gl_FragColor.rgb *= 1.0;
+                }`);
+            parts.puff = laid(`
+                attribute vec4 rrPlace; attribute vec4 rrState;
+                varying vec2 vAt; varying vec4 vState;
+                void main() {
+                    vec4 a = viewMatrix * vec4(rrPlace.xyz, 1.0);
+                    a.xy += (position.xy * vec2(1.0, 2.0) - vec2(0.0, 1.0)) * rrPlace.w * 0.6;
+                    vAt = position.xy * vec2(1.0, 2.0) - vec2(0.0, 1.0); vState = rrState;
+                    gl_Position = projectionMatrix * a;
+                }`, `
+                varying vec2 vAt; varying vec4 vState;
+                float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+                float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+                float cloud(vec2 p) { return noise(p) * 0.52 + noise(p * 2.1 + 7.0) * 0.28 + noise(p * 4.3 + 3.0) * 0.14 + noise(p * 8.7) * 0.06; }
+                void main() {
+                    float t = vState.y, r = length(vAt), spin = vState.x + t * (fract(vState.x) - 0.5) * 1.6;
+                    vec2 p = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * vAt;
+                    float c = cloud(p * 2.2 + vState.x * 3.7 + vec2(0.0, -t * 0.8)), body = 1.0 - smoothstep(0.25, 1.0, r + (c - 0.5) * 0.95);
+                    float a = body * smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.45, 1.0, t)) * mix(0.62, 0.95, vState.z);
+                    // Fire: white to yellow to orange to red as it cools, hottest at its middle; what is left is smoke, lit from above.
+                    float hot = vState.z * clamp(1.25 - t * 2.3 + (c - 0.5) * 1.5 - r * 0.35, 0.0, 1.0);
+                    vec3 fire = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.36, 0.05), smoothstep(0.05, 0.4, hot)); fire = mix(fire, vec3(1.0, 0.82, 0.35), smoothstep(0.35, 0.72, hot)); fire = mix(fire, vec3(1.0, 0.97, 0.86), smoothstep(0.72, 1.0, hot));
+                    vec3 smoke = mix(vec3(0.035), vec3(0.23, 0.22, 0.21), clamp(c * 0.9 + vAt.y * 0.28 + 0.1 + t * 0.15, 0.0, 1.0));
+                    float burn = smoothstep(0.02, 0.35, hot);
+                    if (a < 0.004) discard;
+                    gl_FragColor = vec4(mix(smoke, fire * 1.25, burn) * a, a * (1.0 - 0.25 * burn));
+                    #include <colorspace_fragment>
+                }`);
             parts.made = true;
         }
-        const group = scene.modelsGroup();
-        const made = { scene, group, bolts: [], sparks: [], blasts: [], nextSpark: 0, nextBlast: 0, v: new T.Vector3(), z: new T.Vector3(0, 0, 1),
-            coreCool: parts.coreCool, glowCool: parts.glowCool, coreWarm: parts.coreWarm, glowWarm: parts.glowWarm, sparkCool: parts.sparkCool, sparkWarm: parts.sparkWarm };
-        const mesh = (geometry, material) => {
-            const m = new T.Mesh(geometry, material);
-            m.visible = false; m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; m.renderOrder = 5;
-            group.add(m);
-            return m;
-        };
-        for (let i = 0; i < BOLTS; i++) made.bolts.push({ core: mesh(parts.box, parts.coreCool), glow: mesh(parts.box, parts.glowCool) });
-        for (let i = 0; i < SPARKS; i++) made.sparks.push({ mesh: mesh(parts.ball, parts.sparkWarm), life: -1, frames: 1, size: 1 });
-        for (let i = 0; i < BLASTS; i++) {
-            const material = new T.MeshBasicMaterial({ color: "#ff9a3c", transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, fog: false });
-            material.toneMapped = false;
-            made.blasts.push({ mesh: mesh(parts.round, material), material, life: -1, size: 1 });
-        }
-        fx = made; fxLive = 0;
+        const group = scene.modelsGroup(), space = groundless(root.$dataMap);
+        parts.streak.uniforms.uCover.value = space ? 0.35 : 0.9;
+        // Gold for the player's side and red for the other over land; in space the cold blue and the orange they were.
+        const linear = hex => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
+        SHOT.cool = linear(space ? "#36c4ff" : "#ffa514"); SHOT.warm = linear(space ? "#ff5a36" : "#ff2413"); SHOT.fire = linear("#ff9a35"); SHOT.flash = linear("#ffd9a0");
+        const card = most => { const g = new T.InstancedBufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; g.most = most; return g; };
+        const row = (g, name) => { const a = new T.InstancedBufferAttribute(new Float32Array(g.most * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute(name, a); return a; };
+        const made = { scene, group };
+        const mesh = (g, material, order) => { const m = new T.Mesh(g, material); m.visible = false; m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; m.renderOrder = order; group.add(m); return m; };
+        const g1 = card(BOLTS + BITS), g2 = card(PUFFS);
+        made.head = row(g1, "rrHead"); made.tail = row(g1, "rrTail"); made.tint = row(g1, "rrTint"); made.place = row(g2, "rrPlace"); made.state = row(g2, "rrState");
+        made.puffs = mesh(g2, parts.puff, 5); made.streaks = mesh(g1, parts.streak, 6);
+        fx = made;
     }
 
     /** The bodies of a scene left behind: taken out of it (the scene itself may come back). */
     function dropFx() {
         const old = fx;
-        fx = null; fxLive = 0;
+        fx = null; fxLive = 0; B_life.fill(0); F_life.fill(0);
         if (!old) return;
-        const take = mesh => { if (mesh.parent) mesh.parent.remove(mesh); };
-        for (const pair of old.bolts) { take(pair.core); take(pair.glow); }
-        for (const s of old.sparks) take(s.mesh);
-        for (const s of old.blasts) { take(s.mesh); s.material.dispose(); }
+        for (const m of [old.streaks, old.puffs]) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }
     }
 
     function buildHud(scene) {
@@ -1927,7 +2798,11 @@
             if (unit.gone) continue;
             if (unit.party && fight.character(unit) === root.$gamePlayer) { LINK.leader = unit; unit.rides = own; unit.flyer = true; }
             const craft = unit.eventId ? crafts.find(c => c.event._eventId === unit.eventId) : null;
-            if (craft && craft.hostile) { craft.unit = unit; bodyOnUnit(unit, craft); }
+            if (craft && craft.piloted) {
+                // The side its unit is on now (Change Unit Side changes it in play).
+                craft.hostile = unit.team === "enemy"; craft.friend = !craft.hostile;
+                craft.unit = unit; bodyOnUnit(unit, craft);
+            }
         }
         const mine = crafts.find(c => c.event._eventId === own);
         if (mine && typeof fight.vehicleUnit === "function") { mine.unit = fight.vehicleUnit(own) || null; if (mine.unit) bodyOnUnit(mine.unit, mine); }
@@ -1989,8 +2864,14 @@
         const battler = fight.battler(target), result = battler ? battler.result() : null;
         if (landed && result && result.hpAffected && result.hpDamage > 0) {
             const S = root.ReactorFight.Stage;
-            if (S && typeof S.flash === "function") { try { S.flash(craft.event, [255, 240, 220, 170], 8); } catch (error) { /* no model to flash */ } }
-            if (craft.side === PLAYER || shooter.side === PLAYER) playSound(Combat.HIT_SOUND);
+            // Throttle hit flashes on AI-vs-AI rapid railgun bolts so 20 jets don't clone materials & dissolve StillParts every tick.
+            const fc = typeof Graphics !== "undefined" && Graphics.frameCount || 0;
+            const playerInvolved = craft.side === PLAYER || shooter.side === PLAYER;
+            if (S && typeof S.flash === "function" && (playerInvolved || fc - (craft._flashAt || -99) >= 18)) {
+                craft._flashAt = fc;
+                try { S.flash(craft.event, HIT_FLASH_COLOR, 8); } catch (error) { /* no model to flash */ }
+            }
+            if (playerInvolved) playSound(Combat.HIT_SOUND);
         }
         emit("vehicleHit", craft, result && result.hpAffected ? result.hpDamage : 0);
     }
@@ -2037,13 +2918,17 @@
         const fell = proto.fell;
         proto.fell = function(unit, event) {
             const craft = this._air && event ? craftOf(event) : null;
-            if (craft && craft.hostile) { destroy(craft); return; }
+            if (craft && craft.piloted) {
+                const P = event._rrPilot;
+                if (!(P && P.mode >= WRECK)) destroy(craft);
+                return;
+            }
             return fell.apply(this, arguments);
         };
         // The battle's end waits for its wrecks to come down, as it waits for the fallen to fade: the victory follows the crash.
         const isFading = proto.isFading;
         proto.isFading = function() {
-            if (this._air) for (const craft of crafts) { const P = craft.event._rrPilot; if (craft.hostile && P && P.mode === WRECK && !craft.event._erased) return true; }
+            if (this._air) for (const craft of crafts) { const P = craft.event._rrPilot; if (craft.piloted && P && P.mode === WRECK && !craft.event._erased) return true; }
             return isFading.apply(this, arguments);
         };
         // The party's craft down is the battle lost (`beginLoss`): it is not set down as a wreck with its rider beside it.
@@ -2062,7 +2947,7 @@
             if (!this._air) return finish.apply(this, arguments);
             // An enemy craft still flying as the battle ends (escaped from, or lost where play goes on) is held: it
             // starts no other until the player has been out of its wake once (`pilotTick`). Saved with its event.
-            if (this.isHere()) for (const craft of crafts) { const P = craft.event._rrPilot; if (craft.hostile && craft.unit && P && P.mode !== WRECK && P.mode !== GONE) P.held = true; }
+            if (this.isHere()) for (const craft of crafts) { const P = craft.event._rrPilot; if (craft.hostile && craft.unit && P && P.mode !== WRECK && P.mode !== GONE) P.held = true; craft.foe = null; }
             const p = root.$gamePlayer, type = p ? p._vehicleType : "";
             if (p && type === "reactor") p._vehicleType = "rrAir";
             try { return finish.apply(this, arguments); } finally {
@@ -2109,7 +2994,7 @@
             let nearest = Infinity;
             for (const craft of crafts) {
                 const P = craft.event._rrPilot;
-                if (!craft.unit || !P || P.mode === ASLEEP || P.mode >= WRECK || !fight.isAlive(craft.unit)) continue;
+                if (!craft.unit || !craft.hostile || !P || P.mode === ASLEEP || P.mode >= WRECK || !fight.isAlive(craft.unit)) continue;
                 nearest = Math.min(nearest, Math.hypot(P.x - p._realX - 0.5, P.alt - d.alt, P.z - p._realY - 0.5));
             }
             if (nearest === Infinity) return;
@@ -2201,11 +3086,86 @@
     if (V.Drive && typeof V.Drive.tick === "function" && !V.Drive.tick.__rrCombat) {
         const driveTick = V.Drive.tick;
         V.Drive.tick = function tick(sceneActive) {
+            // Blown up where it hit: nothing flies it on (it stalled and tipped over, and the view with it).
+            if (LOSS.on && LOSS.crash) return;
             const p = root.$gamePlayer, d = p ? p._rrDrive : null, before = d ? d.alt : NaN;
             driveTick.call(this, sceneActive);
             afterDrive(sceneActive, before);
         };
         V.Drive.tick.__rrCombat = true;
+    }
+
+    /**
+     * Fixed wings flown into the ground or a wall at `speed` (a share of its top speed; 1 for anything met in the air):
+     * hurt by it, and blown up where that takes the last of its HP (about half its top speed). Its pilot goes with it
+     * unless it was left in time (`Combat.eject`): what follows is `lossTick`'s.
+     */
+    Combat.CRASH_DAMAGE = 1.8;
+    if (V.Drive) V.Drive.crashed = function(event, speed) {
+        const map = root.$gameMap;
+        if (!map || !event || LOSS.on) return;
+        gather(map);
+        const craft = craftOf(event);
+        if (!craft) return;
+        craft.side = PLAYER;
+        if (!craft.asked) battlerOf(craft);
+        const H = craft.type.handling;
+        if (speed < 1 && speed * craft.top < H.crashSpeed) return;
+        const share = Math.min(1, speed * (H.crashDamage >= 0 ? H.crashDamage / 100 : Combat.CRASH_DAMAGE)), fight = airFight();
+        if (!(share > 0)) return;
+        spark(event._realX + 0.5, (finite(event._reactorAlt) ? event._reactorAlt : craft.restY) + 0.5, event._realY + 0.5, 1 + craft.size * 0.08, 18, HOSTILE);
+        if (fight && unitFor(fight, craft)) hurt(craft, share);
+        else if (craft.battler) hurt(craft, share);
+        else if (share >= 1) beginLoss(craft);
+        // Blown up where it hit: no fall to its second blast.
+        if (LOSS.on) { LOSS.crash = true; LOSS.t = Math.max(LOSS.t, Combat.LOSS.boom - 1); }
+    };
+
+    /** The share of its HP a vehicle of this type loses to a hit at `speed` tiles a second (Database: Damaged above, Damage at top speed). */
+    Combat.crashShare = function(type, speed) {
+        const H = type && type.handling;
+        if (!H || !(H.crashDamage > 0) || !(speed > H.crashSpeed)) return 0;
+        return Math.min(1, speed / (H.speed > 0 ? H.speed : 20) * H.crashDamage / 100);
+    };
+    /** The vehicle whose body is on tile (x, y), but for `except`; null for none. */
+    function vehicleOn(x, y, except) {
+        const R = world();
+        for (let i = 0; i < crafts.length; i++) {
+            const e = crafts[i].event;
+            if (e === except || e._erased) continue;
+            if (e._x === x && e._y === y) return crafts[i];
+            const body = R && R.eventBody ? R.eventBody(e) : null;
+            if (!body) continue;
+            const i0 = x - e._x - body.ox, j0 = y - e._y - body.oy;
+            if (i0 >= 0 && j0 >= 0 && i0 < body.w && j0 < body.h && (!body.cells || body.cells[j0 * body.w + i0])) return crafts[i];
+        }
+        return null;
+    }
+    /**
+     * The ridden vehicle was stopped dead at `speed` tiles a second, against the body on tile (x, y) (-1: a wall):
+     * it is hurt by its type's tolerance, and a vehicle it ran into by its own. (Fixed wings: `crashed`.)
+     */
+    if (V.Drive) V.Drive.struck = function(event, speed, x, y) {
+        const map = root.$gameMap;
+        if (!map || !event || LOSS.on || fightHere()) return;
+        gather(map);
+        const craft = craftOf(event);
+        if (!craft || craft.wing) return;
+        const share = Combat.crashShare(craft.type, speed), other = x >= 0 ? vehicleOn(x, y, event) : null, theirs = other ? Combat.crashShare(other.type, speed) : 0;
+        if (!(share > 0) && !(theirs > 0)) return;
+        craft.side = PLAYER;
+        const yaw = finite(event._rrYaw) ? event._rrYaw : 0, d = root.$gamePlayer._rrDrive, dir = d && d.v < 0 ? -1 : 1;
+        const base = finite(event._reactorAlt) ? event._reactorAlt : craft.restY, reach = craft.size * 0.45 * dir;
+        for (let i = 0; i < 3; i++) spark(event._realX + 0.5 + Math.sin(yaw) * reach + either(0.5), base + 0.7 + i * 0.3, event._realY + 0.5 - Math.cos(yaw) * reach + either(0.5), 0.5 + craft.size * 0.05, 10 + i * 4, HOSTILE);
+        if (share > 0) { if (!craft.battler) battlerOf(craft); hurt(craft, share); }
+        if (theirs > 0) { if (!other.battler) battlerOf(other); hurt(other, theirs); }
+    };
+    /** The ridden ground vehicle is finished: it lies wrecked and the party is out beside it. (Taken in the tick after, not in the middle of the drive's own.) */
+    function groundLoss() {
+        const e = GROUND.event;
+        GROUND.event = null;
+        if (typeof V.ridden === "function" && V.ridden() === e && typeof V.getOff === "function") V.getOff({ instant: true });
+        if (V.Mount && V.Mount.wreck) V.Mount.wreck(e, true);
     }
 
     if (typeof root.Game_Player !== "undefined") {
@@ -2257,10 +3217,12 @@
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
         document.addEventListener("mousedown", event => { if (event.button === 0) Combat.mouse.down = true; });
         document.addEventListener("mouseup", event => { if (event.button === 0) Combat.mouse.down = false; });
+        document.addEventListener("keydown", event => { if (event.code === "KeyF") Combat.keyFire = true; });
+        document.addEventListener("keyup", event => { if (event.code === "KeyF") Combat.keyFire = false; });
         document.addEventListener("pointerlockchange", () => {
             const canvas = root.Graphics ? root.Graphics._canvas : null;
             if (!canvas || document.pointerLockElement !== canvas) Combat.mouse.down = false;
         });
-        if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("blur", () => { Combat.mouse.down = false; });
+        if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("blur", () => { Combat.mouse.down = false; Combat.keyFire = false; });
     }
 })(typeof window !== "undefined" ? window : globalThis);

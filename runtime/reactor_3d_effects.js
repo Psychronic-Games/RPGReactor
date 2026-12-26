@@ -178,12 +178,16 @@ Reactor3D.effectLight = function(object, effect, key) {
     const ud = object.userData;
     const cacheKey = key || effect.name || "";
     const editorStill = !!(ud && ud._poseSerial > 0 && (!ud._animDriver || ud._animDriver._settled));
-    const gameStill = !editorStill && object.matrixAutoUpdate === false && object.matrixWorldAutoUpdate === false;
+    const gameStill = !editorStill && object.matrixAutoUpdate === false;
     const canCache = (editorStill || gameStill) && !!cacheKey && !!object.matrixWorld;
+    const partName = effect.anchor && effect.anchor.part ? effect.anchor.part : "";
+    const part = canCache && partName ? this.effectAnchorNode(object, partName) : null;
     let cacheMap = canCache && ud ? ud._fxLightCache : null;
     let cached = cacheMap ? cacheMap.get(cacheKey) : null;
     if (cached && cached.effect === effect && (!editorStill || cached.poseSerial === ud._poseSerial)
-        && this.sameMatrix && this.sameMatrix(cached.mw, object.matrixWorld.elements)) {
+        && cached.part === part
+        && this.sameMatrix && this.sameMatrix(cached.mw, object.matrixWorld.elements)
+        && (!part || (cached.pmw && this.sameMatrix(cached.pmw, part.matrixWorld.elements)))) {
         return Object.assign(cached.out, cached.base);
     }
     const transform = this.effectAnchorTransform(object, effect, this._fxLightTransform, effect.light.type !== this.LIGHT_POINT);
@@ -239,9 +243,14 @@ Reactor3D.effectLight = function(object, effect, key) {
         if (!cacheMap) cacheMap = ud._fxLightCache = new Map();
         const mwCopy = cached ? cached.mw : new Float64Array(16);
         mwCopy.set(object.matrixWorld.elements);
+        let pmwCopy = null;
+        if (part && part.matrixWorld) {
+            pmwCopy = cached && cached.pmw ? cached.pmw : new Float64Array(16);
+            pmwCopy.set(part.matrixWorld.elements);
+        }
         const out = cached ? cached.out : {};
         Object.assign(out, base);
-        cacheMap.set(cacheKey, { effect, poseSerial: ud._poseSerial || 0, mw: mwCopy, base, out });
+        cacheMap.set(cacheKey, { effect, poseSerial: ud._poseSerial || 0, part, mw: mwCopy, pmw: pmwCopy, base, out });
         return out;
     }
     return base;
@@ -273,17 +282,26 @@ Reactor3D.modelEffectByName = function(effects, name) {
  */
 Reactor3D.effectAnchorNode = function(object, name) {
     if (!object) return null;
+    const key = name || "";
+    const ud = object.userData || (object.userData = {});
+    const chLen = object.children ? object.children.length : 0;
+    let cache = ud.__rrAnchorCache;
+    if (cache && cache.len === chLen && Object.prototype.hasOwnProperty.call(cache.map, key)) {
+        const hit = cache.map[key];
+        if (!hit || hit.parent) return hit;
+    }
+    if (!cache || cache.len !== chLen) cache = ud.__rrAnchorCache = { len: chLen, map: Object.create(null) };
     // No part means the whole model — which is the animation root when one
     // has been prepared, so a whole-model pose carries the anchor with it.
-    if (!name) return object.getObjectByName("anim-root") || null;
-    const named = object.getObjectByName(name);
-    if (named) return named;
+    if (!key) return (cache.map[key] = object.getObjectByName("anim-root") || null);
+    const named = object.getObjectByName(key);
+    if (named) return (cache.map[key] = named);
     let found = null;
     object.traverse(node => {
         if (found || !node.userData || !node.userData.parts) return;
-        if (node.userData.parts.some(part => part && part.name === name)) found = node;
+        if (node.userData.parts.some(part => part && part.name === key)) found = node;
     });
-    return found;
+    return (cache.map[key] = found);
 };
 
 /**
@@ -785,6 +803,11 @@ Reactor3D.videoEffectId = function(character, effect) {
 Reactor3D.spawnVideoEffect = function(effect, character, holder) {
     const surfaces = typeof RPGReactorMediaSurfaces !== "undefined" ? RPGReactorMediaSurfaces : null;
     if (!surfaces || !surfaces.manager || !character || !character.eventId && !(typeof Game_Player !== "undefined" && character instanceof Game_Player)) return;
+    // Strict map ownership: a prop or event standing inside a neighboring or above/below level body belongs to that
+    // map, never the currently played map's MediaSurfaceManager (otherwise e.g. Map 1's monitor static registers onto
+    // Map 12's event IDs and plays on Map 12's horizon).
+    const curMapId = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.mapId === "function" ? $gameMap.mapId() : 0;
+    if (curMapId && character._mapId && character._mapId !== curMapId) return;
     const video = effect.video;
     const id = this.videoEffectId(character, effect);
     const axes = this.scaleAxes(effect.scale);
@@ -821,6 +844,8 @@ Reactor3D.adoptVideoEffect = function(effect, character, holder) {
     const surfaces = typeof RPGReactorMediaSurfaces !== "undefined" ? RPGReactorMediaSurfaces : null;
     if (!surfaces || !surfaces.manager || !surfaces.manager.descriptor) return false;
     if (!character || !character.eventId && !(typeof Game_Player !== "undefined" && character instanceof Game_Player)) return false;
+    const curMapId = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.mapId === "function" ? $gameMap.mapId() : 0;
+    if (curMapId && character._mapId && character._mapId !== curMapId) return false;
     const id = this.videoEffectId(character, effect);
     if (!surfaces.manager.descriptor(id)) return false;
     (holder.videos || (holder.videos = {}))[effect.name] = id;
@@ -830,6 +855,8 @@ Reactor3D.adoptVideoEffect = function(effect, character, holder) {
 Reactor3D.stopVideoEffect = function(effect, character, holder) {
     const surfaces = typeof RPGReactorMediaSurfaces !== "undefined" ? RPGReactorMediaSurfaces : null;
     if (!surfaces || !surfaces.manager) return;
+    const curMapId = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.mapId === "function" ? $gameMap.mapId() : 0;
+    if (curMapId && character && character._mapId && character._mapId !== curMapId) return;
     const id = holder && holder.videos && holder.videos[effect.name];
     if (id) {
         surfaces.manager.stop({ id });
@@ -1231,7 +1258,11 @@ Reactor3D.GpuEffects = {
     },
     /** Never wait on the GPU on the main thread, including timeout and context-loss paths. */
     read(entry, target, callback) {
-        if (entry.disposed || entry.gl.isContextLost() || this._reads.size >= 4) return false;
+        if (entry.disposed || entry.gl.isContextLost() || this._reads.size >= 1) return false;
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const cooldown = Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? 250 : 120;
+        if (this._lastReadAt && now - this._lastReadAt < cooldown) return false;
+        this._lastReadAt = now;
         // Only the drawn corner of a target that grows in steps (see `target`).
         const gl = entry.gl, width = target._rrUsed ? target._rrUsed[0] : target.width, height = target._rrUsed ? target._rrUsed[1] : target.height;
         const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
@@ -1326,7 +1357,7 @@ Reactor3D.EffectMeasure = {
     enabled: true,
     _pending: new Map(),
     _serial: 0,
-    request(play, source, rect, width, height, anchor, pxPerUnit, limit, upY) {
+    request(play, source, rect, width, height, anchor, pxPerUnit, limit, upY, crop) {
         if (!this.enabled || this._failed || typeof Worker === 'undefined'
             || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return false;
         if (play.track._measurePending || this._pending.size >= 4) return true;
@@ -1344,7 +1375,10 @@ Reactor3D.EffectMeasure = {
             const job = { play, track, frame: play.frames, mw, mh,
                 args: [{ ...rect }, width, height, { ...anchor }, pxPerUnit, limit, upY] };
             this._pending.set(id, job); track._measurePending = id;
-            createImageBitmap(source).then(bitmap => {
+            const bmpPromise = crop
+                ? createImageBitmap(source, crop.x, crop.y, crop.w, crop.h)
+                : createImageBitmap(source);
+            bmpPromise.then(bitmap => {
                 if (!this._pending.has(id) || this._failed || play.done || play.track !== track) {
                     bitmap.close(); this.finish(id); return;
                 }
@@ -1593,9 +1627,13 @@ Reactor3D.EffekseerScene = {
         const scene = viewport._scene;
         if (!scene || typeof document === "undefined") return null;
         const scratch = document.createElement("canvas");
-        scratch.width = 4;
-        scratch.height = 4;
+        // Reuse the remembered bucket size for this effect name so looping effects never repeatedly
+        // resize 512 -> 1280 -> 1536 and destroy/recreate GPUTextures every 2 seconds!
+        const memSize = this._scratchSizes && this._scratchSizes.get(animation.effectName);
+        scratch.width = memSize ? memSize.w : 512;
+        scratch.height = memSize ? memSize.h : 512;
         const quad = this.quadFor(scratch, viewport._scene);
+        if (quad && quad.texture) quad.texture.__rrUnbundled = true;
         scene.add(quad.mesh);
         // The sprite keeps its hands off the handle: the anchor owns its place.
         sprite._reactorInScene = true;
@@ -1690,6 +1728,13 @@ Reactor3D.EffekseerScene = {
         // never measured: the effect's own length, whatever was on screen.
         const ended = play.sprite && play.sprite._frameIndex;
         if (play.track && ended > 0) play.track.endIndex = Math.max(play.track.endIndex || 0, ended);
+        if (play.scratch && play.animation && play.animation.effectName) {
+            const sizes = this._scratchSizes || (this._scratchSizes = new Map());
+            const prev = sizes.get(play.animation.effectName);
+            const w = Math.max(prev ? prev.w : 512, play.scratch.width | 0);
+            const h = Math.max(prev ? prev.h : 512, play.scratch.height | 0);
+            sizes.set(play.animation.effectName, { w, h });
+        }
         const quad = play.quad;
         if (quad) {
             if (quad.mesh.parent) quad.mesh.parent.remove(quad.mesh);
@@ -1866,7 +1911,7 @@ Reactor3D.EffekseerScene = {
      * `limit`. Cheap: one small draw and a 64-px readback. Returns whether
      * anything was lit.
      */
-    measure(track, source, rect, width, height, anchor, pxPerUnit, limit, upY) {
+    measure(track, source, rect, width, height, anchor, pxPerUnit, limit, upY, crop) {
         if (!track || !source || !rect || !anchor || !(pxPerUnit > 0)) return false;
         const mini = track.mini || (track.mini = document.createElement("canvas"));
         const mw = Math.max(1, Math.min(64, Math.round(64 * rect.w / Math.max(rect.w, rect.h))));
@@ -1874,7 +1919,9 @@ Reactor3D.EffekseerScene = {
         if (mini.width !== mw || mini.height !== mh) { mini.width = mw; mini.height = mh; }
         const ctx = mini.getContext("2d", { willReadFrequently: true });
         ctx.clearRect(0, 0, mw, mh);
-        ctx.drawImage(source, 0, 0, source.width, source.height, 0, 0, mw, mh);
+        const sx = crop ? crop.x : 0, sy = crop ? crop.y : 0;
+        const sw = crop ? crop.w : source.width, sh = crop ? crop.h : source.height;
+        ctx.drawImage(source, sx, sy, sw, sh, 0, 0, mw, mh);
         let data;
         try { data = ctx.getImageData(0, 0, mw, mh).data; } catch (e) { return false; }
         return this.measurePixels(track, data, mw, mh, rect, width, height, anchor, pxPerUnit, limit, upY);
@@ -2105,41 +2152,64 @@ Reactor3D.EffekseerScene = {
                     gl.scissor(drawX, drawY, drawW, drawH);
                     gl.clearColor(0, 0, 0, 0);
                     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-                    efx.setProjectionMatrix(camera.projectionMatrix.elements);
+                    // Three.js WebGPURenderer sets camera.projectionMatrix to WebGPU NDC Z [0, 1], while Effekseer
+                    // renders on a WebGL1 context expecting OpenGL NDC Z [-1, +1]: convert row 2 (z_gl = 2*z_gpu - w)!
+                    let efxProj = camera.projectionMatrix.elements;
+                    if (camera.coordinateSystem === 2001) {
+                        const pGl = this._glProj || (this._glProj = new Float32Array(16));
+                        pGl.set(efxProj);
+                        pGl[2] = 2 * efxProj[2] - efxProj[3];
+                        pGl[6] = 2 * efxProj[6] - efxProj[7];
+                        pGl[10] = 2 * efxProj[10] - efxProj[11];
+                        pGl[14] = 2 * efxProj[14] - efxProj[15];
+                        efxProj = pGl;
+                    }
+                    efx.setProjectionMatrix(efxProj);
                     efx.setCameraMatrix(camera.matrixWorldInverse.elements);
                     efx.beginDraw();
                     efx.drawHandle(handle);
                     efx.endDraw();
                     if (typeof Graphics !== "undefined" && Graphics.settleEffekseerState) Graphics.settleEffekseerState();
                     gl.disable(gl.SCISSOR_TEST);
-                    // The box, copied out before the next play draws over it: the
-                    // GL origin is the bottom left, the canvas's the top left.
+                    // Grow-only 256px-bucketed scratch canvas + uvScale: eliminates per-frame GPUTexture & GPUBindGroup
+                    // destruction/recreation when walking and orbiting the camera around anchored Effekseer effects!
                     const scratch = play.scratch;
-                    if (scratch.width !== drawW || scratch.height !== drawH) {
-                        scratch.width = drawW;
-                        scratch.height = drawH;
-                        // three allocates a canvas texture once, at its first
-                        // size (immutable storage on WebGL 2); a bigger box
-                        // would not upload. Let go of the GL texture so the
-                        // next upload allocates it at the new size.
+                    const needW = Math.min(screenW, Math.max(256, Math.ceil(drawW / 256) * 256));
+                    const needH = Math.min(screenH, Math.max(256, Math.ceil(drawH / 256) * 256));
+                    let resized = false;
+                    if (scratch.width < needW || scratch.height < needH) {
+                        scratch.width = Math.max(scratch.width, needW);
+                        scratch.height = Math.max(scratch.height, needH);
+                        if (play.animation && play.animation.effectName) {
+                            const sizes = this._scratchSizes || (this._scratchSizes = new Map());
+                            sizes.set(play.animation.effectName, { w: scratch.width, h: scratch.height });
+                        }
                         play.quad.texture.dispose();
+                        resized = true;
                     }
+                    // Draw at bottom-left of scratch so flipY=true texture maps v=[0..drawH/H] via uvScale identically on WebGL2 & WebGPU.
+                    const dstY = scratch.height - drawH;
                     const ctx = scratch.getContext("2d");
-                    ctx.clearRect(0, 0, drawW, drawH);
-                    ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, 0, drawW, drawH);
+                    ctx.clearRect(0, 0, scratch.width, scratch.height);
+                    ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, dstY, drawW, drawH);
+                    play.quad.material.uniforms.uvScale.value.set(drawW / scratch.width, drawH / scratch.height);
                     play.frames = nextFrames;
                     play._lastSimFrame = simFrame;
                     if (measureDue) {
                         const anchor = { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
                         const pxPerUnit = camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
-                        const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
+                        const crop = { x: 0, y: dstY, w: drawW, h: drawH };
+                        const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
                         if (!queued) {
-                            const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
+                            const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
                             this.noteLit(play, play.frames, lit, !!rect.clipped);
                         }
                     }
                     play.quad.texture.needsUpdate = true;
-                    renderer.initTexture(play.quad.texture);
+                    if (resized || !play.quad._texInited) {
+                        play.quad._texInited = true;
+                        renderer.initTexture(play.quad.texture);
+                    }
                 }
                 // A play lying on a surface (a custom opening's portal effect: `rrPlane`, a pose a little in front of it) has
                 // its quad in that surface's plane: turned to the camera, a quad on a wall went into the wall seen from aside,
@@ -2363,6 +2433,8 @@ Reactor3D.updateTriggeredEffects = function(holder, character, state) {
             || (effect.trigger === "crouchWalking" && state.crouching && state.moving && !state.airborne)
             || (effect.trigger === "idle" && Reactor3D.isIdleState(state));
         if (isVideo) {
+            const curMapId = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.mapId === "function" ? $gameMap.mapId() : 0;
+            if (curMapId && character && character._mapId && character._mapId !== curMapId) continue;
             let videoId = holder.videos && holder.videos[effect.name];
             // A scene kept across a seamless crossing (custom opening, border, level) still carries its old
             // `holder.videos` ids after `Game_Map.setup` cleared the map's media surface store: verify the surface

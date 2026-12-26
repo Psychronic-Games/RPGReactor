@@ -5555,7 +5555,7 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Color'), this.textColorControl('p-textColor', node.textColor));
             html += this.row('', this.checkControl('p-fontBold', !!node.fontBold, tt('Bold')));
         }
-        const words = { actionWeapon: ['reloading'], actionInfo: ['defeated'], flightHull: ['speed', 'throttle', 'altitude'], flightWeapons: ['reloading'] }[node.type];
+        const words = { actionWeapon: ['reloading'], actionInfo: ['defeated'], flightHull: ['speed', 'throttle', 'altitude', 'stall'], flightWeapons: ['reloading'] }[node.type];
         if (words) {
             html += this.group(tt('Words'));
             html += this.hintRow(tt('Blank uses the default word.'));

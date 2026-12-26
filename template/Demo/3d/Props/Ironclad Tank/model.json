@@ -1,0 +1,250 @@
+{
+  "transform": {
+    "offset": [
+      0.003,
+      -0.1597,
+      0.7269
+    ]
+  },
+  "lods": [
+    "Ironclad Tank LOD1.glb",
+    "Ironclad Tank LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [],
+    "controls": [],
+    "wheels": [
+      {
+        "part": "Road wheel 1 L",
+        "at": [
+          0.76,
+          0.335,
+          1.16
+        ],
+        "radius": 0.272,
+        "side": "left"
+      },
+      {
+        "part": "Road wheel 1 R",
+        "at": [
+          -0.76,
+          0.335,
+          1.16
+        ],
+        "radius": 0.272,
+        "side": "right"
+      },
+      {
+        "part": "Road wheel 2 L",
+        "at": [
+          0.76,
+          0.335,
+          0.58
+        ],
+        "radius": 0.272,
+        "side": "left"
+      },
+      {
+        "part": "Road wheel 2 R",
+        "at": [
+          -0.76,
+          0.335,
+          0.58
+        ],
+        "radius": 0.272,
+        "side": "right"
+      },
+      {
+        "part": "Road wheel 3 L",
+        "at": [
+          0.76,
+          0.335,
+          0
+        ],
+        "radius": 0.272,
+        "side": "left"
+      },
+      {
+        "part": "Road wheel 3 R",
+        "at": [
+          -0.76,
+          0.335,
+          0
+        ],
+        "radius": 0.272,
+        "side": "right"
+      },
+      {
+        "part": "Road wheel 4 L",
+        "at": [
+          0.76,
+          0.335,
+          -0.58
+        ],
+        "radius": 0.272,
+        "side": "left"
+      },
+      {
+        "part": "Road wheel 4 R",
+        "at": [
+          -0.76,
+          0.335,
+          -0.58
+        ],
+        "radius": 0.272,
+        "side": "right"
+      },
+      {
+        "part": "Road wheel 5 L",
+        "at": [
+          0.76,
+          0.335,
+          -1.16
+        ],
+        "radius": 0.272,
+        "side": "left"
+      },
+      {
+        "part": "Road wheel 5 R",
+        "at": [
+          -0.76,
+          0.335,
+          -1.16
+        ],
+        "radius": 0.272,
+        "side": "right"
+      },
+      {
+        "part": "Idler wheel L",
+        "at": [
+          0.76,
+          0.49,
+          1.62
+        ],
+        "radius": 0.2285,
+        "side": "left"
+      },
+      {
+        "part": "Idler wheel R",
+        "at": [
+          -0.76,
+          0.49,
+          1.62
+        ],
+        "radius": 0.2285,
+        "side": "right"
+      },
+      {
+        "part": "Sprocket wheel L",
+        "at": [
+          0.76,
+          0.4912,
+          -1.6212
+        ],
+        "radius": 0.2436,
+        "side": "left"
+      },
+      {
+        "part": "Sprocket wheel R",
+        "at": [
+          -0.76,
+          0.4912,
+          -1.6212
+        ],
+        "radius": 0.2436,
+        "side": "right"
+      },
+      {
+        "part": "Return roller 1 L",
+        "at": [
+          0.76,
+          0.665,
+          0.75
+        ],
+        "radius": 0.0707,
+        "side": "left"
+      },
+      {
+        "part": "Return roller 1 R",
+        "at": [
+          -0.76,
+          0.665,
+          0.75
+        ],
+        "radius": 0.0707,
+        "side": "right"
+      },
+      {
+        "part": "Return roller 2 L",
+        "at": [
+          0.76,
+          0.665,
+          -0.05
+        ],
+        "radius": 0.0707,
+        "side": "left"
+      },
+      {
+        "part": "Return roller 2 R",
+        "at": [
+          -0.76,
+          0.665,
+          -0.05
+        ],
+        "radius": 0.0707,
+        "side": "right"
+      },
+      {
+        "part": "Return roller 3 L",
+        "at": [
+          0.76,
+          0.665,
+          -0.85
+        ],
+        "radius": 0.0707,
+        "side": "left"
+      },
+      {
+        "part": "Return roller 3 R",
+        "at": [
+          -0.76,
+          0.665,
+          -0.85
+        ],
+        "radius": 0.0707,
+        "side": "right"
+      }
+    ],
+    "tracks": [
+      {
+        "part": "Track L",
+        "side": "left",
+        "step": 0.1422
+      },
+      {
+        "part": "Track R",
+        "side": "right",
+        "step": 0.1422
+      }
+    ],
+    "hardpoints": [
+      {
+        "slot": 0,
+        "at": [
+          0,
+          1.37,
+          3.6
+        ]
+      },
+      {
+        "slot": 1,
+        "at": [
+          -0.34,
+          1.785,
+          0.5
+        ]
+      }
+    ]
+  }
+}

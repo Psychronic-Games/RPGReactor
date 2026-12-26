@@ -32,23 +32,33 @@ RR_EFK_RECIPE_REGISTRY.push({
         const spreadMul = spd / 0.12;   // 1.0 at default spread = 10
 
         const children = [
-            // Act 1 — ignition burst: white-hot flash + radial flare + expanding heat ring
-            L.flash({ tex: 0, color: WHITE, from: 3.5, to: 9.5, size: 8.5, start: 0, duration: Math.round(D * 0.24), alpha: 250 }),
-            L.flash({ tex: 7, color: GOLD,  from: 3.0, to: 10.5, size: 9, start: 0, duration: Math.round(D * 0.30), alpha: 210 }),
-            L.shockRing({ tex: 2, color: hot, from: 1.8, size: 10.5 * spreadMul, width: 0.11, start: 0, duration: Math.round(D * 0.36), alpha: 220 }),
-            // Act 2 — layered organic licking flame tongues (using the dedicated flame texture!)
-            L.burst({ tex: 6, color: GOLD, color2: tip, count: p.count, size: 4.8,
-                      speed: 0.11 * spreadMul, up: true, gravity: -0.0055, radius: 1.25 * spreadMul,
-                      duration: Math.round(D * 0.85), cadence: 0.45, fadeOut: 12 }),
-            L.burst({ tex: 6, color: hot, color2: tip, count: Math.round(p.count * 0.65), size: 5.6,
-                      speed: 0.08 * spreadMul, up: true, gravity: -0.004, radius: 0.95 * spreadMul, blend: 1, alpha: 195,
-                      start: 2, duration: Math.round(D * 0.8), cadence: 0.75, fadeOut: 14 }),
-            // Act 3 — crisp flying embers + curling fire tendrils
-            L.burst({ tex: 4, color: WHITE, color2: hot, count: Math.round(p.count * 0.65), size: 0.65,
-                      speed: 0.13 * spreadMul, up: true, gravity: 0.0025, duration: Math.round(D * 0.75), cadence: 0.5,
-                      dust: { tex: 4, color: hot, size: 0.28 }, fadeOut: 8 }),
-            L.tendrils({ tex: 0, color: hot, count: 7, speed: 0.065 * spreadMul, curl: 0.045, tail: 20, width: 0.24,
-                         start: 2, duration: Math.round(D * 0.72), alpha: 235 }),
+            // Act 1 — ignition burst: white-hot flash + radial flare + camera & 3D ground heat rings
+            L.flash({ tex: 0, color: WHITE, from: 3.8, to: 10.5, size: 9, start: 0, duration: Math.round(D * 0.24), alpha: 255 }),
+            L.flash({ tex: 7, color: GOLD,  from: 3.2, to: 11.5, size: 9.5, start: 0, duration: Math.round(D * 0.30), alpha: 220 }),
+            L.shockRing({ tex: 2, color: hot, from: 1.8, size: 10.5 * spreadMul, width: 0.12, start: 0, duration: Math.round(D * 0.36), alpha: 225 }),
+            B.makeNode(RR_EfkFormat.NODE_TYPE.NONE, {
+                commonValues: { ...L.BIND, maxGeneration: 1, life: rf(Math.round(D * 0.65)) },
+                rotation: { type: 0, refEq: -1, rotation: v3(Math.PI / 2, 0, 0) },
+                children: [
+                    L.shockRing({ tex: 2, color: GOLD, from: 1.5, size: 12.5 * spreadMul, width: 0.16, start: 0, duration: Math.round(D * 0.42), alpha: 240, billboard: 2 }),
+                    L.shockRing({ tex: 5, color: { r: 36, g: 24, b: 18 }, from: 2.0, size: 14.5 * spreadMul, width: 0.28, start: 2, duration: Math.round(D * 0.55), alpha: 150, blend: 1, billboard: 2 }),
+                ],
+            }),
+            // Act 2 — layered organic licking flame tongues + charred contrast body
+            L.burst({ tex: 6, color: GOLD, color2: tip, count: p.count, size: 5.0,
+                      speed: 0.115 * spreadMul, up: true, gravity: -0.0055, radius: 1.3 * spreadMul,
+                      duration: Math.round(D * 0.85), cadence: 0.42, fadeOut: 12 }),
+            L.burst({ tex: 6, color: hot, color2: tip, count: Math.round(p.count * 0.7), size: 5.8,
+                      speed: 0.085 * spreadMul, up: true, gravity: -0.004, radius: 1.0 * spreadMul, blend: 1, alpha: 205,
+                      start: 2, duration: Math.round(D * 0.82), cadence: 0.7, fadeOut: 14 }),
+            // Act 3 — crisp flying embers + twin curling fire tendrils
+            L.burst({ tex: 4, color: WHITE, color2: hot, count: Math.round(p.count * 0.75), size: 0.7,
+                      speed: 0.14 * spreadMul, up: true, gravity: 0.0025, duration: Math.round(D * 0.75), cadence: 0.45,
+                      dust: { tex: 4, color: hot, size: 0.3 }, fadeOut: 8 }),
+            L.tendrils({ tex: 0, color: hot, count: 9, speed: 0.075 * spreadMul, curl: 0.05, tail: 22, width: 0.26,
+                         start: 1, duration: Math.round(D * 0.75), alpha: 240 }),
+            L.tendrils({ tex: 3, color: GOLD, count: 5, speed: 0.09 * spreadMul, curl: 0.04, tail: 16, width: 0.14, seed: 11,
+                         start: 2, duration: Math.round(D * 0.62), alpha: 230 }),
             // Core heat mass
             L.glow({ tex: 5, color: U.dim(tip, 0.75), size: 5.8, blend: 1, alpha: 125,
                      start: 1, duration: Math.round(D * 0.88), fadeIn: 3, fadeOut: Math.round(D * 0.45) }),

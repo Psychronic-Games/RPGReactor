@@ -15,8 +15,8 @@
         { id: 'sword',    name: 'Sword',              shape: 'sword',    color: '#c8d8e8' },
         { id: 'knife',    name: 'Knife',              shape: 'knife',    color: '#c8d8e8' },
         { id: 'hammer',   name: 'Hammer',             shape: 'hammer',   color: '#c09060' },
-        { id: 'arrow',    name: 'Arrow',              shape: 'arrow',    color: '#d0d0c0' },
-        { id: 'bullet',   name: 'Bullet',             shape: 'bullet',   color: '#d49340' },
+        { id: 'arrow',    name: 'Arrow',              shape: 'arrow',    color: '#d0d0c0', trail: true },
+        { id: 'bullet',   name: 'Bullet',             shape: 'bullet',   color: '#e0a24a', trail: true },
         { id: 'rock',     name: 'Rock',               shape: 'rock',     color: '#9a8a7a', extra: 'seed' },
         { id: 'egg',      name: 'Egg',                shape: 'egg',      color: '#f0e8d8' },
         { id: 'coin',     name: 'Coin',               shape: 'coin',     color: '#ffd700', spinY: 90 },
@@ -30,10 +30,10 @@
 
     for (const def of OBJECTS) {
         const params = [
-            { key: 'style', label: 'Style', type: 'select', default: 'wire',
+            { key: 'style', label: 'Style', type: 'select', default: 'solid',
               options: [
-                  { value: 'wire', label: 'Wireframe' },
                   { value: 'solid', label: 'Solid (textured)' },
+                  { value: 'wire', label: 'Wireframe' },
               ] },
             { key: 'customTex', label: 'Custom Texture', type: 'texture', default: '' },
             { key: 'texScale',  label: 'Pattern Scale',  type: 'range',  default: 1, min: 1, max: 8, step: 1 },
@@ -50,14 +50,16 @@
             ...(def.extra === 'seed' ? [{ key: 'seed', label: 'Shape Seed', type: 'range', default: 7, min: 0, max: 99, step: 1 }] : []),
             ...(def.extra === 'facets' ? [{ key: 'facets', label: 'Facets', type: 'range', default: 6, min: 4, max: 9, step: 1 }] : []),
             { key: 'spinX',     label: 'Spin X (°/s)',   type: 'range',  default: def.spinX ?? 0, min: -240, max: 240, step: 1 },
-            { key: 'spinY',     label: 'Spin Y (°/s)',   type: 'range',  default: def.spinY ?? 30, min: -240, max: 240, step: 1 },
+            { key: 'spinY',     label: 'Spin Y (°/s)',   type: 'range',  default: def.spinY ?? (def.trail ? 180 : 30), min: -240, max: 240, step: 1 },
             { key: 'spinZ',     label: 'Spin Z (°/s)',   type: 'range',  default: def.spinZ ?? 0, min: -240, max: 240, step: 1 },
             { key: 'flow',      label: 'Texture Flow',   type: 'range',  default: 4, min: 0, max: 20, step: 1 },
-            { key: 'opacity',   label: 'Opacity',        type: 'range',  default: 26, min: 0, max: 32, step: 1 },
-            { key: 'sparks',    label: 'Sparks',         type: 'range',  default: 0, min: 0, max: 60, step: 1 },
-            { key: 'accent',    label: 'Spark Color',    type: 'color',  default: '#ffffff' },
+            { key: 'opacity',   label: 'Opacity',        type: 'range',  default: 32, min: 0, max: 32, step: 1 },
+            { key: 'projTrail', label: 'Projectile Trail', type: 'toggle', default: !!def.trail },
+            { key: 'trailColor', label: 'Trail Color',   type: 'color',  default: '#ff9632' },
+            { key: 'sparks',    label: 'Sparks',         type: 'range',  default: def.trail ? 14 : 0, min: 0, max: 60, step: 1 },
+            { key: 'accent',    label: 'Spark Color',    type: 'color',  default: '#fff0c8' },
             { key: 'life',      label: 'Spark Cadence Base', type: 'range', default: 120, min: 30, max: 300, step: 1 },
-            { key: 'core',      label: 'Core Glow',      type: 'toggle', default: false },
+            { key: 'core',      label: 'Core Glow',      type: 'toggle', default: !!def.trail },
         ];
 
         RR_EFK_RECIPE_REGISTRY.push({
@@ -78,7 +80,7 @@
                     seed: p.seed,
                     facets: p.facets,
                 });
-                const tag = [def.shape, style, `t${p.thickness}`,
+                const tag = [def.shape, style, `v${M.MESH_REV || 4}`, `t${p.thickness}`,
                              p.seed !== undefined ? `s${p.seed}` : '',
                              p.facets !== undefined ? `f${p.facets}` : ''].filter(Boolean).join('_');
                 return [
@@ -133,6 +135,52 @@
                 });
 
                 const nodes = [body];
+
+                // Blazing projectile exhaust plume + speed wake streaming behind the tail (-Y)
+                if (p.projTrail) {
+                    const tc = U.hexToRgba(p.trailColor || '#ff9632');
+                    // Glowing thruster / muzzle-wake core right at the tail base
+                    nodes.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                        commonValues: { ...bindAlways, maxGeneration: 1, life: rf(LONG) },
+                        translation: { type: 0, refEq: -1, position: v3(0, -0.62, 0) },
+                        scaling: { type: 0, refEq: -1, scale: v3(0.55, 0.55, 0.55) },
+                        rendererCommon: { colorTextureIndex: 1, alphaBlend: 2 },
+                        rendererParams: { allColor: U.fixedColor({ r: 255, g: 248, b: 220, a: 230 }) },
+                    }));
+                    // Streaming hot plasma / exhaust wake pouring backward along -Y
+                    nodes.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                        commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(10, 18), generationTime: rf(0.75) },
+                        translation: {
+                            type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                            location: rv3(v3(-0.04, -0.60, -0.04), v3(0.04, -0.64, 0.04)),
+                            velocity: rv3(v3(-0.008, -0.09, -0.008), v3(0.008, -0.14, 0.008)),
+                            acceleration: rv3(0),
+                        },
+                        scaling: { type: 4, start: rf(0.32, 0.44), end: rf(0.04, 0.12), params: [0, 0, 1] },
+                        rendererCommon: {
+                            colorTextureIndex: 1, alphaBlend: 2,
+                            fadeOutType: 1, fadeOut: { frame: 8, params: [0, 0, 0] },
+                        },
+                        rendererParams: { allColor: U.easeColor({ ...tc, a: 225 }, { ...U.dim(tc, 0.45), a: 0 }) },
+                    }));
+                    // Dark smoke wisps trailing behind the bright exhaust jet for silhouette contrast
+                    nodes.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                        commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(18, 28), generationTime: rf(2.2) },
+                        translation: {
+                            type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                            location: rv3(v3(-0.05, -0.72, -0.05), v3(0.05, -0.78, 0.05)),
+                            velocity: rv3(v3(-0.014, -0.05, -0.014), v3(0.014, -0.08, 0.014)),
+                            acceleration: rv3(0),
+                        },
+                        scaling: { type: 4, start: rf(0.24, 0.36), end: rf(0.58, 0.80), params: [0, 0, 1] },
+                        rendererCommon: {
+                            colorTextureIndex: 5, alphaBlend: 1,
+                            fadeInType: 1, fadeIn: { frame: 3, params: [0, 0, 0] },
+                            fadeOutType: 1, fadeOut: { frame: 12, params: [0, 0, 0] },
+                        },
+                        rendererParams: { allColor: U.fixedColor({ r: 42, g: 40, b: 46, a: 115 }) },
+                    }));
+                }
 
                 if (p.sparks > 0) {
                     nodes.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {

@@ -242,7 +242,8 @@
      */
     function chestFromBody(parts, ao, pack) {
         const bodyAt = parts.findIndex(p => p.name === 'Body'), chestAt = parts.findIndex(p => p.chestDetail && !p.decal);
-        if (!pack || bodyAt < 0 || !ao[bodyAt]) return;
+        // Only a person's own body: an animal's, with fewer points, was filled with shade that is no number and drew black.
+        if (!pack || bodyAt < 0 || !ao[bodyAt] || ao[bodyAt].length < pack.body.source.length) return;
         const at = bodyFirstIdx(pack), under = ao[bodyAt];
         // Filter the coarse underside's occlusion before transferring it to
         // the detail patch. Otherwise its alternating dark rows survive the

@@ -2237,6 +2237,9 @@ class AnimationGenerator {
                 ctx.imageSmoothingEnabled = smooth;
                 const params = this._renderParamsFor(this.previewSingle.params, frameIdx);
                 anim.render(ctx, w, h, frameIdx, this.frameCount, params);
+                if (anim.categoryId === 'symbolic' && params.texture && typeof applySymbol3DTexture === 'function') {
+                    applySymbol3DTexture(ctx, w, h, frameIdx, this.frameCount, params);
+                }
             }
             ctx.globalCompositeOperation = prevOp;
             ctx.globalAlpha = prevA;
@@ -2267,6 +2270,9 @@ class AnimationGenerator {
                 // linear alpha-blend between the two textures.
                 const paramsA = this._renderParamsFor({ ...rawParams, [xf.key]: xf.from }, frameIdx);
                 anim.render(tCtx, w, h, frameIdx, this.frameCount, paramsA);
+                if (anim.categoryId === 'symbolic' && paramsA.texture && typeof applySymbol3DTexture === 'function') {
+                    applySymbol3DTexture(tCtx, w, h, frameIdx, this.frameCount, paramsA);
+                }
                 const blendC = this._getBlendTmp();
                 const bCtx = blendC.getContext('2d');
                 bCtx.globalCompositeOperation = 'source-over';
@@ -2275,12 +2281,18 @@ class AnimationGenerator {
                 bCtx.clearRect(0, 0, w, h);
                 const paramsB = this._renderParamsFor({ ...rawParams, [xf.key]: xf.to }, frameIdx);
                 anim.render(bCtx, w, h, frameIdx, this.frameCount, paramsB);
+                if (anim.categoryId === 'symbolic' && paramsB.texture && typeof applySymbol3DTexture === 'function') {
+                    applySymbol3DTexture(bCtx, w, h, frameIdx, this.frameCount, paramsB);
+                }
                 tCtx.globalAlpha = xf.u;
                 tCtx.drawImage(blendC, 0, 0);
                 tCtx.globalAlpha = 1;
             } else {
                 const params = this._renderParamsFor(rawParams, frameIdx);
                 anim.render(tCtx, w, h, frameIdx, this.frameCount, params);
+                if (anim.categoryId === 'symbolic' && params.texture && typeof applySymbol3DTexture === 'function') {
+                    applySymbol3DTexture(tCtx, w, h, frameIdx, this.frameCount, params);
+                }
             }
 
             ctx.globalAlpha = this._layerOpacityAt(layer, frameIdx);
@@ -2419,6 +2431,7 @@ class AnimationGenerator {
                     mimeType: 'image/png',
                 });
                 if (result) {
+                    window.RRAchievements?.earn('FORGE_ANIMATION');
                     const savedPath = result.project
                         ? (projectPath ? path.join(projectPath, 'img', 'animations', `${name}.png`) : `img/animations/${name}.png`)
                         : result.path;
@@ -2456,6 +2469,7 @@ class AnimationGenerator {
             if (!file || !file.path) { picker.remove(); return; } // user cancelled
             try {
                 fs.writeFileSync(file.path, pngBuf);
+                window.RRAchievements?.earn('FORGE_ANIMATION');
                 const note = AnimationGenerator.nonSquareSheetWarning(this.frameWidth, this.frameHeight, file.path, (s, v) => this._tx(s, v));
                 const msg = this._tx('Saved → {path}').replace('{path}', file.path);
                 RRDialog.alert(note ? `${msg}\n\n${note}` : msg, { title: this._dialogTitle(), ...(note ? { kind: 'warning' } : {}) });
@@ -2588,6 +2602,7 @@ class AnimationGenerator {
                         suggestedName: `${name}.gif`,
                         mimeType: 'image/gif',
                     });
+                    if (result) window.RRAchievements?.earn('FORGE_ANIMATION');
                     if (result) RRDialog.alert(result.project
                         ? this._tx('Saved {file} to {path}').replace('{file}', `${name}.gif`).replace('{path}', 'img/animations/')
                         : this._tx('Saved → {path}').replace('{path}', result.path), { title: this._dialogTitle() });
@@ -2623,6 +2638,7 @@ class AnimationGenerator {
                     }
                     try {
                         fs.writeFileSync(file.path, gifBuf);
+                        window.RRAchievements?.earn('FORGE_ANIMATION');
                         RRDialog.alert(this._tx('Saved → {path}').replace('{path}', file.path), { title: this._dialogTitle() });
                     } catch (err) {
                         console.error('GIF save:', err);

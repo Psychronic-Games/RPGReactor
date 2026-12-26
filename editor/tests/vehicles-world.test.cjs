@@ -449,7 +449,8 @@ test('the words: English in the runtime, a project\'s own over them, a type\'s p
     const w = world({ vehicles: [bike(31, 10, 10, { yaw: 180 }), bike(32, 30, 10, { type: 2 })], types: [null, motorcycle(), motorcycle({ id: 2, prompt: 'Saddle up' })] });
     const V = w.V;
     assert.deepEqual(Object.assign({}, V.TERMS), { ride: 'Ride', drive: 'Drive', board: 'Board', fly: 'Fly', getOff: 'Get off', getOut: 'Get out', go: 'Go', brake: 'Brake',
-        steer: 'Steer', jump: 'Jump', turnRound: 'Turn round', noRoom: 'No room to get off here' });
+        steer: 'Steer', jump: 'Jump', turnRound: 'Turn round', noRoom: 'No room to get off here',
+        ejectAgain: 'Press again to eject', eject: 'Eject!' });
     assert.equal(V.term('ride'), 'Ride');
     assert.equal(V.term('nothing'), '');
     w.stand(11, 10, 4);

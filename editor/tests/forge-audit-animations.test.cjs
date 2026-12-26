@@ -619,10 +619,12 @@ test('EFK-13 & EFK-14: Recipe controls (FireBurst spread, Aurora life, Biohazard
     const bioB = JSON.stringify(bio.build(RR_EfkRecipeUtil.resolveParams(bio, { color2: '#00ff00' })));
     assert.notEqual(bioA, bioB, 'Biohazard color2 visibly affects generated nodes');
 
-    // 4. Double Helix hides surfTex & texScale, while Cube keeps them.
+    // 4. Double Helix now supports Solid (textured) tubular geometry alongside Cube.
     const helixKeys = byId('geo-helix').params.map(p => p.key);
-    assert.equal(helixKeys.includes('surfTex'), false, 'Double Helix omits surfTex');
-    assert.equal(helixKeys.includes('texScale'), false, 'Double Helix omits texScale');
+    assert.equal(helixKeys.includes('style'), true, 'Double Helix exposes style');
+    assert.equal(helixKeys.includes('surfTex'), true, 'Double Helix exposes surfTex');
+    assert.equal(helixKeys.includes('texScale'), true, 'Double Helix exposes texScale');
+    assert.equal(helixKeys.includes('customTex'), true, 'Double Helix exposes customTex');
     const cubeKeys = byId('geo-cube').params.map(p => p.key);
     assert.equal(cubeKeys.includes('surfTex'), true);
     assert.equal(cubeKeys.includes('texScale'), true);
@@ -753,4 +755,55 @@ test('EFK-17, EFK-18 & EFK-19: detach closes color picker & orbit listeners, pop
     // Finding 19: hardcoded r16 removed from EffekseerGenerator.js status string.
     const efkSource = fs.readFileSync(path.join(efkDir, 'EffekseerGenerator.js'), 'utf8');
     assert.equal(efkSource.includes('· r16'), false, 'no hardcoded r16 revision tag in status bar');
+});
+
+test('EFK-20: Bullet solid projectile + trail, Hypersphere/Helix solid textures, Composer 3D Shape, and upgraded 3D combat recipes', () => {
+    const { RR_EFK_RECIPE_REGISTRY, RR_EfkRecipeUtil } = loadEffekseerEnv();
+    const RR_EfkModel = require(path.join(efkDir, 'format', 'efk_model.js'));
+    const RR_EfkFormat = require(path.join(efkDir, 'format', 'efk_format.js'));
+    const RR_EfkBuilder = require(path.join(efkDir, 'format', 'efk_builder.js'));
+    const byId = (id) => RR_EFK_RECIPE_REGISTRY.find(r => r.id === id);
+
+    // 1. Bullet defaults to Solid (textured) with Projectile Trail enabled, and builds a 24-sided cylindrical-UV solid mesh.
+    const bullet = byId('obj-bullet');
+    const bp = RR_EfkRecipeUtil.resolveParams(bullet, {});
+    assert.equal(bp.style, 'solid', 'Bullet defaults to solid style instead of hollow wireframe');
+    assert.equal(bp.projTrail, true, 'Bullet enables Projectile Trail by default');
+    const bGeo = RR_EfkModel.buildGeometry('bullet', { style: 'solid', thickness: 0.05 });
+    assert.ok(bGeo.mesh.faces.length >= 200, 'Bullet solid mesh has smooth multi-ring aerodynamic geometry');
+    assert.ok(bGeo.mesh.vertices.some(v => v.uv[0] > 0.7 && v.uv[1] > 0.7), 'Bullet carries cylindrical wrap UVs');
+
+    // 2. Hypersphere and Double Helix both build solid textured geometry.
+    const hyp = byId('geo-hypersphere');
+    assert.ok(hyp.params.some(p => p.key === 'customTex'), 'Hypersphere exposes customTex');
+    assert.ok(hyp.params.some(p => p.key === 'style'), 'Hypersphere exposes style');
+    const hypGeo = RR_EfkModel.buildGeometry('hypersphere', { style: 'solid', frames: 4, morphTurns: 1, shells: 2, lat: 4, lon: 6 });
+    assert.ok(hypGeo.mesh.frames.length === 4 && hypGeo.mesh.frames[0].faces.length > 0, 'Hypersphere builds multi-frame solid morph geometry');
+    const helGeo = RR_EfkModel.buildGeometry('helix', { style: 'solid', thickness: 0.05 });
+    assert.ok(helGeo.mesh.faces.length > 100, 'Double Helix builds solid tubular geometry');
+
+    // 3. Composer exposes customTex and shape3d layer with real model generation.
+    const composer = byId('composer');
+    assert.ok(composer.params.some(p => p.key === 'customTex'), 'Composer exposes customTex');
+    assert.ok(composer.composer.schemas.shape3d, 'Composer includes 3D Shape layer kind');
+    const compParams = RR_EfkRecipeUtil.resolveParams(composer, {
+        customTex: 'skin.png',
+        layers: [{ kind: 'shape3d', shape: 'bullet', style: 'solid', tex: 'custom', start: 0, duration: 40, size: 5, spinY: 45, alpha: 255, color: '#ffffff' }],
+    });
+    const compModels = composer.buildModels(compParams, RR_EfkModel);
+    assert.equal(compModels.length, 1, 'Composer builds .efkmodel for shape3d layer');
+    assert.ok(composer.textures(compParams).includes('Texture/skin.png'), 'Composer includes customTex in texture table');
+
+    // 4. Upgraded 3D combat recipes build rich valid .efkefc binaries.
+    for (const id of ['phys-slash', 'phys-impale', 'phys-claw', 'phys-crush', 'fire-burst', 'lightning-strike', 'energy-beam', 'energy-boost']) {
+        const recipe = byId(id);
+        const p = RR_EfkRecipeUtil.resolveParams(recipe, {});
+        const nodes = recipe.build(p);
+        const tex = typeof recipe.textures === 'function' ? recipe.textures(p) : recipe.textures.map(n => `Texture/rr_${n}.png`);
+        const models = recipe.buildModels ? recipe.buildModels(p, RR_EfkModel).map(m => m.path) : [];
+        const doc = RR_EfkBuilder.makeEffect({ colorTextures: tex, models, nodes });
+        const bytes = RR_EfkFormat.writeEfkefc(doc);
+        const parsed = RR_EfkFormat.parseEfkefc(bytes);
+        assert.ok(parsed.root.children.length > 0, `${id} round-trips cleanly through writeEfkefc/parseEfkefc`);
+    }
 });

@@ -173,6 +173,8 @@ test('a batch lets go of its arrays once uploaded, and every batch is made again
         assert.ok(scene._pieceMeshes[0].geometry.attributes.position.array, 'the chunks keep theirs');
         assert.equal(typeof listeners.webglcontextrestored, 'function', 'the canvas is watched');
         listeners.webglcontextrestored();
+        // A fast screen draws refreshes with no update, and so no flush, between two: nothing they draw may lack its arrays.
+        assert.ok(drawn(scene).every(m => Object.values(m.geometry.attributes).every(a => a.array)), 'the chunks draw as themselves at once');
         B.flush(renderer);
         const again = drawn(scene).find(m => m.userData.rrBatch);
         assert.notEqual(again, merged, 'made again from the chunks before the next draw');

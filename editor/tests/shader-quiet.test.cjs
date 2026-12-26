@@ -250,10 +250,9 @@ test('Openings.prepareViews runs GeometryDetail before passHide and passes scene
     assert.ok(idxPassHide > idxDetail, 'passHide runs after GeometryDetail.begin and receives scene, not drawRoot');
 });
 
-test('Reflections.update throttles cubemap mipmap regeneration via mipmapsAutoUpdate', () => {
+test('Reflections.update keeps coherent cubemap mipmap generation without asynchronous mip snaps', () => {
     const lighting = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
-    assert.match(lighting, /mipmapsAutoUpdate = mipNow/);
-    assert.match(lighting, /mipmapsAutoUpdate = true/);
+    assert.doesNotMatch(lighting, /mipmapsAutoUpdate = mipNow/);
 });
 
 test('ShaderWarmup.passHide deduplicates ready materials per pass and checks scene environment', () => {

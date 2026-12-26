@@ -144,7 +144,8 @@
         ride: "Ride", drive: "Drive", board: "Board", fly: "Fly",
         getOff: "Get off", getOut: "Get out",
         go: "Go", brake: "Brake", steer: "Steer", jump: "Jump",
-        turnRound: "Turn round", noRoom: "No room to get off here"
+        turnRound: "Turn round", noRoom: "No room to get off here",
+        ejectAgain: "Press again to eject", eject: "Eject!"
     }, V.TERMS || null);
 
     const settings = function() {
@@ -289,9 +290,11 @@
         const span = Math.max(extent.x, extent.y, extent.z, 0.0001), fit = spec.size / span * spec.scale;
         const f = look.front || [0, 0, 1], stretch = spec.stretch || [1, 1, 1];
         const sx = extent.x * fit * stretch[0], sz = extent.z * fit * stretch[2];
-        look.dims = { length: Math.abs(f[0]) * sx + Math.abs(f[2]) * sz };
+        look.dims = { length: Math.abs(f[0]) * sx + Math.abs(f[2]) * sz, width: Math.abs(f[2]) * sx + Math.abs(f[0]) * sz };
         return look.dims;
     };
+    /** A type's width from side to side in tiles, wings and all, as its model stands; 0 before the model is read. */
+    V.widthOf = function(type) { return dimsOf(type).width || 0; };
 
     /** A map's vehicle rows: `fn(data, typeId)` for each event of the data that has one with a type that exists. */
     const eachRow = function(data, fn) {
@@ -372,7 +375,7 @@
     // The event list is being rebuilt: `ridden()` answers the event it knew until the new one is bound.
     let rebuilding = false;
     // Ticks left of a kept press to get off, and of the "no room" word.
-    let keep = 0, noRoom = 0;
+    let keep = 0, noRoom = 0, armed = 0;
     // The speed and, in the air, the height the ridden vehicle had on the last tick of a kept press.
     let slowFrom = NaN, downFrom = NaN;
 
@@ -693,6 +696,7 @@
             if (!event || !(event._rrVehicle > 0) || !event._rrHome || event._rrAway) continue;
             const store = registry(false), id = V.idOf(event), entry = store ? store.at[id] : null;
             if (entry && entry.gone) continue;
+            if (event._rrWrecked) { if (entry) delete store.at[id]; continue; }
             if (atHome(event) || atStart(event)) { if (entry) delete store.at[id]; continue; }
             note(event, false);
         }
@@ -1381,7 +1385,12 @@
         return !(interpreter && interpreter.isRunning()) && !$gameMessage.isBusy();
     };
 
-    const pick = function(p, map) {
+    /** A vehicle whose own commands OK runs ("board": "command"), standing on a page the press starts: it is offered as one that is boarded is. */
+    const runsOwn = function(data, i) {
+        const event = kept.list[i];
+        return kept.board[i] === "command" && event._trigger >= 0 && event._trigger <= 2 && event._priorityType === 1 && hasList(data, event);
+    };
+    const pick = function(p, map, boarding) {
         const list = kept.list, R = world(), data = mapData();
         if (!R || !data || !V.free() || mapRule()) return null;
         if (!map3D()) {
@@ -1398,7 +1407,7 @@
         for (let i = 0; i < list.length; i++) {
             const event = list[i], type = kept.types[i];
             // One that is no longer among the map's events (taken out of its array by other code) is no vehicle here.
-            if (event._erased || event._pageIndex < 0 || kept.board[i] === "command" || !type || map._events[event._eventId] !== event) continue;
+            if (event._erased || event._pageIndex < 0 || (kept.board[i] === "command" && (boarding || !runsOwn(data, i))) || !type || map._events[event._eventId] !== event) continue;
             // Too far by plain counting for any part of it to be in reach: nothing of its body is asked.
             const far = (type.model && type.model.size > 0 ? type.model.size : 4) + V.REACH + 1;
             if (Math.abs(event._realX + 0.5 - wx) > far || Math.abs(event._realY + 0.5 - wz) > far) continue;
@@ -1461,6 +1470,9 @@
             const event = p._rrMount ? null : V.ridden();
             if (!event) return null;
             const drive = p._rrDrive;
+            // Going down with a seat to leave it by, or the first press of the two that do.
+            const falling = drive && drive.air > 0 && V.Combat && V.Combat.canEject && V.Combat.canEject(event) && V.Combat.falling();
+            if (falling || armed > 0) { PROMPT.event = event; PROMPT.word = V.term(falling ? "eject" : "ejectAgain"); PROMPT.action = "cancel"; return PROMPT; }
             if (noRoom > 0) { PROMPT.event = event; PROMPT.word = V.term("noRoom"); PROMPT.action = ""; return PROMPT; }
             if (!drive || drive.leave !== "ok") return null;
             PROMPT.event = event; PROMPT.word = V.words(V.type(event._rrVehicle)).leave; PROMPT.action = "cancel";
@@ -1564,7 +1576,9 @@
     /** Tick 0 of the hop on. The vehicle stays where it is, solid; the player stands still and is moved by the hop. */
     const board = function(event, instant) {
         const p = player();
-        if (!p || !V.isVehicle(event) || p._vehicleType !== "walk" || p._rrMount || (fightHere() && !fightBoards) || V.scenery(event)) return false;
+        const airRejoin = fightHere() && typeof $gameFight !== "undefined" && $gameFight && $gameFight._air && V.isVehicle(event)
+            && (() => { const t = V.type(event._rrVehicle); return !!t && t.medium === "air" && !(V.Combat && V.Combat.hostileOf && V.Combat.hostileOf(event) > 0); })();
+        if (!p || !V.isVehicle(event) || p._vehicleType !== "walk" || p._rrMount || (fightHere() && !fightBoards && !airRejoin) || V.scenery(event)) return false;
         const battler = V.battler(event);
         if (battler && battler.isDead()) return false;
         const yaw = headingOf(event);
@@ -1611,6 +1625,9 @@
         riding = true;
         sound("start");
         event.getOn();
+        if (fightHere() && typeof $gameFight !== "undefined" && $gameFight && $gameFight._air && V.Combat && typeof V.Combat.rejoinAir === "function") {
+            V.Combat.rejoinAir(event);
+        }
         V.Convoy.form();
         emit("vehicleGetOn", event);
         if (V.Hints && typeof V.Hints.note === "function") V.Hints.note("boarded");
@@ -1689,6 +1706,8 @@
     /** Tiles from the leader's vehicle within which a follower finds one of its own. */
     // (About what the party sees round it: at 10, vehicles parked along one street 11 to 16 tiles apart left a follower without.)
     V.CONVOY_REACH = 20;
+    /** Tiles from the leader's aircraft within which party followers board spare/allied aircraft. */
+    V.AIR_CONVOY_REACH = 28;
     /** Tiles between two vehicles of the convoy, bumper to bumper. */
     V.CONVOY_GAP = 1.5;
 
@@ -1713,7 +1732,7 @@
         const event = ride && map && ride.map === map._mapId ? map._events[ride.id] : null;
         follower._rrSeated = false; follower._rrRide = null; follower._reactorRiding = false; follower._rrFree = 0;
         if (!event || !event._rrVehicle) return null;
-        event._rrBoarded = false; event._reactorRiding = false;
+        event._rrBoarded = false; event._reactorRiding = false; event._rrConvoyAir = false;
         event._rrLean = 0; event._rrSteer = 0;
         if (!event._erased) { V.park(event); convoySettle(event, null); }
         return event;
@@ -1741,7 +1760,7 @@
         return out;
     };
 
-    const convoySeat = function(follower, event) {
+    const convoySeat = function(follower, event, waits) {
         follower._rrRide = { map: $gameMap._mapId, id: event._eventId };
         follower._rrSeated = true;
         follower._rrLeave = 0; follower._rrAppear = 0;
@@ -1753,7 +1772,9 @@
         face(follower, event._rrYaw);
         event._rrBoarded = true;
         event._rrFree = 2;
-        event._through = true;
+        // Solid where it stands until it sets off (`follow`): the leader drove straight through one parked ahead of it.
+        event._through = !waits || pageThrough(event);
+        event._rrWaits = waits ? true : undefined;
         event._rrSpeed = 0;
         event._reactorRiding = true;
         event._rrPose = (event._rrPose || 0) + 1;
@@ -1766,19 +1787,37 @@
         if (fightHere()) return 0;
         if (!p || !lead || !map3D() || !followers || (followers.isVisible && !followers.isVisible())) return 0;
         const leadType = V.type(lead._rrVehicle);
-        if (leadType && leadType.medium && leadType.medium !== "ground") return 0;
-        const free = V.list().filter(event => event !== lead && V.isVehicle(event) && !event._rrBoarded && !V.scenery(event) && !V.sunk(event)
-            && !(V.battler(event) && V.battler(event).isDead())
-            && Math.hypot(event._realX - lead._realX, event._realY - lead._realY) <= V.CONVOY_REACH
-            && (() => { const type = V.type(event._rrVehicle); return !type || !type.medium || type.medium === "ground"; })());
+        const leadMedium = (leadType && leadType.medium) || "ground";
+        if (leadMedium !== "ground" && leadMedium !== "air") return 0;
+        const reach = leadMedium === "air" ? V.AIR_CONVOY_REACH : V.CONVOY_REACH;
+        const free = V.list().filter(event => {
+            if (event === lead || !V.isVehicle(event) || event._rrBoarded || V.scenery(event) || V.sunk(event)) return false;
+            if (V.battler(event) && V.battler(event).isDead()) return false;
+            if (Math.hypot(event._realX - lead._realX, event._realY - lead._realY) > reach) return false;
+            const type = V.type(event._rrVehicle), med = (type && type.medium) || "ground";
+            if (med !== leadMedium) return false;
+            // Never commandeer an enemy-piloted vehicle for the party convoy.
+            if (V.Combat && typeof V.Combat.hostileOf === "function" && V.Combat.hostileOf(event) > 0) return false;
+            return true;
+        });
         let seated = 0;
+        // In a car the party rides together: as many as it has seats for stay with the leader, and only the rest look for one of their own.
+        let aboard = leadType && leadType.kind === "car" ? V.seatsOf(lead) - 1 : 0;
         for (const follower of convoyFollowers()) {
             if (!free.length) break;
             if (follower._rrOrder || follower._rrHidden || !(follower.actor && follower.actor())) continue;
-            // The one nearest to where this follower stands.
-            let best = 0, gap = Infinity;
-            for (let i = 0; i < free.length; i++) { const d = Math.hypot(free[i]._realX - follower._realX, free[i]._realY - follower._realY); if (d < gap) { gap = d; best = i; } }
-            convoySeat(follower, free.splice(best, 1)[0]);
+            if (aboard > 0) { aboard--; continue; }
+            // Prefer unpiloted spare craft first for air vehicles, then nearest to this follower.
+            let best = 0, bestScore = Infinity;
+            for (let i = 0; i < free.length; i++) {
+                const ev = free[i];
+                const isWing = leadMedium === "air" && V.Combat && typeof V.Combat.teamOf === "function" && V.Combat.teamOf(ev) === "ally";
+                const score = Math.hypot(ev._realX - follower._realX, ev._realY - follower._realY) + (isWing ? 1000 : 0);
+                if (score < bestScore) { bestScore = score; best = i; }
+            }
+            const chosen = free.splice(best, 1)[0];
+            convoySeat(follower, chosen, true);
+            if (leadMedium === "air") chosen._rrConvoyAir = true;
             seated++;
         }
         if (seated) offer.stamp = -1;
@@ -1793,7 +1832,7 @@
             const event = ride && map && ride.map === map._mapId ? map._events[ride.id] : null;
             follower._rrSeated = false; follower._rrRide = null; follower._reactorRiding = false; follower._rrFree = 0;
             if (!event || !event._rrVehicle) continue;
-            event._rrBoarded = false; event._reactorRiding = false;
+            event._rrBoarded = false; event._reactorRiding = false; event._rrConvoyAir = false;
             event._rrLean = 0; event._rrSteer = 0;
             if (!event._erased) { V.park(event); convoySettle(event, follower); }
         }
@@ -1852,6 +1891,66 @@
         if (!riders.length) return;
         const map = $gameMap, x = p._realX, y = p._realY;
         const alt = Number.isFinite(p._reactorAlt) ? p._reactorAlt : groundOf(p);
+        const leadType = V.type(lead._rrVehicle);
+        // Airborne wingman formation for party followers piloting aircraft alongside the leader.
+        if (leadType && leadType.medium === "air") {
+            const R = world(), leadYaw = Number.isFinite(lead._rrYaw) ? lead._rrYaw : 0;
+            const fx = Math.sin(leadYaw), fy = -Math.cos(leadYaw), rx = -fy, ry = fx;
+            const lPitch = Number(lead._rrPitch) || 0, lRoll = Number(lead._rrLean) || 0;
+            const leadGround = R && R.groundHeightAt && map3D() ? R.groundHeightAt($dataMap, x + 0.5, y + 0.5, alt) : 0;
+            const leadAir = alt - (Number.isFinite(leadGround) ? leadGround : 0);
+            const inAirFight = fightHere() && typeof $gameFight !== "undefined" && $gameFight && $gameFight._air;
+            for (let i = 0; i < riders.length; i++) {
+                const event = riders[i].event, follower = riders[i].follower;
+                const P = event._rrPilot;
+                // During a dogfight, let Combat's AI wingman fly this convoy aircraft and keep the follower seated in its cockpit.
+                if (inAirFight && P && P.mode > 0 && P.mode < 5) {
+                    if (P.mode === 4) { V.unseatFollower(follower); continue; }
+                    follower._realX = event._realX; follower._realY = event._realY;
+                    follower._x = event._x; follower._y = event._y;
+                    follower._reactorGround = event._reactorGround; follower._reactorAlt = event._reactorAlt;
+                    follower._reactorAir = event._reactorAir || 0; follower._reactorVz = 0;
+                    follower._reactorRiding = true;
+                    face(follower, Number.isFinite(event._rrYaw) ? event._rrYaw : leadYaw);
+                    follower._rrPose = event._rrPose;
+                    continue;
+                }
+                const pair = (i >> 1) + 1, side = (i & 1) === 0 ? -1 : 1;
+                const eType = V.type(event._rrVehicle), span = dimsOf(eType).length;
+                const backOff = span * 0.9 + pair * Math.max(8, span * 0.65);
+                const sideOff = side * (span * 0.75 + pair * Math.max(6, span * 0.45));
+                const tx = Math.max(1, Math.min(map.width() - 2, x - fx * backOff + rx * sideOff));
+                const ty = Math.max(1, Math.min(map.height() - 2, y - fy * backOff + ry * sideOff));
+                const gAt = R && R.groundHeightAt && map3D() ? R.groundHeightAt($dataMap, tx + 0.5, ty + 0.5, alt) : 0;
+                const safeG = Number.isFinite(gAt) ? gAt : 0;
+                const tAlt = leadAir > 1.2 ? Math.max(safeG + 3, alt + (pair - 1) * 1.5) : safeG;
+                const wasX = event._realX, wasY = event._realY, wasAlt = Number.isFinite(event._reactorAlt) ? event._reactorAlt : safeG;
+                const dx = tx - wasX, dy = ty - wasY, dz = tAlt - wasAlt, dist = Math.hypot(dx, dy);
+                const maxStep = Math.max(Math.abs(speed) * 1.35, 18) / 60;
+                const k = dist > maxStep ? maxStep / dist : (dist > 0.05 ? 0.14 : 1);
+                const nx = wasX + dx * k, ny = wasY + dy * k, nAlt = Math.max(safeG, wasAlt + dz * 0.12);
+                const went = Math.hypot(nx - wasX, ny - wasY);
+                const curYaw = Number.isFinite(event._rrYaw) ? event._rrYaw : leadYaw;
+                const wantYaw = dist > 6 ? Math.atan2(dx, -dy) : leadYaw;
+                const yaw = curYaw + (turn360((wantYaw - curYaw) / RAD + 180) - 180) * RAD * 0.14;
+                event._realX = nx; event._realY = ny; event._x = Math.round(nx); event._y = Math.round(ny);
+                event._rrYaw = yaw;
+                event._rrPitch = (Number(event._rrPitch) || 0) + (lPitch - (Number(event._rrPitch) || 0)) * 0.12;
+                event._rrLean = (Number(event._rrLean) || 0) + (lRoll - (Number(event._rrLean) || 0)) * 0.12;
+                event._rrSteer = 0; event._rrSpeed = went * 60;
+                event._reactorGround = safeG; event._reactorAlt = nAlt; event._reactorAir = Math.max(0, nAlt - safeG); event._reactorVz = 0;
+                event._through = true; event._rrFree = 2; event._rrWaits = undefined;
+                face(event, yaw);
+                event._rrPose = ((event._rrPose | 0) + 1) % 1000000000;
+                if (V.Drive && V.Drive.gear && eType && eType.flight && eType.flight.fixedWing) V.Drive.gear(event, eType, event._reactorAir, event._rrSpeed, (nAlt - wasAlt) * 60);
+                follower._realX = nx; follower._realY = ny; follower._x = event._x; follower._y = event._y;
+                follower._reactorGround = safeG; follower._reactorAlt = nAlt; follower._reactorAir = event._reactorAir; follower._reactorVz = 0;
+                follower._reactorRiding = true;
+                face(follower, yaw);
+                follower._rrPose = event._rrPose;
+            }
+            return;
+        }
         // A leader put somewhere else (a transfer on this map): the trail begins again there, the convoy with it.
         const jumped = Number.isFinite(trail.x) && Math.hypot(x - trail.x, y - trail.y) > 3;
         if (trail.map !== map._mapId || jumped) {
@@ -1901,7 +2000,7 @@
             event._rrTravel = (Number(event._rrTravel) || 0) + (speed < 0 ? -went : went);
             event._rrSpeed = went * 60 * (speed < 0 ? -1 : 1);
             event._reactorGround = height; event._reactorAlt = height; event._reactorAir = 0; event._reactorVz = 0;
-            event._through = true; event._rrFree = 2;
+            event._through = true; event._rrFree = 2; event._rrWaits = undefined;
             face(event, yaw);
             event._rrPose = ((event._rrPose | 0) + 1) % 1000000000;
             follower._realX = nx; follower._realY = ny; follower._x = event._x; follower._y = event._y;
@@ -1994,6 +2093,34 @@
         return true;
     };
 
+    /** Ticks the second press to eject may take. */
+    V.EJECT_KEEP = 90;
+    /**
+     * The party leaves the vehicle it rides in the air: on foot where it is, `up` tiles over the vehicle's height and
+     * rising at `speed` tiles a tick. The vehicle is left to whoever flies it on (Combat.eject). Its event, or null.
+     */
+    V.bail = function(up, speed) {
+        const p = player(), event = V.ridden();
+        if (!p || !event || p._vehicleType !== "reactor" || p._rrMount) return null;
+        const drive = p._rrDrive, alt = drive && Number.isFinite(drive.alt) ? drive.alt : groundOf(event), ground = groundOf(p), yaw = event._rrYaw;
+        V.putOnFoot();
+        event._rrFree = 1;
+        p._x = Math.round(p._realX); p._y = Math.round(p._realY); p._realX = p._x; p._realY = p._y;
+        p._reactorGround = Math.min(ground, alt); p._reactorAlt = alt + up; p._reactorAir = p._reactorAlt - p._reactorGround; p._reactorVz = speed;
+        if (Number.isFinite(yaw)) face(p, yaw);
+        offer.event = null; offer.stamp = -1;
+        return event;
+    };
+    /** A vehicle is destroyed: gone from this map until it is entered again, when it stands whole where the map put it. */
+    V.lose = function(event) {
+        if (!event) return;
+        event._rrWrecked = true;
+        const battler = typeof V.battler === "function" ? V.battler(event) : null, store = registry(false);
+        if (battler && battler.recoverAll) battler.recoverAll();
+        if (store) delete store.at[V.idOf(event)];
+        if (typeof event.erase === "function") event.erase();
+    };
+
     /** One tick of a vehicle going down to the bed it sinks to. */
     V.sinkTick = function(event) {
         const to = event._rrSink;
@@ -2058,6 +2185,16 @@
     const leave = function() {
         const p = player(), event = V.ridden();
         if (!event) return false;
+        // In the air, out by the ejection seat: at the second press, so one never does it by mistake (at once from a
+        // craft going down). A craft that hovers takes the first as its press to land.
+        const C = V.Combat;
+        if (p._rrDrive && p._rrDrive.air > 0 && C && C.canEject && C.canEject(event)) {
+            if (armed > 0 || C.falling()) { armed = 0; return C.eject(event); }
+            armed = V.EJECT_KEEP;
+            if (typeof SoundManager !== "undefined" && SoundManager.playCursor) SoundManager.playCursor();
+            const flight = V.type(event._rrVehicle).flight;
+            if (flight && flight.fixedWing) return true;
+        }
         // Not out of the craft in the middle of a dogfight: on foot the leader could not fight it, the rest of
         // the party stayed aboard, and boarding again was refused, so the battle could not be won or left.
         if (fightHere() && $gameFight._air) return false;
@@ -2074,6 +2211,7 @@
     /** One tick aboard, after the vehicle has taken the player's place: the kept press, and the word that runs out. */
     const aboardTick = function(event, p) {
         if (noRoom > 0) noRoom--;
+        if (armed > 0) armed--;
         seatPassengers(event, p);
         const drive = p._rrDrive;
         // A landing the ride refused (in the air, nowhere under it for its body to rest: a press to get off, or
@@ -2331,6 +2469,13 @@
         return Input.isTriggered("cancel") || TouchInput.isCancelled();
     };
     let cancelFrame = -1;
+    /** The commands of a vehicle that runs its own, started; false for one that is boarded. */
+    const runOwn = function(event) {
+        const at = kept.list.indexOf(event);
+        if (at < 0 || kept.board[at] !== "command") return false;
+        if (!event.isStarting()) event.start();
+        return true;
+    };
     const cancelRide = function(p) {
         if (!p || p._vehicleType !== "reactor" || !V.ridden() || !cancelPressed()) return false;
         if (cancelFrame !== Graphics.frameCount) {
@@ -2363,7 +2508,8 @@
                 // A command asks while its own event runs: the pick is made without that. A press looks afresh: the
                 // look the label keeps is up to five ticks old, and he may have turned to someone since.
                 const busy = $gameMap.isEventRunning() || $gameMessage.isBusy();
-                const event = busy ? (partyFree(this, $gameMap, true) ? pick(this, $gameMap) : null) : V.offered(true);
+                const event = busy ? (partyFree(this, $gameMap, true) ? pick(this, $gameMap, true) : null) : V.offered(true);
+                if (event && runOwn(event)) return true;
                 if (event && board(event, false)) return true;
             }
             return getOnOffVehicle.call(this);
@@ -2388,7 +2534,7 @@
             if (this._vehicleType === "reactor") return false;
             if (this._vehicleType === "walk" && V.any() && $gameTemp.isDestinationValid() && TouchInput.isTriggered()) {
                 const event = V.offered(true);
-                if (event && coversTile(event, $gameTemp.destinationX(), $gameTemp.destinationY()) && board(event, false)) return true;
+                if (event && coversTile(event, $gameTemp.destinationX(), $gameTemp.destinationY()) && (runOwn(event) || board(event, false))) return true;
             }
             return triggerTouchAction.call(this);
         };
@@ -2526,12 +2672,18 @@
                 // The convoy: over a border into the map shown past it, each keeps its place behind the leader, counted
                 // from that map's corner (`shift`); by any other transfer they arrive where the leader does.
                 if (transfer.convoy) {
-                    const R = world(), cross = R && R.Neighbors && R.Neighbors.crossing && R.Neighbors.crossing.to === mapId ? R.Neighbors.crossing : null;
+                    const R = world();
+                    // Only horizontal border and vertical level crossings share coordinate space with the left map;
+                    // portal/tunnel openings (`cross.opening`) enter a separate coordinate space & elevation, so convoy
+                    // riders must arrive at the tunnel entrance on the new map's floor instead of keeping old map coords/alt!
+                    const rawCross = R && R.Neighbors && R.Neighbors.crossing && R.Neighbors.crossing.to === mapId ? R.Neighbors.crossing : null;
+                    const cross = rawCross && !rawCross.opening ? rawCross : null;
                     if (cross) transfer.shift = [cross.offset.x, cross.offset.z];
                     const here = V.list();
                     for (const identity of Object.keys(transfer.convoy)) {
                         const vehicle = here.find(other => V.idOf(other) === identity), kept = registry(true).at[identity];
-                        const height = vehicle && Number.isFinite(vehicle._reactorAlt) ? vehicle._reactorAlt : null;
+                        const rawHeight = vehicle && Number.isFinite(vehicle._reactorAlt) ? vehicle._reactorAlt : null;
+                        const height = rawHeight !== null && cross && cross.level && Number.isFinite(cross.offset.y) ? rawHeight - cross.offset.y : rawHeight;
                         const at = transfer.convoy[identity] = cross && vehicle ? [vehicle._realX - cross.offset.x, vehicle._realY - cross.offset.z, height, vehicle._rrYaw]
                             : [transfer.x, transfer.y, null, RAD * transfer.yaw];
                         if (kept) Object.assign(kept, { map: mapId, x: at[0], y: at[1], z: at[2], yaw: V.degrees(at[3]) });
@@ -2631,7 +2783,7 @@
             refresh.call(this);
             if (this._pageIndex === page) return;
             if (Number.isFinite(this._rrYaw)) face(this, this._rrYaw);
-            if (this._rrFree === 2) this._through = true;
+            if (this._rrFree === 2 && !(this._rrWaits && this._rrBoarded)) this._through = true;
             offer.stamp = -1;
         };
 

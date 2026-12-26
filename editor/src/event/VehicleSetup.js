@@ -27,7 +27,7 @@
     const FACES = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 };
     const FACE_WORDS = { 0: 'north', 45: 'north-east', 90: 'east', 135: 'south-east', 180: 'south', 225: 'south-west', 270: 'west', 315: 'north-west' };
     // Tiles a model is drawn long when its record has no size, where the runtime's own table of kinds is not loaded.
-    const KIND_SIZE = { motorcycle: 3.5, tank: 12, airship: 12, shuttle: 9, car: 5, boat: 6, hover: 4 };
+    const KIND_SIZE = { motorcycle: 3.5, tank: 12, airship: 12, shuttle: 9, plane: 15, car: 5, boat: 6, hover: 4 };
 
     const MESSAGES = {
         'vehicleCheck.nameReserved': '"{key}" cannot be a vehicle\'s name.',

@@ -443,13 +443,16 @@
     const openingsKept = new WeakMap();
     /** A map's own openings, read once for the settings they were read from. */
     O.of = function(mapData) {
-        const surround = mapData && mapData.reactor3d && mapData.reactor3d.surround, raw = surround && surround.openings;
-        if (!Array.isArray(raw) || !raw.length) return O.NONE;
-        // (Asked at every ground height: kept for the list it was read from. The editor puts a new list for each change.)
+        if (!mapData) return O.NONE;
+        const surround = mapData.reactor3d && mapData.reactor3d.surround, raw = surround && surround.openings;
+        if (!raw || !raw.length || !Array.isArray(raw)) return O.NONE;
+        const cached = mapData._rrOpeningsOf;
+        if (cached && cached.raw === raw && cached.length === raw.length) return cached.list;
         const was = openingsKept.get(raw);
-        if (was && was.length === raw.length) return was.list;
+        if (was && was.length === raw.length) { mapData._rrOpeningsOf = { raw, length: raw.length, list: was.list }; return was.list; }
         const list = O.normalize(raw);
         openingsKept.set(raw, { length: raw.length, list });
+        mapData._rrOpeningsOf = { raw, length: raw.length, list };
         return list;
     };
     O.NONE = Object.freeze([]);
@@ -508,14 +511,23 @@
         return list;
     };
 
-    /** Where an end's bottom (a wall's), its floor or its ceiling is: as said, else the ground of its tile (a ceiling: the map's room height). */
+    /**
+     * Where an end's bottom (a wall's), its floor or its ceiling is: as said, else the ground of its tile (a ceiling: the
+     * map's room height). A wall's is the lowest ground along its width: a post or a door's frame over one of its tiles
+     * does not lift the whole opening onto its top.
+     */
     O.zOf = function(mapData, end) {
         if (Number.isFinite(end.z)) return end.z;
         if (end.side === "ceiling") return R.levelTop(mapData);
         if (!mapData || !R.ownGroundAt) return 0;
         const was = O.enabled;
         O.enabled = false;
-        try { return R.ownGroundAt(mapData, end.x + 0.5, end.y + 0.5); } finally { O.enabled = was; }
+        try {
+            let z = R.ownGroundAt(mapData, end.x + 0.5, end.y + 0.5);
+            const across = end.side === "north" || end.side === "south";
+            if (O.WALLS[end.side]) for (let i = 1; i < end.w; i++) z = Math.min(z, R.ownGroundAt(mapData, end.x + (across ? i : 0) + 0.5, end.y + (across ? 0 : i) + 0.5));
+            return z;
+        } finally { O.enabled = was; }
     };
     /** Whether an end covers a tile: a wall's along its wall (the tile in front of it), a floor's or a ceiling's across and down. */
     O.covers = function(end, tx, ty) {
@@ -1279,6 +1291,7 @@
             mesh.visible = R.SURROUND_VISIBLE !== false;
             group.add(mesh);
             mesh.updateMatrix();
+            mesh.updateMatrixWorld(true);
             mesh.matrixAutoUpdate = false;
             this._surroundMeshes.push(mesh);
             return mesh;
@@ -1409,10 +1422,10 @@
         MAX: 8,
         /** Maps kept read at once. */
         KEEP: 16,
-        /** Milliseconds a frame of building worlds while the screen fades in from a transfer (one part a frame otherwise). */
-        BURST_MS: 80,
+        /** Milliseconds a frame of building worlds while the screen fades in from a transfer (capped to keep fade-in smooth). */
+        BURST_MS: 16,
         /** Milliseconds of a world's pieces laid in one part (a chunk at least). */
-        BUDGET_MS: 4,
+        BUDGET_MS: 1.5,
         /** Frames a neighbor's placed models are given to arrive and be stood in their places. */
         SETTLE: 240,
         /**
@@ -1535,15 +1548,75 @@
         });
     };
 
-    /** A map as the game holds it, from what was read: its sidecar on it, its notes read, its placed models among its events. */
-    N.make = function(record) {
-        const parse = text => (root.RRJson && root.RRJson.parse ? root.RRJson.parse(text) : JSON.parse(text));
-        const map = parse(record.text[0]);
-        if (record.text[1]) { try { map.reactor3d = parse(record.text[1]); } catch (error) { /* a map with no 3D notes */ } }
+    /** Off-thread JSON.parse worker for multi-MB neighbor map & sidecar files (eliminates 50-140ms main-thread stalls!). */
+    N._jsonWorker = null;
+    N._jsonNextId = 0;
+    N._jsonPending = null;
+    N.parseJsonPairAsync = function(mapText, sidecarText) {
+        const fallback = () => {
+            const parse = text => (root.RRJson && root.RRJson.parse ? root.RRJson.parse(text) : JSON.parse(text));
+            const map = parse(mapText);
+            let sidecar = null;
+            if (sidecarText) { try { sidecar = parse(sidecarText); } catch (e) {} }
+            return Promise.resolve({ map, sidecar });
+        };
+        if (typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) {
+            return fallback();
+        }
+        // Only offload large maps (>64 KB) where main-thread JSON.parse would noticeably hitch frame pacing
+        if (((mapText ? mapText.length : 0) + (sidecarText ? sidecarText.length : 0)) < 65536) {
+            return fallback();
+        }
+        try {
+            if (!N._jsonWorker) {
+                const src = `self.onmessage=function(e){var d=e.data,id=d.id;try{var m=JSON.parse(d.m.charCodeAt(0)===0xFEFF?d.m.slice(1):d.m);var s=null;if(d.s){try{s=JSON.parse(d.s.charCodeAt(0)===0xFEFF?d.s.slice(1):d.s);}catch(_){}}self.postMessage({id:id,m:m,s:s});}catch(err){self.postMessage({id:id,err:String(err)});}};`;
+                const blob = new Blob([src], { type: "application/javascript" });
+                const url = URL.createObjectURL(blob);
+                N._jsonWorker = new Worker(url);
+                N._jsonPending = new Map();
+                N._jsonWorker.onmessage = ev => {
+                    const d = ev.data;
+                    const h = N._jsonPending.get(d.id);
+                    if (!h) return;
+                    N._jsonPending.delete(d.id);
+                    if (d.err) h.rej(new Error(d.err));
+                    else h.res({ map: d.m, sidecar: d.s });
+                };
+                N._jsonWorker.onerror = () => {
+                    try { N._jsonWorker.terminate(); } catch (_) {}
+                    N._jsonWorker = null;
+                    if (N._jsonPending) {
+                        for (const h of N._jsonPending.values()) h.rej(new Error("worker error"));
+                        N._jsonPending.clear();
+                    }
+                };
+            }
+            const id = ++N._jsonNextId;
+            return new Promise((res, rej) => {
+                N._jsonPending.set(id, { res, rej });
+                N._jsonWorker.postMessage({ id, m: mapText, s: sidecarText || null });
+            }).catch(() => fallback());
+        } catch (e) {
+            return fallback();
+        }
+    };
+
+    /** Finalize a parsed map + sidecar pair on the main thread (metadata + placed props). */
+    N._finishMap = function(map, sidecar) {
+        if (sidecar) map.reactor3d = sidecar;
         const D = root.DataManager;
         if (D && D.extractMetadata) { D.extractMetadata(map); D.extractArrayMetadata(map.events); }
         if (map.reactor3d && R.installProps) R.installProps(map);
         return map;
+    };
+
+    /** A map as the game holds it, from what was read: its sidecar on it, its notes read, its placed models among its events. */
+    N.make = function(record) {
+        const parse = text => (root.RRJson && root.RRJson.parse ? root.RRJson.parse(text) : JSON.parse(text));
+        const map = parse(record.text[0]);
+        let sidecar = null;
+        if (record.text[1]) { try { sidecar = parse(record.text[1]); } catch (error) { /* a map with no 3D notes */ } }
+        return N._finishMap(map, sidecar);
     };
 
     /** A map past a border, read in the background: `{ state: "loading" | "ready" | "failed", map, copy }`. `map` is what its world is built from; `copy` is the one the game is handed when it enters. */
@@ -1555,17 +1628,22 @@
         const stem = "Map" + String(mapId).padStart(3, "0");
         Promise.all([N.read(stem + ".json"), N.read(stem + (R.SIDECAR_SUFFIX || ".r3d.json"))]).then(texts => {
             if (!texts[0]) { record.state = "failed"; return; }
-            try {
-                record.text = texts;
-                record.map = N.make(record);
-                // (The copy the game enters by is made on a later frame: N.update.)
-                record.state = "ready";
-                N.stats.read++;
-                N.seamsKnown(mapId);
-            } catch (error) {
+            record.text = texts;
+            N.parseJsonPairAsync(texts[0], texts[1]).then(parsed => {
+                try {
+                    record.map = N._finishMap(parsed.map, parsed.sidecar);
+                    // (The copy the game enters by is made on a later frame: N.update.)
+                    record.state = "ready";
+                    N.stats.read++;
+                    N.seamsKnown(mapId);
+                } catch (error) {
+                    record.state = "failed";
+                    if (typeof console !== "undefined") console.warn("Reactor3D: the neighboring map " + mapId + " could not be read.", error);
+                }
+            }, error => {
                 record.state = "failed";
                 if (typeof console !== "undefined") console.warn("Reactor3D: the neighboring map " + mapId + " could not be read.", error);
-            }
+            });
         });
         // The longest unused go, past what is kept.
         if (N.records.size > N.KEEP) {
@@ -1690,6 +1768,8 @@
         const group = new THREE.Group();
         group.name = "neighbor:" + side;
         group.position.set(offset.x, 0, offset.z);
+        const nMap = record && record.map;
+        if (nMap && nMap.width > 0 && nMap.height > 0) group.userData.rrNeighborBounds = { w: nMap.width, h: nMap.height };
         // (A scene that was a map's own had its place in the world held still by the viewport: under a group it follows the group.)
         scene._scene.matrixWorldAutoUpdate = true;
         group.add(scene._scene);
@@ -1732,6 +1812,7 @@
         if (!body) return null;
         delete bodies[side];
         N.still(body, false);
+        body.scene._neighborAt = null;
         body.group.remove(body.scene._scene);
         if (body.scene._groundFrame) body.scene._groundFrame.shift.set(0, 0, 0);
         if (body.group.parent) body.group.parent.remove(body.group);
@@ -1797,7 +1878,11 @@
         if (!host && root.Graphics && root.Graphics.frameCount > 0) body._pendingRelay = { main, side, mine };
         else N.relay(main, side, mine);
         N.stats.built++;
-        if (started) N.stats.buildMs = Math.round((performance.now() - started) * 10) / 10;
+        if (started) {
+            const elapsed = performance.now() - started;
+            N.stats.buildMs = Math.round(elapsed * 10) / 10;
+            if (!N._dark && R.FrameBudget) R.FrameBudget.spend("neighbors", elapsed);
+        }
         return body;
     };
 
@@ -1823,22 +1908,44 @@
      */
     N.stage = function(body) {
         const map = body.record && body.record.map, scene = body.scene;
+        const clock = typeof performance !== "undefined" ? performance : Date;
+        const FB = R.FrameBudget;
+        const live = !(R.ShaderWarmup && R.ShaderWarmup.unseenUntil > clock.now());
+        if (live && FB && !FB.canRun("neighbors", 0.5)) return;
+        const stageStart = clock.now();
+        const doneBudget = () => {
+            if (body && body.group) body.group.__rrGroupDirty = true;
+            if (live && FB) FB.spend("neighbors", clock.now() - stageStart);
+        };
         if (body._pendingRelay) {
             const r = body._pendingRelay;
             body._pendingRelay = null;
             if (r.main && r.main._scene) N.relay(r.main, r.side, r.mine);
+            doneBudget();
             return;
         }
         if (!map || !scene._scene) { body.stage = 0; return; }
         const load = body.load || (name => R.defaultMaterialLoader(name));
-        // Remaining terrain floor chunks (one per frame) before tiles/pieces/water so N.addBody stays under ~2 ms.
+        // Remaining terrain floor chunks (time-sliced so 512x512 opening/neighbor worlds stage 8-10x faster without spiking live frames).
         if (scene._deferredRoom) {
+            const isOpeningBody = !!(body && body.group && body.group.name && body.group.name.indexOf("opening-world:") === 0);
+            const roomBudget = live ? (isOpeningBody ? 4.0 : 2.5) : 12.0;
+            const maxSteps = isOpeningBody ? 24 : 12;
             try {
-                N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => { scene._deferredRoom(); scene._neighborGlobals = globalsOf(); });
+                N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => {
+                    let steps = 0;
+                    while (scene._deferredRoom && steps < maxSteps) {
+                        scene._deferredRoom();
+                        steps++;
+                        if ((clock.now() - stageStart) >= roomBudget) break;
+                    }
+                    scene._neighborGlobals = globalsOf();
+                });
             } catch (error) {
                 scene._deferredRoom = null;
                 if (typeof console !== "undefined") console.warn("Reactor3D: the ground of the neighboring map " + body.mapId + " could not be laid.", error);
             }
+            doneBudget();
             return;
         }
         // Its tiles first, a step a part: the build, then its meshes (MapScene `deferTiles`).
@@ -1849,19 +1956,21 @@
                 scene._deferredTiles = null;
                 if (typeof console !== "undefined") console.warn("Reactor3D: the tiles of the neighboring map " + body.mapId + " could not be laid.", error);
             }
+            doneBudget();
             return;
         }
+        const stageBudget = live && FB ? FB.budgetFor("neighbors", N.BUDGET_MS) : N.BUDGET_MS;
         const stage = body.stage;
         if (stage === 1 && R.stepPieceIndex && map.reactor3d && Array.isArray(map.reactor3d.pieces) && map.reactor3d.pieces.length > 500) {
             const hadIndex = !!(R._pieceIndexMemo && R._pieceIndexMemo.has(map.reactor3d.pieces));
             try {
                 let ready = false;
                 N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => {
-                    ready = R.stepPieceIndex(map, N.BUDGET_MS);
+                    ready = R.stepPieceIndex(map, stageBudget);
                     scene._neighborGlobals = globalsOf();
                 });
                 // Always yield after indexing work so addPieces runs on the next stage frame instead of stacking.
-                if (!ready || !hadIndex) return;
+                if (!ready || !hadIndex) { doneBudget(); return; }
             } catch (error) { /* fall through to addPieces */ }
         }
         // (A part that fails is not tried again: the next one is laid.)
@@ -1869,9 +1978,9 @@
         try {
             N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => {
                 if (stage === 1) scene.addPieces(map, load, true);
-                else if (stage === 2) { if (!scene.layQueuedPieces(N.BUDGET_MS)) body.stage = 2; }
+                else if (stage === 2) { if (!scene.layQueuedPieces(stageBudget)) body.stage = 2; }
                 else if (scene._waterQueue && typeof scene.layQueuedWater === "function") {
-                    if (!scene.layQueuedWater(N.BUDGET_MS) || (scene._followUps && scene._followUps.length)) body.stage = 3;
+                    if (!scene.layQueuedWater(stageBudget) || (scene._followUps && scene._followUps.length)) body.stage = 3;
                     else scene._followUps = null;
                 } else if (scene._followUps && scene._followUps.length) {
                     const step = scene._followUps.shift();
@@ -1892,6 +2001,7 @@
             scene._followUps = null;
             if (typeof console !== "undefined") console.warn("Reactor3D: part of the neighboring map " + body.mapId + " could not be laid.", error);
         }
+        doneBudget();
     };
 
     N.removeBody = function(main, side) {
@@ -1924,6 +2034,7 @@
         body.offset = { x: offset.x, z: offset.z };
         body.at = { x: offset.x, z: offset.z };
         body.group.position.set(offset.x, 0, offset.z);
+        if (map && map.width > 0 && map.height > 0) body.group.userData.rrNeighborBounds = { w: map.width, h: map.height };
         body.group.updateMatrixWorld(true);
         N.reseat(scene, body.at);
         scene._surroundOrigin = { x: base.x + offset.x, z: base.z + offset.z };
@@ -1943,21 +2054,38 @@
     N.settle = function(body) {
         const map = body.record && body.record.map;
         if (!map || typeof root.Game_Event === "undefined" || !body.scene.syncCharacterModels) { body.settle = 0; return; }
+        const frame = root.Graphics ? root.Graphics.frameCount : 0;
+        if (!N._dark && frame > 0 && (N._builtAt === frame || N._upkeptAt === frame)) return;
+        const FB = R.FrameBudget;
+        const live = !(R.ShaderWarmup && R.ShaderWarmup.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
+        if (live && FB && !FB.canRun("neighbors", 0.5)) return;
+        const settleStart = typeof performance !== "undefined" ? performance.now() : 0;
         // From space, a map below (its clouds, its trees) is too far down to stand its models: they would hang in the dark
         // over the planet the map in space shows instead.
         const played = root.$dataMap, fromSpace = body.side === "below" && !!(played && played.reactor3d && played.reactor3d.space);
         N.within(map, body.scene._neighborGlobals, () => {
             if (!body.props) {
                 body.props = [];
-                for (const event of map.events) {
+                body._propScan = 0;
+            }
+            if (body._propScan >= 0 && body._propScan < map.events.length) {
+                const limit = N._dark ? map.events.length : Math.min(map.events.length, body._propScan + 12);
+                for (; body._propScan < limit; body._propScan++) {
+                    const event = map.events[body._propScan];
                     if (!event || !(event.id >= R.PROP_EVENT_BASE)) continue;
                     // A map above keeps what hangs past its crossing down (a planet under an orbit) to itself: from beneath it would show under this one.
                     if (body.side === "above" && event.reactorProp && L.pastCrossing(map, event.reactorProp)) continue;
                     if (fromSpace) continue;
                     try { body.props.push(new root.Game_Event(body.mapId, event.id)); } catch (error) { /* a placed model the game cannot stand */ }
                 }
+                if (body._propScan < map.events.length) {
+                    if (live && FB && settleStart) FB.spend("neighbors", performance.now() - settleStart);
+                    return;
+                }
+                body._propScan = -1;
             }
             if (!body.props.length) { body.settle = 0; return; }
+            body.scene._neighborAt = body.at || null;
             body.scene.syncCharacterModels(body.props);
             const held = body.scene._modelInstances;
             // (What was stood ahead of the crossing is said so: the map entered keeps it only where its own event matches.)
@@ -1966,6 +2094,7 @@
             if (held) for (const holder of held.values()) if (!holder.object) waiting++;
             // All there: once more to stand them, and that is that.
             body.settle = waiting ? body.settle - 1 : Math.min(body.settle - 1, 2);
+            if (live && FB && settleStart) FB.spend("neighbors", performance.now() - settleStart);
         });
     };
 
@@ -2000,6 +2129,10 @@
         if (!map || !body.props || !R.modelCollisionMask || !R.characterModelSpec) { body.masks = -1; return; }
         const frame = root.Graphics ? root.Graphics.frameCount : 0;
         if (body._maskNextAt && frame < body._maskNextAt) return;
+        const FB = R.FrameBudget;
+        const live = !(R.ShaderWarmup && R.ShaderWarmup.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
+        if (live && FB && !FB.canRun("neighborsMask", 0.5)) return;
+        const maskBudget = live && FB ? FB.budgetFor("neighborsMask", 2) : 2;
         N.within(map, body.scene._neighborGlobals, () => {
             const started = typeof performance !== "undefined" ? performance.now() : 0;
             while (body.masks >= 0 && body.masks < body.props.length) {
@@ -2014,8 +2147,12 @@
                         }
                     }
                 } catch (error) { /* a model that cannot be measured */ }
-                if (!started || performance.now() - started > 2) return;
+                if (!started || performance.now() - started > maskBudget) {
+                    if (live && FB && started) FB.spend("neighborsMask", performance.now() - started);
+                    return;
+                }
             }
+            if (live && FB && started) FB.spend("neighborsMask", performance.now() - started);
             if (body._maskRetry && body._maskRetry.length && (body._maskPasses || 0) < 12) {
                 const pending = body._maskRetry;
                 body._maskRetry = null;
@@ -2041,19 +2178,27 @@
         return record.measure === "done";
     };
 
-    /** Whether the screen is still coming up from black (a map entered by a transfer): worlds are then built several parts a frame. */
+    /** Whether the screen is still opaque black (a map entered by a transfer before fade-in reveals it). Never burst during visible fade-in! */
     N.dark = function() {
         const scene = root.SceneManager && root.SceneManager._scene;
-        return !!(scene && scene._fadeDuration > 0 && scene._fadeSign > 0);
+        return !!(scene && scene._fadeDuration > 0 && scene._fadeSign > 0 && (scene._fadeOpacity | 0) >= 250);
     };
 
-    /** Whether the played map is still streaming its own pieces, model joins, shader warmup, or heavy initial LOD queue. */
+    /** Whether the played map is still streaming its own pieces, model joins, shader warmup, fade-in, or heavy initial LOD queue. */
     N.mainBusy = function(scene) {
         if (!scene) return false;
         const pq = scene._pieceQueue;
         if (pq && (pq.active || (pq.chunks && pq.chunks.length > 0) || (pq.rocks && pq.rocks.length > 0))) return true;
         if (scene._waterQueue) return true;
         if (R.ModelJoins && R.ModelJoins.queue && R.ModelJoins.queue.length > 0) return true;
+        if (R.DrawBatches && typeof R.DrawBatches.hasMore === "function" && R.DrawBatches.hasMore()) return true;
+        if (R.WebGPU && R.WebGPU.Warmup && R.WebGPU.Warmup._busy) return true;
+        // When riding/driving/flying a vehicle, never let background fade/shader warmup/LOD starve
+        // neighboring-map staging so fast border crossings stay seamless.
+        const riding = !!(root.$gamePlayer && (root.$gamePlayer._rrFree || root.$gamePlayer._reactorRiding));
+        if (riding) return false;
+        const curScene = root.SceneManager && root.SceneManager._scene;
+        if (curScene && curScene._fadeDuration > 0) return true;
         if (R.ShaderWarmup && ((R.ShaderWarmup.readsOwed && R.ShaderWarmup.readsOwed()) || R.ShaderWarmup._inFlight > 0 || R.ShaderWarmup.lastHidden > 0)) return true;
         if (R.ShaderWarmup && R.ShaderWarmup._queues && R._viewport && R._viewport._renderer) {
             const q = R.ShaderWarmup._queues.get(R._viewport._renderer);
@@ -2066,7 +2211,7 @@
     /** Whether one more part of a world may be built this frame. */
     N.spend = function(frame, urgent) {
         if (N._dark) return typeof performance === "undefined" || performance.now() - N._burstFrom < N.BURST_MS;
-        const riding = !!(root.$gamePlayer && root.$gamePlayer._reactorRiding);
+        const riding = !!(root.$gamePlayer && (root.$gamePlayer._rrFree || root.$gamePlayer._reactorRiding));
         const pace = urgent ? (riding ? 2 : N.FAST_PACE) : (riding ? N.FAST_PACE : N.PACE);
         if (frame >= N._builtAt && frame - N._builtAt < pace) return false;
         N._builtAt = frame;
@@ -2080,6 +2225,7 @@
      */
     N.still = function(body, on) {
         if (!on) {
+            if (body.group) body.group.matrixWorldAutoUpdate = true;
             if (body.stilled) for (const object of body.stilled) object.matrixAutoUpdate = true;
             body.stilled = null;
             return;
@@ -2094,6 +2240,7 @@
             for (const child of object.children) hold(child);
         };
         hold(body.group);
+        if (!(body.ahead && body.ahead.length)) body.group.matrixWorldAutoUpdate = false;
         body.stilled = held;
     };
 
@@ -2123,14 +2270,17 @@
                 if (body.stilled) N.still(body, false);
             }
         }
-        if (body.settle > 0) N.settle(body);
-        else {
+        if (body.settle > 0) {
+            if (N._dark || N.spend(frame, depth === 1)) N.settle(body);
+        } else {
             if (!body.stilled) N.still(body, true);
             if (depth === 1 && body.masks >= 0 && body.record && N.upkeep(frame)) N.mask(body);
         }
         if (depth > 1) { if (body.record) body.record.used = ++N._clock; return; }
-        // Its plants are laid as the eye nears them, as this map's are.
-        if (body.scene.updateFoliageFrame && body.scene._foliageMap) N.inBody(body.scene._foliageMap, body.at, null, () => body.scene.updateFoliageFrame(null, true));
+        // Its plants are laid as the eye nears them, as this map's are (staggered 4-frame stride when idle).
+        if (body.scene.updateFoliageFrame && body.scene._foliageMap && (((frame + (body.mapId | 0)) & 3) === 0)) {
+            N.inBody(body.scene._foliageMap, body.at, null, () => body.scene.updateFoliageFrame(null, true));
+        }
         // Read (a map left over a border was never asked for), and a copy of it ready for the game to enter by.
         const record = N.request(body.mapId);
         if (record.state === "ready" && !record.copy && record.text && N.upkeep(frame)) record.copy = N.make(record);
@@ -2253,6 +2403,14 @@
         if (!infos) return;
         const frame = root.Graphics ? root.Graphics.frameCount : 0;
         N._dark = N.dark();
+        // Fast-path stationary settled frames: when all neighbors are settled, no unrelays pending, and player
+        // hasn't moved since last full scan, skip Set/Object.keys/sort/haze allocations on 15/16 logic ticks!
+        if (!N._dark && !(scene._pendingUnrelays && scene._pendingUnrelays.length)
+            && N._settledFrame > 0 && (frame - N._settledFrame) < 16 && frame >= N._settledFrame
+            && N._settledScene === scene && N._settledMap === map
+            && N._settledPx === player._realX && N._settledPy === player._realY) {
+            return;
+        }
         N._burstFrom = typeof performance !== "undefined" ? performance.now() : 0;
         if (scene._pendingUnrelays && scene._pendingUnrelays.length && (N._dark || !N.mainBusy(scene)) && N.spend(frame)) {
             const side = scene._pendingUnrelays.shift();
@@ -2320,6 +2478,26 @@
         // Past that nothing stands.
         for (const host of level) N.strip(host.scene);
         N.haze(scene, scene);
+        // Record settled snapshot if no neighbors are staging or pending build so stationary frames fast-skip.
+        let anyStaging = false;
+        const topBodies = scene._neighborBodies;
+        if (topBodies) {
+            for (const s in topBodies) {
+                const b = topBodies[s];
+                if (b && (b.stage || b.settle > 0)) { anyStaging = true; break; }
+                const sub = b && b.scene && b.scene._neighborBodies;
+                if (sub) for (const s2 in sub) if (sub[s2] && (sub[s2].stage || sub[s2].settle > 0)) { anyStaging = true; break; }
+            }
+        }
+        if (!anyStaging && !N._dark && !(scene._pendingUnrelays && scene._pendingUnrelays.length) && N._builtAt !== frame && N._strippedAt !== frame) {
+            N._settledFrame = frame;
+            N._settledScene = scene;
+            N._settledMap = map;
+            N._settledPx = player._realX;
+            N._settledPy = player._realY;
+        } else {
+            N._settledFrame = 0;
+        }
     };
 
     /** The worlds standing in a scene are let go, one a frame (letting one go is a long frame too). */
@@ -2433,9 +2611,25 @@
         scene._rrBody = false;
         scene._neighborKept = false;
         if (scene._neighborGlobals) setGlobals(scene._neighborGlobals);
-        // The reflections go on from the capture they had: the same world, in the entered map's tiles.
+        // The reflections and sun shadows go on from the capture they had: the same world, in the entered map's tiles.
         if (R.Reflections && R.Reflections.shift) R.Reflections.shift(cross.offset);
+        if (R.Shadows && R.Shadows.shift) R.Shadows.shift(cross.offset, scene._scene);
         if (scene._sky) scene._sky.visible = true;
+        // Cap deeply nested map-in-map chains beyond the 3-hop border horizon while keeping immediate
+        // behind-the-border neighbors standing seamlessly across the crossing (N.sync prunes the 3rd hop once inside).
+        if (old.scene._neighborBodies) {
+            for (const hop1 of Object.values(old.scene._neighborBodies)) {
+                const b1 = hop1 && hop1.scene && hop1.scene._neighborBodies;
+                if (!b1) continue;
+                for (const hop2 of Object.values(b1)) {
+                    const b2 = hop2 && hop2.scene && hop2.scene._neighborBodies;
+                    if (!b2) continue;
+                    for (const far of Object.keys(b2)) {
+                        try { N.removeBody(hop2.scene, far); } catch (error) { /* already gone */ }
+                    }
+                }
+            }
+        }
         // The map left stands past the border come over, kept by its old spriteset no longer.
         old.scene._neighborKept = true;
         const back = N.OPPOSITE[cross.side];
@@ -2454,7 +2648,9 @@
             if (mesh.userData && mesh.userData.rrFoliageChunk && !(batch && batch.mesh)) mesh.visible = true;
         }
         N.stats.adopted++;
-        scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        const adoptFrame = root.Graphics ? root.Graphics.frameCount : 0;
+        scene._rrAdoptQuietUntil = adoptFrame + 4;
+        if (adoptFrame > 0) N._builtAt = Math.max(N._builtAt || 0, adoptFrame + 4);
         return scene;
     };
 
@@ -2709,6 +2905,13 @@
                 try { scene.addSurround(root.$dataMap); } catch (error) { /* the map stands without it */ }
             }
         }
+        // Drop horizontal border neighbors hanging off the level left behind so stacked levels never retain
+        // an entire outdoor neighbor chain in VRAM while indoors.
+        if (old.scene._neighborBodies) {
+            for (const far of Object.keys(old.scene._neighborBodies)) {
+                try { N.removeBody(old.scene, far); } catch (error) { /* already gone */ }
+            }
+        }
         // The map left stands on, kept by its old spriteset no longer.
         old.scene._neighborKept = true;
         // It stands where it was (over the map entered, or under), unless the map entered has it on the side the party
@@ -2836,6 +3039,8 @@
                 u.value[0] = floor; u.value[1] = top; u.value[2] = mode;
                 if (seen) seen.add(mat);
             }
+            if (mat._rrLvlClip) mat._rrLvlClip.set(u.value[0], u.value[1], u.value[2]);
+            if (mat.__rrUniforms && mat.__rrUniforms.uLvlClip) mat.__rrUniforms.uLvlClip.value.set(u.value[0], u.value[1], u.value[2]);
         };
         const walk = obj => {
             if (!obj) return;
@@ -2913,7 +3118,7 @@
         const top = R.levelTop(lower), bottom = top - L.LINING_UNDER, out = L.LINING_OUT;
         // The upper map's tiles from the lower map's, and its ground there in the lower map's measure.
         const tx = side === "below" ? (level.x || 0) : -(level.x || 0), tz = side === "below" ? (level.y || 0) : -(level.y || 0);
-        const groundAt = (x, z) => rise + ownGround(upper, x + (side === "below" ? tx : tx), z + (side === "below" ? tz : tz));
+        const groundAt = (x, z) => rise + ownGround(upper, x + tx, z + tz);
         const positions = [], uvs = [], normals = [];
         const width = Math.max(1, lower.width || 1), height = Math.max(1, lower.height || 1);
         for (const o of level.openings) {
@@ -3233,7 +3438,9 @@
                 "  gl_FragColor = vec4(col, min(alpha, 1.0));",
                 "}"
             ].join("\n"),
-            transparent: true, depthWrite: false, side: THREE.DoubleSide
+            // (A plain opening is a way through, with nothing to see from behind it: a camera behind whoever came out
+            // looked at them through its dark back.)
+            transparent: true, depthWrite: false, side: plain ? THREE.FrontSide : THREE.DoubleSide
         });
         material.__rrUrgent = true;
         return material;
@@ -3315,7 +3522,7 @@
             mesh.userData.rrKey = [end.x, end.y, end.z, end.side, end.w, end.h].join(",");
             mesh.userData.rrEnd = end;
             // The pixels of the draw it is in, read as it is drawn (a pass's own target, or the canvas).
-            mesh.onBeforeRender = renderer => { const u = mesh.material.uniforms; if (u && u.rrViewOn.value) renderer.getCurrentViewport(u.rrViewport.value); };
+            mesh.onBeforeRender = renderer => { const u = mesh.material && mesh.material.uniforms; if (u && u.rrViewOn && u.rrViewOn.value && typeof renderer.getCurrentViewport === "function") renderer.getCurrentViewport(u.rrViewport.value); };
             if (end.to && !end.plain) mesh.add(O.sparks(color, at.w, at.h, end.shape));
             group.add(mesh);
         }
@@ -3343,6 +3550,17 @@
         const THREE = root.THREE, scene = live && live.scene && live.scene._scene, mapData = root.$dataMap;
         if (!THREE || !scene || !mapData || !O.enabled) { if (O.group) O.clear(); return; }
         const list = O.here(mapData), frame = root.Graphics ? root.Graphics.frameCount : 0;
+        // Fast-path steady-state when openings are already built on this scene, no animations/flares active, and
+        // list length hasn't changed (avoids per-tick map/join string allocations on 15/16 ticks!).
+        if (O.scene === scene && O._lastMapData === mapData && O._lastListLen === list.length
+            && (!list.length || (O.group && O.group.parent))
+            && !O.born.size && !O.flares.size && (frame & 15) !== 0) {
+            if (O.time) O.time.value = frame / 60;
+            if (list.length) O.updateEffects(scene);
+            return;
+        }
+        O._lastMapData = mapData;
+        O._lastListLen = list.length;
         const stamp = list.length ? list.map(e => [e.id, e.x, e.y, e.z, e.side, e.w, e.h, e.color, e.to ? e.to.map : 0, e.shape, e.plain].join(",")).join("|") : "";
         if (O.scene !== scene || O.drawn !== stamp || (O.group && !O.group.parent)) {
             // (An end that was there before is not opened again: a map entered shows its ends open.)
@@ -3353,11 +3571,11 @@
             if (!list.length) return;
             O.group = O.build(mapData, list);
             for (const mesh of O.group.children) if (fresh && before.get(mesh.userData.rrOpening) !== mesh.userData.rrKey) O.born.set(mesh.userData.rrOpening, frame);
-            // With the ground and the models (MapScene.belowGroup): under the scene itself it was drawn in every pass,
-            // over the characters in the passes drawn on a cleared depth (owner, 2026-12-11: "always playing on top
-            // of my team"). In the one depth with them, someone in front of an end stands in front of it.
-            const holder = live.scene.belowGroup ? live.scene.belowGroup() : scene;
-            holder.add(O.group);
+            // Mount custom-openings directly on scene (toggled in MapScene.setPass alongside belowGroup) so
+            // belowGroup stays 100% pure-static and eligible for native WebGPU GPURenderBundle replay!
+            scene.add(O.group);
+            scene._rrOpeningsGroup = O.group;
+            scene.__rrMatDirty = true;
         }
         if (O.time) O.time.value = frame / 60;
         // Opening (it grows from its middle) and flaring.
@@ -3481,7 +3699,7 @@
     // other side (at least with animation over it so it might be semi-transparent)".
     O.VIEWS = true;
     /** The most ends seen through a frame (the nearest in sight), how far off one still is, and the picture's size against the screen's. */
-    O.VIEW_MOST = 2; O.VIEW_REACH = 40; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
+    O.VIEW_MOST = 2; O.VIEW_REACH = 48; O.PLAIN_VIEW_REACH = 160; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
     /** How much of the far side shows inside the rim (the rest is the swirl over it). */
     O.VIEW_MIX = 0.74;
     O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0; O._edViewSig = ""; O._edViewTick = 0; O._viewWarming = false;
@@ -3523,13 +3741,21 @@
             normal.set(0, 0, 1).applyQuaternion(mesh.quaternion);
             if (normal.dot(toEye.subVectors(eye, mesh.position)) <= 0.05) continue;
             const away = eye.distanceTo(mesh.position);
-            if (away > O.VIEW_REACH) continue;
+            const reach = end.plain ? (O.PLAIN_VIEW_REACH || 160) : O.VIEW_REACH;
+            if (away > reach) continue;
             if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
             const sphere = (O._viewSphere || (O._viewSphere = new THREE.Sphere())).copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
             if (!frustum.intersectsSphere(sphere)) continue;
             let there = null, body = null;
             if (end.to.map === here) there = mapData;
-            else { body = O.bodies.get(end.to.map); if (!body || body.stage || !body.record || !body.record.map) continue; there = body.record.map; }
+            else {
+                body = O.bodies.get(end.to.map);
+                // Plain tunnel/doorway openings show the live 3D far-map view immediately as soon as the target scene exists
+                // (never waiting 10s for 256 distant 512x512 terrain chunks to finish streaming!).
+                const bodyReady = !!(body && body.record && body.record.map && (!body.stage || (end.plain && body.scene && body.scene._scene)));
+                if (!bodyReady) continue;
+                there = body.record.map;
+            }
             wanted.push({ mesh, end, there, body, away });
         }
         // The views' frustums, for the lights the next frame chooses (Reactor3D.extraViewFrustums): kept until a frame draws none.
@@ -3539,26 +3765,38 @@
         let used = 0;
         const size = renderer.getDrawingBufferSize(O._viewSize || (O._viewSize = new THREE.Vector2()));
         const nearest = wanted[0].away;
-        const scale = weak ? (nearest > 18 ? 0.25 : O.VIEW_SCALE_WEAK) : O.VIEW_SCALE;
+        const limit = Math.min(wanted.length, O.VIEW_MOST);
+        let anyPlain = false;
+        for (let i = 0; i < limit; i++) if (wanted[i].end && wanted[i].end.plain) { anyPlain = true; break; }
+        // Swirling translucent portals (Stargate Gun, etc.) read cleanly at 0.35x (0.25x weak) — 2x fewer pixels than
+        // 0.5x while preserving full 0.5x sharpness on clear plain tunnel openings.
+        const fullScale = anyPlain ? O.VIEW_SCALE : Math.min(O.VIEW_SCALE, 0.35);
+        const scale = weak ? (nearest > 18 || !anyPlain ? 0.25 : O.VIEW_SCALE_WEAK) : fullScale;
         const w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
-        // On weak GPUs in gameplay: near moving openings redraw every frame (zero parallax jitter against the wall);
-        // only reuse the previous portal texture when the camera is completely still (refreshing every 4th frame for
-        // far-side animations) or when the opening is far (> 18 tiles away in the distance).
-        if (!editor && weak) {
+        // Check whether all portal targets already exist at the right resolution for round-robin / skip reuse.
+        let targetsReady = true;
+        for (let i = 0; i < limit; i++) {
+            const t = O._viewTargets.get(i);
+            if (!t || t.width !== w || t.height !== h) { targetsReady = false; break; }
+        }
+        // In gameplay: near moving openings redraw smoothly (round-robin 1 portal/frame when 2 portals are in view
+        // simultaneously so multi-portal scenes never triple full-scene render cost!); reuse cached portal textures
+        // when the camera is completely still (refreshing every 4th frame for far-side animations).
+        let renderOnlySlot = -1;
+        if (!editor) {
             const q = camera.quaternion;
-            const limit = Math.min(wanted.length, O.VIEW_MOST);
-            let allReady = true, ids = `${here}|${w}x${h}`;
+            let ids = `${here}|${w}x${h}`;
             for (let i = 0; i < limit; i++) {
-                const wi = wanted[i], t = O._viewTargets.get(i);
+                const wi = wanted[i];
                 ids += `|${wi.end.id || i}:${wi.end.to.map}`;
-                if (!t || t.width !== w || t.height !== h) allReady = false;
             }
             const prev = O._gameViewState;
-            const still = !!(prev && prev.ids === ids
+            const sameIds = !!(prev && prev.ids === ids);
+            const still = !!(sameIds
                 && Math.abs(eye.x - prev.ex) < 0.004 && Math.abs(eye.y - prev.ey) < 0.004 && Math.abs(eye.z - prev.ez) < 0.004
                 && Math.abs(q.x * prev.qx + q.y * prev.qy + q.z * prev.qz + q.w * prev.qw) > 0.99999);
-            const canSkip = still || nearest > 18;
-            if (allReady && canSkip && prev && prev.ids === ids && prev.skipLeft > 0) {
+            const canSkip = still || (weak && nearest > 18);
+            if (targetsReady && canSkip && sameIds && prev.skipLeft > 0) {
                 prev.skipLeft--;
                 for (let i = 0; i < limit; i++) {
                     const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
@@ -3566,7 +3804,11 @@
                 }
                 return;
             }
-            O._gameViewState = { ids, ex: eye.x, ey: eye.y, ez: eye.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, skipLeft: still ? 3 : (nearest > 18 ? 1 : 0) };
+            // When 2 portals are simultaneously in view and warmed, alternate 1 portal render per frame (still 60-72 Hz each!).
+            if (limit > 1 && targetsReady && sameIds && !still) {
+                renderOnlySlot = (O._viewSlot = ((O._viewSlot || 0) + 1) % limit);
+            }
+            O._gameViewState = { ids, ex: eye.x, ey: eye.y, ez: eye.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, skipLeft: still ? 3 : (weak && nearest > 18 ? 1 : 0) };
         }
         // In the editor, reuse the already-rendered portal texture when the camera and opening set are unchanged
         // (and draw every other moving frame on weak GPUs) so background animations don't re-render adjacent maps every frame.
@@ -3594,14 +3836,29 @@
         const A = O._viewA || (O._viewA = new THREE.Matrix4()), B = O._viewB || (O._viewB = new THREE.Matrix4());
         const turn = O._viewTurn || (O._viewTurn = new THREE.Matrix4().makeRotationY(Math.PI));
         const previous = renderer.getRenderTarget();
-        renderer.resetState();
+        const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+        if (!isWebGPU && typeof renderer.resetState === "function") renderer.resetState();
+        // Ensure newly placed portal meshes/sparks are upgraded once on WebGPU before the first portal render.
+        if (isWebGPU && R.WebGPU && R.WebGPU.Materials && scene.__rrPortalPrepVer !== O.version) {
+            scene.__rrPortalPrepVer = O.version;
+            R.WebGPU.Materials.prepareScene(scene);
+        }
         const kids = scene.children, shown = [];
         let anyHidden = false;
         try {
             group.visible = false;
             O.effectQuads(false);
-            for (let i = 0; i < wanted.length && i < O.VIEW_MOST; i++) {
+            for (let i = 0; i < limit; i++) {
                 const { mesh, end, there, body } = wanted[i];
+                if (renderOnlySlot >= 0 && i !== renderOnlySlot) {
+                    const cached = O._viewTargets.get(i);
+                    if (cached) {
+                        const u = mesh.material.uniforms;
+                        u.rrView.value = cached.texture; u.rrViewOn.value = 1;
+                        if (frustums[used]) used++;
+                        continue;
+                    }
+                }
                 const far = O.farPose(end, there);
                 // The eye carried through: out of the near end's frame, turned about, into the far end's.
                 O.poseMatrix(far, B);
@@ -3621,10 +3878,15 @@
                 const e = view.projectionMatrix.elements;
                 const q = (O._viewQ4 || (O._viewQ4 = new THREE.Vector4())).set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
                 clip.multiplyScalar(2 / clip.dot(q));
-                if (!O._viewNoClip) { e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w; }
+                if (!O._viewNoClip && !isWebGPU) { e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w; }
                 view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
                 let target = O._viewTargets.get(i);
-                if (!target) { target = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); if (R.sharePassOutput) R.sharePassOutput(target); O._viewTargets.set(i, target); }
+                if (!target) {
+                    const TargetCtor = (isWebGPU && THREE.RenderTarget) ? THREE.RenderTarget : THREE.WebGLRenderTarget;
+                    target = new TargetCtor(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+                    if (!isWebGPU && R.sharePassOutput) R.sharePassOutput(target);
+                    O._viewTargets.set(i, target);
+                }
                 else if (target.width !== w || target.height !== h) target.setSize(w, h);
                 // Another map: only its world is drawn (this map's hidden for the draw), its sky round the eye.
                 if (body) {
@@ -3636,11 +3898,30 @@
                 }
                 let hiddenPortal = null, portalHolders = 0, portalLods = null;
                 try {
+                    // Only prepare external target-map bodies here; same-map scenes are already prepared by prepareFrame.
+                    if (isWebGPU && body && R.WebGPU && R.WebGPU.Materials) {
+                        const bCh = body.group.children;
+                        let bSig = bCh ? bCh.length : 0;
+                        if (body.scene && body.scene._scene && body.scene._scene.children) {
+                            const scCh = body.scene._scene.children;
+                            for (let si = 0; si < scCh.length; si++) {
+                                const scC = scCh[si];
+                                bSig += (scC && scC.children ? scC.children.length * 17 : 1);
+                            }
+                        }
+                        if (body.__rrWgpuSig !== bSig) {
+                            body.__rrWgpuSig = bSig;
+                            body.group.__rrGroupDirty = true;
+                        }
+                        R.WebGPU.Materials.prepareScene(body.group);
+                    }
                     renderer.setRenderTarget(target);
                     renderer.clear();
                     const drawRoot = body ? body.group : scene;
                     if (!body && R.FrustumCullHolders) portalHolders = R.FrustumCullHolders.begin(scene, view);
-                    if (R.GeometryDetail) portalLods = R.GeometryDetail.begin(drawRoot, view, h, target);
+                    // On WebGPU, GeometryDetail uses persistent hysteresis LOD (updatePersistent); calling begin/end per
+                    // portal swaps mesh.geometry back and forth 2x-4x/frame and thrashes Three.js r188 RenderObjects!
+                    if (!isWebGPU && R.GeometryDetail) portalLods = R.GeometryDetail.begin(drawRoot, view, h, target);
                     if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
                         hiddenPortal = R.ShaderWarmup.passHide(renderer, scene, view, "opening");
                         if (hiddenPortal && hiddenPortal.length) anyHidden = true;
@@ -3750,11 +4031,32 @@
             O.main = scene || null;
         }
         if (!scene || !scene._scene || !mapData || !N.enabled || !O.enabled || N.crossing) return;
+        if (!O.here(mapData).length && !O.bodies.size) {
+            if (O._viewTargets && O._viewTargets.size) {
+                for (const t of O._viewTargets.values()) { try { t.dispose(); } catch (e) {} }
+                O._viewTargets.clear();
+            }
+            return;
+        }
+        // Evict old unmounted map JSON records once N.records grows past 8 maps.
+        if (N.records.size > 8) {
+            const pinned = new Set();
+            if (root.$gameMap && root.$gameMap.mapId) pinned.add(root.$gameMap.mapId());
+            for (const id of O.bodies.keys()) pinned.add(id);
+            for (const b of Object.values(scene._neighborBodies || {})) if (b && b.mapId) pinned.add(b.mapId);
+            for (const b of Object.values((L && L.bodies) || {})) if (b && b.mapId) pinned.add(b.mapId);
+            for (const id of Array.from(N.records.keys())) {
+                if (N.records.size <= 8) break;
+                if (!pinned.has(id)) N.records.delete(id);
+            }
+        }
         const frame = root.Graphics ? root.Graphics.frameCount : 0;
         const holdOff = !!(live.warming || (!N._dark && N.mainBusy(scene)));
         const wanted = O.targets(mapData);
         for (const mapId of Array.from(O.bodies.keys())) if (wanted.indexOf(mapId) < 0) O.removeBody(mapId);
-        for (const mapId of wanted) {
+        for (let wi = 0; wi < wanted.length; wi++) {
+            const mapId = wanted[wi];
+            const urgent = wi === 0;
             if (!root.$dataMapInfos || !root.$dataMapInfos[mapId]) continue;
             let body = O.bodies.get(mapId);
             if (!body) {
@@ -3763,12 +4065,12 @@
                 if (holdOff) continue;
                 const sheets = tilesetBitmaps(record.map);
                 if (sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
-                if (!N.spend(frame)) continue;
+                if (!N.spend(frame, urgent)) continue;
                 body = O.addBody(scene, record);
                 if (!body) continue;
             }
             delete body.adopted;
-            if (body.stage && !holdOff && N.spend(frame)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            if (body.stage && !holdOff && N.spend(frame, urgent)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
         }
     };
     /** Whether the map `mapId` can be gone into through an opening without a break now: its world stands built and its files are read. */
@@ -3805,7 +4107,7 @@
         body.group.remove(scene._scene);
         if (scene._groundFrame) scene._groundFrame.shift.set(0, 0, 0);
         N.reseat(scene, ZERO);
-        scene._scene.updateMatrixWorld(true);
+        scene._scene.updateMatrixWorld(false);
         const [rideNow, convoy] = N.rideNow(cross);
         N.carryParty(old.scene, scene, cross.ride || null, rideNow, convoy, { x: 0, y: 0, z: 0 });
         N.keepAhead(scene);
@@ -3821,11 +4123,37 @@
             const window = scene._sky.material && scene._sky.material.userData ? scene._sky.material.userData.rrSkyWindow : null;
             if (window) window.value = 0;
         }
-        // It was built with no land past its borders: laid now.
+        // It was built with no land past its borders: defer surround rings off the crossing frame in live play
+        // (matching L.adopt) so mountain rings never stall portal transitions.
         scene._surroundNone = null;
-        if (root.$dataMap && scene.addSurround) { try { scene.addSurround(root.$dataMap); } catch (error) { /* the map stands without it */ } }
-        // The worlds kept for the map left go with the map entered (the other one, if any, may be wanted still).
-        for (const other of O.bodies.values()) { if (other.group.parent) other.group.parent.remove(other.group); scene._scene.add(other.group); other.adopted = true; }
+        if (root.$dataMap && scene.addSurround) {
+            if (root.Graphics && root.Graphics.frameCount > 0) {
+                scene._rrPendingSurround = root.$dataMap;
+                scene._rrPendingSurroundAt = root.Graphics.frameCount;
+            } else {
+                try { scene.addSurround(root.$dataMap); } catch (error) { /* the map stands without it */ }
+            }
+        }
+        scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        // Drop any far neighbors hanging off the map we just left through the tunnel so hidden opening worlds
+        // never retain nested chains of previous maps in VRAM.
+        if (old.scene._neighborBodies) {
+            for (const far of Object.keys(old.scene._neighborBodies)) {
+                try { N.removeBody(old.scene, far); } catch (error) { /* already gone */ }
+            }
+        }
+        // Only carry over other opening worlds that the entered map actually connects to; release the rest immediately
+        // so walking Map 8 -> Map 18 -> Map 19 frees Map 8 right away instead of pinning it inside Airfield.
+        const nextWanted = root.$dataMap ? O.targets(root.$dataMap) : [];
+        for (const [otherId, other] of Array.from(O.bodies.entries())) {
+            if (nextWanted.indexOf(otherId) < 0) {
+                O.removeBody(otherId);
+            } else {
+                if (other.group.parent) other.group.parent.remove(other.group);
+                scene._scene.add(other.group);
+                other.adopted = true;
+            }
+        }
         // The world left stands on unseen, the way back: kept by its old spriteset no longer.
         old.scene._neighborKept = true;
         const group = new THREE.Group();

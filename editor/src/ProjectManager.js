@@ -183,6 +183,20 @@ class ProjectManager {
      * whoever has seen it draw on the machines they ship to.
      */
     static GRAPHICS_BACKENDS = Object.freeze(['d3d11', 'd3d11on12', 'gl', 'vulkan']);
+    static RENDERERS_3D = Object.freeze(['webgpu', 'webgl']);
+    static normalizeRenderer3D(value) {
+        return value === 'webgl' ? 'webgl' : 'webgpu';
+    }
+    /** The project's 3D Renderer choice (System.json `advanced.renderer3d`): "webgpu" (default) or "webgl". */
+    projectRenderer3D(projectPath) {
+        try {
+            if (!this.fs || !this.path || !projectPath) return 'webgpu';
+            const file = this.path.join(projectPath, 'data', 'System.json');
+            if (!this.fs.existsSync(file)) return 'webgpu';
+            const system = RRJson.parse(this.fs.readFileSync(file, 'utf8'));
+            return ProjectManager.normalizeRenderer3D(system && system.advanced && system.advanced.renderer3d);
+        } catch (error) { return 'webgpu'; }
+    }
     static SOFTWARE_VIDEO_ARG = '--disable-accelerated-video-decode';
     // Vulkan builds shaders on its own threads only when asked: without this the browser reports no
     // KHR_parallel_shader_compile, the game cannot hold a thing back until its shader is ready, and each build stops
@@ -1567,19 +1581,23 @@ class ProjectManager {
             if (!packageData || typeof packageData !== 'object' || Array.isArray(packageData)) {
                 return { ok: true, updated: false };
             }
-            const before = packageData['chromium-args'], markBefore = packageData.reactorAngle, vsyncBefore = packageData.reactorVsync;
+            const before = packageData['chromium-args'], markBefore = packageData.reactorAngle, vsyncBefore = packageData.reactorVsync, rendererBefore = packageData.reactorRenderer3d;
             // The project's V-Sync (Database > System 2) is the manifest's reactorVsync; on unless it says false; a project that never chose keeps what its manifest says.
             const vsync = this.projectVsync(projectPath);
             if (vsync === false) packageData.reactorVsync = false;
             else if (vsync === true && 'reactorVsync' in packageData) delete packageData.reactorVsync;
+            // The project's 3D Renderer (Database > System 2): WebGPU by default; only store "webgl" when explicitly opted out.
+            const renderer3d = this.projectRenderer3D(projectPath);
+            if (renderer3d === 'webgl') packageData.reactorRenderer3d = 'webgl';
+            else if ('reactorRenderer3d' in packageData) delete packageData.reactorRenderer3d;
             const applied = this.applyGpuChromiumArgs(packageData, this.projectGraphicsBackend(projectPath));
-            if (!applied && packageData.reactorVsync === vsyncBefore) return { ok: true, updated: false };
+            if (!applied && packageData.reactorVsync === vsyncBefore && packageData.reactorRenderer3d === rendererBefore) return { ok: true, updated: false };
             const after = packageData['chromium-args'];
             const pattern = /("chromium-args"\s*:\s*)("(?:[^"\\]|\\.)*")/;
             const match = typeof before === 'string' ? text.match(pattern) : null;
             let output;
             // (The whole file is written again where the backend's mark came or went: it is a key of its own.)
-            if (match && JSON.parse(match[2]) === before && packageData.reactorAngle === markBefore && packageData.reactorVsync === vsyncBefore) {
+            if (match && JSON.parse(match[2]) === before && packageData.reactorAngle === markBefore && packageData.reactorVsync === vsyncBefore && packageData.reactorRenderer3d === rendererBefore) {
                 output = text.replace(pattern, (_, key) => key + JSON.stringify(after));
             } else {
                 const indent = text.match(/\n([ \t]+)"/)?.[1] || 2;

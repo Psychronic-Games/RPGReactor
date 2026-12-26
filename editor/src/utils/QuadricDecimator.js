@@ -104,7 +104,9 @@
      * Each collapse is already refused when it turns a face more than 78 degrees,
      * but collapse after collapse a face can still turn right over: a ball of
      * 6,240 faces taken to 400 came out with 11 of them facing inwards. Off by
-     * default, as the callers before it had it). Returns { positions, normals,
+     * default, as the callers before it had it), `maxCost` (stop before the
+     * target once the cheapest collapse left would move the surface more than
+     * this, a squared distance). Returns { positions, normals,
      * uvs, joints, weights, indices, triangles, collapsed } with compacted
      * vertices; `indices` is Uint16Array when it fits, Uint32Array otherwise.
      * Empty or already-small input comes back as fresh copies.
@@ -301,10 +303,12 @@
         let extent = 0;
         for (let i = 0; i < pos.length; i++) extent = Math.max(extent, Math.abs(pos[i]));
         const penalty = Math.max(1e-12, extent * extent * 1e-4);
+        const dearest = settings.maxCost > 0 ? settings.maxCost : Infinity;
         let stopped = 'target';
         while (remaining > goal) {
             if (iterations++ >= maxIterations) { stopped = 'iterations'; break; }
             if (!heap.pop(entry)) { stopped = 'queue'; break; }
+            if (entry.cost > dearest) { stopped = 'cost'; break; }
             let a = entry.a, b = entry.b, va = entry.va, vb = entry.vb;
             if (dead[a] || dead[b] || version[a] !== va || version[b] !== vb) continue;
             // A model split at its UV seams stores the same point twice, once

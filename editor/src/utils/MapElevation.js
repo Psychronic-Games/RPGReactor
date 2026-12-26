@@ -495,6 +495,13 @@
     const ROOM_DEFAULT_HEIGHT = 4;
     const ROOM_MIN_HEIGHT = 1;
     const ROOM_MAX_HEIGHT = 512;
+    const ROOM_SHAPES = ['box', 'dome', 'cylinder'];
+    const ROOM_DEFAULT_SHAPE = 'box';
+
+    const normalizeRoomShape = value => {
+        const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        return ROOM_SHAPES.includes(key) ? key : ROOM_DEFAULT_SHAPE;
+    };
 
     const clampRoomHeight = value => {
         const height = Math.round(Number(value));
@@ -523,6 +530,7 @@
         // already a brisk sky, and a slow one is a fraction of that.
         const floorTint = typeof source.floorTint === 'string' && /^#[0-9a-f]{6}$/i.test(source.floorTint) && source.floorTint.toLowerCase() !== '#ffffff' ? source.floorTint.toLowerCase() : '';
         const floorScale = Number.isFinite(Number(source.floorScale)) && Number(source.floorScale) > 0 ? Math.max(0.25, Math.min(8, Math.round(Number(source.floorScale) * 100) / 100)) : 1;
+        const shape = normalizeRoomShape(source.shape);
         const scroll = value => {
             const number = Number(value);
             return Number.isFinite(number) ? Math.max(-32, Math.min(32, Math.round(number * 1000) / 1000)) : 0;
@@ -537,6 +545,7 @@
             sky: name(source.sky),
             skyScrollX: scroll(source.skyScrollX),
             skyScrollY: scroll(source.skyScrollY),
+            ...(shape !== ROOM_DEFAULT_SHAPE ? { shape } : {}),
             ...(cliff !== ROOM_CLIFF ? { cliff } : {}),
             ...(cliffSlope !== ROOM_CLIFF_SLOPE ? { cliffSlope } : {}),
             ...(cliffTint ? { cliffTint } : {}),
@@ -555,7 +564,7 @@
 
     const isDefaultRoom = room =>
         !room.floor && !room.walls && !room.ceiling && !room.sky && !room.skyScrollX && !room.skyScrollY
-        && room.height === ROOM_DEFAULT_HEIGHT && room.cliff === undefined && room.cliffSlope === undefined && room.cliffTint === undefined
+        && room.height === ROOM_DEFAULT_HEIGHT && room.shape === undefined && room.cliff === undefined && room.cliffSlope === undefined && room.cliffTint === undefined
         && room.floorTint === undefined && room.floorScale === undefined;
 
     /** The map's room, defaults filled in. */
@@ -922,7 +931,7 @@
      * A door's own fields and a window's frame, as the runtime reads them (reactor_3d_doors.js,
      * `normalizeDoor` / `normalizeWindowFrame`; a test holds the two to the same output).
      */
-    const DOOR_STYLES = ['plank', 'panelled', 'arched', 'double', 'gate'];
+    const DOOR_STYLES = ['plank', 'panelled', 'arched', 'double', 'gate', 'sliding'];
     const DOOR_OPENS = ['auto', 'action', 'locked'];
     const DOOR_SOUND_KEYS = ['open', 'close', 'locked'];
     const WINDOW_STYLES = ['cottage', 'two', 'arched', 'plain'];
@@ -1979,6 +1988,7 @@
         PROP_MAX_LIFT, PROP_DIRECTIONS, propLeast, normalizeProp, props, propById, addProp, updateProp, removeProp,
         NOTE_TAG, hasNote, addNote, removeNote, setMode3D,
         ROOM_DEFAULT_HEIGHT, ROOM_MIN_HEIGHT, ROOM_MAX_HEIGHT,
+        ROOM_SHAPES, ROOM_DEFAULT_SHAPE, normalizeRoomShape,
         clampRoomHeight, room, setRoom, roomCliff, clampCliffSlope, ROOM_CLIFF, ROOM_CLIFF_SLOPE,
         clamp, fileNameFor, ensure, at, setAt, raiseAt,
         snapshot, restore, isFlat, save,

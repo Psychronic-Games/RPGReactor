@@ -664,6 +664,7 @@ class EventEditor {
         `;
         header.querySelector('.event-header-set').appendChild(this.createUnitRow(event));
         if (typeof RRVehicles !== 'undefined') header.querySelector('.event-header-set').appendChild(this.createVehicleRow(event));
+        header.querySelector('.event-header-set').appendChild(this.createOffScreenRow(event));
 
         header.querySelector('.event-name-input').addEventListener('change', (e) => {
             event.name = e.target.value;
@@ -894,6 +895,19 @@ class EventEditor {
         };
         row.querySelector('.event-vehicle-type').addEventListener('change', e => change({ type: Number(e.target.value) }));
         row.querySelector('.event-vehicle-yaw').addEventListener('change', e => { change({ yaw: e.target.value }); this.refreshAutoSize(); });
+        return row;
+    }
+
+    /** The Off screen row: whether this event's movement goes on when it is far from view. Stored as `event.rrOffScreen` (true, or not there). */
+    createOffScreenRow(event) {
+        const tt = text => (typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text);
+        const row = document.createElement('div'), hint = rrEscapeHtml(tt('This event keeps moving however far it is from view. Other events rest while off screen.'));
+        row.className = 'event-header-field event-offscreen-row';
+        row.innerHTML = `<label class="event-header-label" for="event-offscreen">${rrEscapeHtml(tt('Off screen'))}</label>
+            <div class="event-header-controls">
+                <label class="event-size-auto" title="${hint}"><input type="checkbox" id="event-offscreen" class="system-checkbox"${event.rrOffScreen === true ? ' checked' : ''}><span>${rrEscapeHtml(tt('Keeps moving'))}</span></label>
+            </div>`;
+        row.querySelector('#event-offscreen').addEventListener('change', e => { if (e.target.checked) event.rrOffScreen = true; else delete event.rrOffScreen; });
         return row;
     }
 

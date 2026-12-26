@@ -2922,9 +2922,12 @@ class ProjectController {
         const physics = document.getElementById('map-physics-section');
         if (physics) physics.style.display = checkbox.checked ? '' : 'none';
 
-        // How tall the map is (Z): the room's height, the same number as Build › Terrain › Room and Sky.
+        // How tall the map is (Z) and its room shape: the same settings as Build › Terrain › Room and Sky.
+        const currentRoom = elevation && elevation.room ? elevation.room(mapData) : { height: 4 };
         const tall = document.getElementById('map-3d-room-height');
-        if (tall) tall.value = elevation && elevation.room ? elevation.room(mapData).height : 4;
+        if (tall) tall.value = currentRoom.height;
+        const shapeSel = document.getElementById('map-3d-room-shape');
+        if (shapeSel) shapeSel.value = currentRoom.shape || 'box';
         // The default camera: a mode, and blank overrides meaning "the mode's own".
         const camera = elevation && elevation.camera ? elevation.camera(mapData) : { mode: 'fixed' };
         const modeSelect = document.getElementById('map-3d-camera-select');
@@ -3000,7 +3003,9 @@ class ProjectController {
         // Its height alone is asked here (Height (Z)): a whole number of tiles in the allowed range, else what the map has.
         const typed = Number(document.getElementById('map-3d-room-height')?.value);
         const height = Number.isFinite(typed) && typed >= 1 ? Math.min(512, Math.round(typed)) : room.height;
-        const form = { height, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY };
+        const shapeInput = document.getElementById('map-3d-room-shape')?.value;
+        const shape = shapeInput || room.shape || 'box';
+        const form = { height, shape, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY };
         // The floor's tint and scale are the room's too (the game reads them): without them OK reset both.
         if (room.floorTint !== undefined) form.floorTint = room.floorTint;
         if (room.floorScale !== undefined) form.floorScale = room.floorScale;

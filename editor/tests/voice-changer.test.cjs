@@ -101,7 +101,8 @@ test('real accented voices: v2 single-bundle pack (CC0 + CC-BY-4.0) with dynamic
     assert.match(pack.urls(manifest, manifest.files[0])[0], /^https:\/\/rpgreactor\.org\/downloads\/models\/accent-voices\/v2\//);
     const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.ok(!/VO_OMNI\[key\]\.filter/.test(studio), 'every OmniVoice accent stays offered (owner: nothing taken away)');
-    assert.match(studio, /if \(this\.revoice\.target === 'real'\) \{ const voices = RRForgeModels\.pack\('voice-accents'\);/, 'downloaded with the changer');
+    assert.match(studio, /if \(id === 'itts' \|\| this\.revoice\.target === 'real'\) \{ const voices = RRForgeModels\.pack\('voice-accents'\);/, 'downloaded with the changer, and always with IndexTTS');
+    assert.match(studio, /if \(id === 'itts' && !this\.revoice\.target\) this\.revoice\.target = 'real';/, 'the accent changer opens on the real voices');
     assert.match(studio, /data-revoice-real="speaker"/, 'multi-speaker selector present');
     assert.match(studio, /rr-vo-revoice-random/, 'random speaker button present');
     assert.match(studio, /_readRealSpeakerBytes\(pack, cat, voice\)/, 'reads byte slice from voices.bin or legacy file');

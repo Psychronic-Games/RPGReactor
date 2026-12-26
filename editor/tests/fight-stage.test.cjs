@@ -578,3 +578,23 @@ test('classic battle start warms party and troop skills, sequences, animations a
     battle.start();
     assert.equal(S._warm.length, 0, 'session cache prevents redundant re-warming');
 });
+
+test('a large melee unit stepping backward for body clearance keeps facing its target instead of turning 180 degrees away', () => {
+    const w = stageWorld(), B = w.ReactorBattleData, S = w.ReactorFight.Stage;
+    const seq = {
+        id: 51, name: 'Bot Melee',
+        steps: [
+            B.step('move', { anchor: 'approach', x: -1.2, duration: 10, face: 'movement' }),
+            B.step('motion', { motion: 'attack', duration: 10 })
+        ]
+    };
+    const home = { x: 5, y: 5, z: 0, facing: 90 };
+    const target = { x: 6, y: 5, z: 0 }; // 1 tile east; clearance 2.4 forces a step-back west!
+    const mapped = S.mapSequence(seq, { user: home, target }, () => 2.4);
+    const moveStep = mapped.steps[0];
+    assert.ok(moveStep.x < home.x, 'large adjacent unit steps back for swing clearance');
+    assert.equal(moveStep.face, 'target', 'approach step-back overrides face:movement to face:target');
+    // Also verify ReactorBattleData.evaluate never flips facing backward on approach step-back.
+    const evalState = B.evaluate(mapped, 5, { homes: { user: home, target }, targetFacing: 90, hit: target, total: 20 });
+    assert.equal(evalState.user.facing, 90, 'evaluated yaw stays locked toward target (+90 deg east), never 270 deg backwards');
+});

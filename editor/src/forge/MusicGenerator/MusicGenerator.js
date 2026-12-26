@@ -1921,7 +1921,7 @@ class MusicGenerator {
                 sfxWriteFileAtomicSync(fs, target, Buffer.from(data));
                 const inProject = path.relative(projectPath, target);
                 this._status(`${this._t('Saved:')} ${inProject.startsWith('..') ? target : inProject.split(path.sep).join('/')}`);
-                window.RRAchievements?.earn?.('FORGE_SOUND');
+                window.RRAchievements?.earn('FORGE_MUSIC');
             } catch (error) { RRDialog.alert(`${this._t('Failed to save:')} ${error.message}`, { title: this._dialogTitle(), kind: 'error' }); }
         };
         if (!anywhere) {

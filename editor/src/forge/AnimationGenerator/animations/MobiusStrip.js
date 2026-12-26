@@ -87,7 +87,7 @@ RR_ANIMATION_REGISTRY.push({
     defaultBlend: 'source-over',
     noRandomize:  ['centerX', 'centerY'],
     params: [
-        ...SHAPE3D_BASE_PARAMS.slice(0, 10),
+        ...SHAPE3D_BASE_PARAMS.slice(0, -2),
         { key: 'ringRadius', label: 'Ring Radius',
             description: 'Distance from the center to the middle of the strip.',
             type: 'slider', min: 0.3, max: 1.0, step: 0.05, default: 0.7 },
@@ -100,8 +100,7 @@ RR_ANIMATION_REGISTRY.push({
         { key: 'wSegments', label: 'Width Segments',
             description: 'Segments across the strip width.',
             type: 'slider', min: 1, max: 12, step: 1, default: 4 },
-        SHAPE3D_BASE_PARAMS[10], // texture
-        SHAPE3D_BASE_PARAMS[11]  // textureOpacity
+        ...SHAPE3D_BASE_PARAMS.slice(-2)
     ],
     render: renderMobiusStripFrame
 });

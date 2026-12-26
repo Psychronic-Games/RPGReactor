@@ -25,8 +25,27 @@ Set up in Steamworks > App Admin > Stats & Achievements > Achievements, then pub
 | `PLACE_LIGHT` | Let There Be Light | Place a light on a map. | Lighting places a light |
 | `MEDIA_SURFACE` | Now Showing | Put a media surface on a map. | a new media surface is saved |
 | `BLUEPRINT` | Architect | Save a building as a blueprint. | the Builder saves a selection as a blueprint |
+| `FORGE_VOICE` | Voice Actor | Save a voice line made in the Voiceover Studio. | the Voiceover Studio saves a file |
+| `VOICE_CHANGE` | Many Voices | Change a recording into another voice. | the Voiceover Studio finishes a voice change |
+| `FORGE_MUSIC` | Composer | Save a song made in the Music Generator. | the Music Generator saves a file |
+| `FORGE_ASSEMBLY` | Some Assembly Required | Export a model from the Assembly Builder. | the Assembly Builder exports a model |
+| `FORGE_ICON` | Iconic | Add an icon from the Icon Generator to your icon set. | the Icon Generator writes an icon into IconSet.png |
+| `FORGE_ANIMATION` | Frame by Frame | Save an animation made in the Animation Generator. | the Animation Generator saves a sheet or a GIF |
+| `FORGE_EFFECT` | Special Effects | Export an effect from the Effekseer Animation Generator. | the Effekseer Animation Generator exports an effect |
+| `PLACE_MODEL` | Interior Decorator | Place a 3D model on a map. | a model is put down on a map |
+| `GROW_FOLIAGE` | Green Thumb | Grow plants with the Builder. | a Foliage brush stroke paints something |
+| `ADD_WATER` | Make a Splash | Fill a basin or lay a river with the Builder. | a basin is filled or a river is finished |
+| `JOIN_MAPS` | Open World | Join two maps at their borders. | a neighbor map is picked for a side in the Builder |
+| `RIG_MODEL` | No Bones About It | Give a 3D model a skeleton. | Rig > Save binds a skeleton in Database > 3D Models |
+| `MODEL_MOTION` | In Motion | Make a motion for a 3D model. | the Motion editor saves a motion |
+| `MAP_BATTLE` | Battle Lines | Place a battle unit on a map. | Battle Setup stands a unit on the map |
+| `VEHICLE_TYPE` | Road Trip | Create a vehicle type in the Database. | the Database is saved with a new or changed vehicle type |
+| `QUEST_MADE` | Call to Adventure | Write a quest in the Database. | the Database is saved with a new or changed quest |
+| `DESIGN_UI` | Looking Sharp | Design a user interface in the Database. | the Database is saved with a new or changed interface |
+| `ONLINE_GAME` | Better Together | Set your game to be played online. | the Database is saved with the game type changed to Online |
+| `WORKSHOP_PROJECT` | Open House | Share a whole project on the Steam Workshop. | a project is uploaded from the Forge |
 
-Each needs two icons (achieved and not yet, 256 × 256 JPG or PNG). Names and descriptions can be translated in Steamworks per language.
+Each needs two icons (achieved and not yet, 256 × 256 JPG or PNG). The names and descriptions are published in English and 19 more languages (2026-12-21); all of them are in `achievements/localization.csv`. To add one: a row in `definitions.csv`, two rows in `localization.csv` with every language filled in, a drawing in `make-icons.cjs`, then upload both CSV files and the new icons together under Bulk Import/Export, Save, and Publish.
 
 ## Workshop
 

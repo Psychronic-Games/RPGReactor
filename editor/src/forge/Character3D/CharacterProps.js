@@ -88,6 +88,16 @@
             this.computeNormals();
             return rows;
         }
+        /** Three triangles from a root to a point. */
+        bristle(root, tip, r, rgb, skin) {
+            const d = norm(sub(tip, root)), x = norm(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), y = cross(d, x), at = (p, t, a) => typeof rgb === 'function' ? rgb(t, a, p) : rgb;
+            const row = [0, 1, 2].map(k => { const a = k / 3 * Math.PI * 2, out = add(mul(x, Math.cos(a)), mul(y, Math.sin(a))), p = add(root, mul(out, r)); return this.vertex(p, out, at(p, 0, a), skin); });
+            // (A point faces straight out and would catch every light: a little darker, it sits with the hair.)
+            const end = this.vertex(tip, d, mul(at(tip, 1, 0), 0.6), skin);
+            for (let k = 0; k < 3; k++) this.tri(row[k], row[(k + 1) % 3], end);
+            this.computeNormals();
+            return [{ row }, { row: [end] }];
+        }
         /** A tube through points with radii (number or per-point array). */
         tube(points, radii, sides, rgb, skin, caps = true) {
             const n = points.length;
@@ -96,6 +106,8 @@
                 const widest = Array.isArray(radii) ? Math.max(...radii) : typeof radii === 'function' ? Math.max(...points.map((_, i) => radii(i / Math.max(1, n - 1)))) : radii;
                 sides = roundSides(widest);
             }
+            // A hair or a bristle on a creature: three sides that meet in one point, its root left open under the skin.
+            if (this.exact && n === 2 && sides <= 4 && Array.isArray(radii) && radii[1] < radii[0] * 0.25) return this.bristle(points[0], points[1], radii[0], rgb, skin);
             let prevX = null;
             return this.loft(n, i => {
                 const a = points[Math.max(0, i - 1)], b = points[Math.min(n - 1, i + 1)];

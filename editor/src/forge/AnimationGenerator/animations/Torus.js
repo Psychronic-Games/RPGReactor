@@ -85,7 +85,7 @@ RR_ANIMATION_REGISTRY.push({
     noRandomize:  ['centerX', 'centerY'],
     params: [
         // All base 3D shape params except texture (we add custom params, then texture last).
-        ...SHAPE3D_BASE_PARAMS.slice(0, 10),
+        ...SHAPE3D_BASE_PARAMS.slice(0, -2),
         { key: 'majorRadius', label: 'Major Radius',
             description: 'Distance from the center of the torus to the center of the tube.',
             type: 'slider', min: 0.3, max: 1.0, step: 0.05, default: 0.7 },
@@ -98,8 +98,7 @@ RR_ANIMATION_REGISTRY.push({
         { key: 'vSegments', label: 'Tube Segments',
             description: 'Segments around the tube cross-section.',
             type: 'slider', min: 4, max: 32, step: 1, default: 12 },
-        SHAPE3D_BASE_PARAMS[10], // texture
-        SHAPE3D_BASE_PARAMS[11]  // textureOpacity
+        ...SHAPE3D_BASE_PARAMS.slice(-2)
     ],
     render: renderTorusFrame
 });

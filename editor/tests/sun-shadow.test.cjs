@@ -76,7 +76,7 @@ test('the light loop reads the sun from the same two samplers as the rows, and t
         assert.match(glsl, /\treturn sum \+ left;\n\}/, 'past every cascade, lit');
     }
     // One tap shows each texel's step: the weak tier filters the sun with four.
-    assert.match(Reactor3D.lightGlsl(true, 1), /for \(int i = 0; i < 4; i\+\+\) \{\n\t\tvec2 q = s\.xy \+ vec2\(i == 0 \|\| i == 2 \? -h : h, i < 2 \? -h : h\);/);
+    assert.match(Reactor3D.lightGlsl(true, 1), /for \(int i = 0; i < 4; i\+\+\) \{\n\t\tvec2 q = clamp\(s\.xy \+ vec2\(i == 0 \|\| i == 2 \? -h : h, i < 2 \? -h : h\), vec2\(0\.002\), vec2\(0\.998\)\);/);
     // The half-size light pass hands its own normal in, as it does for the volume.
     assert.match(source3D(), /\.replace\("rrSunNormal = cross\(dFdx\(p\), dFdy\(p\)\);", "rrSunNormal = rrPassNormal;"\)/);
     assert.ok(Reactor3D.SUN_SHADOW_NORMAL_OFFSET >= 1 && Reactor3D.SUN_SHADOW_BIAS_TEXELS <= 1, 'a small depth offset, the rest off the surface');

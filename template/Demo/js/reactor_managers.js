@@ -1957,8 +1957,22 @@ EffectManager.preloadMap = function(mapData) {
         this._sceneEffectsStale = false;
         (typeof Sprite_Animation !== "undefined" ? Sprite_Animation.SceneLayer : null)?.clear?.(names);
     }
+    // Time-slice large map effect preloads in the live browser (>4 effects) so Scene_Map.onMapLoaded
+    // never stalls the main thread synchronously when starting a New Game or transferring!
+    const list = Array.from(names);
     let started = 0;
-    for (const name of names) if (this.preload(name)) started++;
+    if (typeof window !== "undefined" && list.length > 4) {
+        const tok = (this._preloadMapToken = (this._preloadMapToken || 0) + 1);
+        const batch = (from) => {
+            if (this._preloadMapToken !== tok) return;
+            const end = Math.min(list.length, from + 2);
+            for (let i = from; i < end; i++) if (this.preload(list[i])) started++;
+            if (end < list.length) setTimeout(() => batch(end), 0);
+        };
+        batch(0);
+    } else {
+        for (const name of list) if (this.preload(name)) started++;
+    }
     return started;
 };
 
@@ -2022,8 +2036,21 @@ EffectManager.preloadBattle = function() {
         const animation = typeof $dataAnimations !== "undefined" && $dataAnimations ? $dataAnimations[id] : null;
         if (animation && animation.effectName) names.add(animation.effectName);
     }
+    // Time-slice large battle effect preloads in the live browser (>4 effects) so battle start never stalls synchronously!
+    const list = Array.from(names);
     let started = 0;
-    for (const name of names) if (this.preload(name)) started++;
+    if (typeof window !== "undefined" && list.length > 4) {
+        const tok = (this._preloadBattleToken = (this._preloadBattleToken || 0) + 1);
+        const batch = (from) => {
+            if (this._preloadBattleToken !== tok) return;
+            const end = Math.min(list.length, from + 2);
+            for (let i = from; i < end; i++) if (this.preload(list[i])) started++;
+            if (end < list.length) setTimeout(() => batch(end), 0);
+        };
+        batch(0);
+    } else {
+        for (const name of list) if (this.preload(name)) started++;
+    }
     return started;
 };
 

@@ -82,6 +82,16 @@ test('where a body comes out: out of a wall walking, out of a ceiling falling as
     assert.deepEqual([blind.known, blind.base, blind.alt], [false, 0, 0.5]);
 });
 
+test('a wide wall opening stands on the lowest ground along it: a door frame\'s post over one tile does not lift it', () => {
+    const own = R.ownGroundAt, map = { width: 20, height: 20, reactor3d: {} };
+    R.ownGroundAt = (data, x) => (Math.floor(x) === 4 ? 6.2 : 0);
+    try {
+        assert.equal(O.zOf(map, { x: 4, y: 9, side: 'south', w: 4, h: 5 }), 0, 'the post is over its first tile');
+        assert.equal(O.zOf(map, { x: 4, y: 9, side: 'south', w: 1, h: 5 }), 6.2, 'an opening wholly on it stands on it');
+        assert.equal(O.zOf(map, { x: 4, y: 9, side: 'south', w: 4, h: 5, z: 3 }), 3, 'as said');
+    } finally { R.ownGroundAt = own; }
+});
+
 test('a floor opening that leads somewhere has nothing under it; one leading nowhere yet is floor', () => {
     const map = { width: 10, height: 10, reactor3d: { surround: { openings: [{ x: 2, y: 2, z: 1, side: 'floor', to: { map: 3, x: 0, y: 0, side: 'floor' } }, { x: 5, y: 5, side: 'floor' }] } } };
     assert.equal(O.groundAt(map, 2.5, 2.5, 1), 1 - O.DEPTH);

@@ -577,7 +577,7 @@ test('nothing is created per tick: no three.js object, no sprite, and no object,
     w.C.wake(ENEMY);
     w.pad({ rt: 1 });
     w.run(120);
-    assert.ok(group.children.length >= 96 * 2, 'the bodies are made: ' + group.children.length);
+    assert.equal(group.children.filter(mesh => mesh.geometry && mesh.geometry.isInstancedBufferGeometry).length, 2, 'every shot, spark and flash in one draw, every puff of fire and smoke in another');
     assert.equal(layers.length, 1, 'the HUD is made once');
     const made = {}, bodies = group.children.length, madeSprites = sprites;
     for (const name of ['Vector2', 'Vector3', 'Vector4', 'Quaternion', 'Euler', 'Matrix3', 'Matrix4', 'Box3', 'Sphere', 'Ray', 'Color', 'Mesh', 'Group', 'MeshBasicMaterial']) {
@@ -636,4 +636,59 @@ test('a map with no enemy craft and no bolt in flight: the combat asks the world
     w.run(60);
     assert.equal(ticks, 60);
     assert.equal(asked, 0);
+});
+
+/** The ridden craft as an airplane in the air. */
+function airplane() {
+    const flight = { fixedWing: true, takeoffSpeed: 10, stallSpeed: 7, steer: 'keys', eject: true, crash: 'pilot', ceiling: 200 };
+    const w = dogfight({ pilot: false, types: [null, shuttle(1, { kind: 'plane', flight }), shuttle(2)] });
+    airborne(w, 40, 15);
+    w.run(1);
+    return w;
+}
+
+test('an airplane lost with its pilot in it: the pilot is dead and the rest go on from where it was boarded', () => {
+    const w = airplane(), pilot = w.$gameParty.leader(), e = w.vehicle(PLAYER), others = w.$gameParty.allMembers().length > 1;
+    w.ReactorVehicles.Drive.crashed(e, 1);
+    w.run(260, () => w.$gamePlayer._vehicleType === 'walk' || w.SceneManager.pushed.length > 0);
+    assert.equal(pilot.hp, 0);
+    if (!others) { assert.ok(w.SceneManager.pushed.includes('goto:Scene_Gameover'), 'nobody left'); return; }
+    assert.equal(w.$gamePlayer._vehicleType, 'walk', 'on foot, not held in the wreck');
+    assert.ok(w.$gameParty.leader().isAlive(), 'the next of the party in front');
+    assert.ok(e._erased, 'the craft gone');
+});
+
+test('the parachute is an accessory: put on as the pilot ejects, their own back on once down, and kept when it was theirs', () => {
+    const CHUTE = { id: 2, etypeId: 5, rrParachute: true }, RING = { id: 1, etypeId: 5 };
+    for (const theirs of ['none', 'bag', 'worn']) {
+        const w = airplane(), p = w.$gamePlayer, pilot = w.$gameParty.leader(), worn = [null, theirs === 'worn' ? CHUTE : RING], bag = new Map(theirs === 'bag' ? [[CHUTE, 1]] : []);
+        w.$dataArmors = [null, RING, CHUTE];
+        const give = (item, n) => { const have = (bag.get(item) || 0) + n; if (have > 0) bag.set(item, have); else bag.delete(item); };
+        Object.assign(pilot, { actorId: () => 1, armors: () => worn.filter(Boolean), equips: () => worn, equipSlots: () => [1, 5], isEquipChangeOk: () => true, canEquip: () => true,
+            changeEquip(slot, item) { if (item) give(item, -1); if (worn[slot]) give(worn[slot], 1); worn[slot] = item; } });
+        Object.assign(w.$gameParty, { armors: () => [...bag.keys()], gainItem: give, loseItem: (item, n) => give(item, -n), hasItem: item => bag.has(item) });
+        w.$gameActors = { actor: () => pilot };
+        w.ReactorVehicles.getOff(); w.ReactorVehicles.getOff();
+        assert.equal(worn[1], CHUTE, theirs + ': worn on the way down');
+        for (let i = 0; i < 1500 && p._rrChute; i++) w.run(1);
+        w.run(2);
+        assert.equal(worn[1], theirs === 'worn' ? CHUTE : RING, theirs + ': what they wore before');
+        assert.deepEqual([...bag], theirs === 'bag' ? [[CHUTE, 1]] : [], theirs + ': nothing gained or lost');
+        assert.ok(!p._rrPackWas);
+    }
+});
+
+test('left in time by the ejection seat: a second press, a slow fall, no harm; the empty craft crashes', () => {
+    const w = airplane(), p = w.$gamePlayer, e = w.vehicle(PLAYER), hp = w.$gameParty.leader().hp;
+    w.ReactorVehicles.getOff();
+    assert.equal(p._vehicleType, 'reactor', 'one press only asks');
+    assert.equal(w.ReactorVehicles.prompt().word, w.ReactorVehicles.term('ejectAgain'));
+    w.ReactorVehicles.getOff();
+    assert.equal(p._vehicleType, 'walk');
+    assert.ok(p._reactorAlt > 40 && p._rrChute, 'thrown clear of it');
+    let fastest = 0;
+    for (let i = 0; i < 1500 && p._rrChute; i++) { w.run(1); if (p._rrChute && p._rrChute.open) fastest = Math.max(fastest, -(p._reactorVz || 0)); }
+    assert.ok(fastest > 0 && fastest <= w.C.EJECT.fall + 1e-9, 'let down slowly: ' + fastest);
+    assert.ok(!(p._reactorAir > 0.02) && w.$gameParty.leader().hp === hp, 'down, unhurt');
+    assert.ok(e._erased, 'the craft flew on to its crash');
 });

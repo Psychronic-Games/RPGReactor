@@ -1,0 +1,321 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.26
+    ]
+  },
+  "lods": [
+    "Falcon Jet LOD1.glb",
+    "Falcon Jet LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0,
+            0.92,
+            0.5
+          ]
+        },
+        "handL": {
+          "at": [
+            0.13,
+            1.04,
+            0.82
+          ]
+        },
+        "handR": {
+          "at": [
+            -0.03,
+            1.02,
+            0.74
+          ]
+        },
+        "footL": {
+          "at": [
+            0.09,
+            0.78,
+            1.05
+          ]
+        },
+        "footR": {
+          "at": [
+            -0.09,
+            0.78,
+            1.05
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "wheels": [
+      {
+        "part": "Nose wheel",
+        "at": [
+          0,
+          0.2,
+          1.05
+        ],
+        "radius": 0.198,
+        "side": ""
+      },
+      {
+        "part": "Main wheel L",
+        "at": [
+          0.62,
+          0.22,
+          -0.95
+        ],
+        "radius": 0.22,
+        "side": "left"
+      },
+      {
+        "part": "Main wheel R",
+        "at": [
+          -0.62,
+          0.22,
+          -0.95
+        ],
+        "radius": 0.22,
+        "side": "right"
+      }
+    ],
+    "hardpoints": [
+      {
+        "slot": 0,
+        "at": [
+          1.12,
+          0.9,
+          0.05
+        ]
+      },
+      {
+        "slot": 1,
+        "at": [
+          -1.12,
+          0.9,
+          0.05
+        ]
+      }
+    ]
+  },
+  "parts": [
+    {
+      "name": "Nose gear",
+      "pivot": [
+        0,
+        0.78,
+        1.05
+      ]
+    },
+    {
+      "name": "Main gear",
+      "pivot": [
+        0,
+        0.78,
+        -0.95
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Nose gear",
+      "period": 80,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.85,
+          "rotate": [
+            96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        }
+      ],
+      "stay": true
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Nose gear",
+      "period": 80,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 0.15,
+          "rotate": [
+            96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Main gear",
+      "period": 80,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.85,
+          "rotate": [
+            -96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            -96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        }
+      ],
+      "stay": true
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Main gear",
+      "period": 80,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            -96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 0.15,
+          "rotate": [
+            -96,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            0.72,
+            0.72
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ],
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -3388,6 +3388,7 @@ class EffekseerGenerator {
                     : Buffer.from(file.data);
                 fs.writeFileSync(outPath, data);
             }
+            window.RRAchievements?.earn('FORGE_EFFECT');
             this._status(`${this._t('efk.exported')} ${outside ? mainPath : `effects/${name}.efkefc`}`);
         } catch (e) {
             console.error('EffekseerGenerator: export failed:', e);

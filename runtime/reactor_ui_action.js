@@ -50,7 +50,7 @@
     A.fitsMode = (type, mode) => (mode === 'flight' ? A.isFlightNode(type) || A.FLIGHT_SHARED.includes(type) : (mode === 'action' || mode === 'firstPerson') && A.isActionNode(type));
     A.CROSS_STYLES = ['cross', 'dot', 'circle', 'chevrons'];
     A.INFOS = ['objective', 'feed'];
-    A.LABELS = { reloading: 'Reloading', defeated: '%1 defeated', locked: 'Locked', speed: 'Speed', throttle: 'Throttle', altitude: 'Altitude' };
+    A.LABELS = { reloading: 'Reloading', defeated: '%1 defeated', locked: 'Locked', speed: 'Speed', throttle: 'Throttle', altitude: 'Altitude', stall: 'Stall' };
     // A magazine of this many rounds or fewer is drawn round by round.
     A.MAGAZINE_PIPS = 12;
     A.PLAYER_COLOR = '#4aa8ff';
@@ -756,7 +756,7 @@
     /** The most blips a radar draws, whatever its setting. */
     A.RADAR_MOST = 96;
     /** The most craft the Targets node marks at once. */
-    A.MARKS_MOST = 8;
+    A.MARKS_MOST = 24;
     /** The radar's blip sheet: one cell a side (rows) and height (columns: level, above, below), and the target's ring. */
     A.BLIP_CELL = 18;
     // The tilted disc and the globe: how flat the plane looks (the sine of the view's height) and how far up a height reaches.
@@ -1089,16 +1089,18 @@
         if (readouts) {
             const h = Math.round(unit * 1.25), column = Math.floor(width / readouts), label = Math.round(h * 0.38);
             let x = 0;
-            const readout = (key, value, rate) => {
-                F.text(ctx, theme, A.label(node, key), x, y, column - 6, label, 'left', theme.systemColor, clamp(Math.round(label * 0.9), 8, 18), false);
-                F.text(ctx, theme, value, x, y + label, column - 6, h - label - (rate >= 0 ? 5 : 0), 'left', theme.textColor, clamp(Math.round((h - label) * 0.72), 10, 30), true);
+            const readout = (key, value, rate, color) => {
+                F.text(ctx, theme, A.label(node, key), x, y, column - 6, label, 'left', color || theme.systemColor, clamp(Math.round(label * 0.9), 8, 18), !!color);
+                F.text(ctx, theme, value, x, y + label, column - 6, h - label - (rate >= 0 ? 5 : 0), 'left', color || theme.textColor, clamp(Math.round((h - label) * 0.72), 10, 30), true);
                 if (rate >= 0) {
                     ctx.fillStyle = theme.gauge.back; ctx.fillRect(x, y + h - 4, column - 12, 4);
-                    ctx.fillStyle = node.accentColor; ctx.fillRect(x, y + h - 4, Math.round((column - 12) * clamp(rate, 0, 1)), 4);
+                    ctx.fillStyle = color || node.accentColor; ctx.fillRect(x, y + h - 4, Math.round((column - 12) * clamp(rate, 0, 1)), 4);
                 }
                 x += column;
             };
-            if (node.showSpeed) readout('speed', String(Math.round(flight.speed)), flight.top > 0 ? flight.speed / flight.top : -1);
+            // (Fixed wings near their stall speed, and under it: the speed says so.)
+            if (node.showSpeed) readout(flight.warn === 2 ? 'stall' : 'speed', String(Math.round(flight.speed)), flight.top > 0 ? flight.speed / flight.top : -1,
+                flight.warn === 2 ? theme.deathColor : flight.warn === 1 ? theme.crisisColor : null);
             if (node.showThrottle) readout('throttle', Math.round(flight.throttle * 100) + '%', flight.throttle);
             if (node.showAltitude) readout('altitude', String(Math.round(flight.alt)), -1);
         }
@@ -1305,7 +1307,7 @@
     /** A new flight object, every pool made (the game fills it in place each frame). */
     A.newFlight = function() {
         const flight = { name: '', hp: 0, mhp: 0, mp: 0, mmp: 0, tp: 0, hull: 0, speed: 0, top: 0, throttle: 0, alt: 0, aimX: 0, aimY: 0, heading: { hx: 0, hz: -1 },
-            objective: '', damage: { pulse: 0, angle: null }, blips: [], blipCount: 0, marks: [], markCount: 0, target: -1, lead: { on: false, x: 0, y: 0 },
+            objective: '', warn: 0, damage: { pulse: 0, angle: null }, blips: [], blipCount: 0, marks: [], markCount: 0, target: -1, lead: { on: false, x: 0, y: 0 },
             edges: [NaN, NaN, NaN, NaN], open: [0, 0, 0, 0], up: NaN, down: NaN, groundless: false,
             cross: { gap: 2, onTarget: 0, hit: 0, kill: 0, aiming: 0, reload: 0, sprinting: 0, ranged: 1 }, spreadPx: 0, arms: [], armCount: 0 };
         for (let i = 0; i < A.ARMS_MOST; i++) flight.arms.push({ weapon: 0, name: '', iconIndex: 0, count: 0, left: 0, capacity: 0, reload: 0, spare: 0 });

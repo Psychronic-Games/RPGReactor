@@ -226,9 +226,9 @@ test('a body with no room is put on the nearest place it can get to the fight fr
         assert.ok(Math.max(Math.abs(c.x - 15), Math.abs(c.y - 12)) <= F.SETTLE_REACH, 'and no further than a body may be moved');
         // The yard is nearer: with nobody to get to, that is where it would stand.
         assert.ok(said.some(line => line.includes('had no room at 15,12') && line.includes('stands at')));
-        // The banner tells the player once the battle is theirs, in the battle's own words.
-        assert.equal(fight.notice(), F.FIELD_TERMS.unitPlaced.replace('%1', 'Slime'));
-        // A project's own words win.
+        // Units are moved silently without popping a no-room banner notice during battle.
+        assert.equal(fight.notice(), '');
+        // Terms remain defined for compatibility.
         assert.equal(F.FIELD_TERMS.unitPlaced.includes('%1'), true);
     });
     // The same map with nobody to fight: the nearest place, the yard.
@@ -257,8 +257,8 @@ test('a body that fits nowhere near stays where it was put and the battle says s
         assert.equal(entries[0].stays, true);
         assert.equal(entries[0].moved, false);
         assert.deepEqual({ ...entries[0].to }, { x: 20, y: 15 });
-        assert.equal(fight.notice(), F.FIELD_TERMS.unitNoRoom.replace('%1', 'Slime'), 'and the banner says it has no room');
-        // Looked at again and again, it is said once.
+        assert.equal(fight.notice(), '', 'no banner spam when a body has no room');
+        // Looked at again and again, it is logged once.
         F.settle(fight); F.settle(fight);
         assert.equal(Array.from(fight.placements()).filter(entry => entry.unitId === truck.id).length, 1);
     });
@@ -689,4 +689,53 @@ test('a big unit that decides for itself stops only where all of it still has ro
     const f = F.footprintFacing(truck, last.face || last.d), bc = fight.character(bat);
     assert.equal(bc.x >= last.x + f.ox && bc.x < last.x + f.ox + f.w && bc.y >= last.y + f.oy && bc.y < last.y + f.oy + f.h, false, 'the bat is not under it');
     assert.ok(last.x < end, 'a step short of where the stale look would have left it');
+});
+
+test('tactical partyStart places leader and followers at custom tiles, in formations, or from <battle party: ...> map tags', () => {
+    // Custom tiles via StartMapBattle options (leader + 2 followers).
+    const w1 = truckWorld({ events: [unit(1, 20, 6, 'enemy 2')], start: [20, 20] });
+    w1.$gameParty._actors = [1, 2, 3];
+    const f1 = w1.$gameFight;
+    f1.start({
+        mode: 'tactical', who: 'map',
+        partyStart: 'custom',
+        partySpots: [{ x: 18, y: 24, direction: 8 }, { x: 14, y: 24, direction: 8 }, { x: 22, y: 24, direction: 8 }]
+    });
+    const p1 = Array.from(f1.units({ team: 'ally' })).filter(u => u.party).map(u => { const c = f1.character(u); return [c.x, c.y, c.direction()]; });
+    assert.deepEqual(p1, [[18, 24, 8], [14, 24, 8], [22, 24, 8]]);
+
+    // Side-by-side line formation flanking the leader facing Up (8).
+    const w2 = truckWorld({ events: [unit(1, 20, 6, 'enemy 2')], start: [20, 20] });
+    w2.$gameParty._actors = [1, 2, 3];
+    w2.$gamePlayer.setDirection(8);
+    const f2 = w2.$gameFight;
+    f2.start({ mode: 'tactical', who: 'map', partyStart: 'line' });
+    const p2 = Array.from(f2.units({ team: 'ally' })).filter(u => u.party).map(u => { const c = f2.character(u); return [c.x, c.y, c.direction()]; });
+    assert.deepEqual(p2, [[20, 20, 8], [19, 20, 8], [21, 20, 8]]);
+
+    // Map note tag <battle party: 15,22,8; 19,22,8; 23,22,8> works automatically when options omit partyStart.
+    const w3 = truckWorld({ events: [unit(1, 20, 6, 'enemy 2')], start: [20, 20] });
+    w3.$gameParty._actors = [1, 2, 3];
+    w3.$dataMap.note = '<3d>\n<battle party: 15,22,8; 19,22,8; 23,22,8>';
+    const f3 = w3.$gameFight;
+    f3.start({ mode: 'tactical', who: 'map' });
+    const p3 = Array.from(f3.units({ team: 'ally' })).filter(u => u.party).map(u => { const c = f3.character(u); return [c.x, c.y, c.direction()]; });
+    assert.deepEqual(p3, [[15, 22, 8], [19, 22, 8], [23, 22, 8]]);
+
+    // No two units start on one tile: the first member given a tile keeps it; a repeat of it, a member left standing
+    // there and a member given an enemy's tile go to the nearest free one.
+    const startsAt = partySpots => {
+        const w = truckWorld({ events: [unit(1, 20, 6, 'enemy 2')], start: [20, 20] });
+        w.$gameParty._actors = [1, 2, 3];
+        w.$gameFight.start({ mode: 'tactical', who: 'map', partyStart: 'custom', partySpots });
+        return Array.from(w.$gameFight.units({ team: 'ally' })).filter(u => u.party).map(u => { const c = w.$gameFight.character(u); return [c.x, c.y, c.direction()]; });
+    };
+    const apart = (a, x, y) => Math.max(Math.abs(a[0] - x), Math.abs(a[1] - y));
+    const shared = startsAt([null, { x: 20, y: 20, direction: 8 }, { x: 20, y: 20, direction: 4 }]);
+    assert.equal(new Set(shared.map(p => p[0] + ',' + p[1])).size, 3, 'three members, three tiles: ' + JSON.stringify(shared));
+    assert.deepEqual(shared[1], [20, 20, 8], 'the first given the tile keeps it');
+    assert.equal(apart(shared[0], 20, 20), 1, 'who stood there steps aside');
+    assert.equal(apart(shared[2], 20, 20), 1, 'the repeat stands beside it');
+    assert.equal(shared[2][2], 4, 'facing the way chosen');
+    assert.equal(apart(startsAt([{ x: 20, y: 6, direction: 8 }])[0], 20, 6), 1, 'beside the enemy, not on it');
 });

@@ -112,8 +112,12 @@ test('every achievement is earned somewhere in the editor, and set up from the l
     const sources = ['src/ProjectController.js', 'src/PlaytestManager.js', 'src/main.js', 'src/LegacyImportDialog.js', 'src/BuildManager.js',
         'src/forge/Character3D/Character3DBuilder.js', 'src/forge/Props/PropBuilder.js', 'src/forge/SoundEffectGenerator/SoundEffectGenerator.js',
         'src/forge/Workshop/WorkshopTool.js', 'src/EventManager.js', 'src/MediaSurfaceManager.js', 'src/LightingManager.js', 'src/PieceBuilderManager.js',
-        'src/TerrainManager.js'].map(read).join('\n');
-    for (const id of ids) assert.ok(sources.includes(`RRAchievements?.earn('${id}')`), id);
+        'src/TerrainManager.js', 'src/ModelPropsManager.js', 'src/BuildHotbar.js', 'src/DatabaseManager.js', 'src/event/BattleSetup.js',
+        'src/database/Database3DEditor.js', 'src/database/MotionEditor.js', 'src/forge/VoiceoverStudio/VoiceoverStudio.js',
+        'src/forge/MusicGenerator/MusicGenerator.js', 'src/forge/Assembly3D/AssemblyBuilder.js', 'src/forge/IconGenerator/IconGenerator.js',
+        'src/forge/AnimationGenerator/AnimationGenerator.js', 'src/forge/EffekseerGenerator/EffekseerGenerator.js'].map(read).join('\n');
+    // Battle Setup names the page `root`; the Database's are a list earned after a save.
+    for (const id of ids) assert.ok(sources.includes(`RRAchievements?.earn('${id}')`) || sources.includes(`RRAchievements.earn('${id}')`) || sources.includes(`['${id}', `), id);
     const doc = fs.readFileSync(path.join(editorRoot, '..', 'docs', 'steam', 'ACHIEVEMENTS.md'), 'utf8');
     for (const a of Achievements.LIST) assert.ok(doc.includes('`' + a.id + '`') && doc.includes(a.name) && doc.includes(a.description), a.id);
     // The files uploaded to Steamworks' bulk import: each achievement's definition, name, description and both icons.
@@ -122,7 +126,11 @@ test('every achievement is earned somewhere in the editor, and set up from the l
     assert.deepEqual(csv('definitions.csv').map(line => line.split(',')[0]), ids);
     const words = csv('localization.csv');
     for (const a of Achievements.LIST) {
-        assert.ok(words.includes(`${a.id},name,${a.name}`) && words.includes(`${a.id},description,${a.description}`), a.id);
+        // English is the first language; every other column is filled in.
+        for (const start of [`${a.id},name,${a.name},`, `${a.id},description,${a.description},`]) {
+            const row = words.find(line => line.startsWith(start));
+            assert.ok(row && !row.includes(',,') && !row.endsWith(','), start);
+        }
         for (const icon of ['_ACHIEVED.png', '_UNACHIEVED.png']) assert.ok(fs.existsSync(path.join(dir, a.id + icon)), a.id + icon);
     }
 });

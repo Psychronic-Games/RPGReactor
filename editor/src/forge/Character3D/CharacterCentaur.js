@@ -240,20 +240,21 @@
                 const J = L.J, g = L.g;
                 const rb = 0.84 * wD / S, flat = clamp(wW / Math.max(1e-3, wD), 1, 1.8);
                 // High enough that the band's foot clears the withers behind it: the cut round the waist is one loop.
-                stubTop = [0, Math.max(L.chestTop + 0.1 * scQ / S, J.withers[1] + 0.01 * (L.gv || g) + 0.03 + 0.035 * scQ / S), J.neck[2] - 0.03];
+                stubTop = [0, Math.max(L.chestTop + 0.1 * scQ / S, J.withers[1] + 0.01 * (L.gv || g) + 0.03 + 0.035 * scQ / S), J.neck[2] + 0.035];
                 // The breast rising from the chest's front, round and blended in, then the waist on it as wide across as the person's.
-                const mid = [0, L.chestTop - 0.02, J.neck[2] - 0.05];
-                const breast = k.cone([0, J.neck[1] - 0.16, J.neck[2] - 0.1], mid, 0.2 * g, rb * 1.05, 'Chest', 0.14 * g, 'torso');
+                const mid = [0, L.chestTop - 0.05, J.neck[2] + 0.005];
+                const breast = k.cone([0, J.neck[1] - 0.16, J.neck[2] - 0.12], mid, 0.19 * g, rb * 1.12, 'Chest', 0.16 * g, 'torso');
                 k.flatten(breast, 0, 0.8);
-                // A deep, broad front: the breast full between the forelegs, the shoulders standing out over them, so
+                // A deep, broad front: the breast in its two muscles over the forelegs, the shoulders standing out over them, so
                 // from the front a horse's body is under the person, not a column.
                 const gv = L.gv || g, yS = L.yS, zS = L.zS;
-                const front = k.ellipsoid([0, yS - 0.02 * gv, zS + 0.05], [0.16 * g, 0.2 * gv, 0.13], 'Chest', 0.1 * g, 'torso');
-                const shoulders = [1, -1].map(sd => k.ellipsoid([sd * 0.12 * g, yS + 0.14 * gv, zS - 0.04], [0.11 * g, 0.21 * gv, 0.17], 'Chest', 0.1 * g, 'torso'));
-                const waist = k.cone(mid, stubTop, rb * 1.05, rb, 'Chest', 0.06 * g, 'torso');
+                const front = [1, -1].map(sd => k.ellipsoid([sd * 0.082 * g, yS + 0.03 * gv, zS + 0.05], [0.085 * g, 0.16 * gv, 0.075], 'Chest', 0.05 * g, 'torso'));
+                const shoulders = [1, -1].map(sd => k.ellipsoid([sd * 0.135 * g, yS + 0.12 * gv, zS - 0.05], [0.09 * g, 0.2 * gv, 0.15], 'Chest', 0.09 * g, 'torso'));
+                // The waist spreads into the shoulders in one long curve, not a neck stood on a ball.
+                const waist = k.cone(mid, stubTop, rb * 1.3, rb, 'Chest', 0.16 * g, 'torso');
                 // A shape's field is read at x times the factor: below 1 it widens.
                 k.flatten(waist, 0, 1 / flat);
-                return [breast, waist, front, ...shoulders];
+                return [breast, waist, ...front, ...shoulders];
             }
         });
         if (hit) { lay = hit.lay; stubTop = hit.stubTop; }
@@ -358,14 +359,15 @@
             const botSkin = [];
             for (let k = 0; k < 4; k++) botSkin.push([hBodyNew.joints[hv * 4 + k], hBodyNew.weights[hv * 4 + k]]);
             for (let row = 0; row <= ROWS; row++) {
-                const t = row / ROWS, e = t * t * (3 - 2 * t);
+                const t = row / ROWS, e = t * t * (1.5 - 0.5 * t);
                 const rr = r0 + (r1 - r0) * e, y = p0[1] + (bot[1] - p0[1]) * t;
                 const at = row * n + i;
                 if (row === 0) pos.set(p0, at * 3);
                 else pos.set([Math.sin(a) * rr, y, hz + Math.cos(a) * rr], at * 3);
-                // Skin into coat: the skin's color holds for the top third, then eases to the coat's.
-                const m = smooth(0.08, 1, t);
-                col.set([top3[0] + (bot3[0] - top3[0]) * m, top3[1] + (bot3[1] - top3[1]) * m, top3[2] + (bot3[2] - top3[2]) * m], at * 3);
+                // Skin into coat, eased as the eye sees it (in light alone the dark coat only shows at the very foot),
+                // its line wandering round the waist.
+                const m = smooth(-0.02, 0.8, t + 0.09 * Math.sin(a * 5 + 1.7) * Math.sin(a * 2.3) * Math.sin(Math.PI * t)), shade = (x, y2) => (Math.sqrt(x) + (Math.sqrt(y2) - Math.sqrt(x)) * m) ** 2;
+                col.set([shade(top3[0], bot3[0]), shade(top3[1], bot3[1]), shade(top3[2], bot3[2])], at * 3);
                 const s = skinOf(topSkin.map(([j, w]) => [j, w * (1 - smooth(0.15, 0.95, t))]).concat(botSkin.map(([j, w]) => [j, w * smooth(0.15, 0.95, t)])));
                 jo.set(s.joints, at * 4); we.set(s.weights, at * 4);
             }

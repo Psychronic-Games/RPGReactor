@@ -20310,3 +20310,215 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Hit Frames translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);}
 }
+
+// 3D Map Room Shape (Rectangular / Dome / Cylinder) & Sliding Door Style
+{
+ const keys=[
+  "Room Shape",
+  "Rectangular",
+  "Round (Dome)",
+  "Round (Cylinder)",
+  "Dome",
+  "The wall picture wraps 360° around the dome; add a ceiling picture for a separate dome cap.",
+  "The wall picture wraps 360° around the round wall, with a round ceiling overhead.",
+  "Sliding"
+ ];
+ const rows={
+  "ja":["部屋の形状","長方形","円形（ドーム）","円形（円柱）","ドーム","壁の画像がドーム全体に360°巻き付きます。天井画像を設定すると上部キャップを別に指定できます。","壁の画像が円形の壁に360°巻き付き、上部に円形の天井が張られます。","引き戸"],
+  "zh-Hant":["房間形狀","矩形","圓形（穹頂）","圓形（圓柱）","穹頂","牆面圖片會360°環繞整個穹頂；若設定天花板圖片則作為頂部穹蓋。","牆面圖片會360°環繞圓形牆面，上方為圓形天花板。","推拉門"],
+  "zh-Hans":["房间形状","矩形","圆形（穹顶）","圆形（圆柱）","穹顶","墙面图片会360°环绕整个穹顶；添加天花板图片可单独设置顶部穹盖。","墙面图片会360°环绕圆形墙面，上方为圆形天花板。","推拉门"],
+  "ko":["방 모양","직사각형","원형(돔)","원형(원통)","돔","벽 이미지가 돔 전체를 360° 감쌉니다. 천장 이미지를 추가하면 상단 돔 캡을 따로 지정할 수 있습니다.","벽 이미지가 원형 벽을 360° 감싸고 위에 원형 천장이 덮입니다.","미닫이"],
+  "es":["Forma de sala","Rectangular","Redonda (cúpula)","Redonda (cilindro)","Cúpula","La imagen de pared envuelve 360° la cúpula; añade una imagen de techo para una cúpula superior separada.","La imagen de pared envuelve 360° la pared redonda, con un techo circular arriba.","Corrediza"],
+  "pt":["Forma da sala","Retangular","Redonda (domo)","Redonda (cilindro)","Domo","A imagem da parede envolve o domo em 360°; adicione uma imagem de teto para uma tampa superior separada.","A imagem da parede envolve a parede redonda em 360°, com um teto circular acima.","De correr"],
+  "fr":["Forme de salle","Rectangulaire","Ronde (dôme)","Ronde (cylindre)","Dôme","L'image de mur s'enroule à 360° sur le dôme ; ajoutez une image de plafond pour une coupole supérieure séparée.","L'image de mur s'enroule à 360° sur le mur rond, avec un plafond circulaire au-dessus.","Coulissante"],
+  "it":["Forma stanza","Rettangolare","Rotonda (cupola)","Rotonda (cilindro)","Cupola","L'immagine della parete avvolge a 360° la cupola; aggiungi un'immagine del soffitto per una calotta separata.","L'immagine della parete avvolge a 360° la parete rotonda, con un soffitto circolare sopra.","Scorrevole"],
+  "de":["Raumform","Rechteckig","Rund (Kuppel)","Rund (Zylinder)","Kuppel","Das Wandbild umschließt die Kuppel um 360°; ein Deckenbild erzeugt eine separate Kuppelkappe.","Das Wandbild umschließt die runde Wand um 360°, mit einer runden Decke darüber.","Schiebetür"],
+  "ru":["Форма комнаты","Прямоугольная","Круглая (купол)","Круглая (цилиндр)","Купол","Текстура стен оборачивает купол на 360°; добавьте текстуру потолка для отдельной вершины купола.","Текстура стен оборачивает круглую стену на 360° с круглым потолком сверху.","Раздвижная"],
+  "pl":["Kształt pokoju","Prostokątny","Okrągły (kopuła)","Okrągły (cylinder)","Kopuła","Tekstura ścian owija kopułę w 360°; dodaj teksturę sufitu, aby utworzyć osobną kopułkę górną.","Tekstura ścian owija okrągłą ścianę w 360°, z okrągłym sufitem u góry.","Przesuwne"],
+  "el":["Σχήμα δωματίου","Ορθογώνιο","Στρογγυλό (θόλος)","Στρογγυλό (κύλινδρος)","Θόλος","Η εικόνα τοίχου τυλίγει τον θόλο κατά 360°· προσθέστε εικόνα οροφής για ξεχωριστό άνω τμήμα.","Η εικόνα τοίχου τυλίγει τον κυκλικό τοίχο κατά 360°, με κυκλική οροφή από πάνω.","Συρόμενη"],
+  "ar":["شكل الغرفة","مستطيل","دائري (قبة)","دائري (أسطوانة)","قبة","تلتف صورة الجدار 360° حول القبة؛ أضف صورة سقف لغطاء علوي منفصل.","تلتف صورة الجدار 360° حول الجدار الدائري مع سقف دائري في الأعلى.","منزلق"],
+  "tr":["Oda Şekli","Dikdörtgen","Yuvarlak (Kubbe)","Yuvarlak (Silindir)","Kubbe","Duvar görseli kubbeyi 360° sarar; ayrı bir kubbe tepesi için tavan görseli ekleyin.","Duvar görseli yuvarlak duvarı 360° sarar, üstte yuvarlak bir tavan bulunur.","Sürgülü"],
+  "id":["Bentuk Ruangan","Persegi Panjang","Bulat (Kubah)","Bulat (Silinder)","Kubah","Gambar dinding melingkari kubah 360°; tambahkan gambar langit-langit untuk puncak kubah terpisah.","Gambar dinding melingkari dinding bulat 360°, dengan langit-langit bundar di atasnya.","Geser"],
+  "vi":["Hình dạng phòng","Chữ nhật","Tròn (Mái vòm)","Tròn (Hình trụ)","Mái vòm","Ảnh tường bao quanh mái vòm 360°; thêm ảnh trần để tạo chóp mái vòm riêng.","Ảnh tường bao quanh tường tròn 360° với trần tròn phía trên.","Cửa trượt"],
+  "th":["รูปทรงห้อง","สี่เหลี่ยม","ทรงกลม (โดม)","ทรงกลม (ทรงกระบอก)","โดม","ภาพผนังจะหุ้มรอบโดม 360°; เพิ่มภาพเพดานหากต้องการยอดโดมแยกต่างหาก","ภาพผนังจะหุ้มรอบผนังทรงกลม 360° พร้อมเพดานทรงกลมด้านบน","บานเลื่อน"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Room shape translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// Effekseer Generator — Projectile Trail controls
+{
+ const keys=["Projectile Trail","Trail Color"];
+ const rows={
+  "ja":["弾道トレイル","トレイル色"],
+  "zh-Hant":["彈道軌跡","軌跡顏色"],
+  "zh-Hans":["弹道轨迹","轨迹颜色"],
+  "ko":["투사체 궤적","궤적 색상"],
+  "es":["Estela de proyectil","Color de estela"],
+  "pt":["Rastro de projétil","Cor do rastro"],
+  "fr":["Traînée de projectile","Couleur de traînée"],
+  "it":["Scia proiettile","Colore scia"],
+  "de":["Projektilspur","Spurfarbe"],
+  "ru":["След снаряда","Цвет следа"],
+  "pl":["Smuga pocisku","Kolor smugi"],
+  "el":["Ίχνος βλήματος","Χρώμα ίχνους"],
+  "ar":["أثر المقذوف","لون الأثر"],
+  "tr":["Mermi İzi","İz Rengi"],
+  "id":["Jejak Proyektil","Warna Jejak"],
+  "vi":["Vệt đạn bay","Màu vệt"],
+  "th":["หางกระสุน","สีหางกระสุน"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Projectile trail translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// 3D Builder — Round Floor tool
+{
+ const keys=[
+  "Floor Shape",
+  "Diameter",
+  "Smooth circular floor slab with clean edges. Click to place, or drag across tiles to size.",
+  "Tiles laid at each click; a Line of floor is this wide. Switch Floor Shape to Round for smooth circular floors."
+ ];
+ const rows={
+  "ja":["床の形状","直径","滑らかな円形の床スラブ（ギザギザなし）。クリックで配置、ドラッグでサイズ調整できます。","1クリックで敷くタイル数（直線モードでは幅）。滑らかな円形の床には「床の形状」を「丸」に切り替えてください。"],
+  "zh-Hant":["地板形狀","直徑","邊緣平滑的圓形地板。點擊放置，或拖曳跨格調整大小。","每次點擊鋪設的格數（直線模式為寬度）。切換地板形狀為圓形可製作平滑圓形地板。"],
+  "zh-Hans":["地板形状","直径","边缘平滑的圆形地板。点击放置，或拖拽跨格调整大小。","每次点击铺设的格数（直线模式为宽度）。切换地板形状为圆形可制作平滑圆形地板。"],
+  "ko":["바닥 모양","지름","가장자리가 매끄러운 원형 바닥 슬래브입니다. 클릭으로 배치하거나 드래그하여 크기를 조절하세요.","클릭당 배치되는 타일 수(선 모드에서는 너비). 매끄러운 원형 바닥은 바닥 모양을 원형으로 전환하세요."],
+  "es":["Forma del suelo","Diámetro","Losa de suelo circular lisa con bordes limpios. Haz clic para colocar o arrastra para ajustar el tamaño.","Casillas colocadas por clic; una línea de suelo tiene este ancho. Cambia Forma del suelo a Redondo para suelos circulares lisos."],
+  "pt":["Forma do piso","Diâmetro","Laje de piso circular lisa com bordas limpas. Clique para posicionar ou arraste para ajustar o tamanho.","Blocos colocados por clique; uma linha de piso tem essa largura. Mude Forma do piso para Redondo para pisos circulares lisos."],
+  "fr":["Forme du sol","Diamètre","Dalle de sol circulaire lisse aux bords nets. Cliquez pour placer ou glissez pour ajuster la taille.","Cases posées à chaque clic ; une ligne de sol a cette largeur. Passez Forme du sol sur Rond pour des sols circulaires lisses."],
+  "it":["Forma pavimento","Diametro","Lastra di pavimento circolare liscia con bordi puliti. Clicca per posizionare o trascina per ridimensionare.","Caselle posate per clic; una linea di pavimento ha questa larghezza. Passa Forma pavimento a Rotondo per pavimenti circolari lisci."],
+  "de":["Bodenform","Durchmesser","Glatte runde Bodenplatte mit sauberen Kanten. Klicken zum Platzieren oder über Felder ziehen zum Skalieren.","Felder pro Klick; eine Bodenlinie ist so breit. Stelle Bodenform auf Rund für glatte kreisförmige Böden."],
+  "ru":["Форма пола","Диаметр","Гладкая круглая плита пола с ровными краями. Кликните для размещения или потяните для выбора размера.","Клетки за клик; линия пола имеет такую ширину. Переключите Форму пола на Круглую для гладких круглых полов."],
+  "pl":["Kształt podłogi","Średnica","Gładka okrągła płyta podłogowa z równymi krawędziami. Kliknij, aby postawić, lub przeciągnij, aby dobrać rozmiar.","Kafelki stawiane jednym kliknięciem; linia podłogi ma tę szerokość. Przełącz Kształt podłogi na Okrągły dla gładkich okrągłych podłóg."],
+  "el":["Σχήμα δαπέδου","Διάμετρος","Ομαλή κυκλική πλάκα δαπέδου με καθαρές άκρες. Κάντε κλικ για τοποθέτηση ή σύρετε για μέγεθος.","Πλακίδια ανά κλικ· μια γραμμή δαπέδου έχει αυτό το πλάτος. Αλλάξτε το Σχήμα δαπέδου σε Στρογγυλό για ομαλά κυκλικά δάπεδα."],
+  "ar":["شكل الأرضية","القطر","لوح أرضية دائري ناعم بحواف نظيفة. انقر للوضع أو اسحب لتحديد الحجم.","المربعات الموضوعة بكل نقرة؛ وخط الأرضية بهذا العرض. بدّل شكل الأرضية إلى دائري لأرضيات دائرية ناعمة."],
+  "tr":["Zemin Şekli","Çap","Temiz kenarlı pürüzsüz dairesel zemin plakası. Yerleştirmek için tıklayın veya boyutlandırmak için sürükleyin.","Tıklama başına döşenen kare sayısı; zemin çizgisi bu genişliktedir. Pürüzsüz dairesel zeminler için Zemin Şekli'ni Yuvarlak yapın."],
+  "id":["Bentuk Lantai","Diameter","Pelat lantai bundar halus bertepi rapi. Klik untuk menempatkan, atau seret melintasi ubin untuk mengatur ukuran.","Ubin yang dipasang per klik; garis lantai selebar ini. Ubah Bentuk Lantai ke Bulat untuk lantai bundar yang halus."],
+  "vi":["Hình dạng sàn","Đường kính","Tấm sàn tròn mịn có viền gọn. Nhấp để đặt hoặc kéo qua các ô để chỉnh kích thước.","Số ô đặt mỗi lần nhấp; đường sàn có độ rộng này. Đổi Hình dạng sàn sang Tròn để có sàn tròn mịn."],
+  "th":["รูปทรงพื้น","เส้นผ่านศูนย์กลาง","แผ่นพื้นทรงกลมเรียบขอบคม คลิกเพื่อวาง หรือลากข้ามช่องเพื่อปรับขนาด","จำนวนช่องที่วางต่อคลิก (ความกว้างของเส้นพื้น) สลับรูปทรงพื้นเป็นทรงกลมเพื่อสร้างพื้นวงกลมที่เรียบเนียน"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Round floor translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// Tactical Battle — Party Start positions
+{
+ const keys=[
+  "Party start",
+  "Where they stand",
+  "Two rows",
+  "Custom tiles…",
+  "Leader",
+  "(as is)",
+  "Pick…",
+  "+ Add follower",
+  "Leave a slot blank to keep that member where they stand.",
+  "party side by side",
+  "party in a wedge",
+  "party in two rows",
+  "custom party start"
+ ];
+ const rows={
+  "ja":["パーティ配置","現在の位置","二列","カスタムタイル…","リーダー","(そのまま)","選択…","+ フォロワーを追加","空欄のスロットはそのメンバーを現在の位置のままにします。","パーティ横一列","パーティくさび形","パーティ二列","パーティカスタム配置"],
+  "zh-Hant":["隊伍起始位置","目前位置","兩列","自訂格子…","隊長","(不變)","選取…","+ 新增跟隨者","留空的欄位會讓該成員保持在目前位置。","隊伍並排","隊伍楔形","隊伍兩列","自訂隊伍起始位置"],
+  "zh-Hans":["队伍起始位置","当前位置","两列","自定义格子…","队长","(不变)","选取…","+ 添加跟随者","留空的槽位会让该成员保持在当前位置。","队伍并排","队伍楔形","队伍两列","自定义队伍起始位置"],
+  "ko":["파티 시작 위치","현재 위치","2열","사용자 지정 타일…","리더","(그대로)","선택…","+ 동료 추가","칸을 비워 두면 해당 멤버는 현재 위치에 그대로 있습니다.","파티 나란히","파티 쐐기형","파티 2열","사용자 지정 파티 시작"],
+  "es":["Inicio del grupo","Donde están","Dos filas","Casillas personalizadas…","Líder","(tal cual)","Elegir…","+ Añadir seguidor","Deja un espacio vacío para mantener a ese miembro donde está.","grupo lado a lado","grupo en cuña","grupo en dos filas","inicio personalizado del grupo"],
+  "pt":["Início do grupo","Onde estão","Duas fileiras","Blocos personalizados…","Líder","(como está)","Escolher…","+ Adicionar seguidor","Deixe um espaço em branco para manter esse membro onde está.","grupo lado a lado","grupo em cunha","grupo em duas fileiras","início personalizado do grupo"],
+  "fr":["Départ du groupe","Où ils sont","Deux rangs","Cases personnalisées…","Chef","(tel quel)","Choisir…","+ Ajouter un compagnon","Laissez un emplacement vide pour garder ce membre là où il se trouve.","groupe côte à côte","groupe en coin","groupe sur deux rangs","départ personnalisé du groupe"],
+  "it":["Avvio gruppo","Dove si trovano","Due file","Caselle personalizzate…","Capogruppo","(così com'è)","Scegli…","+ Aggiungi compagno","Lascia uno slot vuoto per tenere quel membro dov'è.","gruppo fianco a fianco","gruppo a cuneo","gruppo su due file","avvio gruppo personalizzato"],
+  "de":["Gruppenstart","Wo sie stehen","Zwei Reihen","Eigene Felder…","Anführer","(wie gehabt)","Wählen…","+ Begleiter hinzufügen","Lassen Sie ein Feld leer, damit dieses Mitglied dort bleibt, wo es steht.","Gruppe nebeneinander","Gruppe im Keil","Gruppe in zwei Reihen","eigener Gruppenstart"],
+  "ru":["Старт отряда","Где стоят","В два ряда","Свои клетки…","Лидер","(как есть)","Выбрать…","+ Добавить спутника","Оставьте слот пустым, чтобы оставить этого участника на месте.","отряд в шеренгу","отряд клином","отряд в два ряда","свой старт отряда"],
+  "pl":["Start drużyny","Gdzie stoją","Dwa rzędy","Własne pola…","Lider","(bez zmian)","Wybierz…","+ Dodaj towarzysza","Zostaw puste pole, aby ten członek pozostał tam, gdzie stoi.","drużyna obok siebie","drużyna klinem","drużyna w dwóch rzędach","własny start drużyny"],
+  "el":["Αρχή ομάδας","Όπου βρίσκονται","Δύο σειρές","Προσαρμοσμένα πλακίδια…","Αρχηγός","(ως έχει)","Επιλογή…","+ Προσθήκη ακόλουθου","Αφήστε μια θέση κενή για να μείνει αυτό το μέλος εκεί που βρίσκεται.","ομάδα δίπλα-δίπλα","ομάδα σε σφήνα","ομάδα σε δύο σειρές","προσαρμοσμένη αρχή ομάδας"],
+  "ar":["بداية المجموعة","حيث يقفون","صفّان","مربعات مخصصة…","القائد","(كما هو)","اختيار…","+ إضافة مرافق","اترك الخانة فارغة لإبقاء هذا العضو حيث يقف.","المجموعة جنبًا إلى جنب","المجموعة بشكل إسفين","المجموعة في صفّين","بداية مخصصة للمجموعة"],
+  "tr":["Grup başlangıcı","Durdukları yer","İki sıra","Özel karolar…","Lider","(olduğu gibi)","Seç…","+ Takipçi ekle","Bu üyeyi durduğu yerde bırakmak için yuvayı boş bırakın.","grup yan yana","grup kama düzeninde","grup iki sırada","özel grup başlangıcı"],
+  "id":["Awal kelompok","Di tempat mereka","Dua baris","Petak kustom…","Pemimpin","(tetap)","Pilih…","+ Tambah pengikut","Biarkan slot kosong untuk membiarkan anggota itu di tempatnya.","kelompok berdampingan","kelompok baji","kelompok dua baris","awal kelompok kustom"],
+  "vi":["Vị trí đầu tổ đội","Nơi đang đứng","Hai hàng","Ô tùy chỉnh…","Đội trưởng","(giữ nguyên)","Chọn…","+ Thêm đồng hành","Để trống ô để giữ thành viên đó tại chỗ.","tổ đội sánh vai","tổ đội hình nêm","tổ đội hai hàng","vị trí đầu tùy chỉnh"],
+  "th":["จุดเริ่มปาร์ตี้","ตำแหน่งปัจจุบัน","สองแถว","ช่องกำหนดเอง…","หัวหน้า","(คงเดิม)","เลือก…","+ เพิ่มผู้ติดตาม","เว้นช่องว่างไว้เพื่อคงสมาชิกนั้นไว้ที่ตำแหน่งเดิม","ปาร์ตี้เรียงหน้ากระดาน","ปาร์ตี้รูปลิ่ม","ปาร์ตี้สองแถว","จุดเริ่มปาร์ตี้กำหนดเอง"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Party start translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// The Flight HUD's word for a stall.
+{
+ const rows={"ja":"失速","es":"Pérdida","zh-Hant":"失速","zh-Hans":"失速","ru":"Сваливание","pt":"Estol","de":"Strömungsabriss","fr":"Décrochage","el":"Απώλεια στήριξης","ko":"실속","ar":"انهيار","it":"Stallo","pl":"Przeciągnięcie","id":"Kehilangan daya angkat","vi":"Thất tốc","th":"ร่วงหล่น","tr":"Tutunma kaybı"};
+ for(const [locale,value]of Object.entries(rows))globalThis.RR_REVIEWED_TRANSLATIONS.text[locale]["Stall"]??=value;
+}
+
+// An armor's parachute (Database, Armors).
+{
+ const keys=["Parachute","Opens when the wearer ejects from an aircraft or falls a long way"];
+ const rows={
+  "ja":["パラシュート","装備者が航空機から脱出したとき、または高所から落ちたときに開く"],
+  "es":["Paracaídas","Se abre cuando quien lo lleva se eyecta de una aeronave o cae desde muy alto"],
+  "zh-Hant":["降落傘","裝備者從飛行器彈射逃生或從高處墜落時打開"],
+  "zh-Hans":["降落伞","装备者从飞行器弹射逃生或从高处坠落时打开"],
+  "ru":["Парашют","Раскрывается, когда владелец катапультируется из самолёта или падает с большой высоты"],
+  "pt":["Paraquedas","Abre quando quem o usa se ejeta de uma aeronave ou cai de muito alto"],
+  "de":["Fallschirm","Öffnet sich, wenn der Träger aus einem Fluggerät aussteigt oder tief fällt"],
+  "fr":["Parachute","S'ouvre quand le porteur s'éjecte d'un appareil ou tombe de très haut"],
+  "el":["Αλεξίπτωτο","Ανοίγει όταν όποιος το φορά εκτινάσσεται από αεροσκάφος ή πέφτει από μεγάλο ύψος"],
+  "ko":["낙하산","착용자가 항공기에서 탈출하거나 높은 곳에서 떨어질 때 펼쳐집니다"],
+  "ar":["مظلة","تنفتح عندما يقفز مرتديها من طائرة أو يسقط من ارتفاع كبير"],
+  "it":["Paracadute","Si apre quando chi lo indossa si eietta da un velivolo o cade da molto in alto"],
+  "pl":["Spadochron","Otwiera się, gdy noszący katapultuje się z samolotu lub spada z dużej wysokości"],
+  "id":["Parasut","Terbuka saat pemakainya melontarkan diri dari pesawat atau jatuh dari tempat tinggi"],
+  "vi":["Dù","Bung ra khi người mặc phóng khỏi máy bay hoặc rơi từ rất cao"],
+  "th":["ร่มชูชีพ","กางออกเมื่อผู้สวมดีดตัวออกจากอากาศยานหรือตกจากที่สูงมาก"],
+  "tr":["Paraşüt","Takan kişi bir hava aracından fırladığında ya da çok yüksekten düştüğünde açılır"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Parachute translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+{ // Event Editor: the Off screen checkbox.
+ const keys=["Off screen","Keeps moving","This event keeps moving however far it is from view. Other events rest while off screen."];
+ const rows={"ja":["画面外","動き続ける","画面からどれだけ離れてもこのイベントは動き続けます。他のイベントは画面外では休みます。"],
+  "es":["Fuera de pantalla","Sigue moviéndose","Este evento sigue moviéndose por lejos que esté de la vista. Los demás descansan fuera de pantalla."],
+  "zh-Hant":["畫面外","持續移動","無論離畫面多遠，此事件都會持續移動。其他事件在畫面外會停下。"],
+  "zh-Hans":["画面外","持续移动","无论离画面多远，此事件都会持续移动。其他事件在画面外会停下。"],
+  "ru":["За экраном","Продолжает двигаться","Это событие движется, как бы далеко от экрана оно ни было. Другие события за экраном отдыхают."],
+  "pt":["Fora da tela","Continua se movendo","Este evento continua se movendo por mais longe que esteja da vista. Os outros descansam fora da tela."],
+  "de":["Außerhalb des Bildes","Bewegt sich weiter","Dieses Ereignis bewegt sich weiter, egal wie weit es entfernt ist. Andere Ereignisse ruhen außerhalb des Bildes."],
+  "fr":["Hors écran","Continue de bouger","Cet événement continue de bouger, aussi loin soit-il de la vue. Les autres se reposent hors écran."],
+  "el":["Εκτός οθόνης","Συνεχίζει να κινείται","Αυτό το συμβάν συνεχίζει να κινείται όσο μακριά κι αν βρίσκεται. Τα άλλα σταματούν εκτός οθόνης."],
+  "ko":["화면 밖","계속 움직임","이 이벤트는 화면에서 아무리 멀어도 계속 움직입니다. 다른 이벤트는 화면 밖에서 쉽니다."],
+  "ar":["خارج الشاشة","يستمر في الحركة","يستمر هذا الحدث في الحركة مهما ابتعد عن العرض. الأحداث الأخرى تستريح خارج الشاشة."],
+  "it":["Fuori schermo","Continua a muoversi","Questo evento continua a muoversi per quanto sia lontano dalla vista. Gli altri riposano fuori schermo."],
+  "pl":["Poza ekranem","Porusza się dalej","To zdarzenie porusza się dalej, niezależnie od odległości. Pozostałe odpoczywają poza ekranem."],
+  "id":["Di luar layar","Terus bergerak","Event ini terus bergerak sejauh apa pun dari pandangan. Event lain beristirahat di luar layar."],
+  "vi":["Ngoài màn hình","Tiếp tục di chuyển","Sự kiện này tiếp tục di chuyển dù ở xa tầm nhìn đến đâu. Các sự kiện khác nghỉ khi ở ngoài màn hình."],
+  "th":["นอกจอ","เคลื่อนที่ต่อไป","อีเวนต์นี้เคลื่อนที่ต่อไปไม่ว่าจะอยู่ไกลแค่ไหน อีเวนต์อื่นจะหยุดพักเมื่ออยู่นอกจอ"],
+  "tr":["Ekran dışında","Hareket etmeyi sürdürür","Bu olay görüşten ne kadar uzak olursa olsun hareket eder. Diğer olaylar ekran dışında dinlenir."]};
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Off screen translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// 3D Renderer setting (Database > System 2 and File > Options).
+{
+ const keys=[
+  "3D Renderer",
+  "WebGPU (Default, WebGL2 fallback)",
+  "WebGL2",
+  "WebGPU renders 3D maps directly on modern graphics hardware with automatic WebGL2 fallback on older devices. Choose WebGL2 to use the classic renderer.",
+  "WebGPU renders the 3D map editor directly on modern graphics hardware with automatic WebGL2 fallback. Takes effect on the next editor restart."
+ ];
+ const rows={
+  "ja":["3Dレンダラー","WebGPU（標準・WebGL2フォールバック）","WebGL2","WebGPUは最新のグラフィックスハードウェアで3Dマップを直接描画し、非対応環境では自動的にWebGL2へ切り替わります。従来のレンダラーを使う場合はWebGL2を選んでください。","WebGPUは3Dマップエディターを最新のグラフィックスハードウェアで直接描画し、非対応環境では自動的にWebGL2へ切り替わります。次回エディター起動時に反映されます。"],
+  "zh-Hant":["3D 轉譯器","WebGPU（預設，WebGL2 備援）","WebGL2","WebGPU 直接在現代圖形硬體上轉譯 3D 地圖，在較舊裝置上會自動改用 WebGL2。若要使用傳統轉譯器，請選擇 WebGL2。","WebGPU 直接在現代圖形硬體上轉譯 3D 地圖編輯器，並具備自動 WebGL2 備援。將於下次重新啟動編輯器時生效。"],
+  "zh-Hans":["3D 渲染器","WebGPU（默认，WebGL2 回退）","WebGL2","WebGPU 直接在现代图形硬件上渲染 3D 地图，在较旧设备上会自动回退到 WebGL2。如需使用传统渲染器，请选择 WebGL2。","WebGPU 直接在现代图形硬件上渲染 3D 地图编辑器，并支持自动 WebGL2 回退。将在下次重启编辑器时生效。"],
+  "ko":["3D 렌더러","WebGPU(기본값, WebGL2 대체)","WebGL2","WebGPU는 최신 그래픽 하드웨어에서 3D 맵을 직접 렌더링하며 구형 기기에서는 자동으로 WebGL2로 대체됩니다. 기존 렌더러를 사용하려면 WebGL2를 선택하세요.","WebGPU는 최신 그래픽 하드웨어에서 3D 맵 에디터를 직접 렌더링하며 자동으로 WebGL2를 대체 지원합니다. 다음 에디터 재시작부터 적용됩니다."],
+  "es":["Renderizador 3D","WebGPU (predeterminado, respaldo WebGL2)","WebGL2","WebGPU renderiza mapas 3D directamente en hardware gráfico moderno con respaldo automático a WebGL2 en equipos antiguos. Elige WebGL2 para usar el renderizador clásico.","WebGPU renderiza el editor de mapas 3D directamente en hardware gráfico moderno con respaldo automático a WebGL2. Se aplica al reiniciar el editor."],
+  "pt":["Renderizador 3D","WebGPU (padrão, alternativa WebGL2)","WebGL2","O WebGPU renderiza mapas 3D diretamente em hardware gráfico moderno com alternativa automática para WebGL2 em dispositivos antigos. Escolha WebGL2 para usar o renderizador clássico.","O WebGPU renderiza o editor de mapas 3D diretamente em hardware gráfico moderno com alternativa automática para WebGL2. Entra em vigor ao reiniciar o editor."],
+  "fr":["Moteur de rendu 3D","WebGPU (par défaut, repli WebGL2)","WebGL2","WebGPU rend les cartes 3D directement sur le matériel graphique moderne avec un repli automatique vers WebGL2 sur les appareils plus anciens. Choisissez WebGL2 pour le moteur classique.","WebGPU rend l'éditeur de cartes 3D directement sur le matériel graphique moderne avec repli automatique vers WebGL2. Prend effet au prochain redémarrage de l'éditeur."],
+  "it":["Renderer 3D","WebGPU (predefinito, fallback WebGL2)","WebGL2","WebGPU renderizza le mappe 3D direttamente su hardware grafico moderno con fallback automatico a WebGL2 sui dispositivi più datati. Scegli WebGL2 per il renderer classico.","WebGPU renderizza l'editor di mappe 3D direttamente su hardware grafico moderno con fallback automatico a WebGL2. Ha effetto al prossimo riavvio dell'editor."],
+  "de":["3D-Renderer","WebGPU (Standard, WebGL2-Fallback)","WebGL2","WebGPU rendert 3D-Karten direkt auf moderner Grafikhardware mit automatischem WebGL2-Fallback auf älteren Geräten. Wähle WebGL2 für den klassischen Renderer.","WebGPU rendert den 3D-Karteneditor direkt auf moderner Grafikhardware mit automatischem WebGL2-Fallback. Wirkt ab dem nächsten Neustart des Editors."],
+  "ru":["3D-рендерер","WebGPU (по умолчанию, резерв WebGL2)","WebGL2","WebGPU отрисовывает 3D-карты напрямую на современном графическом оборудовании с автоматическим переходом на WebGL2 на старых устройствах. Выберите WebGL2 для классического рендерера.","WebGPU отрисовывает 3D-редактор карт напрямую на современном графическом оборудовании с автоматическим резервом WebGL2. Вступит в силу после перезапуска редактора."],
+  "pl":["Renderer 3D","WebGPU (domyślny, zapasowy WebGL2)","WebGL2","WebGPU renderuje mapy 3D bezpośrednio na nowoczesnym sprzęcie graficznym z automatycznym przejściem na WebGL2 na starszych urządzeniach. Wybierz WebGL2 dla klasycznego renderera.","WebGPU renderuje edytor map 3D bezpośrednio na nowoczesnym sprzęcie graficznym z automatycznym zapasowym WebGL2. Zmiana zacznie działać po ponownym uruchomieniu edytora."],
+  "el":["Μηχανή απόδοσης 3D","WebGPU (προεπιλογή, εφεδρικό WebGL2)","WebGL2","Το WebGPU αποδίδει 3D χάρτες απευθείας σε σύγχρονο υλικό γραφικών με αυτόματη εναλλαγή σε WebGL2 σε παλαιότερες συσκευές. Επιλέξτε WebGL2 για την κλασική μηχανή.","Το WebGPU αποδίδει τον επεξεργαστή 3D χαρτών απευθείας σε σύγχρονο υλικό γραφικών με αυτόματη εναλλαγή σε WebGL2. Ισχύει από την επόμενη επανεκκίνηση του επεξεργαστή."],
+  "ar":["محرك العرض ثلاثي الأبعاد","WebGPU (افتراضي، مع احتياطي WebGL2)","WebGL2","يعرض WebGPU الخرائط ثلاثية الأبعاد مباشرة على عتاد الرسومات الحديث مع رجوع تلقائي إلى WebGL2 على الأجهزة الأقدم. اختر WebGL2 للمحرك الكلاسيكي.","يعرض WebGPU محرر الخرائط ثلاثية الأبعاد مباشرة على عتاد الرسومات الحديث مع رجوع تلقائي إلى WebGL2. يُطبَّق عند إعادة تشغيل المحرر."],
+  "tr":["3B İşleyici","WebGPU (Varsayılan, WebGL2 yedekli)","WebGL2","WebGPU, 3B haritaları modern grafik donanımında doğrudan işler ve eski cihazlarda otomatik olarak WebGL2'ye geçer. Klasik işleyici için WebGL2 seçin.","WebGPU, 3B harita düzenleyiciyi modern grafik donanımında doğrudan işler ve otomatik WebGL2 yedeğine sahiptir. Bir sonraki yeniden başlatmada geçerli olur."],
+  "id":["Renderer 3D","WebGPU (Default, cadangan WebGL2)","WebGL2","WebGPU merender peta 3D langsung di perangkat keras grafis modern dengan cadangan otomatis ke WebGL2 pada perangkat lama. Pilih WebGL2 untuk renderer klasik.","WebGPU merender editor peta 3D langsung di perangkat keras grafis modern dengan cadangan otomatis WebGL2. Berlaku pada restart editor berikutnya."],
+  "vi":["Trình kết xuất 3D","WebGPU (Mặc định, dự phòng WebGL2)","WebGL2","WebGPU kết xuất bản đồ 3D trực tiếp trên phần cứng đồ họa hiện đại và tự động chuyển về WebGL2 trên thiết bị cũ. Chọn WebGL2 để dùng trình kết xuất cổ điển.","WebGPU kết xuất trình chỉnh sửa bản đồ 3D trực tiếp trên phần cứng đồ họa hiện đại với dự phòng WebGL2 tự động. Áp dụng từ lần khởi động lại tiếp theo."],
+  "th":["ตัวเรนเดอร์ 3 มิติ","WebGPU (ค่าเริ่มต้น, สำรอง WebGL2)","WebGL2","WebGPU เรนเดอร์แผนที่ 3 มิติบนฮาร์ดแวร์กราฟิกสมัยใหม่โดยตรง และสลับกลับเป็น WebGL2 อัตโนมัติบนอุปกรณ์รุ่นเก่า เลือก WebGL2 เพื่อใช้ตัวเรนเดอร์แบบเดิม","WebGPU เรนเดอร์ตัวแก้ไขแผนที่ 3 มิติบนฮาร์ดแวร์กราฟิกสมัยใหม่โดยตรงพร้อมระบบสำรอง WebGL2 อัตโนมัติ มีผลเมื่อเปิดโปรแกรมใหม่ครั้งถัดไป"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('3D Renderer translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}

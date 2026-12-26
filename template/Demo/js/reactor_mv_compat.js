@@ -5582,12 +5582,14 @@
             return ImageManager.loadBattleback2(this.battleback2Name());
         });
         def("battleback1Name", function() {
+            if (typeof Sprite_Battleback !== "undefined" && Sprite_Battleback.prototype && typeof Sprite_Battleback.prototype.isBattleRoom === "function" && Sprite_Battleback.prototype.isBattleRoom()) return "";
             if (BattleManager.isBattleTest()) return $dataSystem.battleback1Name;
             if ($gameMap.battleback1Name()) return $gameMap.battleback1Name();
             if ($gameMap.isOverworld()) return this.overworldBattleback1Name();
             return "";
         });
         def("battleback2Name", function() {
+            if (typeof Sprite_Battleback !== "undefined" && Sprite_Battleback.prototype && typeof Sprite_Battleback.prototype.isBattleRoom === "function" && Sprite_Battleback.prototype.isBattleRoom()) return "";
             if (BattleManager.isBattleTest()) return $dataSystem.battleback2Name;
             if ($gameMap.battleback2Name()) return $gameMap.battleback2Name();
             if ($gameMap.isOverworld()) return this.overworldBattleback2Name();

@@ -60,6 +60,7 @@
         tank: { size: 12, speed: 9, arrives: 'V2', rider: 'inside', medium: 'ground', played: true },
         airship: { size: 12, speed: 14, arrives: 'V3', rider: 'inside', medium: 'air', played: true },
         shuttle: { size: 9, speed: 22, arrives: 'V3', rider: 'inside', medium: 'air', played: true },
+        plane: { size: 15, speed: 44, arrives: 'V3', rider: 'seat', medium: 'air', played: true },
         car: { size: 5, speed: 16, arrives: 'Later', rider: 'seat', medium: 'ground', played: true },
         boat: { size: 6, speed: 10, arrives: 'Later', rider: 'seat', medium: 'water', played: true },
         hover: { size: 4, speed: 16, arrives: 'Later', rider: 'seat', medium: 'ground', played: true }
@@ -71,9 +72,9 @@
             id: true, name: true, note: true, startMapId: true, startX: true, startY: true, startDirection: true, copies: true, copyCount: true, classId: true, initialLevel: true, equips: true, traits: true, learnings: true, ridable: true, graphic3d: true, medium: true, passability: true, leans: true, walks: true, turnsInPlace: true, kind: true, prompt: true, rider: true, encounters: true, bgm: true, flight: true,
             model: ['name', 'file', 'ext', 'size', 'scale', 'variant', 'texture', 'offset', 'faces'],
             sheet: ['characterName', 'characterIndex'],
-            handling: ['speed', 'toTopSpeed', 'turnCircle', 'jump', 'brake', 'coast', 'reverse', 'lean', 'step', 'wade', 'turnInPlace', 'grip', 'turnRate'],
+            handling: ['speed', 'toTopSpeed', 'turnCircle', 'jump', 'brake', 'coast', 'reverse', 'lean', 'step', 'wade', 'turnInPlace', 'grip', 'turnRate', 'crashSpeed', 'crashDamage'],
             body: ['height', 'radius'],
-            sounds: ['engine', 'engineRate', 'idle', 'accelerate', 'slowdown', 'start', 'stop', 'bump', 'land', 'scrape', 'skid'],
+            sounds: ['engine', 'engineRate', 'idle', 'accelerate', 'slowdown', 'start', 'stop', 'bump', 'land', 'scrape', 'skid', 'stall'],
             camera: ['speedDistance', 'speedFov', 'lookAhead', 'minDistance']
         },
         // Read by later versions; named, not refused.
@@ -90,7 +91,7 @@
         row: ['type', 'yaw', 'board', 'key', 'visiting']
     };
     // The ranges the game holds a number to (tiles, seconds), where the runtime's own clamp is not loaded.
-    const RANGES = { 'handling.speed': [1, 30], 'handling.toTopSpeed': [0.5, 10], 'handling.turnCircle': [0, 16], 'handling.jump': [0, 2] };
+    const RANGES = { 'handling.speed': [1, 60], 'handling.toTopSpeed': [0.5, 10], 'handling.turnCircle': [0, 16], 'handling.jump': [0, 2] };
     // Words people write for a setting that has another name.
     const ALIASES = {
         topspeed: 'handling.speed', maxspeed: 'handling.speed', speed: 'handling.speed', acceleration: 'handling.toTopSpeed', accel: 'handling.toTopSpeed',
@@ -180,6 +181,7 @@
         'vehicleCheck.kind.tank': 'a tank',
         'vehicleCheck.kind.airship': 'an airship',
         'vehicleCheck.kind.shuttle': 'a shuttle',
+        'vehicleCheck.kind.plane': 'an airplane',
         'vehicleCheck.kind.car': 'a car',
         'vehicleCheck.kind.boat': 'a boat',
         'vehicleCheck.kind.hover': 'a hovercraft'
@@ -332,7 +334,7 @@
     //-------------------------------------------------------------------------
     // Sounds.
 
-    const SOUND_SLOTS = ['engine', 'idle', 'accelerate', 'slowdown', 'start', 'stop', 'bump', 'land', 'scrape', 'skid'];
+    const SOUND_SLOTS = ['engine', 'idle', 'accelerate', 'slowdown', 'start', 'stop', 'bump', 'land', 'scrape', 'skid', 'stall'];
     const AUDIO_EXTS = ['.ogg', '.m4a', '.mp3', '.wav', '.flac', '.opus'];
 
     /**
@@ -589,7 +591,7 @@
             const filled = typed(record, id);
             const spec = specOf(record, filled);
             const size = spec ? Number(spec.size) * (Number(spec.scale) > 0 ? Number(spec.scale) : 1) : 0;
-            const speed = Number(filled && filled.handling && filled.handling.speed) || Math.max(1, Math.min(30, Number(record.handling && record.handling.speed) || kind.speed));
+            const speed = Number(filled && filled.handling && filled.handling.speed) || Math.max(1, Math.min(60, Number(record.handling && record.handling.speed) || kind.speed));
             report.types.push({ id, name, kind: kindName, model: spec ? spec.name : '', size: spec ? Number(spec.size) : 0, placed: everywhere.filter(entry => entry.row && entry.row.type === id).length, speed });
 
             // Numbers the game holds to a range.

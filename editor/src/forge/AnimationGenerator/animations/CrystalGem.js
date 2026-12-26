@@ -82,8 +82,15 @@
         ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
         ctx.fill();
 
-        // 2. FACES (depth sorted)
-        for (const face of faces) {
+        // 2. FACES (depth sorted — with optional UV-mapped custom texture)
+        const tex = params.texture && typeof getTextureImage === 'function' ? getTextureImage(params.texture) : null;
+        const texOp = params.textureOpacity !== undefined ? params.textureOpacity : 1.0;
+        const useTex = !!(tex && tex.complete && tex.naturalWidth > 0 && texOp > 0.01 && typeof drawTexturedTriangle === 'function');
+        const tw = useTex ? tex.naturalWidth : 0;
+        const th = useTex ? tex.naturalHeight : 0;
+
+        for (let fi = 0; fi < faces.length; fi++) {
+            const face = faces[fi];
             const { pts, shade, type } = face;
 
             ctx.beginPath();
@@ -101,6 +108,28 @@
             }
             ctx.fillStyle = fillColor;
             ctx.fill();
+
+            if (useTex && pts.length >= 3) {
+                const uvs = type === 'table'
+                    ? pts.map((_, k) => {
+                        const a = (k / pts.length) * Math.PI * 2;
+                        return [0.5 + 0.45 * Math.cos(a), 0.5 + 0.45 * Math.sin(a)];
+                    })
+                    : type === 'lower'
+                        ? [[0, 0], [1, 0], [0.5, 1]]
+                        : [[0, 0], [1, 0], [1, 1], [0, 1]];
+                ctx.save();
+                ctx.globalAlpha = texOp * (0.45 + 0.55 * shade);
+                for (let k = 1; k < pts.length - 1; k++) {
+                    drawTexturedTriangle(
+                        ctx, tex,
+                        [uvs[0][0] * tw, uvs[0][1] * th, uvs[k][0] * tw, uvs[k][1] * th, uvs[k + 1][0] * tw, uvs[k + 1][1] * th],
+                        [pts[0].x, pts[0].y, pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y]
+                    );
+                }
+                ctx.restore();
+            }
+
             ctx.strokeStyle = hexWithAlpha(primaryColor, 0.3);
             ctx.lineWidth = 0.5;
             ctx.stroke();
@@ -173,7 +202,9 @@
             { key: 'facetCount',      label: 'Facet Count',      type: 'slider', min: 4,    max: 12,   step: 1,         default: 6         },
             { key: 'rotationCycles',  label: 'Rotation Cycles',  type: 'slider', min: 1,    max: 4,    step: 1,         default: 2         },
             { key: 'sparkleCount',    label: 'Sparkle Count',    type: 'slider', min: 0,    max: 20,   step: 1,         default: 8         },
-            ...SYMBOL3D_ROTATION_PARAMS.map(p => p.key === 'tiltX' ? { ...p, default: -60 } : p)
+            ...SYMBOL3D_ROTATION_PARAMS.map(p => p.key === 'tiltX' ? { ...p, default: -60 } : p),
+            { key: 'texture',         label: 'Texture',         type: 'texture', default: '' },
+            { key: 'textureOpacity',  label: 'Texture Opacity', type: 'slider', min: 0, max: 1, step: 0.05, default: 1.0 }
         ],
         noRandomize: ['centerX', 'centerY']
     });

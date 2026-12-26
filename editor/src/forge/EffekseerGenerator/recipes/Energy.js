@@ -266,7 +266,7 @@
         category: 'Energy',
         continuous: true,
         prewarm: 40,
-        textures: ['streak', 'glow_soft'],
+        textures: ['streak', 'glow_soft', 'ring_soft', 'rays'],
         params: [
             { key: 'color',  label: 'Beam Color',  type: 'color', default: '#7fe6ff' },
             { key: 'width',  label: 'Width',       type: 'range', default: 4, min: 1, max: 12, step: 1 },
@@ -309,8 +309,51 @@
             });
 
             const core = layer(0.16, 255, { r: 255, g: 255, b: 255 }, { x: 0, y: -flowV * 1.6 }, 4);
-            const sheath = layer(0.36, 150, c, { x: flowV * 0.5, y: -flowV }, 3);   // diagonal → spiral
-            const halo = layer(0.58, 45, c, { x: 0, y: -flowV * 0.6 }, 2);
+            const sheath = layer(0.36, 170, c, { x: flowV * 0.5, y: -flowV }, 3);   // diagonal → spiral
+            const counterSheath = layer(0.46, 115, c, { x: -flowV * 0.4, y: -flowV * 1.2 }, 2);
+            const halo = layer(0.62, 55, c, { x: 0, y: -flowV * 0.6 }, 2);
+            // Surging concentric 3D energy pulse rings racing along the beam shaft
+            const pulseRings = B.makeNode(RR_EfkFormat.NODE_TYPE.RING, {
+                commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(22), generationTime: rf(Math.max(4, Math.round(28 / Math.max(1, p.flow * 0.4)))) },
+                translation: {
+                    type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                    location: rv3(v3(0, -p.height * 0.48, 0)),
+                    velocity: rv3(v3(0, (p.height * 0.96) / 22, 0)),
+                    acceleration: rv3(0),
+                },
+                rotation: { type: 0, refEq: -1, rotation: v3(Math.PI / 2, 0, 0) },
+                scaling: { type: 4, start: rf(p.width * 0.52), end: rf(p.width * 0.88), params: [0, 0, 1] },
+                rendererCommon: {
+                    colorTextureIndex: 2, alphaBlend: 2,
+                    fadeInType: 1, fadeIn: { frame: 3, params: [0, 0, 0] },
+                    fadeOutType: 1, fadeOut: { frame: 6, params: [0, 0, 0] },
+                },
+                rendererParams: {
+                    billboard: 2, vertexCount: 36,
+                    outerLocation: { type: 0, location: { x: 1.18, y: 0 } },
+                    innerLocation: { type: 0, location: { x: 0.82, y: 0 } },
+                    outerColor: U.fixedColor({ ...c, a: 0 }),
+                    centerColor: U.fixedColor({ r: 255, g: 255, b: 255, a: 215 }),
+                    innerColor: U.fixedColor({ ...c, a: 0 }),
+                },
+            });
+            // Starburst flare at muzzle cap
+            const capStar = (y, scale) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(18), generationTime: rf(9) },
+                translation: { type: 0, refEq: -1, position: v3(0, y, 0) },
+                rotation: {
+                    type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                    rotation: rv3(v3(0, 0, -3.14), v3(0, 0, 3.14)),
+                    velocity: rv3(v3(0, 0, 0.04)), acceleration: rv3(0),
+                },
+                scaling: { type: 4, start: rf(scale * 0.8), end: rf(scale * 1.2), params: [0, 0, 1] },
+                rendererCommon: {
+                    colorTextureIndex: 3, alphaBlend: 2,
+                    fadeInType: 1, fadeIn: { frame: 5, params: [0, 0, 0] },
+                    fadeOutType: 1, fadeOut: { frame: 7, params: [0, 0, 0] },
+                },
+                rendererParams: { allColor: U.fixedColor({ ...c, a: 185 }) },
+            });
             // center FILL: the cylinder layers are hollow walls, so from
             // most angles the middle read as empty — a Y-axis billboard
             // plane (always camera-facing, stays vertical) fills the core
@@ -368,9 +411,9 @@
             return [B.makeNode(RR_EfkFormat.NODE_TYPE.NONE, {
                 commonValues: { ...bindAlways, maxGeneration: 1, life: rf(LONG) },
                 children: [
-                    halo, sheath, core, fill,
-                    cap(-p.height * 0.5, p.width * 1.1, 200), capCore(-p.height * 0.5, p.width * 0.55),
-                    cap(p.height * 0.5, p.width * 0.85, 220), capCore(p.height * 0.5, p.width * 0.45),
+                    halo, counterSheath, sheath, core, fill, pulseRings,
+                    cap(-p.height * 0.5, p.width * 1.1, 200), capCore(-p.height * 0.5, p.width * 0.55), capStar(-p.height * 0.5, p.width * 1.05),
+                    cap(p.height * 0.5, p.width * 0.85, 220), capCore(p.height * 0.5, p.width * 0.45), capStar(p.height * 0.5, p.width * 0.9),
                     tipSparks,
                 ],
             })];
@@ -1731,6 +1774,31 @@
                     fadeOutType: 1, fadeOut: { frame: 9, params: [0, 0, 0] },
                 },
                 rendererParams: { allColor: U.fixedColor({ ...c2, a: 255 }) },
+            }));
+            // Rising concentric 3D aura rings climbing the charging target
+            kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.RING, {
+                commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(34), generationTime: rf(12) },
+                translation: {
+                    type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                    location: rv3(v3(0, -0.58, 0)),
+                    velocity: rv3(v3(0, 0.045 * inten, 0)),
+                    acceleration: rv3(0),
+                },
+                rotation: { type: 0, refEq: -1, rotation: v3(Math.PI / 2, 0, 0) },
+                scaling: { type: 4, start: rf(0.75), end: rf(1.05), params: [0, 0, 1] },
+                rendererCommon: {
+                    colorTextureIndex: 4, alphaBlend: 2,
+                    fadeInType: 1, fadeIn: { frame: 5, params: [0, 0, 0] },
+                    fadeOutType: 1, fadeOut: { frame: 12, params: [0, 0, 0] },
+                },
+                rendererParams: {
+                    billboard: 2, vertexCount: 40,
+                    outerLocation: { type: 0, location: v2(1.08, 0) },
+                    innerLocation: { type: 0, location: v2(0.92, 0) },
+                    outerColor: U.fixedColor({ ...c1, a: 0 }),
+                    centerColor: U.fixedColor({ ...c2, a: 220 }),
+                    innerColor: U.fixedColor({ ...c1, a: 0 }),
+                },
             }));
             // breathing core
             kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {

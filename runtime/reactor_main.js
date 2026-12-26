@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.7
-// RPG Reactor runtime revision: 20261224.1
+// RPG Reactor runtime revision: 20261224.3
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261224.1";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261224.3";
 //=============================================================================
 
 const scriptUrls = [
@@ -35,6 +35,7 @@ const scriptUrls = [
     "js/reactor_3d_surround.js",
     "js/reactor_3d_vehicles.js",
     "js/reactor_3d_rider.js",
+    "js/reactor_3d_webgpu.js",
     "js/reactor_rig_motions.js",
     "js/reactor_battle_data.js",
     "js/reactor_battle_room.js",
@@ -408,6 +409,13 @@ const ReactorBackend = {
     boot() {
         const env = this.env();
         if (!env) return false;
+        // Never force an ANGLE-GL relaunch when WebGPU is available and not disabled:
+        // Chromium disables Dawn/D3D12 WebGPU adapters when launched with --use-angle=gl.
+        const forceWebGL = env.args.some(a => /^--rr-renderer=webgl$/i.test(String(a)))
+            || (typeof location !== "undefined" && /[?&](r3d=webgl|webgpu=0)\b/i.test(String(location.search || "")));
+        if (!forceWebGL && typeof navigator !== "undefined" && navigator.gpu) {
+            return false;
+        }
         this._env = env; this._host = env.host;
         const store = this.read(env), renderer = this.probe();
         if (!renderer) {

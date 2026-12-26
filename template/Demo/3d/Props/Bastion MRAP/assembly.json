@@ -1,0 +1,298 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": false,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Body",
+        "block": "armored_truck",
+        "pos": [
+          0,
+          0.9,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.72,
+          3.9
+        ],
+        "mirrorX": false,
+        "material": "camo",
+        "color": "#a3946a",
+        "trim": "#4d4633",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.35,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Gun Ring",
+        "block": "gun_ring",
+        "pos": [
+          0,
+          1.94,
+          -0.4
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.86,
+          0.72,
+          1.36
+        ],
+        "mirrorX": false,
+        "material": "camo",
+        "color": "#a3946a",
+        "trim": "#33352f",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.35,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Front wheel",
+        "block": "offroad_wheel",
+        "pos": [
+          0.63,
+          0.48,
+          1.18
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.96,
+          0.96
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#25262a",
+        "trim": "#7d7355",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Rear wheel",
+        "block": "offroad_wheel",
+        "pos": [
+          0.63,
+          0.48,
+          -1.12
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.96,
+          0.96
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#25262a",
+        "trim": "#7d7355",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "Spare Tire",
+        "block": "offroad_wheel",
+        "pos": [
+          0,
+          1.73,
+          -1.28
+        ],
+        "rot": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.32000000000000006,
+          0.768,
+          0.768
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#25262a",
+        "trim": "#7d7355",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "Aerials",
+        "block": "cylinder",
+        "pos": [
+          0.52,
+          2.05,
+          -1.62
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.95,
+          0.05
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#26282a",
+        "trim": "#2a2f36",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "Jerry Cans",
+        "block": "box",
+        "pos": [
+          0.42,
+          1.72,
+          -0.95
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.14,
+          0.24,
+          0.3
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#5c5a3c",
+        "trim": "#3b3a28",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

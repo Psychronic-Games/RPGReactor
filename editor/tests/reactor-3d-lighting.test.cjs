@@ -418,7 +418,7 @@ test('the scene is told where to spend the budget', () => {
     const sprites = fs.readFileSync(
         path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8');
     assert.match(sprites, /state\.scene\.syncLights\(focus\)/);
-    assert.match(sprites, /\$gamePlayer\._realX, y: \$gamePlayer\._realY/);
+    assert.match(sprites, /\$gamePlayer\._realX(?:,\s*y:\s*|;\s*focus\.y\s*=\s*)\$gamePlayer\._realY/);
 });
 
 test('a cone shines out of its source, not into it', () => {

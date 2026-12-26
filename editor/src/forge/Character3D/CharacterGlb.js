@@ -149,7 +149,7 @@
         // elsewhere are not worth renumbering a part for.)
         if (m === n || m > n * 0.9) return { part, remap: null };
         const out = Object.assign({}, part, { index: Uint32Array.from(I, v => remap[v]) });
-        for (const key of ['positions', 'normals', 'uvs', 'uvs1', 'joints', 'weights', 'colors']) {
+        for (const key of ['positions', 'normals', 'uvs', 'uvs1', 'joints', 'weights', 'colors', 'alphas']) {
             const A = part[key]; if (!A || !A.length || A.length % n) continue;
             const k = A.length / n, B = new A.constructor(m * k);
             for (let v = 0; v < n; v++) if (remap[v] >= 0) for (let c = 0; c < k; c++) B[remap[v] * k + c] = A[v * k + c];
@@ -290,8 +290,9 @@
             if (look && (look.specularIntensity != null || look.specularColor)) extension('KHR_materials_specular', {
                 specularFactor: look.specularIntensity ?? 1, specularColorFactor: look.specularColor || [1, 1, 1]
             });
-            if (look && look.clearcoat) extension('KHR_materials_clearcoat', {
-                clearcoatFactor: look.clearcoat, clearcoatRoughnessFactor: look.clearcoatRoughness ?? 0
+            const coat = look && look.clearcoat ? look : part.clearcoat ? part : null;
+            if (coat) extension('KHR_materials_clearcoat', {
+                clearcoatFactor: coat.clearcoat, clearcoatRoughnessFactor: coat.clearcoatRoughness ?? 0
             });
             if (look && look.anisotropy > 0) extension('KHR_materials_anisotropy', {
                 anisotropyStrength: look.anisotropy, anisotropyRotation: look.anisotropyRotation ?? 0
@@ -337,7 +338,9 @@
             };
             if (second) primitive.attributes.TEXCOORD_1 = meshAccessor(Float32Array.from(part.uvs1), 'VEC2', 5126, 34962);
             if (part.bodyUV) primitive.extras = { rrBodyUV: part.bodyUV };
-            if (part.colors) primitive.attributes.COLOR_0 = meshAccessor(Float32Array.from(part.colors), 'VEC3', 5126, 34962);
+            // (`alphas`, one a point, thin a picture's cutout point by point: plush, whose layers are one mesh.)
+            if (part.colors && part.alphas) primitive.attributes.COLOR_0 = meshAccessor(Float32Array.from({ length: part.alphas.length * 4 }, (_, i) => i % 4 === 3 ? part.alphas[i >> 2] : part.colors[(i >> 2) * 3 + i % 4]), 'VEC4', 5126, 34962);
+            else if (part.colors) primitive.attributes.COLOR_0 = meshAccessor(Float32Array.from(part.colors), 'VEC3', 5126, 34962);
             const mesh = { name: part.name, primitives: [primitive] };
             // Expressions hook: the face's named morph targets (built.morphs, RRCharacterExpressions.morphTargets) as
             // sparse position deltas; each mesh carries the targets that move it, named in its extras.targetNames.
@@ -426,7 +429,7 @@
         return out;
     }
 
-    const api = { toGlb, materialLook, idleClip, axisAngle, multiply, triangles };
+    const api = { toGlb, hexColor, materialLook, idleClip, axisAngle, multiply, triangles };
     root.RRCharacterGlb = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

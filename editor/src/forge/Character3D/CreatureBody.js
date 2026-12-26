@@ -37,6 +37,7 @@
     'use strict';
 
     const Gear = root.RRCreatureGear || (typeof require === 'function' ? (() => { try { return require('./CreatureGear.js'); } catch (e) { return null; } })() : null);
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const Forms = root.RRCreatureForms || (typeof require === 'function' ? require('./CreatureForms.js') : null);
     const Mouth = root.RRCreatureMouth || (typeof require === 'function' ? require('./CreatureMouth.js') : null);
     const Flyers = root.RRCreatureFlyers || (typeof require === 'function' ? require('./CreatureFlyers.js') : null);
@@ -230,22 +231,22 @@
     const K = (kind, over, colors) => ({ kind, over, colors });
     /** Presets: recipes over the defaults, sized as the grown animal (shoulder to hip joint, in meters). */
     const KINDS = [
-        K('cat', { size: 0.23, bodyLength: 0.94, legLength: 0.78, girth: 0.91, chestDepth: 0.92, belly: -0.2, neckLength: 0.38, neckThickness: .86, neckAngle: 44, headSize: 1.62, snoutLength: 0.18, snoutWidth: 0.90, headPitch: 3, eyeSize: 0.96, eyeSide: 0.02, earSize: 0.88, ears: 'pointed', tail: 'long', tailLength: 1.1, tailThickness: 1.12, tailCurl: 0.65, pattern: 'countershade',patternScale:1.5,patternAmount:.72,pawSize: 1.16, legThickness: .93, fluff: 0.24 },
+        K('cat', { size: 0.24, bodyLength: 0.96, legLength: 0.81, girth: 0.78, chestDepth: 0.86, belly: -0.05, neckLength: 0.44, neckThickness: 1.18, neckAngle: 52, headSize: 1.34, snoutLength: 0.18, snoutWidth: 0.90, headPitch: 3, eyeSize: 0.96, eyeSide: 0.02, earSize: 0.88, ears: 'pointed', tail: 'long', tailLength: 1.1, tailThickness: 1.36, tailCurl: 0.65, pattern: 'countershade',patternScale:1.5,patternAmount:.72,pawSize: 1.16, legThickness: .93, fluff: 0.24 },
             { coat: '#b58a5a', marking: '#4a3220', light: '#efe2cc', nose: '#c87a78', eye: '#9cb66c', mane: '#b58a5a' }),
-        K('lion', { size: 0.86, bodyLength: 1.08, legLength: 1.05, girth: 1.0, chestDepth: 1.15, belly: -0.35, hump: 0, neckLength: 0.75, neckThickness: 0.95, neckAngle: 22, headSize: 1.42, snoutLength: 0.72, snoutWidth: 1.22, headPitch: 10, eyeSize: 0.85, eyeSide: 0.04, earSize: 0.7, ears: 'round', tail: 'tufted', tailLength: 1.05, tailThickness: 0.95, tailCurl: -0.35, mane: 'lion', maneSize: 1.0, pattern: 'countershade', pawSize: 1.2, legThickness: 1.28, fluff: 0.15 },
+        K('lion', { size: 0.86, bodyLength: 1.08, legLength: 1.05, girth: 1.0, chestDepth: 1.15, belly: -0.35, hump: 0, neckLength: 0.75, neckThickness: 0.95, neckAngle: 22, headSize: 1.46, snoutLength: 0.44, snoutWidth: 1.26, headPitch: 10, eyeSize: 0.85, eyeSide: 0.04, earSize: 0.7, ears: 'round', tail: 'tufted', tailLength: 1.05, tailThickness: 0.95, tailCurl: -0.35, mane: 'lion', maneSize: 1.0, pattern: 'countershade', pawSize: 1.2, legThickness: 1.28, fluff: 0.15 },
             { coat: '#c49556', marking: '#3a2618', light: '#ead6ae', nose: '#a8645a', eye: '#b98a32', mane: '#6e4322' }),
-        K('tiger', { size: 0.88, bodyLength: 1.12, legLength: 0.98, girth: 1.0, chestDepth: 1.12, belly: -0.35, neckLength: 0.8, neckThickness: 0.95, neckAngle: 22, headSize: 1.18, snoutLength: 0.68, snoutWidth: 1.2, headPitch: 10, eyeSize: 0.85, eyeSide: 0.04, earSize: 0.8, ears: 'round', tail: 'long', tailLength: 1.15, tailThickness: 1, tailCurl: -0.25, mane: 'none', maneSize: 0, pattern: 'stripes', pawSize: 1.2, legThickness: 1.12, fluff: 0.2 },
+        K('tiger', { size: 0.88, bodyLength: 1.12, legLength: 0.98, girth: 1.0, chestDepth: 1.12, belly: -0.35, neckLength: 0.8, neckThickness: 0.95, neckAngle: 22, headSize: 1.3, snoutLength: 0.4, snoutWidth: 1.24, headPitch: 10, eyeSize: 0.85, eyeSide: 0.04, earSize: 0.8, ears: 'round', tail: 'long', tailLength: 1.15, tailThickness: 1, tailCurl: -0.25, mane: 'none', maneSize: 0, pattern: 'stripes', pawSize: 1.2, legThickness: 1.12, fluff: 0.2 },
             { coat: '#d8782a', marking: '#1e1610', light: '#f2e8d8', nose: '#c07a70', eye: '#d0a030', mane: '#d8782a' }),
-        K('dog', { size: 0.42, legLength: 1.02, girth: 0.95, chestDepth: 1.05, belly: -0.4, neckLength: 1, neckAngle: 38, headSize: 1.15, snoutLength: 0.85, snoutWidth: 1, headPitch: 14, tailThickness: 1.1, earSize: 1.1, earDroop: 0.35, tailCurl: 0.25, legThickness: 0.95 }, {}),
-        K('wolf', { size: 0.55, legLength: 1.12, girth: 0.9, chestDepth: 1.2, belly: -0.6, neckLength: 1, neckAngle: 30, headSize: 1.12, snoutLength: 1.0, snoutWidth: 0.95, headPitch: 15, eyeSize: 0.85, earSize: 1, ears: 'pointed', tail: 'bushy', tailLength: 0.85, tailThickness: 1.2, tailCurl: -0.6, mane: 'ruff', maneSize: 0.6, pattern: 'saddle', fluff: 0.55, legThickness: 1.0 },
+        K('dog', { size: 0.42, legLength: 1.02, girth: 0.95, chestDepth: 1.05, belly: -0.3, neckLength: 0.85, neckAngle: 38, headSize: 1.24, snoutLength: 0.85, snoutWidth: 1, headPitch: 14, tailThickness: 1.1, earSize: 1.1, earDroop: 0.35, tailCurl: 0.25, legThickness: 0.95, fluff: 0.4 }, {}),
+        K('wolf', { size: 0.55, legLength: 1.08, girth: 1, chestDepth: 1.2, belly: -0.35, neckLength: 0.85, neckAngle: 34, headSize: 1.22, snoutLength: 1.0, snoutWidth: 0.95, headPitch: 15, eyeSize: 0.85, earSize: 1, ears: 'pointed', tail: 'bushy', tailLength: 0.85, tailThickness: 1.35, tailCurl: -0.6, mane: 'ruff', maneSize: 0.7, pattern: 'saddle', fluff: 0.62, legThickness: 1.0 },
             { coat: '#857a6c', marking: '#3a3632', light: '#d9cfbd', nose: '#1e1c1a', eye: '#c8a040', mane: '#80776a' }),
-        K('fox', { size: 0.3, legLength: 0.92, girth: 0.82, chestDepth: 0.98, belly: -0.4, neckLength: 0.9, neckAngle: 34, headSize: 1.05, snoutLength: 1.0, snoutWidth: 0.7, headPitch: 12, eyeSize: 1, earSize: 1.45, ears: 'pointed', tail: 'bushy', tailLength: 1.15, tailThickness: 1.5, tailCurl: -0.25, pattern: 'points', fluff: 0.45, legThickness: 0.8 },
+        K('fox', { size: 0.3, legLength: 0.92, girth: 0.9, chestDepth: 0.98, belly: -0.2, neckLength: 0.9, neckAngle: 34, headSize: 1.24, snoutLength: 0.85, snoutWidth: 0.7, headPitch: 12, eyeSize: 1, earSize: 1.2, ears: 'pointed', tail: 'bushy', tailLength: 1.2, tailThickness: 1.75, tailCurl: -0.45, pattern: 'points', fluff: 0.55, legThickness: 0.8 },
             { coat: '#d06a24', marking: '#2a1c14', light: '#f4ece0', nose: '#1a1412', eye: '#c08a20', mane: '#d06a24' }),
         K('deer', { size: 0.6, legLength: 1.32, girth: 0.88, chestDepth: 1.08, belly: -0.3, neckLength: 1.35, neckThickness: 1.15, neckAngle: 55, headSize: 1.05, snoutLength: 1.05, snoutWidth: 0.8, headPitch: 42, eyeSize: 1.35, eyeSide: 0.85, earSize: 1.75, ears: 'narrow', earDroop: 0.35, tail: 'stub', tailLength: 0.35, feet: 'hoof', horns: 'antlers', hornSize: 1.1, legThickness: 0.72, pattern: 'countershade', fluff: 0.05 },
             { coat: '#9a6a40', marking: '#5a3a22', light: '#f0e6d6', nose: '#1e1816', horn: '#c8b090', eye: '#2a1a10', mane: '#9a6a40' }),
         K('horse', { size: 0.95, legLength: 1.36, girth: 1.1, belly: 0.1, neckLength: 1.55, neckAngle: 52, neckThickness: 1.5, headSize: 1.42, snoutLength: 1.35, snoutWidth: 1.05, headPitch: 58, chestDepth: 1.3, pawSize: 1.25, eyeSize: 1.3, eyeSide: 0.9, earSize: 1.1, ears: 'narrow', tail: 'horse', tailLength: 1.05, tailThickness: 1.2, tailCurl: -0.9, feet: 'hoof', mane: 'horse', maneSize: 1.2, pattern: 'socks', legThickness: 1.0, fluff: 0.05 },
             { coat: '#7a4a2a', marking: '#f2ede4', light: '#d8c4a8', nose: '#2a2220', eye: '#2a1810', mane: '#1e1612' }),
-        K('bear', { size: 0.78, legLength: 0.88, girth: 1.22, chestDepth: 1.08, belly: 0.4, hump: 1.1, hipHeight: 0.96, neckLength: 0.55, neckAngle: 16, neckThickness: 1.45, headSize: 1.34, snoutLength: 0.86, snoutWidth: 1.05, headPitch: 14, eyeSize: 0.62, earSize: 0.8, ears: 'round', tail: 'stub', tailLength: 0.15, feet: 'claw', plantigrade: 1, pawSize: 1.35, legThickness: 1.38, pattern: 'solid', fluff: 0.7 },
+        K('bear', { size: 0.78, legLength: 0.88, girth: 1.22, chestDepth: 1.08, belly: 0.4, hump: 0.55, hipHeight: 0.96, neckLength: 0.6, neckAngle: 14, neckThickness: 1.45, headSize: 1.52, snoutLength: 0.6, snoutWidth: 1.05, headPitch: 14, eyeSize: 0.62, earSize: 0.8, ears: 'round', tail: 'stub', tailLength: 0.15, feet: 'claw', plantigrade: 1, pawSize: 1.35, legThickness: 1.5, pattern: 'solid', fluff: 0.7 },
             { coat: '#5a3c26', marking: '#3a261a', light: '#a08060', nose: '#1a1412', hoof: '#b3a48a', eye: '#2a1810', mane: '#5a3c26' }),
         K('boar', { size: 0.58, legLength: 0.75, hipHeight: 0.93, girth: 1.22, chestDepth: 1.25, hump: 0.65, belly: -0.1, neckLength: 0.45, neckAngle: 10, neckThickness: 1.5, headSize: 1.18, snoutLength: 1.2, snoutWidth: 0.95, headPitch: 25, eyeSize: 0.6, eyeSide: 0.6, earSize: 0.85, ears: 'pointed', earDroop: 0.2, tail: 'tufted', tailLength: 0.35, tailThickness: 0.6, tailCurl: -0.8, feet: 'hoof', tuskSize: 1, legThickness: 0.85, pattern: 'solid', fluff: 0.8, mane: 'horse', maneSize: 0.85 },
             { coat: '#4a3a30', marking: '#2a201a', light: '#6a5a4a', nose: '#3a2a26', horn: '#ece4d0', eye: '#1a1010', mane: '#2a2018' }),
@@ -256,11 +257,11 @@
         // pointed head with a scaled cap and upright ears, a long tapered ringed tail, short legs with digging claws.
         K('armadillo', { size: 0.26, bodyLength: 0.9, legLength: 0.3, hipHeight: 1.1, girth: 1.75, chestDepth: 1.2, hump: 1.1, belly: 0.25, neckLength: 0.34, neckAngle: 10, neckThickness: 0.9, headSize: 1.02, snoutLength: 0.9, snoutWidth: 0.7, headPitch: 22, eyeSize: 0.5, eyeSide: 0.7, earSize: 1.3, ears: 'pointed', tail: 'long', tailLength: 1.4, tailThickness: 1.7, tailCurl: -0.2, feet: 'claw', plantigrade: 0.7, pawSize: 1.15, legThickness: 1.0, pattern: 'solid', fluff: 0 },
             { coat: '#b09484', marking: '#6a5646', light: '#d6bca2', nose: '#b88a80', hoof: '#d8ccb8', horn: '#665242', eye: '#1a1210', mane: '#8f7a68' }),
-        K('rabbit', { size: 0.15, bodyLength: 0.74, legLength: 0.34, hipHeight: 1.5, girth: 1.22, chestDepth: 1.1, belly: 0.2, neckLength: 0.3, neckAngle: 46, headSize: 1.38, snoutLength: 0.34, snoutWidth: 0.8, headPitch: 18, eyeSize: 1.3, eyeSide: 1, earSize: 1.55, ears: 'long', earDroop: -0.45, tail: 'stub', tailLength: 0.25, tailThickness: 1.6, tailCurl: 1, plantigrade: 1, pawSize: 1.3, pattern: 'countershade', fluff: 0.6 },
+        K('rabbit', { size: 0.15, bodyLength: 0.74, legLength: 0.34, hipHeight: 1.5, girth: 1.22, chestDepth: 1.1, belly: 0.2, neckLength: 0.3, neckAngle: 46, headSize: 1.38, snoutLength: 0.34, snoutWidth: 0.8, headPitch: 18, eyeSize: 1.3, eyeSide: 1, earSize: 1.2, ears: 'long', earDroop: -0.45, tail: 'stub', tailLength: 0.25, tailThickness: 1.6, tailCurl: 1, plantigrade: 1, pawSize: 1.3, pattern: 'countershade', fluff: 0.6 },
             { coat: '#8a7560', marking: '#4a3a2c', light: '#e6dac8', nose: '#8a6a64', eye: '#3a2216', mane: '#9a8470' }),
         K('bull', { size: 0.95, legLength: 1.0, girth: 1.35, chestDepth: 1.3, belly: 0.25, hump: 0.45, neckLength: 0.6, neckAngle: 15, neckThickness: 1.5, headSize: 1.15, snoutLength: 1.0, snoutWidth: 1.15, headPitch: 35, eyeSize: 1.2, eyeSide: 0.85, earSize: 0.8, ears: 'round', earDroop: 0.7, tail: 'tufted', tailLength: 1, tailThickness: 0.7, tailCurl: -1, feet: 'hoof', horns: 'bull', hornSize: 1, pattern: 'piebald', legThickness: 1.22, fluff: 0.05 },
             { coat: '#2a2220', marking: '#f0ece4', light: '#3a302a', nose: '#c08a8a', horn: '#e0d4b8', eye: '#1a1010', mane: '#1a1412' }),
-        K('ram', { size: 0.55, legLength: 0.92, girth: 1.22, chestDepth: 1.1, belly: 0.3, neckLength: 0.7, neckAngle: 35, headSize: 1, snoutLength: 0.85, snoutWidth: 0.85, headPitch: 35, eyeSize: 1, eyeSide: 0.9, earSize: 0.85, ears: 'floppy', earDroop: -0.9, tail: 'stub', tailLength: 0.3, feet: 'hoof', horns: 'ram', hornSize: 1.1, pattern: 'points', legThickness: 0.7, fluff: 1.3 },
+        K('ram', { size: 0.55, legLength: 0.92, girth: 1.22, chestDepth: 1.1, belly: 0.3, neckLength: 0.7, neckAngle: 35, headSize: 1, snoutLength: 0.85, snoutWidth: 0.85, headPitch: 35, eyeSize: 1, eyeSide: 0.9, earSize: 0.68, ears: 'floppy', earDroop: -0.9, tail: 'stub', tailLength: 0.3, feet: 'hoof', horns: 'ram', hornSize: 1.1, pattern: 'points', legThickness: 0.7, fluff: 1.3 },
             { coat: '#e8e0d0', marking: '#3a3430', light: '#f4f0e8', nose: '#2a2624', horn: '#b8a888', eye: '#a07830', mane: '#e8e0d0' }),
         K('drake', { size: 1.3, bodyLength: 1.25, legLength: 0.78, girth: 1.15, chestDepth: 1.1, belly: 0.2, neckLength: 1.6, neckAngle: 38, headSize: 1.05, snoutLength: 1.3, snoutWidth: 0.9, headPitch: 18, eyeSize: 0.9, eyeSide: 0.35, earSize: 0.7, ears: 'small', tail: 'thick', tailLength: 2.1, tailThickness: 1.5, tailCurl: -0.35, feet: 'claw', plantigrade: 0.7, horns: 'dragon', hornSize: 1.2, spines: 1, wings: 'bat', wingSize: 1.1, pattern: 'scales', legThickness: 1.25, pawSize: 1.3, fluff: 0 },
             { coat: '#2f6a3a', marking: '#1c3a22', light: '#c8b878', nose: '#1a1a14', horn: '#d8d0b0', eye: '#e8b020', mane: '#2f6a3a' })
@@ -284,17 +285,37 @@
     const KIND_BY_ID = new Map(KINDS.concat(HEAD_KINDS).map(k => [k.kind, k]));
     const CAT_BREEDS={
         domesticShorthair:{label:'Domestic shorthair',over:{},colors:{}},
-        ragamuffin:{label:'Ragamuffin',over:{size:.28,girth:1.12,headSize:1.70,snoutLength:.15,earSize:.76,fluff:1.1,tail:'bushy',tailThickness:1.50,mane:'ruff',maneSize:.40,pattern:'piebald'},colors:{coat:'#e1c7a0',light:'#f4eee1',marking:'#8b6750',nose:'#c7888c',eye:'#8fba72',mane:'#e1c7a0'}},
-        ragdoll:{label:'Ragdoll',over:{size:.28,bodyLength:1.10,girth:1.04,headSize:1.55,snoutLength:.22,fluff:1.02,tail:'bushy',tailThickness:1.45,mane:'ruff',maneSize:.35,pattern:'points'},colors:{coat:'#e6dfd0',light:'#f6f1e7',marking:'#6c554d',nose:'#a9797d',eye:'#72b7df',mane:'#e6dfd0'}},
-        persian:{label:'Persian',over:{size:.23,bodyLength:.88,girth:1.16,legLength:.64,headSize:1.84,snoutLength:.02,snoutWidth:1.06,earSize:.61,eyeSize:1.26,fluff:1.35,tail:'bushy',tailLength:.88,tailThickness:1.60,mane:'ruff',maneSize:.50,pattern:'solid'},colors:{coat:'#dad4ca',light:'#eee9df',marking:'#89837d',nose:'#c98b8c',eye:'#d3a34f',mane:'#dad4ca'}},
-        maineCoon:{label:'Maine Coon',over:{size:.33,bodyLength:1.22,legLength:.91,girth:1.02,headSize:1.50,snoutLength:.36,snoutWidth:1.04,earSize:1.22,eyeSize:1.06,fluff:1.12,tail:'bushy',tailLength:1.30,tailThickness:1.55,mane:'ruff',maneSize:.60,pattern:'tabby',patternScale:1.8},colors:{coat:'#9d8e76',light:'#e1d6bc',marking:'#403a33',nose:'#a97472',eye:'#a1b96a',mane:'#b2a28b'}},
-        siamese:{label:'Siamese',over:{size:.24,bodyLength:1.12,legLength:.94,girth:.77,headSize:1.42,snoutLength:.29,snoutWidth:.79,earSize:1.20,eyeSize:1.10,fluff:.16,tailThickness:.84,pattern:'points'},colors:{coat:'#dfd4bb',light:'#efe6d1',marking:'#4a3730',nose:'#695051',eye:'#6aaeda',mane:'#dfd4bb'}},
-        britishShorthair:{label:'British shorthair',over:{size:.26,bodyLength:.94,girth:1.18,legLength:.70,headSize:1.83,snoutLength:.12,snoutWidth:1.05,earSize:.70,eyeSize:1.22,fluff:.48,tailThickness:1.55,tailLength:.96,pattern:'solid'},colors:{coat:'#858e9b',light:'#b6bdc6',marking:'#5b6470',nose:'#8d7b86',eye:'#d69d42',mane:'#858e9b'}}
+        ragamuffin:{label:'Ragamuffin',over:{size:.28,girth:.90,headSize:1.42,snoutLength:.15,earSize:.86,fluff:1.1,tail:'bushy',tailThickness:1.50,mane:'ruff',maneSize:.40,pattern:'piebald'},colors:{coat:'#e1c7a0',light:'#f4eee1',marking:'#8b6750',nose:'#c7888c',eye:'#8fba72',mane:'#e1c7a0'}},
+        ragdoll:{label:'Ragdoll',over:{size:.28,bodyLength:1.08,girth:.86,headSize:1.34,snoutLength:.22,fluff:1.02,tail:'bushy',tailThickness:1.45,mane:'ruff',maneSize:.35,pattern:'points'},colors:{coat:'#e6dfd0',light:'#f6f1e7',marking:'#6c554d',nose:'#a9797d',eye:'#72b7df',mane:'#e6dfd0'}},
+        persian:{label:'Persian',over:{size:.24,bodyLength:.86,girth:.96,legLength:.68,headSize:1.52,snoutLength:.02,snoutWidth:1.06,earSize:.80,eyeSize:1,fluff:1.35,tail:'bushy',tailLength:.88,tailThickness:1.60,mane:'ruff',maneSize:.50,pattern:'solid'},colors:{coat:'#dad4ca',light:'#eee9df',marking:'#89837d',nose:'#c98b8c',eye:'#d3a34f',mane:'#dad4ca'}},
+        maineCoon:{label:'Maine Coon',over:{size:.32,bodyLength:1.16,legLength:.92,girth:.88,headSize:1.32,snoutLength:.36,snoutWidth:1.04,earSize:1.04,eyeSize:1,fluff:1.12,tail:'bushy',tailLength:1.30,tailThickness:1.55,mane:'ruff',maneSize:.60,pattern:'tabby',patternScale:1.8},colors:{coat:'#9d8e76',light:'#e1d6bc',marking:'#403a33',nose:'#a97472',eye:'#a1b96a',mane:'#b2a28b'}},
+        siamese:{label:'Siamese',over:{size:.24,bodyLength:1.06,legLength:.96,girth:.66,headSize:1.24,snoutLength:.29,snoutWidth:.79,earSize:1.02,eyeSize:1,fluff:.16,tailThickness:.84,pattern:'points'},colors:{coat:'#dfd4bb',light:'#efe6d1',marking:'#4a3730',nose:'#695051',eye:'#6aaeda',mane:'#dfd4bb'}},
+        britishShorthair:{label:'British shorthair',over:{size:.26,bodyLength:.92,girth:.96,legLength:.74,headSize:1.50,snoutLength:.12,snoutWidth:1.05,earSize:.84,eyeSize:1,fluff:.48,tailThickness:1.55,tailLength:.96,pattern:'solid'},colors:{coat:'#858e9b',light:'#b6bdc6',marking:'#5b6470',nose:'#8d7b86',eye:'#d69d42',mane:'#858e9b'}}
     };
-    for(const id of ['ragamuffin','ragdoll','persian','maineCoon'])Object.assign(CAT_BREEDS[id].over,{tailCurl:-.18,neckLength:.32});
+    for(const id of ['ragamuffin','ragdoll','persian','maineCoon'])Object.assign(CAT_BREEDS[id].over,{tailCurl:-.18,neckLength:.46});
     Object.assign(CAT_BREEDS.persian.over,{tailLength:.75,tailThickness:1.9,maneSize:.72});
     Object.assign(CAT_BREEDS.ragamuffin.colors,{coat:'#f2ede4',light:'#fcf8f0',marking:'#78543e',mane:'#f2ede4'});
     Object.assign(CAT_BREEDS.britishShorthair.over,{tailCurl:-.20,tailLength:.80});
+    // What makes each breed itself: its build, its coat's color and the depth of its marks, its eyes.
+    const breedAs = (id, over, colors) => { Object.assign(CAT_BREEDS[id].over, over); Object.assign(CAT_BREEDS[id].colors, colors); };
+    // The gentle giant: long, heavy-boned and shaggy, a warm brown tabby with a great ringed brush.
+    breedAs('maineCoon', { size: .33, bodyLength: 1.22, legLength: .88, legThickness: 1.12, girth: .98, neckThickness: 1.35, headSize: 1.38, earSize: 1.10, maneSize: 1.05, tailLength: 1.30, tailThickness: 1.45, tailCurl: -.10, patternAmount: .82, patternScale: 1.3 },
+        { coat: '#a5835c', light: '#ead9ba', marking: '#4a3726', nose: '#a8685c', eye: '#b8b45c', mane: '#b3946b' });
+    // Low, broad and round, the nose set between great copper eyes, a coat that sweeps the floor.
+    breedAs('persian', { size: .245, bodyLength: .80, legLength: .58, legThickness: 1.15, girth: 1.08, neckLength: .32, neckThickness: 1.5, headSize: 1.74, earSize: .60, maneSize: 1.35, tailLength: .84, tailThickness: 1.5, tailCurl: -.35 },
+        { coat: '#f1e8da', light: '#fbf6ec', marking: '#cdbfa9', nose: '#cf8f8c', eye: '#d0801f', mane: '#f6efe3' });
+    // Cobby: a big round head on a thick short neck, a barrel of a body on short stout legs, a blunt thick tail, dense blue plush.
+    breedAs('britishShorthair', { size: .27, bodyLength: .88, legLength: .64, legThickness: 1.28, girth: 1.10, neckLength: .32, neckThickness: 1.75, headSize: 1.64, earSize: .72, tailLength: .92, tailThickness: 1.36, tailCurl: -.45 },
+        { coat: '#7d8593', light: '#9aa2af', marking: '#5a6270', nose: '#66606c', eye: '#d08a26', mane: '#7d8593' });
+    // Fine-boned and long in every line: a wedge of a face, big ears, a whip of a tail, dark points on a pale body.
+    breedAs('siamese', { size: .245, bodyLength: 1.12, legLength: .90, legThickness: .78, girth: .66, neckLength: .54, neckThickness: 1.0, headSize: 1.20, earSize: 1.10, tailLength: 1.12, tailThickness: .80, tailCurl: .45, patternAmount: .97 },
+        { coat: '#e8dcc6', light: '#f4ecdc', marking: '#3b2a24', nose: '#3a2b2a', eye: '#4a90dc', mane: '#e8dcc6' });
+    // Large and soft: blue eyes in a dark mask parted by white, white mitts and bib, a dark plume.
+    breedAs('ragdoll', { size: .30, bodyLength: 1.08, legLength: .80, legThickness: 1.10, girth: .98, neckThickness: 1.3, headSize: 1.42, maneSize: .75, tailLength: 1.12, tailThickness: 1.4, patternAmount: .95 },
+        { coat: '#ece2d0', light: '#fbf7ee', marking: '#5e4a43', nose: '#c08a88', eye: '#4f98e0', mane: '#f6f0e4' });
+    // Rounder and sweeter: a broad face with big walnut eyes, a colored cap, back and tail over white.
+    breedAs('ragamuffin', { size: .29, bodyLength: 1.0, legLength: .74, legThickness: 1.14, girth: 1.02, neckThickness: 1.4, headSize: 1.56, earSize: .78, maneSize: .85, tailLength: 1.05, tailThickness: 1.45, patternAmount: 1 },
+        { coat: '#f5efe4', light: '#fcf8f0', marking: '#b9763f', nose: '#d0908a', eye: '#86ad55', mane: '#f7f2e8' });
     const CAT_TYPE={key:'catType',kind:'cat',form:'quadruped',label:'Cat type',choices:Object.entries(CAT_BREEDS).map(([id,b])=>[id,b.label])};
     const variantsFor=r=>r.kind==='cat'&&r.morphology==='quadruped'?[CAT_TYPE]:Forms.variantsFor(r);
     function withVariant(r,key,value){
@@ -550,6 +571,22 @@
         return Math.max(d, -p[1]);
     }
 
+    /** How long each kind's coat hangs where it hangs (a cat's breeds have their own, CAT_COATS). */
+    const HANG = { wolf: 0.85, fox: 0.8, bear: 0.85, boar: 0.6, rabbit: 0.3 };
+    /**
+     * The fur a creature wears, or null for a bare or sleek skin (a pig, a drake, a horse whose Fluff is low): it is
+     * painted, carries a relief drawn from the same hairs, and stands in `layers` thin see-through copies of the skin,
+     * `depth` body units deep in all. A `long` coat adds large soft locks where its outline shows them; wool curls.
+     */
+    function peltOf(r) {
+        const face = profileOf(r).face, cat = r.kind === 'cat';
+        if ((r.morphology && r.morphology !== 'quadruped') || face === 'bird' || face === 'reptile' || face === 'armadillo' || r.kind === 'pig') return null;
+        if (face === 'sheep') return r.fluff > 0.3 ? { wool: true, long: false, layers: 3, depth: 0.014 + 0.008 * Math.min(1.6, r.fluff), hang: 0 } : null;
+        if (!cat && r.fluff <= (r.feet === 'hoof' && r.kind !== 'boar' ? 0.12 : 0.02)) return null;
+        const long = r.fluff > (cat ? 0.6 : 0.5);
+        return { cat, long, layers: cat && long ? 2 : 3, depth: long ? (cat ? 0.028 : 0.016 + 0.018 * Math.min(1.4, r.fluff)) : 0.014 + 0.026 * r.fluff, hang: cat ? CAT_COATS[r.catType] || 1 : HANG[r.kind] || 0.8 };
+    }
+
     // ── skeleton and layout (units: shoulder-to-hip joint length = 1) ─────
     /**
      * Every joint and landmark of the creature, in body units. The bones are
@@ -569,7 +606,8 @@
         J.shoulder = [halfW, yS, zS];
         J.hip = [halfW, yH, zH];
         // The withers (the shoulder blades' tops), the neck's root at the chest's front, the hips' bone.
-        J.withers = [0, yS + 0.44 * gv, zS - 0.17];
+        // (A pig's back runs level from its neck to its tail: no withers stand over it.)
+        J.withers = [0, yS + (r.kind === 'pig' ? 0.31 : r.kind === 'cat' ? 0.36 : 0.44) * gv, zS - 0.17];
         // A heavy chest carries the neck's root forward with it.
         J.neck = [0, yS + 0.22 * gv, zS + 0.07 + 0.1 * Math.max(0, gv - 1)];
         J.hips = [0, yH + 0.12 * gv, zH + 0.06];
@@ -618,6 +656,13 @@
             // A drooping tail hangs ever lower, then lifts a little at the end; a carried one curls forward over the back.
             dirAngle += (r.tail === 'curly' ? 70 : r.tailCurl > 0 ? 18 * r.tailCurl : (i < 4 ? 13 : -10) * r.tailCurl * (i < 4 ? 1 : -0.6)) * DEG;
         }
+        // A cat's: relaxed it falls from the croup and lifts at its end; carried up it stands with its tip hooked over;
+        // low it hangs behind the hocks. The slider runs through the three.
+        if (r.kind === 'cat') {
+            const poses = [[-1, [-78, -82, -72, -52, -28, -4]], [-0.2, [-52, -58, -44, -18, 10, 24]], [0.25, [-30, -14, 10, 34, 46, 30]], [0.65, [8, 34, 56, 66, 52, 14]], [1.5, [38, 66, 80, 84, 70, 20]]];
+            const c = clamp(r.tailCurl, -1, 1.5), k = Math.min(poses.length - 2, poses.findIndex((q, i) => i + 1 < poses.length && c <= poses[i + 1][0])), a = poses[k], b = poses[k + 1], u = (c - a[0]) / (b[0] - a[0]);
+            for (let i = 0; i < segments; i++) { const angle = (a[1][i] + (b[1][i] - a[1][i]) * u) * DEG; tailPts[i + 1] = add(tailPts[i], [Math.sin(i * 0.9) * step * 0.10, Math.sin(angle) * step, -Math.cos(angle) * step]); }
+        }
         // A long tail that reaches the ground lies along it.
         for (const p of tailPts) p[1] = Math.max(p[1], 0.04 * r.tailThickness * g);
         J.tail = tailPts;
@@ -638,7 +683,7 @@
             const flank = [0.18 * g, yS + 0.15 * g, -0.35 * bl];
             J.wing = { root: rootW, elbow, wrist, tips, flank };
         }
-        return { J, H, sr, mL, hd, hu, zS, zH, yS, yH, halfW, g, bl, L, ht, lt, cd, chestTop, chestBottom,
+        return { J, H, sr, mL, hd, hu, zS, zH, yS, yH, halfW, g, bl, L, ht, lt, cd, chestTop, chestBottom, pelt: peltOf(r),
             gv, spineF: [0, J.withers[1] - 0.02 * gv, J.withers[2]], spineR: [0, yH + 0.32 * gv, zH], toes: [], eyes: [], ears: [], nostrils: [] };
     }
 
@@ -697,7 +742,7 @@
         // A big cat's breastbone stands forward between the forelegs: the chest is keeled, not square.
         if (prof.bigcat) E([0, yS - 0.1 * gv * cd, zS + 0.11], [0.05 * g, 0.17 * gv * cd, 0.07], 'Chest', 0.07 * g, 'torso');
         // The breast between the forelegs: rounded, blended wide on a big cat so the chest's front is one curve.
-        for (const s of [1, -1]) E([s * 0.06 * g, yS - 0.05 * gv * cd, zS + 0.05], [0.08 * g, 0.14 * gv * cd, 0.1], 'Chest', (prof.bigcat ? 0.12 : 0.08) * g, 'torso');
+        for (const s of [1, -1]) E([s * 0.06 * g, yS - 0.05 * gv * cd, zS + (r.kind === 'cat' ? 0.02 : 0.05)], [0.08 * g, 0.14 * gv * cd, r.kind === 'cat' ? 0.08 : 0.1], 'Chest', (prof.bigcat || r.kind === 'cat' ? 0.12 : 0.08) * g, 'torso');
         // A cat's spine runs low between its shoulder blades, which stand above it.
         const blades = prof.felid ? 1 : 0;
         flatten(C(add(J.withers, [0, -0.06 * gv - 0.02 * gv * blades, 0.1]), [0, spineY(-0.05 * bl) + (chestTop - 0.04 * gv - yS), -0.05 * bl], 0.07 * gv, 0.09 * gv, 'Chest', 0.12 * g, 'back'), 0, gv / g);
@@ -715,7 +760,7 @@
         flatten(C([0, spineY(0.05 * bl) + 0.31 * gv, 0.05 * bl], [0, yH + 0.3 * gv, zH + 0.05], 0.1 * gv, 0.115 * gv, 'Spine', 0.12 * g, 'back'), 0, gv / g);
         E([0, yH + 0.22 * gv, zH - 0.03], [0.15 * g, 0.16 * gv, 0.2], 'Hips', 0.08 * g, 'rump');
         E([0, yH + 0.08 * gv, zH - 0.19], [0.12 * g, 0.12 * gv, 0.09], 'Hips', 0.07 * g, 'rump');
-        if (r.hump > 0) E(add(J.withers, [0, -0.02 * gv, 0.02]), [0.12 * g, 0.12 * gv * r.hump, 0.2 * Math.max(0.7, bl)], 'Chest', 0.05 * g, 'hump');
+        if (r.hump > 0) E(add(J.withers, [0, -0.02 * gv, 0.02]), [0.12 * g, 0.12 * gv * r.hump, 0.24 * Math.max(0.7, bl)], 'Chest', 0.13 * g, 'hump');
         // A rabbit's back arches up into a high, round rump over big folded haunches.
         if (prof.face === 'rabbit') {
             E([0, yH + 0.30 * gv, zH + 0.06], [0.17 * g, 0.21 * gv, 0.27], 'Hips', 0.12 * g, 'rump');
@@ -728,9 +773,11 @@
         const nt = nk * Math.sqrt(g * gv);
         // At the head the neck is never wider than the skull, so it never swallows the face.
         const nb = Math.min(0.115 * nt * Math.sqrt(r.headSize), (r.feet === 'hoof' ? 0.5 : 0.8) * sr) / (0.115 * nt * Math.sqrt(r.headSize));
-        C(add(J.neck, [0, -0.02 * g, -0.04]), J.atlas, 0.18 * nt, 0.115 * nt * Math.sqrt(r.headSize) * nb, 'Neck', 0.06 * g, 'neck');
-        C([0, J.withers[1] - 0.05 * gv, zS - 0.1], add(J.atlas, mul(hu, 0.05 * nt * nb)), 0.1 * nt, 0.08 * nt * nb, 'Neck', 0.05 * g, 'neck');
-        C([0, yS + 0.04 * gv, zS + 0.1], add(J.atlas, [0, -0.06 * nt * nb, 0.02]), 0.1 * nt, 0.07 * nt * nb, 'Neck', 0.05 * g, 'neck');
+        // However thick, its root is no wider or taller than the chest it runs out of: past that it stood off the
+        // shoulders as a ball of its own, with a fold behind it (a pig, a bull, a bear).
+        C(add(J.neck, [0, -0.02 * g, -0.04]), J.atlas, Math.min(0.18 * nt, 0.205 * gv), 0.115 * nt * Math.sqrt(r.headSize) * nb, 'Neck', 0.06 * g, 'neck');
+        C([0, J.withers[1] - 0.05 * gv, zS - 0.1], add(J.atlas, mul(hu, 0.05 * nt * nb)), Math.min(0.1 * nt, 0.12 * gv), 0.08 * nt * nb, 'Neck', 0.08 * g, 'neck');
+        C([0, yS + 0.04 * gv, zS + 0.1], add(J.atlas, [0, -0.06 * nt * nb, 0.02]), Math.min(0.1 * nt, 0.13 * gv), 0.07 * nt * nb, 'Neck', 0.06 * g, 'neck');
         // A bull's dewlap: a fold of skin hanging under the throat and down the front of the chest.
         if (prof.face === 'cattle') {
             const a = add(J.atlas, mul(hu, -0.9 * sr)), b = [0, chestBottom + 0.1 * gv, zS + 0.12];
@@ -756,17 +803,17 @@
             const sTop = [0.1 * g, J.withers[1] - 0.07 * g, zS - 0.22], sLow = add(sh, [0.02 * g, 0.05 * g, 0.03]);
             const sMid = lerp(sLow, sTop, 0.5); sMid[0] = 0.13 * g;
             M(E(m(sMid), [0.035 * g, 0.1 * g, len(sub(sTop, sLow)) / 2 + 0.02], 'Chest', 0.1 * g, 'scapula', m(sub(sTop, sLow))));
-            if (blades) E(m([0.07 * g, J.withers[1] - 0.025 * g, zS - 0.19]), [0.035 * g, 0.045 * g, 0.12], 'Chest', 0.1 * g, 'scapula', [0, 0.35, 1]);
+            if (blades) E(m([0.07 * g, J.withers[1] - (r.kind === 'cat' ? 0.05 : 0.025) * g, zS - 0.19]), [0.035 * g, 0.045 * g, 0.12], 'Chest', 0.1 * g, 'scapula', [0, 0.35, 1]);
             // The upper arm: the point of the shoulder down to the elbow, the triceps filling the angle behind it.
             // A big cat's forequarters are its power: a heavy shoulder, a thick forearm, a broad paw.
-            const ax = side * (sh[0] + 0.01 * g), fq = prof.bigcat ? 1.12 : 1, kq = prof.bigcat ? 1.35 : 1;
+            const ax = side * (sh[0] + 0.01 * g), fq = prof.bigcat ? 1.12 : r.kind === 'cat' ? 0.86 : 1, kq = prof.bigcat ? 1.35 : 1;
             M(flatten(C(m(add(sh, [0.01 * g, 0.02, 0.0])), m(add(el, [0, 0.03, 0.0])), 0.085 * tw * fq, 0.05 * tw * fq, P + 'FrontUpperLeg', 0.1 * g * kq, 'upperleg'), ax, 1.5));
             M(flatten(C(m([sh[0], sh[1] + 0.03 * g, sh[2] - 0.13]), m(add(el, [0, 0.025, -0.03 * lw])), 0.075 * tw * fq, 0.045 * tw * fq, P + 'FrontUpperLeg', 0.09 * g * kq, 'upperleg'), ax, 1.45));
             E(m(add(el, [0, 0.01, -0.04 * ll])), [0.032 * ll * fq, 0.038 * ll * fq, 0.034 * ll * fq], P + 'FrontLowerLeg', 0.035 * g, 'lowerleg');
             // The forearm, full of muscle at the top and in front, slim at the carpus.
             C(m(el), m(wr), 0.06 * ll * fq, 0.038 * ll * fq, P + 'FrontLowerLeg', 0.05 * g, 'lowerleg');
-            E(m(add(lerp(el, wr, 0.26), [0.003, 0, 0.01 * ll * fq])), [0.055 * ll * fq, 0.058 * ll * fq, Math.max(0.05, len(sub(wr, el)) * (0.34 + 0.06 * (fq - 1) * 5))], P + 'FrontLowerLeg', 0.05 * g, 'lowerleg', m(sub(wr, el)));
-            E(m(wr), [0.038 * ll * fq, 0.038 * ll * fq, 0.04 * ll * fq], P + 'FrontFoot', 0.03 * g, 'lowerleg');
+            E(m(add(lerp(el, wr, 0.26), [0.003, 0, 0.01 * ll * fq])), [0.055 * ll * fq * (r.kind === 'cat' ? 0.86 : 1), 0.058 * ll * fq * (r.kind === 'cat' ? 0.86 : 1), Math.max(0.05, len(sub(wr, el)) * (0.34 + 0.06 * (fq - 1) * 5))], P + 'FrontLowerLeg', 0.05 * g, 'lowerleg', m(sub(wr, el)));
+            E(m(wr), [0.038 * ll * fq, 0.038 * ll * fq, 0.04 * ll * fq], P + 'FrontFoot', (r.kind === 'cat' ? 0.07 : 0.03) * g, 'lowerleg');
             footShapes(r, lay, S, E, C, m, P + 'FrontFoot', wr, J.frontToe, ps * (prof.bigcat ? 1.12 : 1), ll * fq, true, prof);
             const hp = J.hip, st = J.rearKnee, hk = J.rearAnkle;
             // The haunch: one broad mass from the point of the hip to the point of the buttock, tapering down
@@ -790,16 +837,18 @@
         // ── a thick coat rounds the trunk over the muscles: one soft mass from the chest to the buttocks
         // and over each haunch, filling the waist and the hollows between shoulder and thigh. It shapes the
         // surface only; skin weights and coat colors come from the shapes under it.
-        if (r.fluff > 0.6) {
-            const a = clamp((r.fluff - 0.6) / 0.5, 0, 1), top = Math.max(chestTop, yH + 0.3 * gv);
+        // (Even a short-haired cat's plush coat hides its bones.)
+        const pelt = lay.pelt;
+        if (pelt || r.fluff > 0.6) {
+            const a = Math.max(r.kind === 'cat' ? 0.75 : pelt && !pelt.wool ? 0.35 + 0.65 * smooth(0.1, 0.7, r.fluff) : 0, clamp((r.fluff - 0.6) / 0.5, 0, 1)), top = Math.max(chestTop, yH + 0.3 * gv);
             E([0, (chestBottom + top) / 2 + 0.01 * g, (zS + zH) / 2 - 0.03], [(0.16 + 0.03 * a) * g, (top - chestBottom) / 2 * (0.86 + 0.08 * a), (zS - zH) / 2 + 0.1], 'Spine', 0.09 * g * a, 'torso').envelope = true;
             for (const side of [1, -1]) M(E([side * 0.1 * g, yH + 0.1 * gv, zH - 0.04], [0.11 * g, (0.18 + 0.04 * a) * gv, 0.2], 'Hips', 0.08 * g * a, 'rump')).envelope = true;
         }
         // ── manes: a lion's around the face, down the neck and over the chest; a horse's crest; a ruff at the throat.
-        if(r.kind==='cat'&&r.fluff>.6){
+        if(pelt&&pelt.long){
             // A long coat has volume before individual guard hairs are added.
-            const amount=(r.catType==='persian'?.070:.045)*Math.min(1.6,r.fluff)*g;
-            for(const sh of S)if(!sh.cut&&['torso','belly','rump','back','scapula','thigh'].includes(sh.tag)){
+            const amount=(r.catType==='persian'?.050:r.kind==='cat'?.040:.034)*Math.min(1.6,r.fluff)*g;
+            for(const sh of S)if(!sh.cut&&['torso','belly','rump','back','scapula','thigh'].includes(sh.tag)&&!/LowerLeg/.test(sh.bone)){
                 if(sh.type===0){sh.ra+=amount;sh.rb+=amount;for(let k=0;k<3;k++){sh.lo[k]-=amount;sh.hi[k]+=amount;}}
                 else if(sh.type===1){sh.r=sh.r.map(v=>v+amount);sh.m=Math.max(...sh.r);sh.mr=Math.min(...sh.r);for(let k=0;k<3;k++){sh.lo[k]-=amount;sh.hi[k]+=amount;}}
             }
@@ -836,8 +885,8 @@
     const HEAD_PROFILES = {
         bigcat: {
             back: -1.0, stop: 0.55, muzzle: 0.6, round: 0.12, eye: [0.33, 0.34, 0.8],
-            top: [[0, 0.15], [0.25, 0.68], [0.55, 0.82], [0.85, 0.74], [1, 0.64], [1.35, 0.54], [1.75, 0.46], [1.92, 0.40], [2, 0.30]],
-            bot: [[0, -0.40], [0.3, -0.70], [0.6, -0.84], [0.9, -0.74], [1.2, -0.62], [1.55, -0.56], [1.85, -0.48], [2, -0.36]],
+            top: [[0, 0.15], [0.25, 0.70], [0.55, 0.86], [0.85, 0.78], [1, 0.66], [1.35, 0.53], [1.75, 0.44], [1.92, 0.38], [2, 0.28]],
+            bot: [[0, -0.40], [0.3, -0.72], [0.6, -0.88], [0.9, -0.80], [1.2, -0.72], [1.55, -0.70], [1.85, -0.64], [2, -0.48]],
             wT: [[0, 0.46], [0.3, 0.72], [0.6, 0.80], [0.8, 0.66], [1, 0.42], [1.15, 0.32], [1.5, 0.32], [1.8, 0.36], [2, 0.34]],
             wB: [[0, 0.52], [0.3, 0.90], [0.55, 1.06], [0.8, 0.98], [1, 0.76], [1.3, 0.62], [1.65, 0.60], [1.9, 0.56], [2, 0.50]],
             nT: [[0, 2.0], [1, 2.2], [2, 2.1]], nB: [[0, 2.0], [1, 2.2], [2, 2.4]],
@@ -845,10 +894,10 @@
         },
         canid: {
             back: -1.05, stop: 0.52, muzzle: 0.72, round: 0.14, eye: [0.30, 0.30, 0.75],
-            top: [[0, 0.08], [0.3, 0.56], [0.62, 0.70], [0.88, 0.64], [1, 0.52], [1.15, 0.44], [1.55, 0.38], [1.9, 0.32], [2, 0.26]],
+            top: [[0, 0.10], [0.3, 0.60], [0.62, 0.74], [0.88, 0.66], [1, 0.51], [1.15, 0.37], [1.55, 0.27], [1.9, 0.23], [2, 0.17]],
             bot: [[0, -0.36], [0.3, -0.60], [0.6, -0.66], [0.9, -0.60], [1.2, -0.54], [1.6, -0.50], [1.9, -0.44], [2, -0.32]],
-            wT: [[0, 0.40], [0.3, 0.64], [0.62, 0.70], [0.88, 0.58], [1, 0.40], [1.2, 0.30], [1.7, 0.27], [2, 0.22]],
-            wB: [[0, 0.46], [0.3, 0.76], [0.55, 0.86], [0.85, 0.72], [1, 0.54], [1.25, 0.40], [1.7, 0.34], [2, 0.26]],
+            wT: [[0, 0.42], [0.3, 0.68], [0.62, 0.74], [0.88, 0.60], [1, 0.40], [1.2, 0.27], [1.7, 0.22], [2, 0.18]],
+            wB: [[0, 0.48], [0.3, 0.80], [0.55, 0.90], [0.85, 0.74], [1, 0.53], [1.25, 0.37], [1.7, 0.29], [2, 0.23]],
             nT: [[0, 2.2], [1, 2.4], [2, 2.2]], nB: [[0, 2.2], [1, 2.2], [2, 2.4]],
             ear: [0.42, 0.62, -0.38], pad: { y: -0.26, z: -0.32 }
         },
@@ -947,6 +996,8 @@
                 c(H(s * 0.5, -0.02, at(0.92)), H(s * 0.70, -0.1, at(0.42)), 0.09, 0.10, 0.05, 'cheek');
                 c(H(s * 0.14, topAt(0.96) - 0.05, at(1.0)), H(s * 0.42, topAt(0.8) - 0.1, at(0.78)), 0.07, 0.06, 0.05, 'brow');
                 e(H(s * 0.55, -0.42, at(0.55)), [0.18, 0.24, 0.3], 0.08, 'jaw');
+                // A wild coat stands out from the cheeks in a ruff that runs back into the neck.
+                if (lay.pelt && lay.pelt.long) e(H(s * 0.62, -0.26, at(0.34)), [0.32, 0.40, 0.42], 0.16, 'cheek');
                 // The flews: the upper lips' loose rear corners hanging over the lower jaw toward the mouth's corner.
                 c(H(s * 0.24 * sw, botAt(1.4) + 0.08, at(1.35)), H(s * 0.18 * sw, botAt(1.85) + 0.1, zt - 0.14), 0.08 * (1 - 0.3 * fox), 0.07, 0.05, 'whisker');
             }
@@ -1018,7 +1069,7 @@
         e(H(0, gentle?.43:.36, 0.34), [gentle?.62:.54, gentle?.31:.27, 0.48], 0.18, 'skull');
         for (const s of [1, -1]) {
             // A cat's brow juts over the eye and hoods it.
-            if(!gentle)e(H(s * (0.33 - 0.02 * felid), 0.3 - 0.03 * felid, 0.62 + 0.05 * felid), [0.27 + 0.04 * felid, (0.13 + 0.03 * felid), 0.22 + 0.04 * felid], 0.1, 'brow');
+            if(!gentle&&r.kind!=='rabbit')e(H(s * (0.33 - 0.02 * felid), 0.3 - 0.03 * felid, 0.62 + 0.05 * felid), [0.27 + 0.04 * felid, (0.13 + 0.03 * felid), 0.22 + 0.04 * felid], 0.1, 'brow');
             // A long face's cheekbone runs low along the face below the eye, not up under it.
             e(H(s * (0.54 - 0.14 * Math.min(1, long)), -0.16 - 0.14 * Math.min(1, long), 0.2 + 0.15 * long), [0.29 + 0.06 * gentle, 0.27 + 0.02 * long + 0.04 * gentle, 0.52 + 0.2 * long], 0.3, 'cheek');
             if (long > 0.35) e(H(s * 0.42, -0.5, 0.05), [0.3, 0.45, 0.55].map(v => v * Math.min(1, long)), 0.2, 'cheek');
@@ -1185,7 +1236,7 @@
             // The eye sits back in its socket, its front at the face's surface; the lids close round it in an
             // almond, the outer corner a little higher, their edges crisp.
             const center = sub(at, mul(facing, eyeR * (0.95 + 0.13 * gentle)));
-            const lids = cut(ellipsoid(add(center, mul(facing, eyeR * 0.6)), [eyeR * (1.02 + 0.12 * hoofFace), eyeR * (0.64 - 0.1 * felid - 0.1 * hoofFace + 0.29 * gentle), eyeR * 0.75], B, eyeR * 0.28, 'skull', facing, add(hu, [s * (0.22 + 0.12 * felid - 0.30 * gentle), 0, 0])));
+            const lids = cut(ellipsoid(add(center, mul(facing, eyeR * 0.6)), [eyeR * (1.02 + 0.12 * hoofFace), eyeR * (0.64 - 0.1 * felid - 0.1 * hoofFace + 0.29 * gentle - (headProfileOf(r) === 'canid' ? 0.17 : 0)), eyeR * 0.75], B, eyeR * 0.28, 'skull', facing, add(hu, [s * (0.22 + 0.12 * felid - 0.30 * gentle), 0, 0])));
             S.push(lids);
             // The tear line's course: from the inner corner of the eye down along the side of the nose's bridge
             // to the top of the whisker pad, laid on the skin (found from inside, out across and up).
@@ -1211,54 +1262,61 @@
         lay.headShapes = head;
     }
 
-    /** Breed anatomy changes the skull and muzzle, not just a common cat's overall size. */
+    /**
+     * A cat's head, laid out from a real cat's face (skull radii; the face about 1.85 wide). Its eyes lie at half
+     * its height, each a quarter of its width with as much between them, their outer corners raised; the nose is small
+     * and low at the end of a short straight bridge, over two whisker pads and a small chin; the cheeks run back
+     * round into the neck. A breed changes the measures, never the plan:
+     * w half the skull's width, cheek how full, nose how far the nose stands out, ny its height, eye the eyeball,
+     * open how round the lids, slant the outer corner's rise, pad the muzzle's breadth, chin, ear [out, up, back].
+     */
+    /** How long a long-haired breed's coat hangs, against a Ragdoll's. */
+    const CAT_COATS = { ragdoll: 1, ragamuffin: 1.15, maineCoon: 1.6, persian: 1.6 };
+    const CAT_FACES = {
+        domesticShorthair: { w: .78, cheek: .40, nose: 1.02, ny: -.17, eye: .228, open: .62, slant: .32, pad: .215, chin: .165, ear: [.40, .56, -.16] },
+        ragamuffin: { w: .86, cheek: .42, nose: .99, ny: -.15, eye: .236, open: .68, slant: .28, pad: .235, chin: .18, ear: [.49, .56, -.16] },
+        ragdoll: { w: .82, cheek: .43, nose: 1.03, ny: -.17, eye: .235, open: .64, slant: .32, pad: .225, chin: .17, ear: [.42, .57, -.16] },
+        persian: { w: .86, cheek: .41, nose: .76, ny: -.02, eye: .228, open: .82, slant: .10, pad: .25, chin: .22, ear: [.64, .46, -.16] },
+        maineCoon: { w: .77, cheek: .40, nose: 1.15, ny: -.18, eye: .225, open: .62, slant: .34, pad: .275, chin: .25, ear: [.40, .62, -.16] },
+        siamese: { w: .67, cheek: .31, nose: 1.24, ny: -.23, eye: .200, open: .56, slant: .44, pad: .185, chin: .14, ear: [.37, .50, -.14] },
+        britishShorthair: { w: .86, cheek: .46, nose: .93, ny: -.15, eye: .212, open: .82, slant: .14, pad: .26, chin: .22, ear: [.58, .52, -.16] }
+    };
     function catHeadShapes(r,lay,S,E,C){
-        const {H,sr,hd,hu,J}=lay,breed=r.catType||'domesticShorthair';
-        const profiles={
-            domesticShorthair:{w:.81,h:.77,d:.81,nose:1.02,ny:.01,cheek:.27,pad:.27,ey:.18,lid:.76},
-            ragamuffin:{w:.89,h:.80,d:.84,nose:1.02,ny:.02,cheek:.39,pad:.30,ey:.20,lid:.91},
-            ragdoll:{w:.83,h:.79,d:.86,nose:1.09,ny:.00,cheek:.33,pad:.26,ey:.20,lid:.78},
-            persian:{w:.97,h:.87,d:.75,nose:.75,ny:.12,cheek:.42,pad:.23,ey:.24,lid:.96},
-            maineCoon:{w:.77,h:.85,d:.88,nose:1.30,ny:-.05,cheek:.30,pad:.32,ey:.22,lid:.74},
-            siamese:{w:.69,h:.77,d:.84,nose:1.22,ny:-.01,cheek:.22,pad:.22,ey:.20,lid:.74},
-            britishShorthair:{w:.97,h:.85,d:.85,nose:.96,ny:.03,cheek:.43,pad:.30,ey:.20,lid:.96}
-        },p=profiles[breed]||profiles.domesticShorthair,head=[];
-        const e=(x,y,z,rx,ry,rz,tag='skull',blend=.10)=>{const sh=E(H(x,y,z),[rx,ry,rz].map(v=>v*sr),'Head',blend*sr,tag,hd,hu);head.push(sh);return sh;};
-        const muzzle=p.nose+(r.snoutLength-(CAT_BREEDS[breed]?.over.snoutLength??KINDS.find(k=>k.kind==='cat').over.snoutLength))*.60,sw=r.snoutWidth;
-        e(0,.06,-.18,p.w,p.h,p.d);
-        e(0,.43,.18,p.w*.71,.35,p.d*.60);
+        const {H,sr,hd,hu,J}=lay,breed=CAT_FACES[r.catType]?r.catType:'domesticShorthair',p=CAT_FACES[breed],head=[];
+        const e=(x,y,z,rx,ry,rz,tag='skull',blend=.14)=>{const sh=E(H(x,y,z),[rx,ry,rz].map(v=>v*sr),'Head',blend*sr,tag,hd,hu);head.push(sh);return sh;};
+        const c=(a,b,ra,rb,tag,blend)=>{const sh=C(H(...a),H(...b),ra*sr,rb*sr,'Head',blend*sr,tag);head.push(sh);return sh;};
+        const standard=CAT_BREEDS[breed].over.snoutLength??KINDS.find(k=>k.kind==='cat').over.snoutLength;
+        const nose=p.nose+(r.snoutLength-standard)*.60,sw=r.snoutWidth/(CAT_BREEDS[breed].over.snoutWidth??KINDS.find(k=>k.kind==='cat').over.snoutWidth),ny=p.ny,R=p.eye*sr*r.eyeSize;
+        // The skull: broad and gently domed between the ears, the cheeks full and running back into the neck.
+        e(0,.08,-.22,p.w,.66,.80);
+        e(0,.27,.14,p.w*.78,.36,.54,'skull',.2);
+        for(const s of [-1,1])e(s*(p.w-.32),p.w>.85?-.12:-.20,.10,p.cheek,.42,.56,'cheek',.24);
+        e(0,-.36,.12,p.w*.68,.30,.58,'jaw',.2);
+        // The bridge: straight and narrow from the brow down to the nose, the face sloping off it either side.
+        c([0,.16,.46],[0,ny+.05,nose-.15],.27,.150*sw,'snout',.16);
+        for(const s of [-1,1])c([s*.34,-.10,.36],[s*.14*sw,ny-.10,nose-.24],.24,.13,'cheek',.16);
+        // The whisker pads, side by side under the nose, and the chin set back below them.
+        const padY=ny-.165;
+        for(const s of [-1,1])e(s*.165*sw,padY,nose-.20,p.pad*sw,.155,.21,'whisker',.07);
+        e(0,padY-.165,nose-.34,p.chin*sw,.115,.20,'jaw',.09);
+        // The nose leather: a small rounded triangle, its point running down into the philtrum.
+        e(0,ny,nose-.012,.098*sw,.055,.055,'nosepad',.03);
+        c([0,ny,nose-.02],[0,ny-.072,nose-.022],.050*sw,.016,'nosepad',.02);
+        lay.whiskerPad={y:padY,z:nose-.20};lay.catLip=padY-.115;
+        J.mouth={z0:.42,zt:nose};
+        J.snoutTip=H(0,ny,nose);J.headTop=H(0,.76,-.22);
         for(const s of [-1,1]){
-            e(s*p.w*.61,-.17,.14,p.cheek,.34,.49,'cheek',.15);
-            // Separate lip pads and a level, broad chin give Maine Coons their square muzzle.
-            // The whisker pads: two full, rounded mounds either side of the philtrum.
-            e(s*.20*sw,-.175,muzzle-.20,p.pad*sw,breed==='maineCoon'?.22:.205,.22,'whisker',.08);
-            if(breed==='maineCoon')e(s*.25*sw,-.33,muzzle-.24,.24*sw,.13,.23,'jaw',.045);
-        }
-        e(0,-.38,muzzle-.35,(breed==='maineCoon'?.38:.29)*sw,.18,.27,'jaw',.08);
-        e(0,-.31,.12,p.w*.65,.27,.52,'jaw',.15);
-        e(0,.10,muzzle-.31,.22*sw,.21,.28,'snout',.10);
-        // A longer-faced breed's muzzle runs out of the face in one taper (the bridge, the cheeks under the eyes), not a knob on its end.
-        if(muzzle>1.04){const k=Math.min(1,(muzzle-1.04)/.25);
-            {const sh=C(H(0,.16,.42),H(0,.03,muzzle-.12),(.30+.04*k)*sw*sr,.17*sw*sr,'Head',.12*sr,'snout');head.push(sh);}
-            for(const s of [-1,1]){const sh=C(H(s*.34,-.12,.30),H(s*.16*sw,-.17,muzzle-.24),.20*sr,.15*sr,'Head',.12*sr,'cheek');head.push(sh);}}
-        // The nose leather: small, a rounded triangle pointing down to the philtrum.
-        e(0,p.ny,muzzle,.10*sw,.062,.08,'nosepad',.022);
-        C(H(0,p.ny,muzzle-.01),H(0,p.ny-.085,muzzle-.02),.062*sw*sr,.018*sr,'Head',.016*sr,'nosepad');
-        lay.whiskerPad={y:-.17,z:muzzle-.20};
-        J.mouth={z0:.35,zt:muzzle};
-        J.snoutTip=H(0,p.ny,muzzle);J.headTop=H(0,p.h+.06,-.18);
-        for(const s of [-1,1]){
-            const facing=norm(add([s*(.28+.55*r.eyeSide),0,0],add(mul(hd,.96-.55*r.eyeSide),mul(hu,.035))));
-            const from=H(s*.25,p.ey,.26),at=surfaceAlong(head,from,facing,sr),R=.170*sr*r.eyeSize;
-            // The opening an almond, its outer corner a little higher than the inner.
-            const center=sub(at,mul(facing,R*.98)),lids=cut(ellipsoid(add(center,mul(facing,R*.56)),[R*1.0,R*p.lid,R*.78],'Head',R*.18,'skull',facing,add(hu,[s*.16,0,0])));
+            const facing=norm(add([s*((p.w<.72?.33:.25)+.55*r.eyeSide),0,0],add(mul(hd,.96-.55*r.eyeSide),mul(hu,.05))));
+            const at=surfaceAlong(head,H(s*(.335+(p.w-.78)*(p.w<.78?.6:.22)),.05,.2),facing,sr);
+            // The ball sits back in its socket: the skin's own rim, not the ball, is the face's surface.
+            const center=sub(at,mul(facing,R*(p.w>.85?1.04:1.10))),lids=cut(ellipsoid(add(center,mul(facing,R*.72)),[R*.90,R*p.open*.90,R*.72],'Head',R*.16,'skull',facing,add(hu,[-s*p.slant,0,0])));
             S.push(lids);lay.eyes.push({center,facing,R,side:s,lids,tear:[]});
-            const nostril=H(s*.077*sw,p.ny-.013,muzzle+.051);
-            const hole=cut(ellipsoid(nostril,[.024,.013,.027].map(v=>v*sr),'Head',.006*sr,'nosepad',hd,hu));S.push(hole);lay.nostrils.push({shape:hole,R:.024*sr});
-            lay.ears.push({base:H(s*(breed==='persian'||breed==='britishShorthair'?.67:.52),breed==='maineCoon'?.72:.64,-.29),side:s});
+            const nostril=H(s*.058*sw,ny-.018,nose+.028);
+            const hole=cut(ellipsoid(nostril,[.022,.012,.026].map(v=>v*sr),'Head',.006*sr,'nosepad',hd,hu));S.push(hole);lay.nostrils.push({shape:hole,R:.022*sr});
+            lay.ears.push({base:H(s*p.ear[0],p.ear[1],p.ear[2]),side:s});
         }
-        const line=[H(0,p.ny-.075,muzzle+.04),H(0,-.22,muzzle+.015)];
-        S.push(cut(cone(...line,.018*sr,.014*sr,'Head',.010*sr,'snout')));lay.philtrum=line;
+        const line=[H(0,ny-.075,nose+.02),H(0,padY-.10,nose-.005)];
+        S.push(cut(cone(...line,.016*sr,.012*sr,'Head',.012*sr,'snout')));lay.philtrum=line;
         lay.headShapes=head;
     }
 
@@ -1377,7 +1435,7 @@
             // Down the neck it is full for a lion's length of neck behind the head, then thins to a crest to the withers.
             const nape = H(0, -0.1, -1.3), wit = [0, J.withers[1] - 0.06 * g, zS - 0.1], full = lerp(nape, wit, Math.min(1, 0.42 / Math.max(1e-3, len(sub(wit, nape)))));
             lumpy(C(nape, full, (0.12 + 0.09 * ms) * nt, (0.12 + 0.08 * ms) * nt, 'Neck', 0.07 * g, 'mane'));
-            if (len(sub(wit, full)) > 0.05) lumpy(C(full, wit, (0.12 + 0.08 * ms) * nt * 0.6, (0.12 + 0.08 * ms) * nt, 'Neck', 0.07 * g, 'mane'));
+            if (len(sub(wit, full)) > 0.05) lumpy(C(full, wit, (0.12 + 0.08 * ms) * nt * 0.98, (0.12 + 0.08 * ms) * nt, 'Neck', 0.07 * g, 'mane'));
             lumpy(C(H(0, -0.85, -0.7), [0, yS - 0.02 * g, zS + 0.1], (0.1 + 0.07 * ms) * nt, (0.1 + 0.07 * ms) * g, 'Neck', 0.07 * g, 'mane'));
             lumpy(E([0, yS - 0.08 * g, zS + 0.09], [0.13 * g * (0.6 + 0.4 * ms), 0.2 * g * (0.6 + 0.4 * ms), 0.11 * (0.6 + 0.4 * ms)], 'Chest', 0.07 * g, 'mane'));
             lumpy(E([0, J.withers[1] - 0.02 * g, zS - 0.08], [0.17 * g * ms, 0.07 * g * ms + 0.02, 0.18 * ms], 'Chest', 0.07 * g, 'mane'));
@@ -1388,8 +1446,15 @@
                 const a = add(lerp(add(J.neck, [0, 0.12 * nt, -0.12]), J.atlas, t0), mul(up, -0.1 * nt)), b = add(lerp(add(J.neck, [0, 0.12 * nt, -0.12]), J.atlas, t1), mul(up, -0.085 * nt));
                 lumpy(E(lerp(a, b, 0.5), [0.03 * ms + 0.008, 0.055 * ms + 0.02, len(sub(b, a)) * 0.7], 'Neck', 0.02, 'mane', sub(b, a)));
             }
+        } else if (lay.pelt && !lay.pelt.wool) {
+            // A winter ruff: the neck's own coat grown deep, full behind the cheeks and running out into the breast and
+            // the shoulders with no edge of its own (a separate ring of it read as a collar).
+            const full = 0.80 + 0.45 * ms, axis = norm(sub(J.atlas, J.neck)), along = len(sub(J.atlas, J.neck));
+            E(lerp(J.neck, J.atlas, 0.62), [0.185 * nt * full, 0.20 * nt * full, 0.55 * along], 'Neck', 0.16 * g, 'mane', axis);
+            E(lerp(J.neck, J.atlas, 0.12), [0.19 * nt * full, 0.23 * nt * full, 0.6 * along], 'Neck', 0.18 * g, 'mane', axis);
+            E([0, yS + 0.02 * gv, zS + 0.05], [0.14 * g * full, 0.21 * gv * full, 0.13 * full], 'Chest', 0.16 * g, 'mane');
         } else {
-            lumpy(E(lerp(J.neck, J.atlas, 0.45), [0.17 * nt * (0.8 + 0.4 * ms), 0.17 * nt * (0.8 + 0.4 * ms), 0.15 * nt * (0.8 + 0.3 * ms)], 'Neck', 0.12 * g, 'mane', sub(J.atlas, J.neck)));
+            lumpy(E(lerp(J.neck, J.atlas, 0.45), [0.2 * nt * (0.8 + 0.4 * ms), 0.205 * nt * (0.8 + 0.4 * ms), 0.18 * nt * (0.8 + 0.3 * ms)], 'Neck', 0.12 * g, 'mane', sub(J.atlas, J.neck)));
         }
     }
 
@@ -1441,7 +1506,51 @@
         const move = sub(root, J.tailRoot);
         J.tail = J.tail.map((p, i) => add(p, mul(move, 1 - smooth(0, 0.5, i / (J.tail.length - 1)))));
         J.tailRoot = J.tail[0];
+        // A heavy tail is the rump drawn out: its first stretch is of the body's own surface, and the rest runs out of that.
+        if (r.tail === 'thick') { const tt = r.tailThickness * g; shapes.push(cone(J.tail[0], lerp(J.tail[1], J.tail[2], 0.5), 0.098 * tt, 0.062 * tt, 'Hips', 0.11 * g, 'rump')); }
         lay.tailAttachment = { root: root.slice(), surface, direction };
+        // A furred tail is of the body's own skin: it leaves the croup in one curve and carries the same painted coat.
+        if (r.kind === 'cat' ? r.tail !== 'horse' && r.tail !== 'none' : lay.pelt && ['long', 'bushy', 'tufted', 'stub'].includes(r.tail)) {
+            const cat = r.kind === 'cat', stub = r.tail === 'stub', pts = curve(J.tail, stub ? 8 : 22), last = pts.length - 1, tt = r.tailThickness * Math.sqrt(g), plume = r.tail === 'bushy', whip = clamp((1 - r.tailThickness) / 0.4, 0, 1);
+            const radius = t => !cat ? (stub ? 0.062 * (1 - 0.35 * t) * tt
+                // A brush: slim at the dock, fullest past its middle, drawing in to a soft point.
+                : plume ? (0.026 + 0.046 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.06 + 0.86 * t)), 0.8)) * tt
+                : (0.040 - 0.016 * t) * tt) + 0.030 * Math.pow(1 - Math.min(1, t / 0.22), 2) * (stub ? 0 : 1) : (plume ? 0.030 + 0.012 * Math.sin(Math.PI * Math.min(1, t * 1.1)) : (0.041 - (0.010 + 0.014 * whip) * t)) * tt + 0.026 * Math.pow(1 - Math.min(1, t / 0.22), 2);
+            pts.forEach((p, i) => { p[1] = Math.max(p[1], radius(i / last) + 0.004 * g); });
+            for (let i = 0; i < last; i++) shapes.push(cone(pts[i], pts[i + 1], radius(i / last), radius((i + 1) / last), i < 1 ? 'Hips' : i < last * 0.36 ? 'Tail' : i < last * 0.70 ? 'Tail2' : 'Tail3', i < 2 ? (stub ? 0.045 : 0.075) * g : 0.002, 'tail'));
+            lay.tailRun = { pts, radius };
+        }
+    }
+    /** Where a point lies along a cat's tail (0 its root, 1 its tip), and which way the tail runs there. */
+    function alongTail(lay, p) {
+        const { pts } = lay.tailRun, last = pts.length - 1; let best = Infinity, t = 0, dir = [0, 0, -1];
+        for (let i = 0; i < last; i++) {
+            const ab = sub(pts[i + 1], pts[i]), l2 = dot(ab, ab) || 1e-9, u = clamp(dot(sub(p, pts[i]), ab) / l2, 0, 1), d = sub(p, add(pts[i], mul(ab, u))), dd = dot(d, d);
+            if (dd < best) { best = dd; t = (i + u) / last; dir = ab; }
+        }
+        return { t, dir: norm(dir) };
+    }
+    /**
+     * A tabby cat's marks at a point, 0 to 1: broken narrow stripes down from a dark spine, thinning to the belly;
+     * bars round the legs, a necklace, rings round the tail with a dark tip, a line back from each eye, and lines over
+     * the crown. (Its brow's M is laid with the face.)
+     */
+    function catTabby(r, lay, p, n, tag, onHead, onLeg, hx, hy, hz, torsoMid) {
+        const g = lay.g, seed = r.seed % 1000, scale = 1.5 / Math.max(0.3, r.patternScale), J = lay.J;
+        const band = (x, wide) => { const c = Math.floor(x), d = Math.abs(x - c - 0.5) * 2; return { on: 1 - smooth(wide * 0.75, wide, d), id: c }; };
+        const wob = fbm(p[0] * 5 / g, p[1] * 5 / g, p[2] * 5 / g, seed + 2, 3), rag = valueNoise(p[0] * 70 / g, p[1] * 70 / g, p[2] * 70 / g, seed + 5) * 0.10;
+        if (tag === 'tail' && lay.tailRun) { const { t } = alongTail(lay, p); return Math.max(band(t * 9 * scale + 0.35 * wob, 0.42 + 0.25 * t + rag).on * smooth(0.02, 0.12, t), smooth(0.86, 0.92, t + rag * 0.2)); }
+        if (onHead) {
+            const line = (y, w) => Math.exp(-(((hy - y) / w) ** 2)), back = smooth(0.62, 0.42, hz) * smooth(-0.75, -0.35, hz) * smooth(0.42, 0.58, hx);
+            const cheek = Math.max(line(-0.02 - 0.22 * (0.5 - hz), 0.024), line(-0.25 - 0.18 * (0.5 - hz), 0.026)) * back * 0.75;
+            const crown = Math.max(Math.exp(-(((hx - 0.10) / 0.035) ** 2)), Math.exp(-(((hx - 0.30) / 0.045) ** 2))) * smooth(0.35, 0.55, hy) * smooth(0.35, 0.1, hz);
+            return Math.max(cheek, crown) * 0.9;
+        }
+        if (onLeg) { const outer = smooth(-0.35, 0.25, n[0] * Math.sign(p[0] || 1)); return band(p[1] / g * 11 * scale + 0.7 * wob, 0.40 + rag).on * outer * smooth(0.10 * g, 0.18 * g, p[1]); }
+        if (tag === 'neck' || tag === 'mane') { const a = norm(sub(J.atlas, J.neck)); return band(dot(sub(p, J.neck), a) / g * 5 * scale + 0.6 * wob, 0.26 + rag).on * (tag === 'mane' ? 0.28 : 0.6); }
+        const h = clamp((p[1] - torsoMid[1] + 0.25 * g) / (0.5 * g), 0, 1), u = p[2] / g * 7.5 * scale + (1 - h) * 0.55 + 0.75 * wob, b = band(u, (0.30 + 0.12 * hash3(Math.floor(u), 3, 1, seed)) * (0.55 + 0.45 * h) + rag);
+        const gap = 0.35 + 0.65 * smooth(0.18, 0.34, 0.5 + 0.5 * valueNoise(b.id * 3.7, h * 5.5, Math.sign(p[0]) * 2, seed + 9));
+        return Math.max(b.on * gap * smooth(0.04, 0.24, h), smooth(0.86, 0.96, n[1] + rag * 0.4) * 0.9);
     }
 
     /**
@@ -1686,7 +1795,8 @@
             const rounded=['persian','britishShorthair','ragamuffin'].includes(r.catType);
             // A pig's floppy ears lean forward and hang over its eyes like visors.
             const pigEar=profileOf(r).face==='pig'&&r.ears==='floppy';
-            const spec=pigEar?{ len: 0.15, wide: 0.085, tip: 0.5, out: 0.5, up: 0.6, back: -0.6, droop: 0.5, cup: 0.3 }:r.kind==='cat'&&r.ears==='pointed'?{...standard,...(rounded?{len:r.catType==='ragamuffin'?.105:.10,tip:.20,out:.38}:r.catType==='maineCoon'?{len:.145,out:.22,up:1}: {})}:standard;
+            const canid=headProfileOf(r)==='canid'&&r.ears==='pointed';
+            const spec=pigEar?{ len: 0.15, wide: 0.085, tip: 0.5, out: 0.5, up: 0.6, back: -0.6, droop: 0.5, cup: 0.3 }:r.kind==='cat'&&r.ears==='pointed'?{...standard,len:.150,wide:.076,tip:.0,out:.34,up:1,back:-.10,...(rounded?{len:.125,tip:.24,out:.42}:r.catType==='maineCoon'?{len:.155,out:.22}:r.catType==='siamese'?{wide:.086,out:.48}:{})}:canid?{...standard,len:.142,wide:.070,tip:.02,out:.30,up:1,back:-.04}:standard;
             for (const ear of lay.ears) {
                 const side = ear.side;
                 const droop = (spec.droop || 0) + r.earDroop;
@@ -1699,7 +1809,8 @@
                 const flatDir = pigEar ? norm([1, 0, -side * 0.2]) : norm([1, 0, side * 0.35]);
                 // The outline: from the root's width out to the widest, then rounding to the tip (a leaf narrows
                 // at the root); the tip is round or pointed, never a corner.
-                const tm = spec.leaf ? 0.45 : 0.32, b0 = spec.leaf ? 0.55 : 0.8, pr = 1.15 + 1.6 * spec.tip;
+                // (A cat's is widest at its root, its sides near straight up to the tip.)
+                const small = r.kind === 'cat' || canid, tm = spec.leaf ? 0.45 : small ? 0.14 : 0.32, b0 = spec.leaf ? 0.55 : small ? 0.94 : 0.8, pr = (small ? 1.22 : 1.15) + 1.6 * spec.tip;
                 const width = t => spec.wide * es * (t < tm ? b0 + (1 - b0) * Math.sin(t / tm * Math.PI / 2) : Math.pow(Math.max(0, 1 - Math.pow((t - tm) / (1 - tm), pr)), 1 / pr));
                 const thick = t => spec.wide * es * (0.09 + 0.16 * Math.pow(1 - t, 3));
                 const mesh = earShell(pts, width, thick, flatDir, spec.cup * (droop > 0.6 ? 0.25 : 1), 20);
@@ -1712,7 +1823,7 @@
             const ms = Math.min(1.6, r.maneSize), hu = J.hup, H = lay.H;
             const lift = q => { for (let i = 0; i < 40; i++) { const t = add(q, mul(hu, i * sr * 0.02)); if (fieldAt(lay.headShapes, t) > 0) return add(t, mul(hu, 0.03 * sr)); } return q; };
             const pts = curve([lift(H(0, 0.6, -0.25)), lift(H(0, 0.6, 0.05)), lift(H(0, 0.45, 0.32 + 0.12 * ms)), add(lift(H(0, 0.3, 0.45 + 0.2 * ms)), mul(hu, -0.02 * sr))], 10);
-            const width = t => sr * (0.1 + 0.04 * ms) * (t < 0.3 ? 0.7 + t : 1 - 0.7 * (t - 0.3) / 0.7);
+            const width = t => sr * (0.055 + 0.02 * ms) * (t < 0.3 ? 0.7 + t : 1 - 0.9 * (t - 0.3) / 0.7);
             const mesh = loft(pts, t => { const w = width(t); return [w, Math.max(0.012 * sr, w * 0.2)]; }, 10, [1, 0, 0], true);
             out.push({ mesh, kind: 'hair', weights: rigid('Head'), tag: 'forelock' });
             lay.forelock = { pts, width };
@@ -1721,31 +1832,34 @@
         const tail = J.tail;
         if (r.tail !== 'none' && tail.length > 1 && len(sub(tail[tail.length - 1], tail[0])) > 1e-3) {
             const tt = r.tailThickness * g;
-            const pts = curve(tail, 18);
+            const whole = curve(tail, 18);
             const bushy = r.tail === 'bushy', horse = r.tail === 'horse', thick = r.tail === 'thick';
+            // A horse's is a short dock: the rest of its length is hair.
+            const pts = horse ? curve(whole.slice(0, 8), 18) : whole;
             const radius = t => {
                 let rr;
-                if (bushy) rr = 0.03 * tt + 0.05 * tt * Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - 0.25 * t);
-                else if (horse) rr = 0.035 * tt + 0.06 * tt * smooth(0.05, 0.4, t) * (1 - 0.5 * t);
+                if (bushy) rr = (0.03 * tt + 0.05 * tt * Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - 0.25 * t)) * (r.kind === 'cat' ? 1 : 0.78);
+                else if (horse) rr = 0.034 * tt * (1 - 0.72 * t);
                 else if (thick) rr = 0.085 * tt * (1 - t * 0.92) + 0.005;
                 else if (r.tail === 'stub') rr = 0.06 * tt * (1 - 0.6 * t);
                 else if (r.kind === 'armadillo') { const ring = t * 14 - Math.floor(t * 14); rr = (0.078 * (1 - 0.9 * t ** 0.75) + 0.004) * tt * (1 + 0.09 * (1 - 0.6 * t) * smooth(0.45, 0.92, ring) * (1 - smooth(0.92, 1, ring))); }
-                else rr = (0.04 + 0.022 * (1 - smooth(0, 0.2, t))) * tt * (1 - t * 0.5);
-                return horse ? [rr * 1.3, rr * 0.6] : [rr, rr];
+                else rr = (0.04 + 0.022 * (1 - smooth(0, 0.2, t))) * tt * (1 - t * (r.kind === 'cat' ? 0.38 : 0.5)) * (r.kind === 'cat' && t > 0.93 ? Math.sqrt(Math.max(0.06, 1 - ((t - 0.93) / 0.07) ** 2)) : 1);
+                return [rr, rr];
             };
             // A tail that reaches the ground lies on it, never through it.
             pts.forEach((p, i) => { p[1] = Math.max(p[1], radius(i / (pts.length - 1))[1] + 0.003 * g); });
-            const mesh = loft(pts, radius, 12, horse ? [1, 0, 0] : null, true);
+            const mesh = loft(pts, radius, 16, null, true);
             const names = ['Tail', 'Tail2', 'Tail3'];
             const w = t => {
+                if (horse) t *= 7 / 17;
                 const u = clamp(t * 3 - 0.5, 0, 2);
                 const i = Math.floor(u), f = u - i;
                 if (t < 0.15) return [['Hips', 1 - t / 0.15], ['Tail', t / 0.15]];
                 if (i >= 2) return [[names[2], 1]];
                 return [[names[i], 1 - f], [names[i + 1], f]];
             };
-            out.push({ mesh, kind: r.tail === 'horse' || r.tail === 'bushy' ? 'hair' : 'coat', weights: w, tag: 'tail' });
-            if (r.tail === 'tufted') {
+            if (!lay.tailRun) out.push({ mesh, kind: r.tail === 'horse' || r.tail === 'bushy' ? 'hair' : 'coat', weights: w, tag: 'tail' });
+            if (r.tail === 'tufted' && r.kind !== 'cat') {
                 // The tuft's core: a small spindle of hair at the end the strands grow out of.
                 const end = tail[tail.length - 1], before = tail[tail.length - 2];
                 const tuft = curve([lerp(before, end, 0.55), end, add(end, mul(norm(sub(end, before)), 0.06 * tt))], 7);
@@ -1788,20 +1902,24 @@
             const cw = 0.6 + 0.4 * (toe.clawK ?? 1);
             out.push({ mesh: loft(pts, t => { const v = toe.r * cw * (1 - 0.85 * t); return [v * 0.8, v]; }, 6, [1, 0, 0], true), kind: 'horn', weights: rigid(toe.bone), tag: 'claw' });
         }
-        // Horns.
+        // Horns (RRCharacterGrowths): each seated on the skull's own skin, out of it near square and over onto its line.
         const hs = r.hornSize * ht;
         if (r.horns !== 'none' && hs > 0) {
-            const hornTube = (pts, r0, r1, sides = 10) => loft(pts, t => { const v = r0 + (r1 - r0) * t; return [v, v]; }, sides, null, true);
-            const top = J.skull;
+            const skullSkin = lay.headShapes || lay.shapes, frame = (x, y, z) => norm(add([x, 0, 0], add(mul(J.hup, y), mul(hd, z))));
+            /** One horn from the way `dir` out of the skull; `knots` its line on from there, in hs. A boss of skin swells round its root. */
+            const grow = (dir, rad, knots, o) => {
+                const at = surfaceAlong(skullSkin, J.skull, dir, g), way = norm(knots[0]), axis = norm(add(dir, mul(way, 0.35)));
+                const start = add(at, mul(axis, rad * 1.1)), line = [add(at, mul(dir, -rad * 1.5)), at, start, ...knots.map(k => add(start, mul(k, hs)))];
+                const points = Growths.evenly(t => Growths.through(line, t), o.rows || 56, 12), across = norm(cross(axis, Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0]));
+                out.push({ kind: 'horn', tag: 'horn', grow: (sheet, bind, C0) => Growths.horn(sheet, Object.assign({ points, radius: rad, side: across, sides: 18, base: mul(C0.horn, 0.62), tip: C0.horn, fade: 1.1, skin: bind('Head') }, o)) });
+                out.push({ mesh: loft([add(at, mul(axis, -rad * 0.9)), at, add(at, mul(axis, rad * 0.3)), add(at, mul(axis, rad * 0.55))], t => { const v = rad * (t < 0.34 ? 1.62 : t < 0.68 ? 1.32 : 1.04) * (o.flat > 1 ? 1.12 : 1); return [v, v]; }, 18, null, false), kind: 'coat', weights: rigid('Head'), tag: 'skull' });
+            };
             for (const side of [1, -1]) {
                 const s = p => [p[0] * side, p[1], p[2]];
-                const base = add(top, s([sr * 0.5, sr * 0.7, sr * 0.05]));
-                if (r.horns === 'bull') {
-                    const pts = curve([base, add(base, s([0.12 * hs, 0.01 * hs, 0])), add(base, s([0.2 * hs, 0.07 * hs, 0.05 * hs])), add(base, s([0.23 * hs, 0.15 * hs, 0.08 * hs]))], 12);
-                    out.push({ mesh: hornTube(pts, 0.028 * hs, 0.004), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                } else if (r.horns === 'ram') {
-                    // From the top of the skull above and behind the eye, the horn sweeps back, down past the ear
-                    // and forward again beside the cheek, close against the head, thick at the root and ridged.
+                if (r.horns === 'bull') grow(frame(side * 0.8, 0.72, -0.12), 0.031 * hs, [[0.07, 0.0, 0.0], [0.14, 0.012, 0.022], [0.195, 0.062, 0.05], [0.214, 0.142, 0.07], [0.196, 0.205, 0.066]].map(s), { rings: 9, clear: 0.34, depth: 0.06, taper: 0.7 });
+                else if (r.horns === 'ram') {
+                    // From the top of the skull above and behind the eye, back, down past the ear and forward again
+                    // beside the cheek, close against the head, thick at the root and ridged.
                     const H = lay.H, k = clamp(hs / ht, 0.4, 2.2), hu = J.hup;
                     const root = H(side * 0.4, 0.42, -0.05), turns = 0.95 + 0.25 * Math.min(1, k);
                     const R0 = 0.7 * sr * Math.sqrt(k), cen = add(sub(root, add(mul(hu, R0 * 0.966), mul(hd, R0 * 0.259))), add(mul(hd, 0.18 * sr), mul(hu, -0.12 * sr)));
@@ -1813,42 +1931,38 @@
                     }
                     // The root runs out of the skull into the coil.
                     pts.unshift(add(root, [-side * 0.05 * sr, -0.1 * sr, 0]));
-                    const r0 = 0.22 * sr * Math.sqrt(k);
-                    // Annual growth ridges: close-set raised rings all the way round the horn, finer toward the tip.
-                    const mesh = loft(pts, t => { const ring = Math.pow(Math.abs(Math.sin(t * Math.PI * 30)), 0.6); const v = (r0 * (1 - 0.82 * t) + 0.004) * (1 + 0.06 * ring * (1 - 0.6 * t)); return [v, v * 0.78]; }, 14, null, false);
-                    out.push({ mesh, kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                } else if (r.horns === 'goat') {
-                    const pts = curve([base, add(base, s([0.02, 0.12 * hs, -0.06 * hs])), add(base, s([0.05 * hs, 0.17 * hs, -0.2 * hs])), add(base, s([0.07 * hs, 0.12 * hs, -0.3 * hs]))], 12);
-                    out.push({ mesh: hornTube(pts, 0.024 * hs, 0.003), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                } else if (r.horns === 'dragon') {
-                    for (const [k, size] of [[0, 1], [1, 0.55]]) {
-                        const b = add(base, s([k * 0.02, -k * sr * 0.4, -k * sr * 0.3]));
-                        const pts = curve([b, add(b, s([0.03 * hs * size, 0.1 * hs * size, -0.12 * hs * size])), add(b, s([0.05 * hs * size, 0.15 * hs * size, -0.32 * hs * size])), add(b, s([0.06 * hs * size, 0.22 * hs * size, -0.45 * hs * size]))], 12);
-                        out.push({ mesh: hornTube(pts, 0.03 * hs * size, 0.003), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                    }
+                    const points = Growths.evenly(t => Growths.through(pts, t), 130, 2);
+                    out.push({ kind: 'horn', tag: 'horn', grow: (sheet, bind, C0) => Growths.horn(sheet, { points, radius: 0.22 * sr * Math.sqrt(k), flat: 0.78, side: [1, 0, 0], sides: 20, rings: 34, clear: 0.97, depth: 0.12, taper: 0.62, base: mul(C0.horn, 0.66), tip: C0.horn, fade: 1.4, skin: bind('Head') }) });
+                } else if (r.horns === 'goat') grow(frame(side * 0.42, 0.95, 0.02), 0.026 * hs, [[0.016, 0.07, -0.02], [0.04, 0.145, -0.09], [0.066, 0.165, -0.19], [0.09, 0.125, -0.29]].map(s), { rings: 22, clear: 0.95, depth: 0.12, keel: 0.2, flat: 1.3, taper: 0.8 });
+                else if (r.horns === 'dragon') {
+                    grow(frame(side * 0.62, 0.78, -0.28), 0.034 * hs, [[0.02, 0.05, -0.06], [0.05, 0.086, -0.17], [0.066, 0.118, -0.3], [0.056, 0.182, -0.41], [0.036, 0.262, -0.49]].map(s), { rings: 14, clear: 0.62, depth: 0.09, keel: 0.2, rows: 60, sides: 16 });
+                    grow(frame(side * 0.92, 0.3, -0.46), 0.0195 * hs, [[0.026, 0.016, -0.05], [0.05, 0.026, -0.12], [0.056, 0.054, -0.19], [0.048, 0.1, -0.245]].map(s), { rings: 9, clear: 0.6, depth: 0.08, rows: 36, sides: 12 });
+                    // A frill of spikes down behind the jaw.
+                    for (const [y, size] of [[-0.12, 1], [-0.46, 0.72]]) grow(frame(side * 0.86, y, -0.6), 0.0125 * hs * size, [[0.022, 0.0, -0.03], [0.038, 0.004, -0.072], [0.042, 0.018, -0.108]].map(p => s(mul(p, size))), { rings: 5, clear: 0.5, depth: 0.06, rows: 20, sides: 10 });
                 } else if (r.horns === 'antlers') {
-                    // A main beam up and back, curving forward, with tines off its front.
-                    const b = add(base, s([0, 0.0, -0.01]));
-                    const beam = curve([b, add(b, s([0.08 * hs, 0.12 * hs, -0.06 * hs])), add(b, s([0.18 * hs, 0.28 * hs, -0.04 * hs])), add(b, s([0.2 * hs, 0.42 * hs, 0.06 * hs])), add(b, s([0.16 * hs, 0.52 * hs, 0.12 * hs]))], 16);
-                    out.push({ mesh: hornTube(beam, 0.018 * hs, 0.005, 8), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                    for (const [at, l, lift] of [[0.15, 0.12, 0.6], [0.45, 0.14, 1], [0.7, 0.12, 1.1], [0.88, 0.09, 1]]) {
-                        const i = Math.round(at * (beam.length - 1));
-                        const p = beam[i];
-                        const tine = curve([p, add(p, s([0.0, 0.05 * hs * lift, 0.05 * hs])), add(p, s([-0.01 * hs, l * hs * lift, l * hs * 0.55]))], 6);
-                        out.push({ mesh: hornTube(tine, 0.011 * hs, 0.003, 7), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-                    }
+                    // A bony stalk with its burr, a main beam up and back, curving forward, with tines off its front.
+                    const dir = frame(side * 0.55, 0.9, -0.1), at = surfaceAlong(skullSkin, J.skull, dir, g), rad = 0.0195 * hs;
+                    const line = [add(at, mul(dir, -rad * 1.6)), at, ...[[0.028, 0.05, -0.034], [0.09, 0.135, -0.066], [0.176, 0.27, -0.04], [0.2, 0.405, 0.05], [0.158, 0.515, 0.125]].map(k => add(at, mul(s(k), hs)))];
+                    const points = Growths.evenly(t => Growths.through(line, t), 64, 12), run = t => Growths.through(points, t);
+                    const thick = t => rad * (0.95 - 0.6 * t) * (1 + 0.55 * Math.exp(-(((t - 0.085) / 0.016) ** 2))), bony = (t, a) => 1 + 0.07 * Math.sin(a * 5 + t * 14) + 0.05 * Math.sin(a * 9 - t * 31);
+                    out.push({ kind: 'horn', tag: 'horn', grow: (sheet, bind, C0) => {
+                        const paint = t => mul(C0.horn, 0.62 + 0.38 * Math.pow(t, 0.8)), skin = bind('Head');
+                        Growths.tube(sheet, { points, sides: 14, radius: (t, a) => thick(t) * bony(t, a) * (t > 0.94 ? Math.sqrt(Math.max(0.05, 1 - ((t - 0.94) / 0.06) ** 2)) : 1), uv: (t, u, along) => [u * 2, along / rad / 3], color: paint, skin });
+                        for (const [t, reach] of [[0.13, [0.012, 0.075, 0.13]], [0.4, [0.03, 0.15, 0.1]], [0.6, [0.03, 0.17, 0.075]], [0.78, [-0.06, 0.15, 0.05]], [0.9, [0.05, 0.085, -0.02]]]) {
+                            const from = run(t), end = add(from, mul(s(reach), hs)), mid = add(lerp(from, end, 0.5), mul([0, -0.18 * reach[1], 0.12 * reach[2]], hs)), tr = thick(t) * 0.78;
+                            Growths.tube(sheet, { points: Array.from({ length: 17 }, (_, q) => Growths.through([from, mid, end], q / 16)), sides: 10, radius: (u, a) => tr * (Math.pow(1 - u, 0.7) * 0.92 + 0.08) * bony(u, a), uv: (u, x, along) => [x * 2, along / rad / 3], color: u => paint(t + (1 - t) * u), skin });
+                        }
+                    } });
                 }
             }
-            if (r.horns === 'unicorn') {
-                const b = add(J.skull, add(mul(hd, sr * 0.55), [0, sr * 0.65, 0]));
-                const dir = norm(add(mul(hd, 0.75), [0, 0.9, 0]));
-                const pts = curve([b, add(b, mul(dir, 0.2 * hs)), add(b, mul(dir, 0.42 * hs))], 14);
-                const mesh = loft(pts, t => { const v = (0.028 * (1 - t) + 0.002) * hs * (1 + 0.12 * Math.sin(t * 40)); return [v, v]; }, 10, null, true);
-                out.push({ mesh, kind: 'horn', weights: rigid('Head'), tag: 'horn' });
-            } else if (r.horns === 'rhino') {
-                const b = add(lerp(J.skull, J.snoutTip, 0.82), [0, sr * 0.3, 0]);
-                const pts = curve([b, add(b, [0, 0.12 * hs, 0.03 * hs]), add(b, [0, 0.22 * hs, -0.02 * hs])], 10);
-                out.push({ mesh: hornTube(pts, 0.05 * hs, 0.004), kind: 'horn', weights: rigid('Head'), tag: 'horn' });
+            if (r.horns === 'unicorn') grow(frame(0, 0.72, 0.6), 0.028 * hs, [0.33, 0.66, 1].map(t => add(mul(J.hup, 0.3 * t), mul(hd, 0.26 * t))), { flutes: 2, groove: 0.3, twist: 34, taper: 0.95, fade: 0.6, rows: 90 });
+            else if (r.horns === 'rhino') {
+                // On the bridge of the nose, broad at its foot, a smaller one behind it.
+                for (const [z, size] of [[0.8, 1], [0.44, 0.5]]) {
+                    const top = lerp(J.skull, J.snoutTip, z), at = surfaceAlong(skullSkin, top, J.hup, g), rad = 0.052 * hs * size, line = [add(at, mul(J.hup, -rad * 0.8)), at, ...[[0.4, 0.05], [0.8, 0.03], [1, -0.03]].map(([u, w]) => add(at, add(mul(J.hup, 0.25 * hs * size * u), mul(hd, w * hs * size))))];
+                    const points = Growths.evenly(t => Growths.through(line, t), 40, 8);
+                    out.push({ kind: 'horn', tag: 'horn', grow: (sheet, bind, C0) => Growths.horn(sheet, { points, radius: rad, side: [1, 0, 0], flat: 1.25, sides: 20, rings: 7, clear: 0.4, depth: 0.07, taper: 0.78, base: mul(C0.horn, 0.6), tip: C0.horn, skin: bind('Head') }) });
+                }
             }
         }
         // Tusks: out of the lower jaw near the snout tip, up and back.
@@ -1999,81 +2113,42 @@
             const sp = r.spines * g;
             const line = [...curve([J.atlas, lerp(J.atlas, J.neck, 0.5), add(J.neck, [0, 0.18 * g, -0.05])], 6), ...curve([lay.spineF, lerp(lay.spineF, lay.spineR, 0.5), lay.spineR], 8), ...(J.tail.length > 1 ? curve(J.tail, 8) : [])];
             const boneAt = i => (i < 6 ? 'Neck' : i < 10 ? 'Chest' : i < 14 ? 'Spine' : i < 16 ? 'Hips' : i < 19 ? 'Tail' : i < 21 ? 'Tail2' : 'Tail3');
-            line.forEach((p, i) => {
-                const fade = i >= 14 ? 1 - (i - 14) / Math.max(1, line.length - 14) * 0.7 : 1;
-                const h = 0.07 * sp * fade, w = 0.022 * sp * fade;
-                // Out of the body: a little below the line, leaning back.
-                const b = add(p, [0, -h * 0.25, 0]);
-                const pts = [b, add(b, [0, h * 0.6, -h * 0.25]), add(b, [0, h, -h * 0.55])];
-                out.push({ mesh: loft(pts, t => [w * (1 - t) + 0.001, w * 0.45 * (1 - t) + 0.001], 6, [0, 0, 1], false), kind: 'horn', weights: () => [[boneAt(i), 1]], tag: 'spine' });
-            });
+            const rows = Math.round((line.length - 1) * 1.7);
+            for (let q = 0; q <= rows; q++) {
+                // Flat back-swept blades of horn, tallest over the shoulders, close enough to overlap.
+                const x = q / rows * (line.length - 1), i = Math.min(line.length - 2, Math.floor(x)), p = lerp(line[i], line[i + 1], x - i), along = norm(sub(line[i], line[i + 1])), up = norm(sub([0, 1, 0], mul(along, along[1]))), back = mul(along, -1);
+                const fade = x >= 14 ? 1 - (x - 14) / Math.max(1, line.length - 14) * 0.75 : 0.55 + 0.45 * Math.min(1, x / 7), h = 0.105 * sp * fade, w = 0.031 * sp * fade;
+                const knots = [add(p, mul(up, -h * 0.4)), p, add(p, add(mul(up, h * 0.55), mul(back, h * 0.22))), add(p, add(mul(up, h), mul(back, h * 0.75)))], points = Growths.evenly(t => Growths.through(knots, t), 8, 1);
+                out.push({ kind: 'horn', tag: 'spine', grow: (sheet, bind, C0) => Growths.horn(sheet, { points, radius: w, flat: 0.3, side: back, sides: 8, rings: 4, clear: 0.6, depth: 0.05, taper: 0.8, base: mixRgb(C0.coat, C0.horn, 0.35), tip: C0.horn, fade: 0.8, skin: bind(boneAt(Math.round(x))) }) });
+            }
         }
         return out;
     }
 
     /**
-     * One wing (the left; the right is its mirror): the arm and fingers as
-     * thin tubes, and the membrane as panels between the fingers and down to
-     * the flank, scalloped (bat) or ragged with feather tips (feathered).
-     * Vertices carry [x, y, z], a color key and how far out on the wing they
-     * are (0 at the body).
+     * Both wings into `sheet` (RRCharacterGrowths): of skin, or of feathers on an arm. Each starts inside the
+     * shoulder, a wing of skin running on down the flank's own surface, and answers to its wing bone away from the
+     * body and to the chest against it. `bind(near, share)` gives a point's weights. Colors are the coat's.
      */
-    function wingOf(r, lay) {
-        const W = lay.J.wing, g = lay.g, ws = r.wingSize * Math.max(0.8, lay.bl);
-        const positions = [], index = [], tone = [], reach = [];
-        const bodyLine = [W.root, W.flank];
-        const outFromBody = p => {
-            const ab = sub(bodyLine[1], bodyLine[0]), t = clamp(dot(sub(p, bodyLine[0]), ab) / dot(ab, ab), 0, 1);
-            return len(sub(p, add(bodyLine[0], mul(ab, t))));
-        };
-        const put = (p, key) => { positions.push(p[0], p[1], p[2]); tone.push(key); reach.push(outFromBody(p)); return positions.length / 3 - 1; };
-        const tube = (pts, r0, r1) => {
-            const m = loft(pts, t => { const v = r0 + (r1 - r0) * t; return [v, v]; }, 6, null, true);
-            const base = positions.length / 3;
-            for (let i = 0; i < m.positions.length; i += 3) put([m.positions[i], m.positions[i + 1], m.positions[i + 2]], 'bone');
-            for (const q of m.index) index.push(q + base);
-        };
-        const arm = curve([W.root, W.elbow, W.wrist], 10);
-        tube(arm, 0.03 * g * ws, 0.016 * g * ws);
-        const fingers = W.tips.map((tip, i) => curve([W.wrist, add(lerp(W.wrist, tip, 0.55), [0, 0.03 * ws * (1 - i * 0.3), 0]), tip], 10));
-        for (const f of fingers) tube(f, 0.012 * g * ws, 0.003);
-        const feathered = r.wings === 'feathered';
-        // A panel between two lines of the same count: a grid across, the far edge pulled in between the tips.
-        const panel = (A, Bl, cols, sag, key) => {
-            const rows = A.length;
-            const grid = [];
-            for (let i = 0; i < rows; i++) {
-                if (len(sub(A[i], Bl[i])) < 1e-9) {
-                    // Fingers share the wrist: a single fan root avoids collapsed quads there.
-                    grid.push(Array(cols + 1).fill(put(A[i], key(i / (rows - 1), 0))));
-                    continue;
-                }
-                const row = [];
-                for (let j = 0; j <= cols; j++) {
-                    const u = j / cols;
-                    let p = lerp(A[i], Bl[i], u);
-                    const far = i / (rows - 1);
-                    let pull = sag * Math.sin(Math.PI * u) * far * far;
-                    if (feathered) pull -= 0.05 * far * far * (((j % 2) ? 1 : 0) - 0.3);
-                    p = lerp(p, W.wrist, clamp(pull, -0.2, 0.6));
-                    row.push(put(p, key(far, u)));
-                }
-                grid.push(row);
+    function wingsOf(r, lay, sheets, bones, C) {
+        const W = lay.J.wing, g = lay.g, ws = r.wingSize * Math.max(0.8, lay.bl), S = lay.shapes;
+        const ab = sub(W.flank, W.root), reach = p => { const q = [Math.abs(p[0]), p[1], p[2]], t = clamp(dot(sub(q, W.root), ab) / dot(ab, ab), 0, 1); return len(sub(q, add(W.root, mul(ab, t)))); };
+        for (const side of [1, -1]) {
+            const m = p => [p[0] * side, p[1], p[2]], wing = bones.get((side > 0 ? 'Left' : 'Right') + 'Wing'), chest = bones.get('Chest'), hips = bones.get('Spine');
+            const skin = (p, share) => { const out = smooth(0.02 * ws, 0.25 * ws, reach(p)) * (1 - 0.9 * (share || 0)), low = (1 - out) * smooth(0.05, -0.35 * lay.bl, p[2]) * (share || 0); return { joints: [wing, chest, hips, 0], weights: [out, 1 - out - low, low, 0] }; };
+            // On the body's skin, a little under it.
+            const onSkin = z => { const t = clamp((W.root[2] - z) / (W.root[2] - W.flank[2]), 0, 1), y = W.root[1] - 0.1 * g + (W.flank[1] - W.root[1] - 0.02 * g) * t, from = [0, y - 0.03 * g, z]; return m(add(surfaceAlong(S, from, [1, 0.35 * (1 - t), 0], g), [-0.012 * g, 0, 0])); };
+            const root = add(surfaceAlong(S, [0, W.root[1] - 0.12 * g, W.root[2]], [1, 0.75, 0], g), [-0.02 * g, -0.01 * g, 0]), rootAt = m(root);
+            if (r.wings === 'feathered') {
+                const knots = [rootAt, m(lerp(root, W.elbow, 0.55)), m(add(W.elbow, [0, 0.05 * ws, -0.02 * ws])), m(W.wrist), m(lerp(W.wrist, W.tips[0], 0.75))], inner = m(add(root, [-0.06 * g, -0.05 * g, 0]));
+                Growths.tube(sheets.hide, { points: Growths.evenly(t => Growths.through([inner, ...knots], t), 34, 10), side: [0, 1, 0], flat: 0.8, sides: 14, radius: t => (0.052 - 0.036 * t) * Math.sqrt(g) * ws, uv: (t, u) => [0.52 + 0.46 * (u < 0.5 ? u * 2 : 2 - u * 2), t], color: C.coat, skin: p => skin(p, 0) });
+                Growths.featherWing(sheets.feathers, { knots, size: 1.12 * ws, side, hang: [side * 0.18, -0.42, -1], back: norm([-side * 0.25, 1, -0.2]), main: mixRgb(C.coat, C.marking, 0.35), second: mixRgb(C.coat, C.light, 0.3), skin });
+                continue;
             }
-            for (let i = 0; i + 1 < rows; i++) for (let j = 0; j < cols; j++) {
-                const a = grid[i][j], b2 = grid[i][j + 1], c = grid[i + 1][j], d = grid[i + 1][j + 1];
-                if (a !== c && c !== b2 && a !== b2) index.push(a, c, b2);
-                if (b2 !== c && c !== d && b2 !== d) index.push(b2, c, d);
-            }
-        };
-        const feather = (far, u) => (feathered ? (far > 0.55 ? (Math.floor(u * 8) % 2 ? 'marking' : 'flight') : 'coat') : 'membrane');
-        for (let k = 0; k + 1 < fingers.length; k++) panel(fingers[k], fingers[k + 1], feathered ? 8 : 4, feathered ? 0.05 : 0.22, feather);
-        // From the last finger down to the flank, and the fold under the arm.
-        const sideLine = curve([W.root, lerp(W.root, W.flank, 0.5), W.flank], fingers[0].length);
-        panel(fingers[fingers.length - 1], sideLine, feathered ? 8 : 5, feathered ? 0.05 : 0.18, feather);
-        const fold = [put(W.root, feathered ? 'coat' : 'membrane'), put(W.elbow, feathered ? 'coat' : 'membrane'), put(W.wrist, feathered ? 'coat' : 'membrane')];
-        index.push(fold[0], fold[1], fold[2]);
-        return { positions, index, tone, reach, ws };
+            const hem = Array.from({ length: 6 }, (_, k) => onSkin(W.root[2] - 0.05 + (W.flank[2] - W.root[2]) * k / 5));
+            Growths.membraneWing(sheets.hide, { arm: [rootAt, m(W.elbow), m(W.wrist)], inward: m([-0.8, -0.5, 0]), out: m(norm(add(norm(sub(W.elbow, root)), [0.2, 0.5, 0]))), tips: W.tips.map(m), hem, thick: 0.046 * Math.sqrt(g) * ws, up: m(norm([0.35, 1, 0.1])), forward: [0, 0.1, 1], bow: 0.12, belly: 0.1, scallop: 0.19, mirrored: side < 0, skin,
+                paint: { hide: t => mixRgb(C.coat, mixRgb(C.coat, C.marking, 0.5), t), membrane: (u, v) => mul(mixRgb(mixRgb(C.marking, C.coat, 0.45), C.light, 0.16 * (1 - u)), 1.12 - 0.26 * u + 0.05 * Math.sin(v * Math.PI)), claw: mul(C.horn, 0.8) } });
+        }
     }
 
     // ── surface nets over a narrow band ────────────────────────────────────
@@ -2297,7 +2372,7 @@
             if (ri > 1) rgb = mixRgb([0.16, 0.12, 0.1], [0.55, 0.47, 0.42], smooth(1.0, 1.08, ri) * 0.6);
             let p = 0;
             if (pupil === 'slit' || pupil === 'fox' || pupil === 'reptile') {
-                const a = pupil === 'slit' ? 0.2 : pupil === 'fox' ? 0.1 : 0.075, b = pupil === 'reptile' ? 0.8 : 0.7;
+                const a = pupil === 'slit' ? 0.27 : pupil === 'fox' ? 0.1 : 0.075, b = pupil === 'reptile' ? 0.8 : 0.7;
                 const w = a * Math.max(0, 1 - (v / b) ** 2);
                 p = 1 - smooth(w * 0.85, w * 1.0 + 0.012, Math.abs(u));
             } else if (pupil === 'bar' || pupil === 'goat') {
@@ -2310,6 +2385,8 @@
                 p = 1 - smooth(0.32, 0.345, radius);
             }
             rgb = mixRgb(rgb, [0.01, 0.011, 0.013], p);
+            // The upper lid's shadow across the top of the eye.
+            if (pupil === 'slit') rgb = rgb.map(c => c * (1 - 0.55 * smooth(0.12, 0.72, v)) * (1 + 0.18 * smooth(0, 0.6, -v)));
             // The wet highlight: a soft window of the sky over the cornea, high on the eye.
             const glint = 1 - smooth(0.05, 0.09, Math.hypot(u * 0.8, v - 0.42));
             rgb = mixRgb(rgb, [0.95, 0.97, 1], glint * 0.85);
@@ -2360,6 +2437,34 @@
      * The strand picture: four lanes, each a lock of hairs (sparse to dense),
      * full at the root and tapering out to uneven tips, lighter toward them.
      */
+    let softPicture = null;
+    /**
+     * A cat's lock of fur, four to the picture: some seventy hairs lying together, thick in the body of the lock and
+     * drawing in to two or three soft points, their roots starting raggedly so the lock grows out of the coat. One lock
+     * is one card, so a tuft costs four triangles however many hairs it shows.
+     */
+    function softLocks() {
+        if (softPicture) return softPicture;
+        const W = 256, Hh = 256, data = new Uint8Array(W * Hh * 4), alpha = new Float32Array(W * Hh), lum = new Float32Array(W * Hh).fill(0.94), rand = rng(83);
+        for (let lane = 0; lane < 4; lane++) {
+            const mid = lane * 64 + 32, points = [[-13, 0.90], [3 + lane, 1], [15, 0.82]].slice(lane % 2, 3);
+            for (let k = 0; k < 92; k++) {
+                const across = (rand() * 2 - 1), x0 = mid + across * 21, near = points.reduce((a, q) => (Math.abs(q[0] - across * 18) < Math.abs(a[0] - across * 18) ? q : a));
+                const from = rand() * 0.20 * (0.4 + 0.6 * Math.abs(across)), to = near[1] * (0.52 + 0.46 * rand()), x1 = mid + near[0] + (rand() - 0.5) * 7, bow = (rand() - 0.5) * 5;
+                const light = 0.80 + 0.07 * (0.5 + 0.5 * Math.sin(across * 9 + lane)) + 0.13 * rand(), wide = 0.75 + 0.65 * rand();
+                for (let y = Math.floor(from * Hh); y < to * Hh; y++) {
+                    const t = (y / Hh - from) / (to - from), cx = x0 + (x1 - x0) * t * t * (3 - 2 * t) + bow * Math.sin(Math.PI * t), w = Math.max(0.45, wide * (1 - 0.62 * t) * Math.min(1, 0.4 + t * 5));
+                    for (let x = Math.max(lane * 64 + 1, Math.floor(cx - w - 1)); x <= Math.min(lane * 64 + 62, Math.ceil(cx + w + 1)); x++) {
+                        const a = clamp(1.25 - Math.abs(x + 0.5 - cx) / w, 0, 1), o = y * W + x;
+                        if (a > alpha[o] * 0.85) lum[o] = light * (0.92 + 0.08 * a);
+                        alpha[o] = Math.max(alpha[o], a);
+                    }
+                }
+            }
+        }
+        for (let o = 0; o < W * Hh; o++) { data[o * 4] = data[o * 4 + 1] = data[o * 4 + 2] = Math.round(255 * clamp(lum[o], 0, 1)); data[o * 4 + 3] = Math.round(255 * alpha[o]); }
+        return softPicture = { width: W, height: Hh, data, name: 'creaturefur.png' };
+    }
     function lockTexture() {
         if (lockPicture) return lockPicture;
         const W = 128, Hh = 256;
@@ -2403,8 +2508,8 @@
      * carrying a lane of the strand picture. `roots`: [{ p, n, flow, len,
      * width, color, tipColor, joints, weights, lift }].
      */
-    function strandCards(roots, rand) {
-        const SEG = 3, per = (SEG + 1) * 2;
+    function strandCards(roots, rand, SEG = 3) {
+        const per = (SEG + 1) * 2;
         const n = roots.length;
         const positions = new Float32Array(n * per * 3), normals = new Float32Array(n * per * 3), uvs = new Float32Array(n * per * 2), colors = new Float32Array(n * per * 3);
         const joints = new Uint8Array(n * per * 4), weights = new Float32Array(n * per * 4), index = new Uint32Array(n * SEG * 6);
@@ -2413,7 +2518,7 @@
             const nr = s.n, f = norm(sub(s.flow, mul(nr, dot(s.flow, nr) * 0.85)));
             // The card's width across the flow, turned about it a little so neighbors do not lie in one plane.
             let wd = norm(cross(nr, f));
-            const turn = (rand() - 0.5) * 1.2;
+            const turn = (rand() - 0.5) * (s.turn || 1.2);
             wd = norm(add(mul(wd, Math.cos(turn)), mul(nr, Math.sin(turn))));
             const lane = s.lane != null ? s.lane : Math.floor(rand() * 4), u0 = lane * 0.25, u1 = u0 + 0.25;
             // A card may start past the picture's solid root band (`v0`), so it shows only loose hairs.
@@ -2427,13 +2532,15 @@
                     const lift = s.lift * (1 - t * 0.8);
                     const d = norm([f[0] + nr[0] * lift, f[1] + nr[1] * lift - (s.droop || 0.25) * t, f[2] + nr[2] * lift]);
                     p = add(p, mul(d, step));
+                    if (s.floor) p[1] = Math.max(p[1], 0.006);
                 }
-                const w = s.width * (1 - 0.35 * t);
+                // (A fine lock starts narrow, so no square end of it shows on the coat.)
+                const w = s.width * (s.slim && k === 0 ? 0.3 : 1 - 0.35 * t);
                 const col = mixRgb(s.color, s.tipColor || s.color, t);
                 for (const side of [-1, 1]) {
                     const q = add(p, mul(wd, w * side));
                     positions.set(q, vi * 3);
-                    normals.set(nr, vi * 3);
+                    normals.set(s.light || nr, vi * 3);
                     uvs[vi * 2] = side < 0 ? u0 : u1; uvs[vi * 2 + 1] = v0 + t * (0.98 - v0);
                     colors.set(col, vi * 3);
                     joints.set(s.joints, vi * 4); weights.set(s.weights, vi * 4);
@@ -2546,19 +2653,21 @@
         let col = C.coat;
         // Where the torso's middle line runs at this point.
         const torsoMid = lerp([0, J.hip[1] + 0.15 * g, J.hip[2]], [0, J.shoulder[1] + 0.15 * g, J.shoulder[2]], clamp((p[2] - J.hip[2]) / (J.shoulder[2] - J.hip[2]), 0, 1));
-        const under = clamp(-n[1], 0, 1);
+        const under = tag === 'tail' && lay.tailRun ? 0 : clamp(-n[1], 0, 1);
         const onLeg = LEG_TAGS.has(tag), lowLeg = LOW_LEG_TAGS.has(tag), onHead = HEAD_TAGS.has(tag);
         // The head's own frame: x across, y up, z forward, in skull radii.
         const rel = sub(p, J.skull), hx = Math.abs(rel[0]) / sr, hy = dot(rel, J.hup) / sr, hz = dot(rel, J.hdir) / sr;
         const { z0, zt } = J.mouth;
-        const belly = smooth(0.15, 0.75, under) * (p[1] < torsoMid[1] ? 1 : 0.3);
+        const belly = smooth(0.15, 0.75, under) * (0.3 + 0.7 * smooth(torsoMid[1] + 0.09 * g, torsoMid[1] - 0.05 * g, p[1]));
         // Inside the legs, toward the body's middle.
         const inner = onLeg ? smooth(0.1, 0.7, -n[0] * Math.sign(p[0] || 1)) : 0;
         // The pale muzzle a crisp marking: the upper lips over the whisker beds and the chin.
         // (A canid's anatomical muzzle stands higher on its face: its pale lips reach further up, a fox's up to the cheeks.)
         const mTop = -0.2 + (profileOf(r).felid ? 0.16 * smooth(0.26, 0.1, hx) * smooth(zt - 0.45, zt - 0.25, hz) : 0) + (r.kind === 'fox' ? 0.14 : r.kind === 'wolf' || r.kind === 'dog' ? 0.07 : 0);
-        const muzzle = onHead ? smooth(mTop, mTop - 0.1, hy) * smooth(z0, z0 + 0.25, hz) + (tag === 'chin' ? 1 : 0) + (tag === 'whisker' ? 0.85 * smooth(-0.05, -0.2, hy) : 0) : 0;
-        const throat = tag === 'neck' || tag === 'jaw' ? smooth(0.2, 0.8, under) : 0;
+        // (A wolf's, a fox's and a dog's pale lips run on back under the cheek to the throat, their edge sinking a little and broken by the hairs.)
+        const canid = headProfileOf(r) === 'canid', mEdge = canid ? mTop - 0.14 * smooth(z0 + 0.3, z0 - 0.4, hz) + 0.05 * valueNoise(p[0] / sr * 9, p[1] / sr * 9, p[2] / sr * 5, seed) : mTop;
+        const muzzle = onHead ? smooth(mEdge, mEdge - (canid ? 0.16 : 0.1), hy) * (canid ? smooth(-0.95, -0.45, hz) : smooth(z0, z0 + 0.25, hz)) + (tag === 'chin' && !canid ? 1 : 0) + (tag === 'whisker' && !canid ? 0.85 * smooth(-0.05, -0.2, hy) : 0) : 0;
+        const throat = tag === 'neck' || tag === 'jaw' ? smooth(0.2, 0.8, under) * smooth(J.neck[1] - 0.24 * g, J.neck[1] + 0.02 * g, p[1]) : 0;
         const pat = r.pattern;
         const k = x => x * amt;
         const faceKind = profileOf(r).face;
@@ -2577,6 +2686,8 @@
             col = mixRgb(col, C.marking, k(clamp(ring * (1 - (lowLeg || onHead ? 1 : 0)) + dotSpot, 0, 1) * (1 - belly * 0.7)));
         } else if (pat === 'stripes' && r.kind === 'tiger') {
             col = mixRgb(col, C.marking, k(tigerStripe(r, lay, p, n, tag, torsoMid, onLeg, onHead, hz, hy) * (1 - belly * 0.92) * (1 - muzzle)));
+        } else if (r.kind === 'cat' && (pat === 'stripes' || pat === 'tabby')) {
+            col = mixRgb(col, C.marking, k(catTabby(r, lay, p, n, tag, onHead, onLeg, hx, hy, hz, torsoMid) * (1 - belly * 0.85) * (1 - muzzle)) * 1.15);
         } else if (pat === 'stripes' || pat === 'tabby') {
             const warp = fbm(p[0] * 4, p[1] * 4, p[2] * 4, seed, 3) * 0.35;
             // Upright bands down the trunk and the haunches, rings round the legs below the elbow and stifle.
@@ -2598,11 +2709,11 @@
             col = mixRgb(col, C.marking, k(stripe * (pat === 'tabby' ? 0.75 : 1)));
         } else if (pat === 'socks' || pat === 'points') {
             const sockTop = J.frontKnee[1] * (pat === 'socks' ? 0.75 : 1);
-            const sock = lowLeg ? smooth(sockTop + 0.04, sockTop - 0.04, p[1]) : 0;
+            const soft = r.kind === 'cat' ? 0.15 : 0.04, sock = r.kind === 'cat' ? (onLeg ? smooth(sockTop + soft, sockTop - soft, p[1]) : 0) : lowLeg ? smooth(sockTop + soft, sockTop - soft, p[1]) : 0;
             // A sheep's face and legs are bare of wool and all one color, the wool ending in a clean line.
             const bareFace = faceKind === 'sheep' && (onHead || tag === 'ear') ? smooth(-0.2, -0.32, -hz) * (tag === 'ear' ? 1 : 1) : 0;
             const catMask=r.kind==='cat'&&onHead?smooth(-.45,.55,hz)*(1-smooth(.55,1.1,hy)):0;
-            const point = pat === 'points' ? clamp((tag === 'ear' || tag==='tail'&&r.kind==='cat' ? 1 : 0) + (faceKind === 'sheep' ? bareFace : tag === 'snout' || tag === 'jaw' ? (profileOf(r).lightFace ? 0 : 0.5) : 0) + sock+catMask, 0, 1) : sock;
+            const point = pat === 'points' ? clamp((tag === 'ear' ? 1 : tag === 'tail' && r.kind === 'cat' ? (lay.tailRun ? smooth(0.02, 0.20, alongTail(lay, p).t + 0.05 * valueNoise(p[0] * 60, p[1] * 60, p[2] * 60, seed)) : 1) : 0) + (faceKind === 'sheep' ? bareFace : tag === 'snout' || tag === 'jaw' ? (profileOf(r).lightFace ? 0 : 0.5) : 0) + sock+catMask, 0, 1) : sock;
             col = mixRgb(col, C.marking, k(point));
             if(r.kind==='cat'&&r.catType==='ragdoll'){
                 const blaze=onHead?(1-smooth(.11+.30*clamp(.60-hy,0,1),.16+.30*clamp(.60-hy,0,1),hx))*smooth(.34,.56,hz):0;
@@ -2617,6 +2728,11 @@
         } else if (pat === 'piebald') {
             const v = fbm(p[0] * 2.4 / ps, p[1] * 2.4 / ps, p[2] * 2.4 / ps, seed, 3);
             let white = smooth(0.0, 0.08, v);
+            if (r.kind === 'cat') {
+                // A bicolor cat wears its color as a cap, over the ears, back and tail; its face, bib, belly and legs are white.
+                const v2 = 0.12 * v, top = onHead ? Math.max(smooth(0.02, 0.10, hy - 0.9 * Math.max(0, 0.34 - hx) + v2), smooth(0.40, 0.50, hx + v2) * smooth(-0.30, -0.18, hy)) : tag === 'tail' ? 1 : onLeg ? smooth(0.62, 0.72, p[1] / Math.max(1e-3, torsoMid[1]) + v2) : smooth(0.02, 0.12, (p[1] - torsoMid[1]) / g + v2 * 2.2 - smooth(J.shoulder[2] - 0.05, J.shoulder[2] + 0.1, p[2]) * 0.35);
+                white = top;
+            }
             if (faceKind === 'cattle') {
                 // A cow's patches lie on the neck, back and flanks: the face is white but for patches round the
                 // eyes and ears, and the belly, the lower legs and the tail's switch are white.
@@ -2638,17 +2754,27 @@
             col = mixRgb(col, C.marking, k(smooth(0.1, 0.9, n[1]) * 0.35));
         }
         if (pat === 'saddle') {
-            const saddle = TORSO_TAGS.has(tag) ? smooth(-0.1, 0.5, n[1]) * smooth(torsoMid[1] - 0.05, torsoMid[1] + 0.08, p[1]) : 0;
-            col = mixRgb(col, C.marking, k(saddle));
+            // Black-tipped guard hairs over the back and withers, thinning down the sides in broken strokes.
+            const tick = lay.pelt ? 0.18 + 0.30 * fbm(p[0] * 22, p[1] * 9, p[2] * 7, seed + 21, 2) : 0;
+            const saddle = TORSO_TAGS.has(tag) ? smooth(-0.1, 0.5, n[1] + tick) * smooth(torsoMid[1] - 0.05, torsoMid[1] + 0.08, p[1] + tick * 0.2 * g) : 0;
+            col = mixRgb(col, C.marking, k(saddle * (lay.pelt ? 0.9 : 1)));
+            if (canid && onHead && tag !== 'ear') {
+                // A wolf's face: a dark cap and bridge, a pale spot over each eye and pale cheeks.
+                const cap = smooth(0.34, 0.60, hy + 0.3 * smooth(z0, z0 + 0.5, hz) - 0.35 * hx) * (1 - muzzle), eye = lay.eyes.reduce((v, e) => Math.max(v, smooth(0.30, 0.14, len(sub(p, add(e.center, add(mul(J.hup, 0.24 * sr), [-e.side * 0.04 * sr, 0, 0])))) / sr)), 0);
+                col = mixRgb(col, C.marking, k(0.55 * cap));
+                col = mixRgb(col, C.light, k(Math.max(0.65 * eye, 0.55 * smooth(0.42, 0.66, hx) * smooth(0.28, 0.05, hy) * smooth(-0.9, -0.4, hz))));
+            }
         }
-        if (tag === 'mane') {
+        if (tag === 'tail' && lay.tailRun && r.kind !== 'cat') col = tailColor(r, lay, p, n, col, C);
+        if (tag === 'mane' && r.mane === 'ruff' && r.kind !== 'cat') col = mixRgb(col, C.mane, 0.35);
+        else if (tag === 'mane' && r.kind !== 'cat') {
             // A mane is fair at its fringe round the face and darker behind.
             const fringe = r.mane === 'lion' ? smooth(-0.9, 0.1, hz) * (onHead || hz > -2.2 ? 1 : 0) : 0;
             col = mixRgb(C.mane, mixRgb(C.mane, C.light, 0.55), fringe * 0.6);
         }
         if (onHead && r.feet !== 'hoof') {
             // Lips: a dark edge where the upper lip meets the chin at the front, lost under the whisker beds behind.
-            const lipY = r.kind==='cat'?-.29:-0.4 - 0.05 * clamp((hz - z0) / (zt - z0), 0, 1);
+            const lipY = r.kind==='cat'?lay.catLip:-0.4 - 0.05 * clamp((hz - z0) / (zt - z0), 0, 1);
             const lip = smooth(0.045, 0.012, Math.abs(hy - lipY)) * smooth(zt - 0.6, zt - 0.38, hz) * smooth(zt + 0.05, zt - 0.2, hz);
             col = mixRgb(col, mixRgb(C.nose, C.marking, 0.6), lip * 0.55);
             // A reptile's teeth: a row of small pale points along the upper lip's edge.
@@ -2663,7 +2789,8 @@
             // The rim follows the lids' almond: across the opening's own axes, near its edge.
             const L = eye.lids, q = sub(p, L.c), u = dot(q, L.ax) / L.r[0], v = dot(q, L.ay) / L.r[1];
             const edge = Math.sqrt(u * u + v * v);
-            if (d < 2) col = mixRgb(col, mixRgb(C.nose, [0.05, 0.04, 0.04], 0.55), smooth(r.kind==='cat'?1.13:1.45, 1.01, edge) * smooth(1.9, 1.3, d) * (r.kind==='cat'?.48:.9));
+            if (d < 2) col = mixRgb(col, r.kind === 'cat' ? [0.035, 0.028, 0.026] : mixRgb(C.nose, [0.05, 0.04, 0.04], 0.55), smooth(r.kind==='cat'?1.22:1.45, r.kind==='cat'?1.06:1.01, edge) * smooth(1.9, 1.3, d) * .9);
+            if (r.kind === 'cat' && onHead) col = mixRgb(col, mixRgb(C.light, C.coat, 0.2), smooth(1.18, 1.32, edge) * smooth(2.0, 1.4, edge) * smooth(2.7, 2.0, d) * 0.55 * (r.pattern === 'points' ? 0.15 : 1));
             else if (d < 2.4 && profileOf(r).felid && r.pattern !== 'solid') col = mixRgb(col, C.light, smooth(2.4, 1.7, d) * smooth(0.2, -0.4, dot(sub(p, eye.center), J.hup) / eye.R) * 0.5 * amt);
             // A cat's dark tear line from the inner corner of the eye down beside the nose.
             if (profileOf(r).felid && onHead && r.pattern !== 'solid') {
@@ -2698,6 +2825,14 @@
                 + Math.exp(-(((hx - 0.42) / 0.045) ** 2));
             const forehead = smooth(0.3, 0.48, hy) * (1 - smooth(0.78, 0.95, hy)) * smooth(0.25, 0.5, hz);
             col = mixRgb(clean, C.marking, Math.min(0.7, line * forehead * amt));
+        }
+        if (r.kind === 'cat' && pat === 'countershade' && tag !== 'ear') {
+            // White where a house cat so often is: muzzle and chin, a blaze thinning up between the eyes, bib and paws, their edges ragged with fur.
+            const rag = 0.05 * fbm(p[0] * 60, p[1] * 60, p[2] * 60, seed + 23, 2);
+            const face = onHead ? Math.max(smooth(-0.13, -0.24, hy + rag * 1.5) * smooth(0.15, 0.40, hz + rag), smooth(0.10, 0.05, hx - rag + 0.10 * smooth(-0.1, 0.45, hy)) * smooth(0.4, 0.6, hz) * smooth(0.42, 0.30, hy)) : 0;
+            const bib = !onHead && !onLeg ? smooth(0.05, 0.45, n[2] * 0.8 - n[1] * 0.35 - Math.abs(p[0]) / (0.16 * g) * 0.35 + rag * 3) * smooth(J.shoulder[2] - 0.05, J.shoulder[2] + 0.03, p[2]) : 0;
+            const mitt = onLeg ? smooth(0.19 * g, 0.15 * g, p[1] + rag) : 0;
+            col = mixRgb(col, mul(C.light, 1.02), Math.max(face, bib, mitt));
         }
         if (tag === 'nosepad') {
             if (r.kind === 'cat') {
@@ -2807,21 +2942,54 @@
         return [col[0] * mottle, col[1] * mottle, col[2] * mottle];
     }
 
+    /** A sculpted tail's marks: a brush's tip (a fox's white, a wolf's dark), a tiger's rings, points darkening toward the end. */
+    function tailColor(r, lay, p, n, col, C) {
+        const seed = r.seed % 1000, amt = r.patternAmount, t = alongTail(lay, p).t + 0.03 * valueNoise(p[0] * 50, p[1] * 50, p[2] * 50, seed);
+        if (r.tail === 'bushy') {
+            if (r.pattern !== 'solid') col = mixRgb(mixRgb(col, C.light, 0.30 * smooth(0.1, 0.8, -n[1]) * smooth(0.85, 0.7, t)), r.kind === 'fox' ? C.light : C.marking, smooth(0.80, 0.90, t) * amt);
+            if (r.pattern === 'saddle') col = mixRgb(col, C.marking, 0.45 * smooth(0.2, 0.8, n[1]) * amt);
+        } else if (r.pattern === 'points') col = mixRgb(col, C.marking, smooth(0.4, 0.9, t) * amt);
+        else if (r.pattern === 'countershade') col = mixRgb(col, C.light, 0.6 * smooth(0.1, 0.8, -n[1]) * amt);
+        else if (r.pattern === 'stripes' && r.kind === 'tiger') {
+            // Uneven dark rings, closer toward the end, and a black tip.
+            const x = t * 9 + 2.2 * t * t, ri = Math.floor(x), f = x - ri, w = 0.2 + 0.12 * hash3(ri, 1, 2, seed);
+            col = mixRgb(col, C.marking, Math.max(smooth(w, w * 0.6, Math.abs(f - 0.5)) * smooth(0.05, 0.12, t), smooth(0.86, 0.9, t)) * amt);
+        } else if (r.pattern === 'stripes' || r.pattern === 'tabby') col = mixRgb(col, C.marking, smooth(0.1, 0.4, Math.sin(t * 30)) * amt);
+        return r.tail === 'tufted' ? mixRgb(col, mixRgb(C.mane, C.marking, 0.5), smooth(0.86, 0.95, t)) : col;
+    }
+
     // ── assembly ───────────────────────────────────────────────────────────
     /**
      * The grain of a furred coat at a point, as a brightness factor about 1: fine streaks along the hair's
      * flow (back along the body, down the legs, back from the face), or a fleece's crimp: each lock lit on
      * its crown and dark in the crevices between.
      */
+    /** Which way the hair lies on the skin at a point, a unit vector along the surface. */
+    function coatLie(r, lay, p, n, tag) {
+        const flow = tag === 'tail' && lay.tailRun ? alongTail(lay, p).dir : LEG_TAGS.has(tag) ? [0, -1, -0.15] : HEAD_TAGS.has(tag) ? mul(lay.J.hdir, -1) : [0, -0.45, -1];
+        return norm(sub(flow, mul(n, dot(flow, n))));
+    }
     function coatGrain(r, lay, p, n, tag) {
         const g = lay.g;
         if (profileOf(r).face === 'sheep' && !HEAD_TAGS.has(tag) && !LOW_LEG_TAGS.has(tag)) {
             // Locks shaded darker toward their roots between them, each crimped in fine waves.
             const f = 30 / g, [d1, d2] = worley(p[0] * f, p[1] * f, p[2] * f, 41);
             const crimp = valueNoise(p[0] * 160 / g, p[1] * 160 / g, p[2] * 160 / g, 5);
+            coatGrain.height = 0.42 * smooth(0.0, 0.45, d2 - d1) * (1 - 0.5 * d1) + 0.20 * crimp - 0.22;
             return 0.93 + 0.07 * smooth(0.0, 0.35, d2 - d1) * (1 - 0.6 * d1) + 0.05 * crimp;
         }
-        const flow = norm(LEG_TAGS.has(tag) ? [0, -1, -0.15] : HEAD_TAGS.has(tag) ? mul(lay.J.hdir, -1) : [0, -0.45, -1]);
+        const flow = tag === 'tail' && lay.tailRun ? alongTail(lay, p).dir : norm(LEG_TAGS.has(tag) ? [0, -1, -0.15] : HEAD_TAGS.has(tag) ? mul(lay.J.hdir, -1) : [0, -0.45, -1]);
+        if (lay.pelt) {
+            // Plush: short overlapping hairs, each darker at its root, longer strokes on a long coat and fine ones on the face.
+            // (Measured along the hair's own fixed lie, not the skin's turning one, which swirled it like wood grain.)
+            const fine = HEAD_TAGS.has(tag) ? 1.6 : 1, a1 = norm(cross(flow, [1, 0, 0.001])), across = dot(p, a1) / g * 230 * fine, over = p[0] / g * 230 * fine, along = dot(p, flow) / g * (lay.pelt.long ? 17 : 34) * fine;
+            const hair = valueNoise(across, along, over, 80), stray = valueNoise(across * 0.45, along * 0.8, over * 0.45, 81);
+            // The coat parts into clumps, each a lock lapping the next, dark in the partings: small on a short coat, long and deep on a long one, none on the face.
+            const long = lay.pelt.long && !HEAD_TAGS.has(tag) ? 1 : 0, cs = long ? 0.085 : 0.17, sway = 1.4 * valueNoise(across * 0.03, along * 0.2, over * 0.03, 84);
+            const clump = Math.abs(valueNoise(across * cs + sway, along * (long ? 0.20 : 0.34), over * cs, 82)), part = 1 - smooth(0.0, 0.30, clump), deep = HEAD_TAGS.has(tag) ? 0.25 : long ? 1 : 0.6;
+            coatGrain.height = 0.34 * hair + 0.16 * stray - 0.16 * part * deep;
+            return 1 + 0.15 * hair + 0.05 * stray - 0.08 * part * deep + 0.03 * deep;
+        }
         const f = norm(sub(flow, mul(n, dot(flow, n)))), side = norm(cross(n, f));
         if (profileOf(r).face === 'bird') {
             // Feathers overlapping in rows along the flow, each a rounded vane with a dark edge at its tip, smaller on the head.
@@ -2833,7 +3001,7 @@
         const a = dot(p, f) / g * 14, b = dot(p, side) / g * 260;
         const streak = valueNoise(b, a, dot(p, n) / g * 30, 77) * 0.6 + valueNoise(b * 2.3, a * 1.7, 0, 78) * 0.4;
         // Even a sleek coat (a horse's, a bull's) shows its hair lie: fine streaks along the flow.
-        return 1 + 0.16 * streak * Math.max(0.35, Math.min(1, r.fluff * 1.5));
+        return 1 + 0.24 * streak * Math.max(0.35, Math.min(1, r.fluff * 1.5));
     }
     const FINE_PATTERNS = new Set(['stripes', 'tabby', 'spots', 'rosettes', 'dapple', 'piebald', 'scales']);
     /**
@@ -2931,7 +3099,7 @@
             }
         });
         // Paint: every texel a face covers (a texel past its edge as well), the coat at that place on the body.
-        const data = new Uint8Array(size * size * 4), filled = new Uint8Array(size * size), near = new Float32Array(size * size), haloF = new Int32Array(size * size), haloW = new Float32Array(size * size * 2);
+        const data = new Uint8Array(size * size * 4), heights = new Float32Array(size * size), filled = new Uint8Array(size * size), near = new Float32Array(size * size), haloF = new Int32Array(size * size), haloW = new Float32Array(size * size * 2);
         const atP = new Float32Array(size * size * 3), atN = new Float32Array(size * size * 3), atF = new Int32Array(size * size), atV = new Int32Array(size * size);
         const uvAt = v => (v < n ? [uvs[v * 2], uvs[v * 2 + 1]] : extra[v - first].uv);
         const src = v => (v < n ? v : extra[v - first].from);
@@ -2970,6 +3138,7 @@
                 const main = w0 >= w1 && w0 >= w2 ? vs[0] : w1 >= w2 ? vs[1] : vs[2];
                 const c = colorAt(p, nn, tags[main]);
                 data[o * 4] = Math.round(clamp(c[0], 0, 1) * 255); data[o * 4 + 1] = Math.round(clamp(c[1], 0, 1) * 255); data[o * 4 + 2] = Math.round(clamp(c[2], 0, 1) * 255); data[o * 4 + 3] = 255;
+                heights[o] = c[3] || 0;
                 filled[o] = inside ? 2 : 1;
                 // Where it lies on the body and on which face, so an edge texel can be painted again finer.
                 atP[o * 3] = p[0]; atP[o * 3 + 1] = p[1]; atP[o * 3 + 2] = p[2];
@@ -2985,6 +3154,7 @@
             const nn = norm([0, 1, 2].map(i => w[0] * normals[vs[0] * 3 + i] + w[1] * normals[vs[1] * 3 + i] + w[2] * normals[vs[2] * 3 + i]));
             const c = colorAt(p, nn, tags[w[0] >= w[1] && w[0] >= w[2] ? vs[0] : w[1] >= w[2] ? vs[1] : vs[2]]);
             data[o * 4] = Math.round(clamp(c[0], 0, 1) * 255); data[o * 4 + 1] = Math.round(clamp(c[1], 0, 1) * 255); data[o * 4 + 2] = Math.round(clamp(c[2], 0, 1) * 255); data[o * 4 + 3] = 255;
+            heights[o] = c[3] || 0;
             filled[o] = 1;
         }
         // Texels on a sharp edge of the pattern (a stripe's, a spot's) painted again as the mean of four
@@ -3032,7 +3202,7 @@
             for (let i = 0; i < grown; i++) { const o = growTo[i], f = growFrom[i]; data.copyWithin(o * 4, f * 4, f * 4 + 4); filled[o] = 1; }
         }
         for (let y = size - 6; y < size; y++) for (let x = 0; x < 6; x++) data.fill(255, (y * size + x) * 4, (y * size + x) * 4 + 4);
-        return { uvs, index: out, extra, white: [3 / size, (size - 3) / size], texture: { width: size, height: size, data, name: 'creaturecoat.png' } };
+        return { uvs, index: out, extra, white: [3 / size, (size - 3) / size], texture: { width: size, height: size, data, name: 'creaturecoat.png' }, heights };
     }
 
     /**
@@ -3091,7 +3261,8 @@
         const longest = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
         const cell = Math.max(save ? 0.0068 : r.kind === 'cat' ? 0.010 : 0.019, longest / (save ? 360 : r.kind === 'cat' ? 240 : 150)) * Math.min(1.25, Math.max(0.85, lay.g));
         const seed = r.seed % 997;
-        const fur = r.fluff * 0.006 * lay.g;
+        // (A cat's coat is painted, in relief and in plush: its skin is smooth under it, which costs far fewer faces.)
+        const pelt = lay.pelt, fur = pelt ? 0 : r.fluff * 0.006 * lay.g;
         // The coat's roughness: none over the face ahead of the eyes, where the hair is short (a sheep's wool
         // stops in a clean line behind its face).
         const Jf = lay.J, faceLine = profileOf(r).face === 'sheep' ? -0.35 : 0.15;
@@ -3102,7 +3273,8 @@
         let index = net.index;
         // The saved body: the fine mesh reduced where it is flat, kept where it curves.
         if ((save || r.kind==='cat') && Decimator) {
-            const target = save?30000:38000;
+            // A cat's plush hides its skin's facets: under it fewer do, its toes and face keeping theirs.
+            const target = save ? (pelt ? (o.headOnly ? 14000 : 20000) : 30000) : 38000;
             if (index.length / 3 > target * 1.1) {
                 // The finely painted face keeps its small faces: the muzzle and lips ahead of the eyes, the lids and rims round them.
                 const locked = new Uint8Array(positions.length / 3);
@@ -3117,7 +3289,8 @@
                 }
                 // A head grown huge keeps only its eyes' faces, so the body still comes down to its count.
                 if (face > locked.length * 0.1) for (let v = 0; v < locked.length; v++) if (locked[v] === 2) locked[v] = 0;
-                const d = Decimator.decimate({ positions, indices: Uint32Array.from(index), locked }, target, { boundaryWeight: 100 });
+                // (No face may end up turned from where it first looked: those showed as slits in the skin.)
+                const d = Decimator.decimate({ positions, indices: Uint32Array.from(index), locked }, target, { boundaryWeight: 100, keepFacing: 0.35 });
                 positions = d.positions; index = Array.from(d.indices);
             }
         }
@@ -3179,12 +3352,14 @@
         // Lofted pieces join the coat (ears, tails) or the horn part.
         // Ears grow their own fur: short hair lying up the back toward the tip, pale tufts standing out of the hollow's rim.
         const earFur = [], earRand = rng(seed + 61), earFurry = budget > 0 && !o.static && profileOf(r).face !== 'reptile';
+        const horny = new Growths.Sheet(), bindTo = name => ({ joints: [boneIndex.get(name) ?? boneIndex.get('Head'), 0, 0, 0], weights: [1, 0, 0, 0] });
         for (const piece of lofts) {
+            if (piece.grow) { piece.grow(horny, bindTo, C); continue; }
             // Claws are their own part (every paw has them now); horns, tusks and beaks stay together.
             const target = piece.tag === 'claw' ? claws : piece.kind === 'horn' ? horn : coat;
             const base = target.positions.length / 3;
             const m = piece.mesh;
-            const pn = piece.tag === 'ear' ? faceNormals(Float32Array.from(m.positions), m.index) : null;
+            const pn = piece.tag === 'ear' || piece.tag === 'tail' ? faceNormals(Float32Array.from(m.positions), m.index) : null;
             for (let i = 0; i < m.positions.length / 3; i++) {
                 const p = [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]];
                 target.positions.push(p[0], p[1], p[2]);
@@ -3221,11 +3396,11 @@
                     if (prof.padColor && r.pattern !== 'solid') c = mixRgb(c, C.marking, smooth(0.0, 0.5, f) * 0.75 * r.patternAmount * smooth(0.2, 0.6, t));
                     const hairs = 0.5 + 0.5 * Math.sin(u * 37 + 3 * Math.sin(t * 9)) * Math.sin(u * 23 - t * 5);
                     // The hollow: warm skin under sparse pale hairs, a little of the coat's own tone in it.
-                    const skinTone = r.kind === 'cat' ? mixRgb(C.light, [0.86, 0.72, 0.68], 0.3) : mixRgb(mixRgb(C.light, C.coat, 0.35), [0.78, 0.58, 0.54], 0.3);
+                    const skinTone = r.kind === 'cat' ? mixRgb(C.light, [0.80, 0.56, 0.52], 0.42) : mixRgb(mixRgb(C.light, C.coat, headProfileOf(r) === 'canid' ? 0.6 : 0.35), [0.52, 0.40, 0.36], headProfileOf(r) === 'canid' ? 0.35 : 0.3);
                     const lining = mixRgb(skinTone, C.light, hairs * smooth(0.1, 0.5, t) * 0.7);
                     c = mixRgb(c, mixRgb(lining, mul(lining, 0.72), smooth(0.25, 0.0, t)), inside * 0.9);
                 } else {
-                    c = coatColor(r, lay, p, [0, 0, 1], piece.tag, C);
+                    c = coatColor(r, lay, p, pn && r.tail === 'thick' ? [pn[i * 3], pn[i * 3 + 1], pn[i * 3 + 2]] : [0, 0, 1], piece.tag, C);
                     if (piece.tag === 'tail' && r.pattern === 'points') c = mixRgb(c, C.marking, smooth(0.4, 0.9, t) * r.patternAmount);
                     if (piece.tag === 'tail' && r.kind === 'armadillo') { const ring = t * 14 - Math.floor(t * 14), sc = Math.abs(Math.sin((p[0] / Math.max(1e-4, Math.hypot(p[0], p[1] - (lay.J.tail[0] || [0, 0])[1]))) * 9)); c = mixRgb(mul(C.horn, 0.92 + 0.1 * sc), C.light, 0.45 * smooth(0.82, 1, ring) + 0.15 * smooth(0.3, 0, ring)); }
                     if (piece.tag === 'tail' && r.pattern === 'stripes' && r.kind === 'tiger') {
@@ -3248,7 +3423,7 @@
                     const tip = [m.positions[np * 3], m.positions[np * 3 + 1], m.positions[np * 3 + 2]], up = norm(sub(tip, p)), g = lay.g, es = Math.min(1.6, r.earSize);
                     const skin = { joints: Array.from(j4), weights: Array.from(w4) };
                     // A cat's ear furnishings: fine pale hairs fanning up and out of the hollow (its back stays sleek).
-                    if (r.kind === 'cat') { if (f < -0.2 && t > 0.1 && t < 0.7 && Math.abs(u) < 0.75 && earRand() < 0.7) earFur.push({ p, n, flow: norm(add(mul(up, 0.75), mul(n, 0.55))), len: (0.016 + 0.014 * earRand()) * g * es, width: 0.004 * g, lift: 0.3, droop: 0.05, color: mixRgb(C.light, [1, 1, 1], 0.3), tipColor: C.light, ...skin }); }
+                    if (pelt) { /* A furred ear is painted: a few tufts on it read as specks. */ }
                     else if (f > 0.3 && Math.abs(u) < 0.7 && t < 0.85) earFur.push({ p, n, flow: up, len: (0.012 + 0.012 * t) * g * es, width: 0.004 * g, lift: 0.1, droop: 0.05, color: mul(c, 0.95 + 0.1 * earRand()), tipColor: mixRgb(c, C.light, 0.1), ...skin });
 
                 }
@@ -3257,29 +3432,9 @@
         }
         // Teats: small rounded cones on the belly in two rows, or under the udder.
         if (!o.headOnly && r.anatomy.detail && r.anatomy.sex === 'female' && prof.teats) teatsOf(r, lay, net, coat, boneIndex, C);
-        // Wings: a part of their own, seen from both sides; the root follows the chest.
-        const wings = { positions: [], index: [], colors: [], joints: [], weights: [] };
-        if (lay.J.wing) {
-            const w = wingOf(r, lay);
-            const chest = boneIndex.get('Chest');
-            const tones = { bone: C.coat, coat: C.coat, membrane: mixRgb(C.marking, C.coat, 0.35), flight: mixRgb(C.coat, C.marking, 0.5), marking: C.marking };
-            for (const [sideName, flip] of [['Left', same], ['Right', mirror]]) {
-                const wingBone = boneIndex.get(sideName + 'Wing');
-                const base = wings.positions.length / 3;
-                for (let i = 0; i < w.positions.length / 3; i++) {
-                    wings.positions.push(...flip([w.positions[i * 3], w.positions[i * 3 + 1], w.positions[i * 3 + 2]]));
-                    const c = tones[w.tone[i]];
-                    wings.colors.push(c[0], c[1], c[2]);
-                    const out = smooth(0.02 * w.ws, 0.25 * w.ws, w.reach[i]);
-                    wings.joints.push(wingBone, chest, 0, 0); wings.weights.push(out, 1 - out, 0, 0);
-                }
-                // The mirror turns the winding: flip it back so both wings face out alike.
-                for (let t = 0; t < w.index.length; t += 3) {
-                    const [a, b2, c] = [w.index[t] + base, w.index[t + 1] + base, w.index[t + 2] + base];
-                    if (sideName === 'Left') wings.index.push(a, b2, c); else wings.index.push(a, c, b2);
-                }
-            }
-        }
+        // Wings: parts of their own, seen from both sides; the root follows the chest.
+        const wingSheets = { hide: new Growths.Sheet(), feathers: new Growths.Sheet() };
+        if (lay.J.wing) wingsOf(r, lay, wingSheets, boneIndex, C);
         // Eyes: in their sockets, an iris round the pupil (round, upright slit or bar across) and the white hidden in the lids.
         const eyes = { positions: [], index: [], colors: [], joints: [], weights: [], uvs: [] };
         const head = boneIndex.get('Head');
@@ -3325,17 +3480,18 @@
         };
         const textures = {};
         // A fine pattern (stripes, spots) is painted into a picture over the body: finer than its faces.
-        let atlas = null;
+        let atlas = null, total0 = 0;
+        const g0 = lay.g;
         const furry = r.fluff > 0.3 || r.kind === 'cat' || prof.face === 'bird';
         if (!o.static || (FINE_PATTERNS.has(r.pattern) && r.patternAmount > 0.15) || furry || prof.face !== 'reptile') {
-            const total = coat.positions.length / 3;
+            const total = total0 = coat.positions.length / 3;
             // The face (its lids, lips, nose, whisker spots) is painted finer than the rest.
             const I = coat.index, keep = new Uint8Array(vcount);
             for (let v = 0; v < vcount; v++) keep[v] = HEAD_TAGS.has(tags[v]) ? 1 : 0;
             // While a slider is dragged (`draft`), the preview coat is painted at half size; the whole picture follows on release.
-            const coatSize = r.kind === 'cat' ? (save ? 2048 : 1024) : save ? 1536 : 768;
+            const coatSize = r.kind === 'cat' ? (save ? 2048 : 1024) : save ? (pelt && !o.static ? 2048 : 1536) : 768;
             const haired = furry || prof.face !== 'reptile';
-            atlas = coatAtlas(positions, I.slice(0, bodyFaces), normals, tags, keep, (p, n, tag) => { const c = coatColor(r, lay, p, n, tag, C); return haired ? mul(c, coatGrain(r, lay, p, n, tag)) : c; }, o.draft && !save ? coatSize / 2 : coatSize, total);
+            atlas = coatAtlas(positions, I.slice(0, bodyFaces), normals, tags, keep, (p, n, tag) => { const c = coatColor(r, lay, p, n, tag, C); if (!haired) return c; coatGrain.height = 0; const q = mul(c, coatGrain(r, lay, p, n, tag)); q[3] = coatGrain.height; return q; }, o.draft && !save ? coatSize / 2 : coatSize, total);
             if (atlas) {
                 const uvs = new Float32Array((total + atlas.extra.length) * 2);
                 uvs.set(atlas.uvs);
@@ -3351,6 +3507,15 @@
                 coat.index = atlas.index.concat(coat.index.slice(bodyFaces));
                 coat.uvs = uvs;
                 textures['creaturecoat.png'] = atlas.texture;
+                // A cat's coat in relief, from the very hairs and partings painted there (never a tile, which striped it), at half the picture's size.
+                if (pelt && !o.static) {
+                    const S2 = atlas.texture.width, half = S2 / 2, H = atlas.heights, rel = new Uint8Array(half * half * 4), hAt = (x, y) => { const q = clamp(y, 0, half - 1) * 2 * S2 + clamp(x, 0, half - 1) * 2; return (H[q] + H[q + 1] + H[q + S2] + H[q + S2 + 1]) / 4; };
+                    for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+                        const dx = (hAt(x + 1, y) - hAt(x - 1, y)) * 0.9, dy = (hAt(x, y + 1) - hAt(x, y - 1)) * 0.9, l = 1 / Math.sqrt(dx * dx + dy * dy + 1), q = (y * half + x) * 4;
+                        rel[q] = Math.round((-dx * l * 0.5 + 0.5) * 255); rel[q + 1] = Math.round((dy * l * 0.5 + 0.5) * 255); rel[q + 2] = Math.round((l * 0.5 + 0.5) * 255); rel[q + 3] = 255;
+                    }
+                    textures['creature-fur-relief.png'] = { width: half, height: half, data: rel, name: 'creature-fur-relief.png' };
+                }
             }
         }
         // A periodic skin-pore normal over a packed fur atlas produced diagonal bands
@@ -3359,6 +3524,7 @@
         const coatRelief = atlas && !o.static && !furry && prof.face === 'reptile';
         if (coatRelief) textures['creature-coat-normal.png'] = Forms.surfacePictures(prof.face === 'reptile' ? 'scales' : 'pores', save ? 512 : 256)['creature-surface-normal.png'];
         finish('Body', coat, atlas ? { roughness: furry ? 0.85 : 0.7, uvs: coat.uvs, texture: 'creaturecoat.png', keepColors: true,
+            ...(textures['creature-fur-relief.png'] ? { normalTexture: 'creature-fur-relief.png', normalScale: 0.55 } : {}),
             ...(coatRelief ? { normalTexture: 'creature-coat-normal.png', normalScale: prof.face === 'reptile' ? 0.3 : 0.18 } : {}) } : { roughness: 0.85 });
         if (atlas) {
             // The body's split vertices take the normal of the vertex they split from, so no seam shows in the light.
@@ -3366,7 +3532,46 @@
             for (let v = 0; v < vcount; v++) N.set([normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]], v * 3);
             atlas.extra.forEach((e, k) => N.set([normals[e.from * 3], normals[e.from * 3 + 1], normals[e.from * 3 + 2]], (coat.positions.length / 3 - atlas.extra.length + k) * 3));
         }
-        finish('Horns', horn, { roughness: 0.45 });
+        // Plush without a hair of geometry: a few thin copies of a plain version of the skin stand one over the next, each
+        // showing only the hairs that reach that high (one picture for all, cut higher each time), leaning with the coat.
+        if (pelt && atlas && !o.static && (save || !o.draft) && r.fluff > 0.02) {
+            // (A long coat's locks give a cat its depth: two layers do. The view, whose skin is finer, shows two at most.)
+            const { long } = pelt, layers = save || pelt.cat ? pelt.layers : budget < 1 ? 1 : 2, n = coat.positions.length / 3, depth = pelt.depth * g0, own = new Int32Array(n);
+            for (let v = 0; v < n; v++) own[v] = v < vcount ? v : v >= total0 ? atlas.extra[v - total0].from : -1;
+            const rise = new Float32Array(n * 2), lies = new Float32Array(n * 3), sk = lay.J.skull, at = v => [coat.positions[v * 3], coat.positions[v * 3 + 1], coat.positions[v * 3 + 2]], N0 = parts[parts.length - 1].normals;
+            for (let v = 0; v < n; v++) {
+                if (own[v] < 0) continue;
+                const p = at(v), tag = tags[own[v]], hz = dot(sub(p, sk), lay.J.hdir) / lay.sr, m = [N0[v * 3], N0[v * 3 + 1], N0[v * 3 + 2]];
+                const tall = HEAD_TAGS.has(tag) ? 0.55 * smooth(0.55, -0.1, hz) : tag === 'paw' || tag === 'toe' || tag === 'pad' || tag === 'nosepad' ? 0 : LOW_LEG_TAGS.has(tag) ? (pelt.wool ? 0 : 0.45) : tag === 'tail' ? (pelt.cat ? 0.6 : 0.9) : tag === 'mane' && r.mane === 'lion' ? 1.7 : 1;
+                // (None over an eye: an animal whose eyes lie at the sides of its head has plush all round them.)
+                const clear = tall && !pelt.cat && HEAD_TAGS.has(tag) ? lay.eyes.reduce((v2, e) => Math.min(v2, smooth(1.9, 3.0, len(sub(p, e.center)) / e.R)), 1) : 1;
+                rise[v * 2] = depth * tall * clear * smooth(0.02, 0.10, p[1]);
+                const lie = coatLie(r, lay, p, m, tag); for (let k = 0; k < 3; k++) lies[v * 3 + k] = lie[k];
+            }
+            const index = []; for (let t = 0; t < coat.index.length; t += 3) { const [a, b, c] = [coat.index[t], coat.index[t + 1], coat.index[t + 2]]; if (own[a] >= 0 && own[b] >= 0 && own[c] >= 0 && rise[a * 2] + rise[b * 2] + rise[c * 2] > depth * 0.3) index.push(a, b, c); }
+            const base = { positions: Float32Array.from(coat.positions), normals: Float32Array.from(N0), colors: new Float32Array(n * 3).fill(1), joints: Uint8Array.from(coat.joints), weights: Float32Array.from(coat.weights), uvs: Float32Array.from(coat.uvs), uvs1: rise, lies, index: Uint32Array.from(index) };
+            if (save || pelt.cat) Growths.economise(base, 1.5 * lay.g, 0.012, 5, 0.006);
+            const W2 = atlas.texture.width / 2, A = atlas.texture.data, H = atlas.heights, pic = new Uint8Array(W2 * W2 * 4);
+            for (let y = 0; y < W2; y++) for (let x = 0; x < W2; x++) { const q = (y * 2 * W2 * 2 + x * 2), o4 = (y * W2 + x) * 4; for (let k = 0; k < 3; k++) pic[o4 + k] = (A[q * 4 + k] + A[(q + 1) * 4 + k] + A[(q + W2 * 2) * 4 + k] + A[(q + W2 * 2 + 1) * 4 + k]) >> 2; pic[o4 + 3] = Math.round(255 * clamp(0.5 + 1.15 * H[q], 0, 1)); }
+            textures['creature-fur-shell.png'] = { width: W2, height: W2, data: pic, name: 'creature-fur-shell.png' };
+            const stands = [], cuts = [];
+            for (let k = 1; k <= layers; k++) {
+                const f = k / layers, P = Float32Array.from(base.positions);
+                for (let v = 0; v < P.length / 3; v++) for (let q = 0; q < 3; q++) P[v * 3 + q] += base.uvs1[v * 2] * (base.normals[v * 3 + q] * f + base.lies[v * 3 + q] * (pelt.wool ? 0 : long ? 0.35 : pelt.cat ? 0.9 : 0.5) * f * f);
+                stands.push(P); cuts.push((pelt.wool ? 0.22 : 0.30) + (pelt.wool ? 0.26 : 0.34) * f);
+            }
+            const fur = Growths.plush(base, stands, cuts);
+            finish('Fur shell', fur, { roughness: 0.9, uvs: fur.uvs, alphas: fur.alphas, texture: 'creature-fur-shell.png', cutout: true, alphaCutoff: fur.alphaCutoff, keepColors: true, onSkin: true, noShade: true });
+            parts[parts.length - 1].normals = fur.normals;
+        }
+        // Horns and spines carry the keratin picture; the hard pieces with them (a beak, tusks, a shell) one plain spot of it.
+        if (horny.empty) finish('Horns', horn, { roughness: 0.45 });
+        else {
+            const pics = Growths.hornPictures(), t = pics['horn.png'], spot = t.data[(t.height / 2 * t.width + t.width / 2) * 4] / 255, n = horn.positions.length / 3, at = [0.5 + 0.5 / t.width, 0.5 + 0.5 / t.height];
+            const all = { positions: horn.positions.concat(horny.p), index: horn.index.concat(horny.i.map(i => i + n)), colors: horn.colors.map(c => c / spot).concat(horny.c), joints: horn.joints.concat(horny.j), weights: horn.weights.concat(horny.w) };
+            finish('Horns', all, Object.assign({}, Growths.HORN, { keepColors: true, uvs: Float32Array.from(Array.from({ length: n }, () => at).flat().concat(horny.u)) }));
+            Object.assign(textures, pics);
+        }
         finish('Claws', claws, { roughness: 0.4 });
         // Whiskers (vibrissae): rooted in staggered rows on each whisker pad, each fanning out by its own row
         // (upper rows angled up, lower down) and column (back ones swept back, front ones forward) so they spread
@@ -3417,7 +3622,14 @@
             }
             finish('Anatomy', detail, { kind: 'skin', roughness: 0.72 });
         }
-        finish('Wings', wings, { roughness: 0.75, doubleSided: true });
+        const winged = (sheet, name, look) => { if (!sheet.empty) finish(name, { positions: sheet.p, index: sheet.i, colors: sheet.c, joints: sheet.j, weights: sheet.w }, Object.assign({}, look, { keepColors: true, uvs: Float32Array.from(sheet.u) })); };
+        winged(wingSheets.hide, wingSheets.feathers.empty ? 'Wings' : 'Wing arms', Growths.HIDE);
+        if (!wingSheets.feathers.empty) {
+            const Species = root.RRCharacterSpecies || require('./CharacterSpecies.js');
+            winged(wingSheets.feathers, 'Wings', { texture: 'feather.png', cutout: true, alphaCutoff: 0.4, doubleSided: true, roughness: 0.8 });
+            textures['feather.png'] = Species.featherTexture();
+        }
+        if (!wingSheets.hide.empty) Object.assign(textures, Growths.wingPictures());
         // Every kind's eye carries its own picture (species pupil, fibred iris, wet highlight); the vertex colors stay as a fallback.
         const pupilKind = r.kind === 'cat' ? 'slit' : r.kind === 'fox' ? 'fox' : r.kind === 'drake' || prof.face === 'reptile' ? 'reptile' : r.kind === 'ram' ? 'goat' : prof.pupil === 'bar' ? 'bar' : prof.pupil === 'slit' ? 'slit' : 'round';
         textures['creature-eyes.png'] = eyeTexture(r.colors.eye, pupilKind);
@@ -3433,39 +3645,32 @@
             cards.roots=groomed.filter(h=>maneRoots.has(h));cards.coat=groomed.filter(h=>!maneRoots.has(h));
             for (const gp of gearParts){finish(gp.name, gp, { kind: gp.kind, roughness: gp.roughness, metalness: gp.metalness, doubleSided: true });if(gp.kind==='cloth')Object.assign(textures,Gear.detailSurface(parts.at(-1),gp.material));}
         }
-        const fineCatFur=(roots,name)=>{
-            const g=lay.g;
-            const P=root.RRCharacterProps||require('./CharacterProps.js'),m=new P.ExactMesh(),compute=m.computeNormals.bind(m);m.computeNormals=()=>{};
-            const limit=save?1400:1000;
-            for(let i=0;i<Math.min(limit,roots.length);i++){
-                const hair=roots[Math.floor(i*roots.length/Math.min(limit,roots.length))],nr=hair.n,flow=norm(add(hair.flow,mul(nr,.24))),length=hair.len*.65;
-                const start=sub(hair.p,mul(nr,.0007*g)),mid=add(start,mul(flow,length*.55)),end=add(add(start,mul(flow,length)),mul(nr,length*.06));
-                m.tube([start,mid,end],[.00065*g,.0004*g,.00002*g],3,hair.color,{joints:hair.joints,weights:hair.weights});
-            }
-            compute();finish(name,m.part(name),{kind:'hair',roughness:.98,envMapIntensity:.08,onSkin:true,noShade:true});
-        };
-        if(r.kind==='cat'){
-            if(cards.roots.length)fineCatFur(cards.roots,'Fur');
-            if(cards.coat.length)fineCatFur(cards.coat,'Coat fur');
-        }
-        if (r.kind!=='cat'&&cards.roots.length) {
-            const c = strandCards(cards.roots, rng(seed + 19));
+        // A cat's fine locks lie close: steep ones showed their unlit backs as dark flecks. They start past the picture's solid root.
+        if (pelt) for (const s of cards.roots.concat(cards.coat)) { s.v0 = 0; s.floor = true; s.color = mul(s.color, 1.08); s.tipColor = mul(s.tipColor || s.color, 1.06);
+            // Hair under the belly is lit as it hangs, from the side, not glaring up off the floor.
+            if (s.n[1] < 0 && !pelt.cat) s.light = norm([s.n[0], s.n[1] * 0.8, s.n[2]]);
+            else if (s.n[1] < 0) s.light = norm([s.n[0] + Math.sign(s.p[0] || 1) * -s.n[1] * 0.7, s.n[1] * 0.12, s.n[2]]);
+            s.lift *= s.plume ? 1.1 : 0.45; s.turn = 0.35; s.droop = (s.droop || 0.25) * 0.4; s.p = add(s.p, mul(s.n, 0.0012 * lay.g)); }
+        if (cards.roots.length) {
+            const c = strandCards(cards.roots, rng(seed + 19), pelt ? 2 : 3);
             const pos = place(c.positions);
             parts.push({ name: 'Fur', positions: pos, normals: c.normals, uvs: c.uvs, colors: Float32Array.from(c.colors, toLinear), index: c.index, joints: c.joints, weights: c.weights,
-                texture: 'creaturefur.png', cutout: true, alphaCutoff: 0.3, keepColors: true, doubleSided: true, roughness: r.kind==='cat'?.95:.8, envMapIntensity:r.kind==='cat'?.10:.55,kind: 'hair', noShade: true });
-            textures['creaturefur.png'] = lockTexture();
+                texture: 'creaturefur.png', cutout: true, alphaCutoff: 0.3, keepColors: true, doubleSided: true, roughness: pelt?.95:.8, envMapIntensity:pelt?1:.55,kind: 'hair', onSkin: !!pelt, noShade: true });
+            textures['creaturefur.png'] = pelt ? softLocks() : lockTexture();
         }
         // The coat's own strands: fine, sparse, lit as the skin under them is.
-        if (r.kind!=='cat'&&cards.coat.length) {
-            const c = strandCards(cards.coat, rng(seed + 23));
+        if (cards.coat.length) {
+            const c = strandCards(cards.coat, rng(seed + 23), pelt ? 2 : 3);
             parts.push({ name: 'Coat fur', positions: place(c.positions), normals: c.normals, uvs: c.uvs, colors: Float32Array.from(c.colors, toLinear), index: c.index, joints: c.joints, weights: c.weights,
-                texture: 'creaturefur.png', cutout: true, alphaCutoff: 0.3, keepColors: true, doubleSided: true, roughness: r.kind==='cat'?.95:.8, envMapIntensity:r.kind==='cat'?.10:.85,kind: 'hair', onSkin: true, noShade: true });
-            textures['creaturefur.png'] = lockTexture();
+                texture: 'creaturefur.png', cutout: true, alphaCutoff: 0.3, keepColors: true, doubleSided: true, roughness: pelt?.95:.8, envMapIntensity:pelt?1:.85,kind: 'hair', onSkin: true, noShade: true });
+            textures['creaturefur.png'] = pelt ? softLocks() : lockTexture();
         }
         const scalePoint = p => [p[0] * S, (p[1] - minY) * S, p[2] * S];
         const outBones = bones.map(b => ({ name: b.name, parent: b.parent, head: scalePoint(b.head), tail: scalePoint(b.tail) }));
         // A mouth that opens: what lets a creature talk, in the builder and the game.
         if (Mouth && !o.headOnly && !o.headless && (!r.morphology || r.morphology === 'quadruped')) Mouth.apply(parts, outBones, r);
+        // Saved, what grows from it keeps only the triangles that show (the body was reduced above).
+        if (save) for (const part of parts) if (/^(Horns|Claws|Wings|Wing arms|Eyes|Growth roots)$/.test(part.name)) Growths.economise(part, 1.5 * S * lay.g);
         let top = 0;
         for (const part of parts) for (let i = 1; i < part.positions.length; i += 3) top = Math.max(top, part.positions[i]);
         const markers = markersOf(lay, scalePoint);
@@ -3485,13 +3690,13 @@
         const roots = [];
         if (budget <= 0) return { roots, coat: [] };
         const rand = rng((r.seed % 997) + 101), seed = r.seed % 997;
-        const { J, g, sr } = lay;
+        const { J, g, sr, pelt } = lay;
         const P = coat.positions, I = coat.index, CO = coat.colors;
         const lionMane = (r.mane === 'lion' || r.mane === 'ruff') && r.maneSize > 0;
         const fineCoat = FINE_PATTERNS.has(r.pattern) && r.patternAmount > 0.15;
         const shag = smooth(0.12, 0.9, r.fluff);
-        const maneCap = Math.round((save ? 3600 : 1700) * budget * Math.min(1.5, r.maneSize));
-        const coatCap = Math.round((save ? 3200 : 1500) * budget * shag);
+        const maneCap = Math.round((save ? 3600 : 1700) * budget * Math.min(1.5, r.maneSize) * (pelt ? (r.mane === 'lion' ? 0.42 : 0.14) : r.mane === 'ruff' ? 0.66 : 1));
+        const coatCap = Math.round((pelt ? (pelt.long ? (save ? 1500 : 1100) : 0) : save ? 3300 : 2600) * budget * (pelt && pelt.long ? 1 : shag));
         const at = v => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
         const skinOf = v => ({ joints: coat.joints.slice(v * 4, v * 4 + 4), weights: coat.weights.slice(v * 4, v * 4 + 4) });
         // Areas of the body's triangles by kind of root.
@@ -3512,6 +3717,8 @@
                 // None on the soles or the face's front.
                 if (n[1] < -0.8 && pa[1] < 0.1 * g) continue;
                 if (HEAD_TAGS.has(tag) && dot(sub(pa, J.skull), J.hdir) / sr > (profileOf(r).face === 'sheep' ? -0.35 : 0.3)) continue;
+                // (Nor round an eye at the side of its head.)
+                if (pelt && HEAD_TAGS.has(tag) && lay.eyes.some(e => len(sub(pa, e.center)) < 3.4 * e.R)) continue;
                 coatArea += area; coatTris.push([t, coatArea]);
             }
         }
@@ -3542,19 +3749,19 @@
                 const radial = norm(sub(rel, mul(J.hdir, dot(rel, J.hdir))));
                 const flow = hz > -0.6 ? norm(add(mul(radial, 0.8), mul(J.hdir, -0.6))) : norm(add(mul(J.hdir, -1), [0, -0.6 - 0.6 * fromFace, 0]));
                 const fringe = smooth(-1.4, -0.2, hz);
-                const color = mixRgb(mixRgb(dark, mane, 0.3 + 0.7 * rand()), fair, fringe * 0.7);
-                roots.push(Object.assign({ p, n, flow, len: (0.07 + 0.1 * rand()) * (0.55 + 0.45 * ms) * g * (0.35 + 0.85 * fromFace), width: (r.kind==='cat'?.0035:.018) * g * (0.8 + 0.4 * rand()), lift: 0.15 + 0.25 * rand(), droop: 0.45,
+                const own = [CO[v * 3], CO[v * 3 + 1], CO[v * 3 + 2]], color = r.kind === 'cat' || (pelt && r.mane === 'ruff') ? mul(coatColor(r, lay, p, n, tags[v], C), 0.96 + 0.08 * rand()) : r.mane === 'ruff' ? mul(mixRgb(mane, own, 0.55), 1.02 + 0.25 * rand()) : mixRgb(mixRgb(dark, mane, 0.3 + 0.7 * rand()), fair, fringe * 0.7);
+                roots.push(Object.assign({ p, n, flow, len: (0.07 + 0.1 * rand()) * (0.55 + 0.45 * ms) * g * (0.35 + 0.85 * fromFace) * (pelt && r.mane === 'ruff' ? 0.7 + 0.3 * pelt.hang : 1), width: (pelt ? .036 : .018) * g * (0.8 + 0.4 * rand()), lift: 0.15 + 0.25 * rand(), droop: 0.45,
                     color, tipColor: mixRgb(color, fair, 0.35) }, skinOf(v)));
             }
         }
         if (ruffTris.length) {
             // Short pale side-whiskers of fur sweeping back and down off the cheeks (a tiger has no neck mane).
-            const fair = mixRgb(C.light, [1, 1, 1], 0.2), count = Math.round((save ? 700 : 320) * budget);
+            const fair = mixRgb(C.light, [1, 1, 1], 0.2), count = Math.round((save ? (pelt ? 320 : 700) : 320) * budget);
             for (let i = 0; i < count; i++) {
                 const { p, n, v } = pick(ruffTris, ruffArea), q = sub(p, J.skull), hz = dot(q, J.hdir) / sr;
                 const flow = norm(add(add(mul(n, 0.55), mul(J.hdir, -0.7)), mul(J.hup, -0.25)));
                 const color = mixRgb(fair, C.coat, smooth(0.0, -0.8, hz) * 0.5 * rand());
-                roots.push(Object.assign({ p, n, flow, len: (0.035 + 0.035 * rand()) * g * (0.6 + 0.6 * smooth(0.2, -0.6, hz)), width: 0.006 * g * (0.8 + 0.4 * rand()), lift: 0.35, droop: 0.25, color, tipColor: fair }, skinOf(v)));
+                roots.push(Object.assign({ p, n, flow, len: (0.035 + 0.035 * rand()) * g * (0.6 + 0.6 * smooth(0.2, -0.6, hz)), width: (pelt ? 0.016 : 0.006) * g * (0.8 + 0.4 * rand()), lift: 0.35, droop: 0.25, color, tipColor: fair }, skinOf(v)));
             }
         }
         if (r.mane === 'horse' && r.maneSize > 0 && maneCap > 0) {
@@ -3610,52 +3817,74 @@
         if (coatTris.length && coatCap > 0) {
             // Fine strands lying close along the hair's flow; a fleece's wool is in the surface, its strands few.
             const wool = profileOf(r).face === 'sheep' ? 0.3 : 1;
-            const density = 1500 * r.fluff * budget * (save ? 1 : 0.55) * wool;
+            const density = 3400 * r.fluff * budget * (save ? 1 : 0.7) * wool;
             const count = Math.min(Math.round(coatCap * 1.05 * wool), Math.round(coatArea * density));
             for (let i = 0; i < count; i++) {
                 const { p, n, v } = pick(coatTris, coatArea);
                 const tag = tags[v];
+                // The painted coat covers a cat's back and sides; locks grow where its outline shows them: breast, belly, thighs, cheeks.
+                if (pelt && (tag === 'tail' || LOW_LEG_TAGS.has(tag) || rand() < smooth(-0.45, 0.35, n[1]) * (tag === 'thigh' && n[2] < 0 ? 0.6 : 0.97))) continue;
                 // The hair's lie: from the nose back over the head and out over the cheeks, down and back along the neck,
                 // back along the body and down its sides, down the legs (and back down their rear edges).
                 const onLeg = LEG_TAGS.has(tag), onHead = HEAD_TAGS.has(tag);
                 let flow = onLeg ? [0, -1, -0.15] : onHead ? add(mul(J.hdir, -1), [Math.sign(p[0]) * 0.35, -0.1, 0]) : tag === 'neck' || tag === 'mane' ? add(mul(norm(sub(J.atlas, J.neck)), -1), [0, -0.3, 0]) : [0, -0.45, -1];
+                if (tag === 'tail' && lay.tailRun) flow = alongTail(lay, p).dir;
+                // Long fur hangs from the sides, the belly and the thighs.
+                if (pelt && pelt.long && !onHead && !LOW_LEG_TAGS.has(tag) && tag !== 'tail') { const fall = smooth(0.75, 0.05, n[1]); flow = [n[0] * 0.25 * fall, -0.45 - 0.85 * fall, -1 + 0.62 * fall]; }
                 // Clumps: neighbouring hairs share a slight turn, so they part into locks.
                 const cf = 34 / g, clump = [valueNoise(p[0] * cf, p[1] * cf, p[2] * cf, seed + 41), valueNoise(p[0] * cf, p[1] * cf, p[2] * cf, seed + 43), valueNoise(p[0] * cf, p[1] * cf, p[2] * cf, seed + 47)];
                 flow = norm(add(norm(flow), mul(clump, 0.35)));
                 // Length by region: short on the face and lower legs, longer on the neck's ruff, the belly, the backs of the legs.
-                const region = onHead ? 0.45 : LOW_LEG_TAGS.has(tag) ? (n[2] < -0.3 ? 0.8 : 0.45) : onLeg ? (n[2] < -0.3 ? 1.35 : 0.7) : tag === 'neck' || tag === 'mane' ? 1.4 : n[1] < -0.5 ? 1.3 : 1;
+                const longCat = !!(pelt && pelt.long), coatLong = longCat ? pelt.hang : 1, region = longCat && tag === 'cheek' ? 0.8 + 0.2 * coatLong : longCat && tag === 'thigh' && n[2] < -0.1 ? 1.9 * coatLong : longCat && n[1] < 0.15 && !onHead && !onLeg && tag !== 'tail' ? 1 + (1.1 * coatLong - 0.2) * smooth(0.15, -0.35, n[1]) : longCat && tag === 'thigh' ? 1.1 * coatLong : onHead ? 0.45 : LOW_LEG_TAGS.has(tag) ? (n[2] < -0.3 ? 0.8 : 0.45) : onLeg ? (n[2] < -0.3 ? 1.35 : 0.7) : tag === 'neck' || tag === 'mane' ? 1.4 : n[1] < -0.5 ? 1.3 : 1;
                 // Guard hairs: a few longer, finer, their tips banded.
                 const guard = rand() < 0.12;
                 // A fine pattern is finer than the vertices: the hair takes the coat at its own root.
                 const color = fineCoat ? coatColor(r, lay, p, n, tag, C) : [CO[v * 3], CO[v * 3 + 1], CO[v * 3 + 2]];
-                const shade = 0.9 + 0.2 * rand();
-                coat2.push(Object.assign({ p, n, flow, len: (0.02 + 0.035 * r.fluff) * g * (0.7 + 0.6 * rand())*(r.kind==='cat'&&r.fluff>.6?1.2:1) * region * (guard ? 1.45 : 1), width: (r.kind==='cat'?.0015:.007) * g * (0.8 + 0.4 * rand()) * (guard ? 0.6 : 1), lift: 0.12 + 0.18 * rand(), droop: 0.25,
-                    color: mul(color, shade), tipColor: guard ? mixRgb(mul(color, shade), rand() < 0.5 ? C.marking : C.light, 0.45) : mixRgb(mul(color, shade), C.light, 0.12), lane: rand() < 0.5 ? 0 : 1, v0: 0.2 }, skinOf(v)));
+                // (Hair under the belly hangs in the body's own shade: at full strength it stood out white against it.)
+                const over = pelt && !pelt.cat ? coatColor(r, lay, add(p, mul(flow, 0.05 * g)), n, tag, C) : null;
+                const shade = pelt ? (0.96 + 0.08 * rand()) * (1 - 0.13 * smooth(0.05, 0.7, -n[1])) : (1.02 + 0.2 * rand()) * (1 - 0.34 * smooth(0.05, 0.7, -n[1]));
+                coat2.push(Object.assign({ p, n, flow, len: (0.02 + (pelt ? 0.035 : 0.052) * r.fluff) * g * (0.7 + 0.6 * rand())*(longCat?1.2:1) * region * (longCat && !onHead ? 0.75 + 0.25 * coatLong : 1) * (guard ? 1.45 : 1), width: (pelt ? .030 : .014) * g * (0.8 + 0.4 * rand()) * (guard ? 0.6 : 1), lift: 0.12 + 0.18 * rand(), droop: 0.25,
+                    color: mul(color, shade), tipColor: guard ? mixRgb(mul(color, shade), rand() < 0.5 ? C.marking : C.light, pelt ? 0.06 : 0.22) : mixRgb(mul(over || color, shade), C.light, over ? 0.04 : 0.12), lane: (pelt ? 0 : 2) + (rand() < 0.5 ? 0 : 1), v0: pelt ? 0.2 : 0.16 }, skinOf(v)));
             }
         }
         if (r.tail === 'horse' && J.tail.length > 1) {
             // A hair tail: long strands from the dock, falling and spreading to the hocks.
-            const path = curve(J.tail, 18), count = Math.round((save ? 600 : 400) * Math.max(0.4, budget)), names = ['Tail', 'Tail2', 'Tail3'];
+            const path = curve(J.tail, 18), count = Math.round((save ? 640 : 520) * Math.max(0.4, budget)), names = ['Tail', 'Tail2', 'Tail3'];
             for (let i = 0; i < count; i++) {
-                const t = Math.pow(rand(), 1.6) * 0.75, k = Math.min(path.length - 2, Math.floor(t * (path.length - 1))), center = lerp(path[k], path[k + 1], t * (path.length - 1) - k), dir = norm(sub(path[k + 1], path[k]));
+                const t = Math.pow(rand(), 1.35) * 0.7, k = Math.min(path.length - 2, Math.floor(t * (path.length - 1))), center = lerp(path[k], path[k + 1], t * (path.length - 1) - k), dir = norm(sub(path[k + 1], path[k]));
                 const a = rand() * Math.PI * 2, n = norm([Math.cos(a), Math.sin(a) * 0.5, Math.sin(a) * 0.5]);
                 const u = clamp(t * 3 - 0.5, 0, 2), j = Math.floor(u), w = u - j;
                 const skin = t < 0.15 ? { joints: [boneIndex.get('Hips'), boneIndex.get('Tail'), 0, 0], weights: [1 - t / 0.15, t / 0.15, 0, 0] } : { joints: [boneIndex.get(names[j]), boneIndex.get(names[Math.min(2, j + 1)]), 0, 0], weights: [1 - w, w, 0, 0] };
                 const color = mixRgb(C.mane, [0.02, 0.015, 0.01], 0.3 * rand());
-                roots.push({ p: add(center, mul(n, 0.02 * g * r.tailThickness)), n, flow: norm(add(mul(dir, 0.35), [n[0] * 0.25, -1, -0.15])), len: (0.25 + 0.25 * rand()) * g * r.tailLength * (1 - 0.6 * t), width: 0.03 * g, color, tipColor: mixRgb(color, C.mane, 0.3), lift: 0.05, droop: 0.2, ...skin });
+                roots.push({ p: add(center, mul(n, 0.022 * g * r.tailThickness * (1 - t))), n, flow: norm(add(mul(dir, 0.55), [n[0] * 0.2, -1, -0.12 + n[2] * 0.12])), len: (0.34 + 0.3 * rand()) * g * r.tailLength * (1 - 0.5 * t), width: 0.026 * g, color, tipColor: mixRgb(color, C.mane, 0.3), lift: 0.05, droop: 0.2, ...skin });
             }
         }
-        if(r.kind==='cat'&&r.tail==='bushy'){
-            const path=curve(J.tail,18),count=Math.round((save?800:420)*budget),names=['Tail','Tail2','Tail3'];
-            path.forEach((p,i)=>{const t=i/(path.length-1),radius=(.03+.05*Math.sin(Math.PI*Math.min(1,t*1.05))*(1-.25*t))*r.tailThickness*g;p[1]=Math.max(p[1],radius+.003*g);});
-            for(let i=0;i<count;i++){
-                const t=.025+rand()*.94,k=Math.min(path.length-2,Math.floor(t*(path.length-1))),center=lerp(path[k],path[k+1],t*(path.length-1)-k),dir=norm(sub(path[k+1],path[k]));
-                const across=norm(cross(dir,[1,0,0])),up=cross(dir,across),a=rand()*Math.PI*2,n=add(mul(across,Math.cos(a)),mul(up,Math.sin(a)));
-                const radius=(.03+.05*Math.sin(Math.PI*Math.min(1,t*1.05))*(1-.25*t))*r.tailThickness*g;
-                const u=clamp(t*3-.5,0,2),j=Math.floor(u),w=u-j,bone=boneIndex.get(names[j]),next=boneIndex.get(names[Math.min(2,j+1)]);
-                const color=r.pattern==='points'?C.marking:C.coat;
-                const skin=t<.15?{joints:[boneIndex.get('Hips'),boneIndex.get('Tail'),0,0],weights:[1-t/.15,t/.15,0,0]}:{joints:[bone,next,0,0],weights:[1-w,w,0,0]};
-                roots.push({p:add(center,mul(n,radius*.97)),n,flow:dir,len:(.045+.045*rand())*g,width:.002*g,color,tipColor:mixRgb(color,C.light,.08),lift:.35,droop:.15,...skin});
+        if(!lay.tailRun&&r.kind!=='cat'&&r.tail==='bushy'){
+            // A brush: overlapping locks lying back along the tail, longest round its middle, its tip in the marking's color or pale.
+            const path = curve(J.tail, 18), count = Math.round((save ? 900 : 620) * budget * Math.min(1.4, r.tailLength * r.tailThickness)), names = ['Tail', 'Tail2', 'Tail3'], points = r.pattern !== 'solid';
+            for (let i = 0; i < count; i++) {
+                const t = 0.04 + rand() * 0.93, x = t * (path.length - 1), k = Math.min(path.length - 2, Math.floor(x)), dir = norm(sub(path[k + 1], path[k])), a = rand() * Math.PI * 2;
+                const across = norm(cross(dir, [1, 0, 0])), up = cross(dir, across), n = add(mul(across, Math.cos(a)), mul(up, Math.sin(a)));
+                const bulk = Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - 0.25 * t), rad = (0.03 + 0.05 * bulk) * 0.78 * r.tailThickness * g;
+                const u = clamp(t * 3 - 0.5, 0, 2), j = Math.floor(u), w = u - j, center = lerp(path[k], path[k + 1], x - k);
+                const skin = t < 0.15 ? { joints: [boneIndex.get('Hips'), boneIndex.get('Tail'), 0, 0], weights: [1 - t / 0.15, t / 0.15, 0, 0] } : { joints: [boneIndex.get(names[j]), boneIndex.get(names[Math.min(2, j + 1)]), 0, 0], weights: [1 - w, w, 0, 0] };
+                let color = mixRgb(C.mane, C.coat, 0.7);
+                if (points) color = mixRgb(color, r.kind === 'fox' ? C.light : C.marking, smooth(0.76, 0.88, t + 0.06 * (rand() - 0.5)));
+                if (n[1] < -0.2 && t < 0.78) color = mixRgb(color, C.light, 0.25);
+                color = mul(color, 0.98 + 0.22 * rand());
+                roots.push({ p: add(center, mul(n, rad * 0.9)), n, flow: dir, len: (0.075 + 0.06 * rand()) * g * (0.7 + 0.5 * bulk), width: 0.0155 * g * (0.8 + 0.4 * rand()), color, tipColor: mixRgb(color, C.light, 0.14), lift: 0.34, droop: 0.12, lane: 2 + Math.floor(rand() * 2), ...skin });
+            }
+        }
+        if (r.tail === 'bushy' && lay.tailRun) {
+            // A plume: long soft locks all round the tail, lying back along it and hanging a little, longest past its middle.
+            const { pts, radius } = lay.tailRun, last = pts.length - 1, count = Math.round((save ? 360 : 260) * budget), names = ['Tail', 'Tail2', 'Tail3'], long = pelt.hang;
+            for (let i = 0; i < count; i++) {
+                const t = 0.03 + rand() * 0.95, k = Math.min(last - 1, Math.floor(t * last)), center = lerp(pts[k], pts[k + 1], t * last - k), dir = norm(sub(pts[k + 1], pts[k]));
+                const across = norm(cross(dir, Math.abs(dir[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0])), up = cross(dir, across), a = rand() * Math.PI * 2, n = add(mul(across, Math.cos(a)), mul(up, Math.sin(a)));
+                const u = clamp(t * 3 - 0.5, 0, 2), j = Math.floor(u), w = u - j, bulk = smooth(0, 0.35, t) * (1 - 0.45 * smooth(0.75, 1, t));
+                const skin = t < 0.15 ? { joints: [boneIndex.get('Hips'), boneIndex.get('Tail'), 0, 0], weights: [1 - t / 0.15, t / 0.15, 0, 0] } : { joints: [boneIndex.get(names[j]), boneIndex.get(names[Math.min(2, j + 1)]), 0, 0], weights: [1 - w, w, 0, 0] };
+                const p = add(center, mul(n, radius(t) * 0.94)), color = mul(coatColor(r, lay, p, n, 'tail', C), 0.92 + 0.18 * rand());
+                roots.push({ p, n, flow: norm(add(dir, [0, -0.25, 0])), len: (0.07 + 0.11 * bulk) * (0.6 + 0.4 * long) * (0.75 + 0.5 * rand()) * g, width: 0.034 * g * (0.8 + 0.4 * rand()), color, tipColor: mixRgb(color, C.light, 0.10), lift: 0.44, droop: 0.30, plume: true, ...skin });
             }
         }
         return { roots, coat: coat2 };

@@ -1,0 +1,913 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": true,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Main Armored Hull",
+        "block": "stepped_hull",
+        "pos": [
+          0,
+          0.78,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.56,
+          0.64,
+          2.92
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#2f6fdc",
+        "trim": "#2e3b4a",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Lower Skid Chassis",
+        "block": "box",
+        "pos": [
+          0,
+          0.48,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.28,
+          0.26,
+          2.62
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#2f6fdc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Sloped Armored Nose",
+        "block": "nose_cowl",
+        "pos": [
+          0,
+          0.76,
+          1.76
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.46,
+          0.56,
+          0.96
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#2f6fdc",
+        "trim": "#2e3b4a",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Hood Cooling Vents",
+        "block": "vent",
+        "pos": [
+          0,
+          1.04,
+          1.56
+        ],
+        "rot": [
+          -78,
+          0,
+          0
+        ],
+        "scale": [
+          0.84,
+          0.42,
+          0.1
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#2f6fdc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "Cockpit Canopy",
+        "block": "cockpit",
+        "pos": [
+          0,
+          1.22,
+          0.48
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.22,
+          0.52,
+          1.42
+        ],
+        "mirrorX": false,
+        "material": "glass",
+        "color": "#45c0f5",
+        "trim": "#3a4654",
+        "roughness": 0.12,
+        "metalness": 0.5,
+        "opacity": 0.55,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "Front Wheels",
+        "block": "wheel",
+        "pos": [
+          0.96,
+          0.44,
+          1.06
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.42,
+          0.88,
+          0.88
+        ],
+        "mirrorX": true,
+        "material": "rubber",
+        "color": "#22262b",
+        "trim": "#3a4654",
+        "roughness": 0.88,
+        "metalness": 0.04,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_x",
+        "motionSpeed": 1.5,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "Mid Wheels",
+        "block": "wheel",
+        "pos": [
+          0.96,
+          0.44,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.42,
+          0.88,
+          0.88
+        ],
+        "mirrorX": true,
+        "material": "rubber",
+        "color": "#22262b",
+        "trim": "#3a4654",
+        "roughness": 0.88,
+        "metalness": 0.04,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_x",
+        "motionSpeed": 1.5,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p8",
+        "name": "Rear Wheels",
+        "block": "wheel",
+        "pos": [
+          0.96,
+          0.44,
+          -1.06
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.42,
+          0.88,
+          0.88
+        ],
+        "mirrorX": true,
+        "material": "rubber",
+        "color": "#22262b",
+        "trim": "#3a4654",
+        "roughness": 0.88,
+        "metalness": 0.04,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_x",
+        "motionSpeed": 1.5,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p9",
+        "name": "Front Struts",
+        "block": "strut",
+        "pos": [
+          0.74,
+          0.56,
+          1.06
+        ],
+        "rot": [
+          0,
+          0,
+          -24
+        ],
+        "scale": [
+          0.16,
+          0.48,
+          0.16
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#c4d0dc",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p10",
+        "name": "Mid Struts",
+        "block": "strut",
+        "pos": [
+          0.74,
+          0.56,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          -24
+        ],
+        "scale": [
+          0.16,
+          0.48,
+          0.16
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#c4d0dc",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p11",
+        "name": "Rear Struts",
+        "block": "strut",
+        "pos": [
+          0.74,
+          0.56,
+          -1.06
+        ],
+        "rot": [
+          0,
+          0,
+          -24
+        ],
+        "scale": [
+          0.16,
+          0.48,
+          0.16
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#c4d0dc",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p12",
+        "name": "Wheel Arch Fenders",
+        "block": "armor",
+        "pos": [
+          0.85,
+          0.9,
+          0
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          2.62,
+          0.24,
+          0.24
+        ],
+        "mirrorX": true,
+        "material": "hex",
+        "color": "#22262b",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p13",
+        "name": "Side Boarding Steps",
+        "block": "l_bracket",
+        "pos": [
+          0.78,
+          0.42,
+          0.54
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          0.44,
+          0.18,
+          0.24
+        ],
+        "mirrorX": true,
+        "material": "industrial",
+        "color": "#2f6fdc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p15",
+        "name": "Headlight Pods",
+        "block": "lamp",
+        "pos": [
+          0.5,
+          0.76,
+          2.16
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          0.16,
+          0.18
+        ],
+        "mirrorX": true,
+        "material": "glow",
+        "color": "#9cf8ff",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 1.7,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p16",
+        "name": "Roof Lightbar",
+        "block": "light_bar",
+        "pos": [
+          0,
+          1.44,
+          0.72
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          0.14,
+          0.11,
+          0.88
+        ],
+        "mirrorX": false,
+        "material": "glow",
+        "color": "#ffd23a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 1.6,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p17",
+        "name": "Roof Roll Truss",
+        "block": "truss",
+        "pos": [
+          0.58,
+          1.18,
+          -0.44
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.16,
+          0.16,
+          1.22
+        ],
+        "mirrorX": true,
+        "material": "industrial",
+        "color": "#c4d0dc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p24",
+        "name": "Rear Boost Thrusters",
+        "block": "thruster",
+        "pos": [
+          0.44,
+          0.78,
+          -1.6
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.4,
+          0.56
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#2f6fdc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p25",
+        "name": "Rear Brake Lights",
+        "block": "lamp",
+        "pos": [
+          0.62,
+          0.86,
+          -1.48
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.22,
+          0.12,
+          0.12
+        ],
+        "mirrorX": true,
+        "material": "glow",
+        "color": "#ff3d4a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 1.7,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p26",
+        "name": "Exhaust Stacks",
+        "block": "exhaust",
+        "pos": [
+          0.64,
+          1.14,
+          -1.34
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.16,
+          0.58,
+          0.28
+        ],
+        "mirrorX": true,
+        "material": "industrial",
+        "color": "#2f6fdc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29m5",
+        "name": "Spiral Drill",
+        "block": "drill_cone",
+        "pos": [
+          0,
+          0.76,
+          2.52
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.92,
+          0.92,
+          1.82
+        ],
+        "mirrorX": false,
+        "material": "chrome",
+        "color": "#ffd23a",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_z",
+        "motionSpeed": 3,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "db_collar",
+        "name": "Rotary Drill Gearbox",
+        "block": "cylinder",
+        "pos": [
+          0,
+          0.76,
+          1.98
+        ],
+        "rot": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          0.34,
+          1
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#2a303a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "db_ring",
+        "name": "Drill Bearing Collar",
+        "block": "ring",
+        "pos": [
+          0,
+          0.76,
+          2.12
+        ],
+        "rot": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          1.04,
+          0.14,
+          1.04
+        ],
+        "mirrorX": false,
+        "material": "chrome",
+        "color": "#c4d0dc",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

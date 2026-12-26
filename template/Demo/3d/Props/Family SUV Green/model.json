@@ -1,0 +1,72 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.002
+    ]
+  },
+  "lods": [
+    "Family SUV Green LOD1.glb",
+    "Family SUV Green LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.653,
+            1.1,
+            0.38
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "hardpoints": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          1.344,
+          0.66,
+          2.42
+        ],
+        "radius": 0.66,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          1.363,
+          0.66,
+          -2.36
+        ],
+        "radius": 0.66,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -1.344,
+          0.66,
+          2.42
+        ],
+        "radius": 0.66,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -1.363,
+          0.66,
+          -2.36
+        ],
+        "radius": 0.66,
+        "side": "right"
+      }
+    ]
+  }
+}

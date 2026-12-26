@@ -1,6 +1,7 @@
 /** Insect, tick and decapod anatomy. Shared by page, workers and GLB export. */
 (function(root) {
     'use strict';
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const P = root.RRCharacterProps || (typeof require === 'function' ? require('./CharacterProps.js') : null);
     const { add, sub, mul, lerp, norm } = P.vec;
     const rigid = P.rigid, tau = Math.PI * 2;
@@ -23,7 +24,7 @@
         return C.finish(m, name, { roughness: .62, ...material });
     }
     function ellipsoid(C, name, center, size, color, parent, material = {}) {
-        return mesh(C, name, m => m.sphere(center, 1, color, rigid(parent), C.save ? 20 : 14, C.save ? 32 : 24, size), material);
+        return mesh(C, name, m => m.sphere(center, 1, color, rigid(parent), ...Growths.roundness(Math.max(...size) / C.L, C.save), size), material);
     }
     function tube(C, name, path, radii, color, parent, material = {}) {
         return mesh(C, name, m => m.tube(path, radii, 8, color, rigid(parent)), material);
@@ -59,13 +60,17 @@
         C.finish(membrane, 'Wing ' + sign + '/' + pair, { kind: 'aquatic', roughness: .36, opacity: butterfly ? 1 : .45, doubleSided: true, noSurfaceDetail: true });
         mesh(C, 'Wing veins ' + sign + '/' + pair, m => {
             const vein = L * (butterfly ? .0018 : .0011), color = butterfly ? c.mark : c.main;
-            for (const v of [-1, -.45, .15, .7, 1]) {
-                const path = Array.from({ length: 18 }, (_, i) => { const t = .01 + i / 17 * .98; return add(point(t, Math.sin(Math.PI * t) ** .65 * v), [0, L * .001, 0]); });
-                m.tube(path, vein, 5, color, skin);
-            }
-            for (let k = 1; k < 6; k++) {
-                const t = k / 7, w = Math.sin(Math.PI * t) ** .65;
-                m.tube([point(t, -w), point(t + .035, 0), point(t, w)], vein * .65, 5, color, skin);
+            // Fanned from the root, bowed, the inner ones forking toward the edge, with short staggered bars between.
+            const fan = [-1, -.66, -.3, .08, .46, .78, 1], half = t => Math.sin(Math.PI * t) ** .65, at = (t, v) => add(point(t, half(t) * v), [0, L * .001, 0]);
+            const along = (k, t) => fan[k] + (Math.abs(fan[k]) < 1 ? .09 * Math.sin(t * Math.PI * 1.3 + k) * t : 0);
+            fan.forEach((v, k) => {
+                const edge = Math.abs(v) === 1, path = Array.from({ length: 13 }, (_, i) => { const t = .01 + i / 12 * .98; return at(t, along(k, t)); });
+                m.tube(path, path.map((_, i) => vein * (edge ? 1.15 : 1.35) * (1 - .55 * i / 12)), 4, color, skin);
+                if (!edge) { const t0 = .5 + .05 * (k % 3), fork = Array.from({ length: 5 }, (_, i) => { const t = t0 + i / 4 * (.97 - t0), u = i / 4; return at(t, along(k, t) + .15 * u * (k % 2 ? 1 : -1)); }); m.tube(fork, fork.map((_, i) => vein * .75 * (1 - .5 * i / 4)), 4, color, skin); }
+            });
+            for (let k = 0; k + 1 < fan.length; k++) for (let q = 0; q < 3; q++) {
+                const t = .24 + q * .2 + .055 * ((k * 2) % 5 - 2) * .5, a = along(k, t), b = along(k + 1, t + .02);
+                m.tube([at(t, a), at(t + .02, b)], vein * .55, 3, color, skin);
             }
         }, { noSurfaceDetail: true });
     }
@@ -87,9 +92,18 @@
             for (const s of [-1, 1]) {
                 const a = [s * L * .045 * r.headSize, Y + L * .035, front];
                 const path = Array.from({ length: 17 }, (_, i) => { const t = i / 16; return add(a, [s * L * (.14 * t + .035 * Math.sin(t * Math.PI)) * long, L * (.06 * t - .02 * t * t) * long, L * .24 * t * long * r.antennaLength]); });
-                m.tube(path, path.map((_, i) => L * (.004 * (1 - i / 16) + .001)), 7, c.mark, rigid(parent));
-                for (let i = 2; i < 17; i += 2) m.sphere(path[i], L * .004, c.main, rigid(parent), 4, 6, [1, 1, .7]);
-                if (clubs) m.sphere(path.at(-1), L * .015, c.mark, rigid(parent), 6, 10, [.7, .7, 1.5]);
+                const horn = c.mark.map((v, k) => (v * .35 + c.dark[k] * .65) * .5);
+                m.sphere(a, L * (r.kind === 'crab' ? .0048 : .0085), horn, rigid(parent), 8, 12);
+                // A lobster's stand on stout jointed bases either side of its brow, a short forked feeler above each.
+                if (r.kind === 'lobster') {
+                    const q = [add(a, [-s * L * .004, -L * .006, -L * .03]), add(a, [s * L * .004, -L * .003, -L * .004]), add(a, [s * L * .012, 0, L * .022])];
+                    for (const [i, rr] of [[0, .0185], [1, .0155]]) flatSegment(m, [q[i], lerp(q[i], q[i + 1], 1.08)], [L * rr, L * rr * .86], .9, i ? c.main : c.main.map((v, k) => v * .7 + c.mark[k] * .3), rigid(parent), 12);
+                    m.tube([lerp(q[1], q[2], .5), add(q[2], [s * L * .008, L * .016, 0]), add(q[2], [s * L * .012, L * .03, L * .022])], [L * .009, L * .006, L * .0006], 8, c.mark, rigid(parent));
+                    for (const fork of [0, 1]) { const o = add(a, [-s * L * .022, L * .008, -L * .008]), line = Growths.evenly(t => add(o, [s * L * (.02 + fork * .025) * t * t, L * (.035 + fork * .03) * t, L * .12 * t]), 9, 0); m.tube(line, line.map((_, i) => L * (.0038 * (1 - i / 9) + .0007)), 7, horn, rigid(parent)); }
+                }
+                m.tube(path, path.map((_, i) => L * (.0046 * (1 - i / 16) + .0012)), 8, horn, rigid(parent));
+                for (let i = 1; i < 17; i++) m.sphere(path[i], L * (.0052 * (1 - i / 22)), horn, rigid(parent), 4, 6, [1, 1, .8]);
+                if (clubs) m.sphere(path.at(-1), L * .012, horn, rigid(parent), 6, 10, [.7, .7, 1.5]);
             }
         }, { noSurfaceDetail: true });
     }
@@ -258,14 +272,15 @@
         const { L, Y, colors: c } = C;
         mesh(C, 'Mandibles and mouthparts', m => {
             for (const s of [-1, 1]) {
-                const a = [s * L * .045, Y - L * .025, z];
+                const beetle = C.r.kind === 'beetle', a = [s * L * (beetle ? .045 : .024), Y - L * (beetle ? .025 : .058), z - L * .012];
                 const control=add(a,[s*L*.030,0,L*length*.65]),end=add(a,[-s*L*.022,L*.005,L*length]);
                 const at=t=>add(mul(a,(1-t)**2),add(mul(control,2*t*(1-t)),mul(end,t*t)));
                 const path=Array.from({length:12},(_,i)=>at(i/11));
-                m.tube(path,path.map((_,i)=>L*(.018*(1-i/11)+.001)),10,c.mark,rigid(parent));
+                const thick=Math.min(.018,length*.36+.004),jaw=c.mark.map((v,k)=>(v*.45+c.dark[k]*.55)*.55);
+                m.tube(path,path.map((_,i)=>L*(thick*(1-i/11)+.001)),12,jaw,rigid(parent));
                 for (let j = 1; j < 4; j++) {
                     const p = at(j/5);
-                    m.tube([p, add(p, [-s * L * .018, 0, L * .006])], [L * .005, L * .0005], 6, c.dark, rigid(parent));
+                    m.tube([p, add(p, [-s * L * thick, 0, L * thick * .34])], [L * thick * .28, L * .0005], 6, c.dark, rigid(parent));
                 }
             }
         });
@@ -295,8 +310,8 @@
                 const margin=Array.from({length:36},(_,i)=>{const z=.12-i/35*.46,p=profile(z);return dorsal(s*p.rx*.91,z,.0004);});
                 m.tube(margin,L*.0011,5,c.mark,rigid(root));
             }
-            for(let j=0;j<160;j++){
-                const z=-.37+(j+.5)/160*.55,p=profile(z),x=Math.sin(j*2.399963)*p.rx*.82;
+            for(let j=0;j<110;j++){
+                const z=-.37+(j+.5)/110*.55,p=profile(z),x=Math.sin(j*2.399963)*p.rx*.82;
                 m.sphere(dorsal(x,z,.0001),L*.0009,c.mark,rigid(root),4,5,[1,.45,1]);
             }
         },{noSurfaceDetail:true});
@@ -380,7 +395,18 @@
         });
         // A narrow cervical collar seats the head in the thorax without a floating sphere.
         mesh(C,'Cervical collar',m=>m.tube([[0,Y,L*.17],[0,Y+L*.01,L*.23]],[L*.047*r.headSize,L*.052*r.headSize],12,c.mark,p=>{const t=Math.max(0,Math.min(1,(p[2]/L-.17)/.06));return {joints:[root,head,0,0],weights:[1-t,t,0,0]};}));
-        ellipsoid(C, 'Head capsule', [0, Y + L * .015, L * .245], [L * .09 * r.headSize, L * .085 * r.headSize, L * .08 * r.headSize], bee || butterfly ? c.mark : c.main, head);
+        // The head: broad across the eyes and narrowing to the mouth, its face flat, a shield (the clypeus) standing out over the
+        // jaws and a groove down between the antennae; a wasp's brow dark over its yellow face.
+        mesh(C, 'Head capsule', m => {
+            const o = [0, Y + L * .015, L * .245], q = [L * .09 * r.headSize, L * .085 * r.headSize, L * .08 * r.headSize], first = m.p.length / 3, base = bee || butterfly ? c.mark : c.main;
+            m.sphere(o, 1, (t, a, p) => { const u = [0, 1, 2].map(k => (p[k] - o[k]) / q[k]), face = Math.exp(-(((u[1] + .42) / .3) ** 2) - ((u[0] / .5) ** 2)) * Math.max(0, u[2]); return wasp && u[1] > .34 + .16 * Math.abs(u[0]) ? c.mark : base.map((v, k) => v * (1 - .18 * Math.max(0, -u[2])) + (c.light[k] - v) * face * (bee ? .22 : wasp ? 0 : .28)); }, rigid(head), C.save ? 24 : 18, C.save ? 36 : 28, q);
+            for (let v = first; v < m.p.length / 3; v++) {
+                const u = [0, 1, 2].map(k => (m.p[v * 3 + k] - o[k]) / q[k]), low = Math.max(0, -u[1]);
+                u[0] *= 1 - .36 * low * low; if (u[1] < 0) u[1] *= 1.2;
+                if (u[2] > 0) u[2] = u[2] * .9 + .15 * Math.exp(-(((u[1] + .62) / .3) ** 2) - ((u[0] / .34) ** 2)) - .05 * Math.exp(-((u[0] / .09) ** 2)) * Math.max(0, .8 + u[1]) * Math.max(0, u[2]);
+                for (let k = 0; k < 3; k++) m.p[v * 3 + k] = o[k] + u[k] * q[k];
+            }
+        });
         for (let i = 0; i < r.eyeCount; i++) {
             const s = i % 2 ? 1 : -1, row = Math.floor(i / 2);
             compoundEye(C, 'Compound eye ' + (row ? s + '/' + row : s), [s * L * (fly?.045*r.headSize+.062*r.eyeSize:.075*r.headSize), Y + L * (.03 + row * .015), L * (.265 - row * .008)], [L * (fly || dragonfly ? .062 : .037) * r.eyeSize, L * .065 * r.eyeSize, L * .05 * r.eyeSize], head);
@@ -427,6 +453,12 @@
     }
     /** A laterally flattened limb segment: its deep axis stays vertical. */
     function flatSegment(m, path, radii, flat, color, skin, sides = 10) {
+        // A few points are a joint's outline: drawn as one smooth swelling through them, never as straight pipes.
+        if (path.length < 5) {
+            const from = path, own = Array.isArray(radii) ? radii : path.map(() => radii), k = path.length - 1, steps = k === 1 ? 5 : k * 4;
+            path = Array.from({ length: steps + 1 }, (_, i) => (i === steps ? from[k] : Growths.through(from, i / steps)));
+            radii = path.map((_, i) => { const x = i / steps * k, j = Math.min(k - 1, Math.floor(x)), u = x - j; return (own[j] + (own[j + 1] - own[j]) * u * u * (3 - 2 * u)) * (k === 1 ? 1 + .06 * Math.sin(Math.PI * i / steps) : 1); });
+        }
         const n = path.length; let prev = null;
         m.loft(n, i => {
             const d = norm(sub(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]));
@@ -453,14 +485,14 @@
         });
         for (const fork of [-1, 1]) {
             const moving = fork > 0 ? C.bone('Dactyl' + s, b, add(palm, mul(up, L * .02 * k)), add(palm, mul(f, L * .12 * k)), 'pincer', s) : b;
-            const base = add(palm, mul(up, fork * L * .02 * k)), end = add(add(palm, mul(f, L * .13 * k)), mul(up, -fork * L * .004 * k));
-            const control = add(lerp(base, end, .5), mul(up, fork * L * .012 * k));
+            const base = add(palm, mul(up, fork * L * .02 * k)), end = add(add(palm, mul(f, L * .132 * k)), mul(up, fork * L * .0012 * k));
+            const control = add(lerp(base, end, .55), mul(up, fork * L * .021 * k));
             const at = t => add(mul(base, (1 - t) ** 2), add(mul(control, 2 * t * (1 - t)), mul(end, t * t)));
             mesh(C, 'Pincer ' + s + '/' + fork, m => {
                 const path = Array.from({ length: 13 }, (_, i) => at(i / 12));
                 flatSegment(m, path, path.map((_, i) => L * k * (.026 * (1 - i / 12) ** .8 + .0015)), .7, c.main, rigid(moving), 10);
-                const cap = Array.from({ length: 4 }, (_, i) => at(.82 + i * .06));
-                m.tube(cap, cap.map((_, i) => L * k * (.007 - i * .0017) + L * .0004), 8, tip, rigid(moving));
+                const cap = Array.from({ length: 6 }, (_, i) => at(.8 + i * .04));
+                flatSegment(m, cap, cap.map((_, i) => L * k * (.026 * (1 - (.8 + i * .04)) ** .8 + .0015) * 1.07 + L * .0002), .74, tip, rigid(moving), 10);
                 // Molariform denticles along the cutting edge.
                 for (let j = 0; j < 7; j++) { const q = add(at(.18 + j * .09), mul(up, -fork * L * k * .013)); m.sphere(q, L * k * (.0055 - j * .0004), c.light, rigid(moving), 4, 6, [1, .7, 1]); }
             });
@@ -490,10 +522,10 @@
             p[0] += n[0] * W * .045 * saw ** 1.5; p[1] += n[2] * Lz * .045 * saw ** 1.5;
         });
         const height = (x, z, rho, upper) => {
-            if (!upper) return -D * .42 * (1 - rho ** 3) ** .5 - L * .001 * (1 - rho);
+            if (!upper) return -D * .64 * (1 - rho ** 3.4) ** .55 - L * .001 * (1 - rho);
             const bulge = .09 * Math.exp(-((x / (.22 * W)) ** 2) - (((z - .2 * Lz) / (.3 * Lz)) ** 2)) + .06 * Math.exp(-(((Math.abs(x) - .5 * W) / (.24 * W)) ** 2) - (((z + .05 * Lz) / (.35 * Lz)) ** 2));
             const groove = .05 * Math.exp(-(((z - Lz * (.02 + .3 * (x / W) ** 2)) / (.025 * Lz)) ** 2)) * (1 - ease(.35, .5, Math.abs(x) / W)) + .04 * Math.exp(-(((Math.abs(x) - .2 * W) / (.02 * W)) ** 2)) * ease(-.6, -.2, z / Lz) * (1 - ease(-.05, .1, z / Lz));
-            return D * ((1 - rho ** 2.2) ** .55 * (1 + bulge - groove)) + L * .002 * (1 - rho);
+            return D * ((1 - rho ** 2.6) ** .6 * (1 + bulge - groove)) + L * .002 * (1 - rho);
         };
         const NR = C.save ? 26 : 20, shell = new P.ExactMesh();
         for (const upper of [true, false]) {
@@ -521,7 +553,7 @@
             const count = C.save ? 150 : 110;
             for (let i = 0; i < count; i++) {
                 const a = i * 2.399963, t = Math.sqrt((i + .5) / count) * .9, x = Math.sin(a) * W * t, z = Math.cos(a) * Lz * t;
-                m.sphere(top(x, z), L * (.0022 + .0016 * hash(i)), c.main.map(v => v * 1.1 + .02), rigid(root), 4, 6, [1, .55, 1]);
+                m.sphere(top(x, z), L * (.0022 + .0016 * hash(i)), c.main.map(v => v * 1.1 + .02), rigid(root), 3, 6, [1, .55, 1]);
             }
         }, { noSurfaceDetail: true });
         return { outline, top };
@@ -532,21 +564,33 @@
     const fbm = (x, y, o = 3) => { let s = 0, k = 1, n = 0; for (let i = 0; i < o; i++) { s += (Math.sin(x * k * 1.7 + i * 3.1 + Math.sin(y * k * 1.3)) * Math.cos(y * k * 1.9 - i * 1.7 + Math.cos(x * k * .7)) * .5 + .5) / k; n += 1 / k; k *= 2.1; } return s / n; };
     function crustacean(C) {
         const { r, L, Y, rootBone: root, headBone: head, colors: c } = C, lobster = r.kind === 'lobster', spiny = lobster && r.lobsterType === 'spinyLobster';
-        const width = (lobster ? .15 : .28) * r.girth, depth = (lobster ? .12 : .16) * r.chestDepth, length = lobster ? .28 : .22;
+        const width = (lobster ? .15 : .28) * r.girth, depth = (lobster ? .12 : .172) * r.chestDepth, length = lobster ? .28 : .22;
         let shell = null;
         if (lobster) {
-            ellipsoid(C, 'Body', [0, Y, 0], [L * width, L * depth, L * length], c.main, root, { roughness: .4 });
+            // The carapace: one long shell, blunt behind where the tail begins and drawn in toward the brow, with the groove
+            // across its nape, a keel along its back, its color broken in speckles and paler down its sides.
+            const shape = u => (u > 0 ? Math.sqrt(Math.max(0, 1 - u ** 2.7)) : Math.sqrt(Math.max(0, 1 - (-u) ** 7)));
+            const groove = (u, a) => .075 * Math.exp(-(((u - .16 - .16 * Math.abs(Math.cos(a)) ** 1.5) / .045) ** 2)) * ease(-.35, .1, Math.sin(a));
+            const skinAt = (u, a, lift = 0) => { const s = Math.max(.02, shape(u)), k = 1 - groove(u, a) + .03 * Math.exp(-((Math.cos(a) / .07) ** 2)) * ease(0, .3, Math.sin(a)); return [Math.cos(a) * (L * width * s * k + lift), Y + Math.sin(a) * (L * depth * s * k * (Math.sin(a) < 0 ? .94 : 1) + lift), L * length * u]; };
+            mesh(C, 'Body', m => {
+                const rows = C.save ? 58 : 44, sides = C.save ? 40 : 30;
+                m.loft(rows, (i, t) => ({ center: [0, Y, L * length * Math.cos(Math.PI * t)], x: [1, 0, 0], y: [0, 1, 0], rx: L * width, ry: L * depth }), sides, [1, 1, 1], rigid(root), true);
+                for (let i = 0; i < rows; i++) for (let k = 0; k < sides; k++) {
+                    const v = i * sides + k, u = Math.cos(Math.PI * i / (rows - 1)), a = k / sides * Math.PI * 2, p = skinAt(u, a), n = fbm(p[0] / L * 26 + 3, p[2] / L * 22 + p[1] / L * 17, 3), fine = fbm(p[0] / L * 90, p[2] / L * 80 + p[1] / L * 70, 2);
+                    let col = mix3(c.main, c.mark, ease(.5, .72, n) * .5 + ease(.62, .75, fine) * .3); col = mix3(col, c.light, ease(.1, -.75, Math.sin(a)) * .55); col = col.map(x => x * (1 - groove(u, a) * 5));
+                    for (let q = 0; q < 3; q++) { m.p[v * 3 + q] = p[q]; m.c[v * 3 + q] = col[q]; }
+                }
+                for (let v = rows * sides; v < m.p.length / 3; v++) for (let q = 0; q < 3; q++) m.c[v * 3 + q] = c.main[q];
+            }, { roughness: .42 });
             mesh(C, 'Carapace rim and grooves', m => {
-                for (const s of [-1, 1]) m.tube([[s * L * width * .85, Y + L * depth * .45, -L * .08], [s * L * width * .5, Y + L * depth * .85, L * .02], [s * L * .035, Y + L * depth * .98, L * .08]], L * .002, 6, c.mark, rigid(root));
                 for (let i = 0; i < 90; i++) {
-                    const a = i * 2.399963, t = Math.sqrt((i + .5) / 90) * .9, x = Math.cos(a) * width * t, z = Math.sin(a) * length * t;
-                    const p = [L * x, Y + L * depth * Math.sqrt(1 - t * t), L * z];
+                    const p = skinAt(-.86 + 1.7 * hash(i * 3 + 1), Math.PI * (.12 + .76 * hash(i * 5 + 2)), -L * .0006);
                     if (spiny && i % 2) m.tube([sub(p, [0, L * .004, 0]), add(p, [0, L * .012, -L * .006])], [L * .0055, L * .0004], 6, c.main.map(v => v * 1.15), rigid(root));
-                    else m.sphere(p, L * .0028, i % 3 ? c.main : c.mark, rigid(root), 4, 6, [1, .65, 1]);
+                    else m.sphere(p, L * .0028, i % 3 ? c.main : c.mark, rigid(root), 3, 6, [1, .65, 1]);
                 }
             });
         } else shell = crabShell(C, L * width, L * length, L * depth);
-        const ground = lobster ? Y - L * (depth + .05) : Y - L * (depth * .42 + .055);
+        const ground = lobster ? Y - L * (depth + .05) : Y - L * (depth * .64 + .046);
         const pairs = r.limbPairs;
         for (let pair = 0; pair < pairs; pair++) for (const s of [-1, 1]) {
             const u = pair / Math.max(1, pairs - 1), fan = 1 - 2 * u;
@@ -594,29 +638,34 @@
         }
         for (let i = 0; i < r.eyeCount; i++) {
             const s = i % 2 ? -1 : 1, row = Math.floor(i / 2);
-            const p = lobster ? [s * L * (.085 + row * .025), Y + L * .12 * r.headSize, L * .205] : [s * L * width * (.24 + row * .07), Y + L * depth * .95 * r.headSize, L * length * .98];
-            const from = lobster ? [s * L * .07, Y + L * .015, L * .17] : [s * L * width * .19, Y + L * depth * .35, L * length * .78];
-            tube(C, 'Eye stalk ' + i, [from, lerp(from, p, .6), p], [L * .012, L * .01, L * .008], c.main, root);
-            ellipsoid(C, 'Eye ' + i, p, [L * .012 * r.eyeSize, L * .016 * r.eyeSize, L * .014 * r.eyeSize], mix3(c.dark, c.main, .25), root, { kind: 'eye', roughness: .2, facetSurface: true });
+            const tall = r.crabType === 'fiddlerCrab' ? 1.3 : .68;
+            const p = lobster ? [s * L * (.072 + row * .025), Y + L * .098 * r.headSize, L * .236] : [s * L * width * (.23 + row * .07), Y + L * depth * tall * r.headSize, L * length * 1.0];
+            const from = lobster ? [s * L * .055, Y + L * .062, L * .19] : [s * L * width * .19, Y + L * depth * .35, L * length * .78];
+            tube(C, 'Eye stalk ' + i, Growths.evenly(t => lerp(from, p, t), 6, 0), [.0155, .0145, .0128, .0115, .0112, .0122, .0118].map(v => L * v), c.main, root);
+            ellipsoid(C, 'Eye ' + i, p, [L * .0138 * r.eyeSize, L * .0155 * r.eyeSize, L * .0148 * r.eyeSize], mix3(c.dark, c.main, .12), root, { kind: 'eye', roughness: .2, facetSurface: true });
         }
         mesh(C, 'Mouthparts and folded abdomen', m => {
             // Maxillipeds close over the mouth; the crab's abdomen is a flap tucked under the sternum.
             for (const s of [-1, 1]) for (let j = 0; j < 3; j++) {
-                const a = lobster ? [s * L * (.018 + j * .014), Y - L * .045, L * .18] : [s * L * (.012 + j * .012), Y - L * depth * .3, L * length * .78];
-                flatSegment(m, [a, add(a, [s * L * .012, -L * .02, L * .03]), add(a, [-s * L * .008, -L * .028, L * .05])], [L * .009, L * .008, L * .003], .5, c.mark, rigid(head), 8);
+                const a = lobster ? [s * L * (.016 + j * .017), Y - L * .052, L * .222] : [s * L * (.012 + j * .012), Y - L * depth * .3, L * length * .78];
+                flatSegment(m, [a, add(a, [s * L * .012, -L * .02, L * .03]), add(a, [-s * L * .008, -L * .028, L * .05])], [L * .009, L * .008, L * .003].map(v => v * (lobster ? 1.5 : 1)), .5, c.mark, rigid(head), 8);
             }
-            if (!lobster) for (let j = 0; j < 5; j++) m.sphere([0, Y - L * depth * .43, -L * length * .55 + j * L * .03], 1, c.light, rigid(root), 5, 12, [L * (.075 - j * .009), L * .008, L * .02]);
+            if (!lobster) for (let j = 0; j < 5; j++) m.sphere([0, Y - L * depth * .635, -L * length * .55 + j * L * .03], 1, c.light, rigid(root), 7, 18, [L * (.075 - j * .009), L * .009, L * .02]);
         });
-        antennae(C, L * (lobster ? .21 : length * .95), head, lobster ? (spiny ? 3.2 : 2.1) : .26);
+        antennae(C, L * (lobster ? .246 : length * .95), head, lobster ? (spiny ? 3.2 : 2.1) : .26);
         if (lobster) {
             let parent = root; const tail = [];
             for (let j = 0; j < 6; j++) {
                 const z = -L * (.23 + j * .09 * r.tailLength), center = [0, Y - L * .012 * j, z];
                 const b = C.bone('Tail segment ' + j, parent, center, add(center, [0, -L * .01, -L * .09]), 'tail'); parent = b; tail.push({ center, b });
-                ellipsoid(C, 'Abdominal tergite ' + j, add(center, [0, L * .005, 0]), [L * (.125 - j * .011) * r.girth, L * .07 * r.chestDepth, L * .062 * r.tailLength], j % 2 ? c.main.map((v, k) => v * .85 + c.mark[k] * .15) : c.main, b, { roughness: .4 });
+                // Each ring of the tail a broad arched plate, its hind edge lapping over the next one's front.
+                mesh(C, 'Abdominal tergite ' + j, m => {
+                    const half = Math.max(L * .004, L * .054 * r.tailLength), wide = L * (.128 - j * .0115) * r.girth, high = L * .072 * r.chestDepth, rows = 12, form = [.74, .9, .965, .985, .975, .985, 1.0, 1.015, 1.03, 1.04, 1.0, .8];
+                    m.loft(rows, (i, t) => ({ center: add(center, [0, L * .004, half * (1.12 - 2.3 * t)]), x: [1, 0, 0], y: [0, 1, 0], rx: wide * form[i], ry: high * form[i] }), C.save ? 30 : 24, (t, a, p) => { const n = fbm(p[0] / L * 26 + 3 + j, p[2] / L * 22 + p[1] / L * 17, 3); return mix3(mix3(c.main, c.mark, ease(.5, .72, n) * .45 + ease(.72, .9, t) * .55 + ease(.2, .05, t) * .3), c.light, ease(.1, -.75, Math.sin(a)) * .5); }, rigid(b), true);
+                }, { roughness: .4 });
                 // Pleura hang down each side of the tergite; swimmerets beneath.
                 for (const s of [-1, 1]) {
-                    ellipsoid(C, 'Pleuron ' + s + '/' + j, add(center, [s * L * (.1 - j * .009) * r.girth, -L * .035, -L * .005]), [L * .02, L * .04, L * .045 * r.tailLength], c.main.map(v => v * .9), b, { roughness: .45 });
+                    ellipsoid(C, 'Pleuron ' + s + '/' + j, add(center, [s * L * (.1 - j * .009) * r.girth, -L * .035, -L * .005]), [L * .0125, L * .046, L * .042 * r.tailLength], c.main.map((v, k) => v * .75 + c.mark[k] * .2), b, { roughness: .45 });
                     tube(C, 'Swimmeret ' + s + '/' + j, [add(center, [s * L * .045, -L * .05, 0]), add(center, [s * L * .07, -L * .095, -L * .025])], [L * .009, L * .004], c.light, b);
                     if (j === 5) for (const lobe of [0, 1]) ellipsoid(C, (lobe ? 'Exopod ' : 'Uropod ') + s, add(center, [s * L * (.055 + lobe * .05), -L * .012, -L * (.095 + lobe * .01)]), [L * .042, L * .008, L * .1], lobe ? c.main : c.main.map((v, k) => v * .85 + c.mark[k] * .15), b, { roughness: .4 });
                 }
@@ -628,7 +677,12 @@
                     m.tube([a.center, lerp(a.center, b.center, .5), b.center], [L * (.081 - j * .007) * r.girth, L * (.08 - j * .007) * r.girth, L * (.079 - j * .007) * r.girth], 16, c.mark, p => { const span = b.center[2] - a.center[2], t = Math.abs(span) > 1e-9 ? Math.max(0, Math.min(1, (p[2] - a.center[2]) / span)) : .5; return { joints: [a.b, b.b, 0, 0], weights: [1 - t, t, 0, 0] }; });// segments at one depth (shortest tail) share the joint evenly
                 }
             });
-            tube(C, 'Rostrum', [[0, Y + L * .06, L * .20], [0, Y + L * .07, L * .34]], [L * .035, L * .001], c.mark, root);
+            // The rostrum: a flat keeled blade run out from the brow, toothed along both edges.
+            mesh(C, 'Rostrum', m => {
+                const line = Growths.evenly(t => Growths.through([[0, Y + L * .07, L * .15], [0, Y + L * .088, L * .24], [0, Y + L * .092, L * .37]], t), 14, 4), wide = t => L * (.034 * (1 - t) ** 1.15 + .0012);
+                m.loft(line.length, i => ({ center: line[i], x: [1, 0, 0], y: [0, 1, 0], rx: wide(i / (line.length - 1)), ry: wide(i / (line.length - 1)) * .5 }), 14, t => mix3(c.main, c.mark, .45 + .4 * t), rigid(root), true);
+                for (const s of [-1, 1]) for (let j = 0; j < 4; j++) { const i = 4 + j * 2, q = add(line[i], [s * wide(i / 14) * .8, 0, 0]); m.tube([q, add(q, [s * L * .006, L * .002, L * .006]), add(q, [s * L * .009, L * .004, L * .017])], [L * .0052, L * .0036, L * .0004], 7, c.mark, rigid(root)); }
+            });
         }
     }
     function build(C) {

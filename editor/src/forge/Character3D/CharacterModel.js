@@ -25,6 +25,7 @@
     const HeadMesh = root.RRHeadMesh || (typeof require === 'function' ? require('./CharacterHeadMesh.js') : null);
     const Fit = root.RRCharacterFit || (typeof require === 'function' ? require('./CharacterFit.js') : null);
     const Props = need('RRCharacterProps', './CharacterProps.js');
+    const Growths = need('RRCharacterGrowths', './CharacterGrowths.js');
     const Species = need('RRCharacterSpecies', './CharacterSpecies.js');
     const Skin = need('RRCharacterSkin', './CharacterSkin.js');
     const Creature = need('RRCreatureBody', './CreatureBody.js');
@@ -365,8 +366,8 @@
         // Slimefolk hook: the goo body, its eyes, bubbles and hats (RRSlimeBody.build).
         if (r.plan === 'slime') return Slime.build(r, cache, o);
         if (r.plan === 'quadruped') {
-            const built = Creature.build(r, { quality: o.quality || 'save', hairBudget: o.hairBudget, static: o.static, draft: o.draft });
-            if (o.quality === 'save' || o.quality == null || o.shade) shade(built.parts, pack);
+            const built = Creature.build(r, { quality: o.quality || 'save', hairBudget: o.hairBudget, static: o.static, draft: o.draft, whole: o.whole });
+            if (o.quality === 'save' || o.quality == null || o.shade) shade(built.parts, null);     // (an animal has none of a person's chest or face)
             return { recipe: r, parts: built.parts, bones: built.bones, height: built.height, textures: built.textures || {}, clips: built.clips, sidecar: Creature.sidecar(built), plan: 'quadruped' };
         }
         const stageCache = api.STAGE_CACHE !== false;
@@ -541,6 +542,14 @@
         textures['skin.png'] = cache.skin;
         body.texture = 'skin.png';
         if(cache.skin.normal&&(r.skinPattern.type==='scales'||r.skinPattern.type==='chitin')){textures['skin-scales-normal.png']=cache.skin.normal;body.normalTexture='skin-scales-normal.png';body.normalScale=r.skinPattern.type==='chitin'?1:.55;}
+        if (cache.skin.normal && cache.skin.normal.name === 'skin-fur-relief.png') {
+            // (Its fourth channel holds the hairs' height, for the plush layers.)
+            if (cache.furReliefOf !== cache.skin) {
+                const from = cache.skin.normal, solid = new Uint8Array(from.data); for (let i = 3; i < solid.length; i += 4) solid[i] = 255;
+                cache.furRelief = { width: from.width, height: from.height, data: solid, name: 'skin-fur-relief.png' }; cache.furReliefOf = cache.skin;
+            }
+            textures['skin-fur-relief.png'] = cache.furRelief; body.normalTexture = 'skin-fur-relief.png'; body.normalScale = 0.5;
+        }
         // Body art hook: glowing ink and implant light in the skin's own picture.
         if (cache.skin.emissive && art.length) { textures['skin-glow.png'] = cache.skin.emissive; body.emissive = '#ffffff'; body.emissiveTexture = 'skin-glow.png'; body.emissiveIntensity = 1; }
         // Scales and panels shine; skin under a coat is as matte as the fur painted on it.
@@ -590,11 +599,12 @@
             // A painted undercoat plus one fur layer supplies the coverage.
             // Stacking full body-hair clumps beneath full fur tripled the
             // geometry on beastfolk without improving their silhouette.
-            const furBudget=budget*.55;
+            // (Where the coat is painted hair by hair it stands in plush layers, furShells below: only a few tufts break its outline.)
+            const plush = body.normalTexture === 'skin-fur-relief.png', furBudget=budget*(plush ? .05 : .36);
             const tufts = Detail.hairStrands(pack, Object.assign({}, bodyHair, { amount: Math.max(bodyHair.amount, bodyHair.fur), budget:furBudget }), strandHidden ? new Set([...(outfit.noHair || outfit.hidden), ...strandHidden]) : (outfit.noHair || outfit.hidden), 'tuft');
             if (tufts.length) {
                 textures['bodyhair.png'] = cache.bodyHairTex || (cache.bodyHairTex = Detail.bodyHairTexture(256));
-                parts.push(Detail.hairPart(pack, built.shaped, skinNormals, tufts, bodyHair.color, { width: (1 + bodyHair.fur)/Math.sqrt(.55), name: 'Fur', skin: r.skin, picture:cache.skin }));
+                parts.push(Detail.hairPart(pack, built.shaped, skinNormals, tufts, bodyHair.color, { width: (1 + bodyHair.fur)/Math.sqrt(plush ? .2 : .36), rows: 2, name: 'Fur', skin: r.skin, picture:cache.skin }));
             }
         }
         // The areolas: their own patch with its own picture, sharp at any distance.
@@ -618,7 +628,7 @@
         if (headSkin) { parts.push(headSkin, HeadMesh.lidPart(headSkin)); if (headSkin.normalTexture === 'face-detail.png') textures['face-detail.png'] = HeadMesh.detailTexture(); }
         // The lips: their own patch and picture, for every humanoid. Left out where a mask or a muzzle hides the mouth,
         // and on a head of its own (RRCharacterHeadSwap), which paints its own.
-        if (!Expressions?.mouthCovered?.(pack, outfit.hidden) && !o.noLips && !swapOn) {
+        if (!Expressions?.mouthCovered?.(pack, outfit.hidden) && !o.noLips && !swapOn && !graftKind) {
             // (The pictures' default under test, as the outfit's and the skin's: tests/helpers/small-pictures.cjs.)
             const size = o.static ? 256 : globalThis.RR_DEFAULT_PICTURES?.picture || (o.quality === 'save' ? 1024 : 768), lipColor = r.skinPattern?.lips || '';
             const fit = headSkin ? HeadMesh.lipFit(pack, built.shaped, r, headSkin) : Detail.lipFit(pack, built.shaped), lipKey = textureKey('lips', [r.skin, lipColor, size, fit && fit.up.join(), fit && fit.low.join(), fit && fit.bend.toFixed(2)]);
@@ -800,15 +810,16 @@
         const props = Props.build(pack, built, coveredHands ? r.props.filter(item => item.id !== 'nails' && item.id !== 'claws') : r.props, hair, { outfitParts: outfit.parts, images:cache.wardrobe?.emblemPictures });
         // Furred features grow the body's coat when it has one (its length and color), a coat of their own when not.
         const furred = bodyHair.fur > 0.05;
-        const features = Species.build(pack, built, graftKind ? headless(r.features) : r.features, L, { body, hooded: covers.some(id => HAIR_COVERS.has(id)), coat: { length: furred ? bodyHair.length || 1 : 1, color: furred ? bodyHair.color : null, budget } });
+        const features = Species.build(pack, built, graftKind ? headless(r.features) : r.features, L, { body, skinPicture: textures['skin.png'], headLater: !!swapOn && !graftKind, hooded: covers.some(id => HAIR_COVERS.has(id)), coat: { length: furred ? bodyHair.length || 1 : 1, color: furred ? bodyHair.color : null, budget } });
         for (const g of features.fur) {
-            const part = Detail.furCards(g.roots, { name: 'Feature fur', seed: 31 });
+            const part = Detail.furCards(g.roots, { name: 'Feature fur', seed: 31, rows: g.roots.some(q => q.len > 0.035) ? 3 : 2 });
             part.source = new Int32Array(part.positions.length / 3).fill(g.anchor);
             features.parts.push(part);
             textures['bodyhair.png'] = cache.bodyHairTex || (cache.bodyHairTex = Detail.bodyHairTexture(256));
         }
         if (features.parts.some(p => p.texture === 'chitin-shell.png')) { const t = cache.chitinShell || (cache.chitinShell = Species.chitinShellTexture(256)); textures['chitin-shell.png'] = t; textures['chitin-shell-normal.png'] = t.normal; }
         if (features.parts.some(p => p.texture === 'insect-eye.png')) { const t = cache.insectEye || (cache.insectEye = Species.compoundEyeTexture(512)); textures['insect-eye.png'] = t; textures['insect-eye-normal.png'] = t.normal; }
+        Object.assign(textures, Growths.texturesFor(features.parts));
         if (features.parts.some(p => p.texture === 'scales.png')) textures['scales.png'] = cache.scales || (cache.scales = Species.scaleTexture());
         // Body mods hook: the wear pictures cyber features (tails, wings, horns, ears) are plated with.
         if (BodyMods) Object.assign(textures, BodyMods.texturesFor(features.parts, cache));
@@ -847,7 +858,7 @@
                 const coatRgb = (root.RRCharacterOutfit || require('./CharacterOutfit.js')).linear(g.coat), y0 = g.neckFoot.y - 0.07, y1 = g.neckFoot.y + 0.01;
                 // A cat's are trimmed too, shorter and lying closer the nearer the head, so they meet its neck's short
                 // coat and none stands off the top of the neck as a fringe (a longer coat runs on up its neck at length).
-                const SEG = 3, y2 = g.neckFoot.y - 0.05;
+                const y2 = g.neckFoot.y - 0.05;
                 for (const p of parts) {
                     if (p.name !== 'Fur' || !p.colors) continue;
                     for (let v = 0; v < p.positions.length / 3; v++) {
@@ -857,7 +868,7 @@
                         for (let c = 0; c < 3; c++) p.colors[v * 3 + c] += (coatRgb[c] - p.colors[v * 3 + c]) * k;
                     }
                     if (r.head.kind !== 'cat') continue;
-                    const X = p.positions, N = p.normals;
+                    const X = p.positions, N = p.normals, SEG = p.rows || 3;
                     for (let b = 0; b + SEG * 2 <= X.length / 3; b += SEG * 2) {
                         const t = Math.max(0, Math.min(1, (X[b * 3 + 1] - y2) / (g.neckFoot.y - y2)));
                         if (!t) continue;
@@ -905,6 +916,13 @@
             const mods = BodyMods.build(pack, built, r, L, { outfit, body, quality: o.quality, static: !!o.static, cache });
             parts.push(...mods.parts);
             Object.assign(textures, mods.textures || {});
+        }
+        // The coat's plush, over the skin that is left bare (after a head of its own took its place).
+        if (body.normalTexture === 'skin-fur-relief.png' && !o.static && !o.draft) {
+            const covered = new Set([...(outfit.noHair || outfit.hidden), ...(strandHidden || [])]), hb = L.boneIndex('Head');
+            if (!graftKind) for (let v = 0; v < pack.skinJoints.length / 4; v++) { let w = 0; for (let k = 0; k < 4; k++) if (pack.skinJoints[v * 4 + k] === hb) w += pack.skinWeights[v * 4 + k]; if (w > 0.2) covered.add(v); }
+            const plush = furShells(pack, body, bodyHair, cache.skin, covered, outfit.parts, o.quality === 'save');
+            if (plush) { parts.push(...plush.parts); textures['skin-fur-shell.png'] = plush.picture; }
         }
         Object.assign(textures,props.textures);
         parts.push(...outfit.parts, ...hair, ...props.parts, ...features.parts);
@@ -1073,6 +1091,9 @@
                 }
             }
         }
+        // Horns and the rest that grow on the head, on the head it now has.
+        const ownHead = swapOn && !graftKind && parts.find(p => p.name === 'Head' && p.headSwap);
+        if (swapOn && !graftKind) { const grown = Species.headGrowths(r.features, L, ownHead || body, textures[(ownHead || body).texture]); parts.push(...grown); Object.assign(textures, Growths.texturesFor(grown)); }
         // The cap as carried (a carried part is a copy sharing its triangles, `index`, with the one built), the hair under it.
         if (swapOn && capped) {
             const carried = q => parts.find(p => p.index === q.index && p.name === q.name) || q;
@@ -1106,6 +1127,8 @@
         for (const p of parts) for (let i = 1; i < p.positions.length; i += 3) height = Math.max(height, p.positions[i]);
         // Occlusion in the vertex colors: always in a file, in the view once the sliders rest (`shade`).
         // (`shade: false` leaves it out of a build made only to be measured: the shading changes colours, never a shape.)
+        // What grows from a person (horns, wings, a tail) keeps only the triangles that show, saved.
+        if (o.quality === 'save' || o.quality == null) for (const p of parts) if (/^(Head |Head Left |Head Right )?(Horns|Horns and claws|Wings|Wing arms|Wing stalks|Tail|Claws|Growth roots|Secondary arm joints|Insect head)$/.test(p.name) && !p.source && !p.interpolation) root.RRCharacterGrowths.economise(p, 1.7, 0.0006);
         if ((o.quality === 'save' && o.shade !== false) || o.shade) shade(parts, pack);
         const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null, ...(useQuickOutfit ? { quickOutfit: true } : {}) };
         // Expressions hook: a saved file carries the expressions and visemes as named morph targets.
@@ -1151,29 +1174,52 @@
     }
 
     /**
-     * Fur shells: the body's triangles where fur grows (alpha in the picture
-     * at any of their corners), lifted along the skin's normals.
+     * Plush over a furred body: a few thin copies of its skin standing one over the next, each showing only the hairs
+     * that reach that high (one picture for all, cut higher each time), leaning down with the coat. None where a garment
+     * lies; thinner on hands and feet. Saved, the copies keep only the triangles their shape needs.
      */
-    function furShells(pack, built, body, bodyHair, picture) {
-        const P = body.positions, N = body.normals, U = body.uvs, I = body.index;
-        const size = picture.width;
-        const alphaAt = i => picture.data[((Math.min(size - 1, Math.floor(U[i * 2 + 1] * size)) * size) + Math.min(size - 1, Math.floor(U[i * 2] * size))) * 4 + 3];
-        // Not on the head: the face's fur is partial by nature (clear round the eyes, nose and mouth), and
-        // shells there break into patches; it stays painted.
-        const an = (root.RRCharacterOutfit || require('./CharacterOutfit.js')).anatomy(pack), src = pack.body.source;
-        const onHead = i => an.member[src[i] * 5] > 0.6 && an.s[src[i] * 5] > 4.3;
-        const keep = [];
-        for (let t = 0; t < I.length; t += 3) {
-            if (onHead(I[t]) || onHead(I[t + 1]) || onHead(I[t + 2])) continue;
-            if (alphaAt(I[t]) > 20 || alphaAt(I[t + 1]) > 20 || alphaAt(I[t + 2]) > 20) keep.push(I[t], I[t + 1], I[t + 2]);
+    function furShells(pack, body, bodyHair, skin, covered, garments, save) {
+        const heights = skin.normal, O = root.RRCharacterOutfit || require('./CharacterOutfit.js'), an = O.anatomy(pack), src = pack.body.source, n = body.positions.length / 3;
+        const field = Skin.hairField(pack, bodyHair.regions), depth = 0.006 + 0.007 * bodyHair.fur * Math.min(2, bodyHair.length || 1), rise = new Float32Array(n * 2), lies = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const v = src[i]; if (covered && covered.has(v)) continue;
+            let fam = 0; for (let k = 1; k < 5; k++) if (an.member[v * 5 + k] > an.member[v * 5 + fam]) fam = k;
+            const along = an.s[v * 5 + fam], arm = fam === 1 || fam === 2;
+            // (Down to nothing over the hand and the foot, whose own short fur is painted.)
+            const end = !fam ? 1 : Math.max(0, Math.min(1, ((arm ? 3.25 : 4.3) - along) / (arm ? 0.7 : 1.1))), N = [0, 1, 2].map(k => body.normals[i * 3 + k]);
+            rise[i * 2] = depth * end * Math.min(1, field[v] * Math.max(bodyHair.amount, bodyHair.fur) * 1.4);
+            const f = fam === 1 || fam === 2 ? [Math.sign(body.positions[i * 3]) * 0.6, -0.8, 0] : [0, -1, 0], d = f[0] * N[0] + f[1] * N[1] + f[2] * N[2];
+            for (let k = 0; k < 3; k++) lies[i * 3 + k] = f[k] - N[k] * d;
         }
-        if (!keep.length) return [];
-        const reach = 0.004 + 0.008 * bodyHair.fur * bodyHair.length;
-        return [[0.45, 0.3], [1, 0.62]].map(([at, cut], k) => {
-            const positions = new Float32Array(P.length);
-            for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) positions[i + c] = P[i + c] + N[i + c] * reach * at;
-            return { name: 'Fur ' + (k + 1), positions, normals: N, uvs: U, index: Uint32Array.from(keep), joints: body.joints, weights: body.weights, texture: 'fur.png', cutout: true, alphaCutoff: cut, roughness: 0.8, kind: 'hair', doubleSided: true };
-        });
+        // Under a garment that hangs free of the skin (a skirt, a cloak) the coat lies flat, below the cloth over it.
+        const cloth = new Map(), CELL = 0.03, cellOf = (x, y, z) => (Math.floor(x / CELL) + 512) * 1048576 + (Math.floor(y / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
+        const lay = q => { const key = cellOf(q[0], q[1], q[2]), list = cloth.get(key); if (list) list.push(q); else cloth.set(key, [q]); };
+        for (const p of garments || []) if (p.index) for (let t = 0; t < p.index.length; t += 3) {
+            const at = [0, 1, 2].map(k => { const v = p.index[t + k] * 3; return [p.positions[v], p.positions[v + 1], p.positions[v + 2]]; });
+            lay(at[t % 9 / 3]); lay([0, 1, 2].map(k => (at[0][k] + at[1][k] + at[2][k]) / 3));
+        }
+        if (cloth.size) for (let i = 0; i < n; i++) {
+            if (!rise[i * 2]) continue;
+            const x = body.positions[i * 3], y = body.positions[i * 3 + 1], z = body.positions[i * 3 + 2], N = [0, 1, 2].map(k => body.normals[i * 3 + k]);
+            for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const q of cloth.get(cellOf(x + a * CELL, y + b * CELL, z + c * CELL)) || []) {
+                const d = [q[0] - x, q[1] - y, q[2] - z], h = d[0] * N[0] + d[1] * N[1] + d[2] * N[2];
+                if (h > -0.012 && h < 0.03 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - h * h < 0.0006) rise[i * 2] = Math.min(rise[i * 2], Math.max(0, h * 0.7 - 0.004));
+            }
+        }
+        const index = [];
+        for (let t = 0; t < body.index.length; t += 3) { const [a, b, c] = [body.index[t], body.index[t + 1], body.index[t + 2]]; if (rise[a * 2] > depth * 0.1 && rise[b * 2] > depth * 0.1 && rise[c * 2] > depth * 0.1) index.push(a, b, c); }
+        if (!index.length) return null;
+        const base = { positions: Float32Array.from(body.positions), normals: Float32Array.from(body.normals), colors: new Float32Array(n * 3).fill(1), joints: Uint8Array.from(body.joints), weights: Float32Array.from(body.weights), uvs: Float32Array.from(body.uvs), uvs1: rise, lies, index: Uint32Array.from(index) };
+        if (save) Growths.economise(base, 1, 0.0016, 5, 0.002);
+        const W = heights.width, step = skin.width / W, pic = new Uint8Array(W * W * 4);
+        for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const q = (y * step * skin.width + x * step) * 4, at = (y * W + x) * 4; for (let k = 0; k < 3; k++) pic[at + k] = (skin.data[q + k] + skin.data[q + 4 + k] + skin.data[q + skin.width * 4 + k] + skin.data[q + skin.width * 4 + 4 + k]) >> 2; pic[at + 3] = heights.data[at + 3]; }
+        const layers = save ? 3 : 2, stands = [], cuts = [];
+        for (let k = 1; k <= layers; k++) {
+            const f = k / layers, positions = Float32Array.from(base.positions);
+            for (let v = 0; v < positions.length / 3; v++) for (let c = 0; c < 3; c++) positions[v * 3 + c] += base.uvs1[v * 2] * (base.normals[v * 3 + c] * f + base.lies[v * 3 + c] * 0.6 * f * f);
+            stands.push(positions); cuts.push(0.30 + 0.34 * f);
+        }
+        return { parts: [Object.assign({ name: 'Fur shell' }, Growths.plush(base, stands, cuts), { texture: 'skin-fur-shell.png', cutout: true, keepColors: true, roughness: 0.9, kind: 'hair', onSkin: true, noShade: true })], picture: { width: W, height: W, data: pic, name: 'skin-fur-shell.png' } };
     }
 
     /** Features set on the human head left out under an animal's, which brings its own; a back ridge stays. */
@@ -1258,7 +1304,7 @@
      * Detail.hairPart lays them) whose root vertex passes `keep`, in place.
      */
     function keepStrands(p, keep) {
-        const PER = 6, n = p.positions.length / 3 / PER, out = [];
+        const PER = (p.rows || 3) * 2, n = p.positions.length / 3 / PER, out = [];
         for (let s = 0; s < n; s++) if (keep(s * PER)) out.push(s);
         if (out.length === n) return;
         const pick = (a, size) => { const r = new a.constructor(out.length * PER * size); out.forEach((s, i) => r.set(a.subarray(s * PER * size, (s + 1) * PER * size), i * PER * size)); return r; };
@@ -1284,6 +1330,8 @@
         const colors = Object.assign({}, base.colors, { coat, mane: coat, eye: r.eyes.color }, r.skinPattern.color ? { marking: r.skinPattern.color } : {},
             r.skinPattern.belly ? { light: r.skinPattern.belly } : {}, r.skinPattern.nose ? { nose: r.skinPattern.nose } : {}, h.colors || {});
         const rec = Object.assign({ plan: 'quadruped' }, base, h, { colors });
+        // A short coat at the least on a furred person's head, whatever the animal wears: plush, as the body's.
+        if (furred && !(rec.fluff > 0.2)) rec.fluff = 0.2;
         const key = JSON.stringify([rec, quality, budget]);
         // The last few heads kept: switching back and forth builds none again.
         cache.graft = cache.graft instanceof Map ? cache.graft : new Map();
@@ -1311,10 +1359,11 @@
         }
         const ring = L.ring(L.eyeY, 0.015), headBone = built.bones.find(b => b.name === 'Head');
         // A little broader than the human skull, as an animal's head sits on a person's neck.
-        const s = ring && cw ? (ring.rx / cw) * 1.3 : 1;
+        const s = ring && cw ? (ring.rx / cw) * (h.kind === 'cat' ? 1.42 : 1.3) : 1;
         // Its skull's base on the top of the neck, a little toward the human eyes.
         const At = turn(A), Et = turn(Ec), Eh = Props.vec.lerp(L.eyeL.center, L.eyeR.center, 0.5);
-        const anchor = Props.vec.lerp(headBone.head, Eh, 0.3), from = Props.vec.lerp(At, Et, 0.3);
+        // (A cat's eyes lie low in its skull: its head sits that much lower and further back, over the whole of the neck's top.)
+        const anchor = Props.vec.add(Props.vec.lerp(headBone.head, Eh, 0.3), h.kind === 'cat' ? [0, -0.020, -0.022] : [0, 0, 0]), from = Props.vec.lerp(At, Et, 0.3);
         // The skull stays rigid; the cut neck is fitted to the human neck below, without folding skull faces through it.
         const placeNormal = (p, n) => turn(n);
         const place = p => { const d = turn(p); return [anchor[0] + (d[0] - from[0]) * s, anchor[1] + (d[1] - from[1]) * s, anchor[2] + (d[2] - from[2]) * s]; };
@@ -1353,8 +1402,11 @@
             const rgbCoat = (root.RRCharacterOutfit || require('./CharacterOutfit.js')).linear(coat);
             // Two coats: the skull's and neck's, combed back; and the ears' (standing off the skull, above the
             // eyes), a short dense velvet combed up toward their tips.
-            const groups = [{ tris: [], total: 0, cap: 2600, density: 90000, len: 0.012 + 0.016 * Math.min(1.6, r.bodyHair.length || 1), width: 0.0034, ear: false },
-                { tris: [], total: 0, cap: 2200, density: 160000, len: 0.007 + 0.004 * Math.min(1.6, r.bodyHair.length || 1), width: 0.0026, ear: true }];
+            // (A head in plush needs none of its own: its coat stands in layers already.)
+            // Only round the skull's base do a few broad locks hang over the top of the neck, so no ledge shows there.
+            const plush = cr.parts.some(p => /^Fur shell/.test(p.name)), low = q => !plush || (q < cutY + 0.045);
+            const groups = plush ? [{ tris: [], total: 0, cap: 420, density: 26000, len: 0.020 + 0.012 * Math.min(1.6, r.bodyHair.length || 1), width: 0.0085, ear: false }, { tris: [], total: 0, cap: 0, density: 0, len: 0, width: 0, ear: true }] : [{ tris: [], total: 0, cap: 1700, density: 59000, len: 0.012 + 0.016 * Math.min(1.6, r.bodyHair.length || 1), width: 0.0042, ear: false },
+                { tris: [], total: 0, cap: 1400, density: 102000, len: 0.007 + 0.004 * Math.min(1.6, r.bodyHair.length || 1), width: 0.0033, ear: true }];
             for (let t = 0; t < idx.length; t += 3) {
                 const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
                 const cx = (pos[a] + pos[b] + pos[c]) / 3, cy = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, cz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3;
@@ -1362,7 +1414,7 @@
                 const far = Math.hypot(cx - skullC[0], cy - skullC[1], cz - skullC[2]) > skullR;
                 // Off the skull above the eyes: the ears; below them, behind the jaw: the neck, coated as the skull.
                 const g = far ? (cy > eyeAt[1] ? groups[1] : ahead < -0.03 ? groups[0] : null) : ahead > -0.012 ? null : groups[0];
-                if (!g) continue;
+                if (!g || !low(cy)) continue;
                 const u = [pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]], w = [pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]];
                 g.total += 0.5 * Props.vec.len(Props.vec.cross(u, w));
                 g.tris.push([t, g.total]);
@@ -1388,10 +1440,10 @@
                     const own = under ? under(vs, ws) : null, c = (own || rgbCoat).map(x => x * (0.88 + 0.2 * rand()));
                     // A cat's skull coat shortens toward the cut under it, so it ends softly on its neck's short coat;
                     // a longer coat keeps its length there, lying down over the top of the neck's ruff.
-                    const ledge = g.ear || h.kind !== 'cat' ? 1 : Math.max(0.45, Math.min(1, (pt[1] - cutY) / 0.04));
+                    const ledge = g.ear || plush || h.kind !== 'cat' ? 1 : Math.max(0.45, Math.min(1, (pt[1] - cutY) / 0.04));
                     const toNeck = Math.max(0, Math.min(1, (0.75 - ownOf[vs[0]]) / 0.3));
                     const flow = g.ear ? Props.vec.norm(Props.vec.sub(pt, skullC)) : Props.vec.add(Props.vec.mul(fwdDir, -1), [0, -0.5, 0]);
-                    headRoots.push({ p: pt, n: nn, flow, len: g.len * ledge * (h.kind === 'cat' ? 0.25 : 1) * (0.7 + 0.6 * rand()), width: g.width * (h.kind === 'cat' ? 0.5 : 1), color: c.map(x => x * 0.95), tip: c,
+                    headRoots.push({ p: pt, n: nn, flow, len: g.len * ledge * (h.kind === 'cat' ? (plush ? 0.6 : 0.25) : 1) * (0.7 + 0.6 * rand()), width: g.width * (h.kind === 'cat' ? (plush ? 0.7 : 0.5) : 1), color: c.map(x => x * 0.95), tip: c,
                         lift: g.ear ? 0.2 : 0.3, droop: g.ear ? 0 : 0.1, joints: [head, neck, 0, 0], weights: [1 - toNeck * 0.6, toNeck * 0.6, 0, 0] });
                 }
             }
@@ -1448,7 +1500,7 @@
             }
             // A lock (eight vertices, root first) stays whole or goes whole, by its root.
             if (locks) for (let v = 0; v < n; v += 8) { const keep = own[v] >= 0.7 && own.subarray(v, v + 8).every(x => x > 0); own.fill(keep ? 1 : 0, v, v + 8); }
-            const map = new Int32Array(n).fill(-1), pos = [], nrm = [], col = [], uv = [], idx = [], jn = [], wt = [], ownOf = [];
+            const map = new Int32Array(n).fill(-1), pos = [], nrm = [], col = [], uv = [], idx = [], jn = [], wt = [], ownOf = [], alf = [];
             for (let t = 0; t < p.index.length; t += 3) {
                 const a = p.index[t], b = p.index[t + 1], c = p.index[t + 2];
                 if (own[a] < 0.45 || own[b] < 0.45 || own[c] < 0.45) continue;
@@ -1459,6 +1511,7 @@
                         nrm.push(...placeNormal([p.positions[v * 3], p.positions[v * 3 + 1], p.positions[v * 3 + 2]], [p.normals[v * 3], p.normals[v * 3 + 1], p.normals[v * 3 + 2]]));
                         if (p.colors) col.push(p.colors[v * 3], p.colors[v * 3 + 1], p.colors[v * 3 + 2]);
                         if (p.uvs) uv.push(p.uvs[v * 2], p.uvs[v * 2 + 1]);
+                        if (p.alphas) alf.push(p.alphas[v]);
                         ownOf.push(p === bodyPart ? (cr.headOnly ? 1 : headW(p, v)) : own[v]);
                     }
                     idx.push(map[v]);
@@ -1524,7 +1577,7 @@
                 } : null);
             }
             parts.push(Object.assign({}, p, { name: 'Head ' + p.name, positions: Float32Array.from(pos), normals: Float32Array.from(nrm), colors: p.colors ? Float32Array.from(col) : undefined,
-                uvs: p.uvs ? Float32Array.from(uv) : undefined, index: Uint32Array.from(idx), joints: Uint8Array.from(jn), weights: Float32Array.from(wt), kind: p.name === 'Eyes' ? 'eye' : p.kind,
+                uvs: p.uvs ? Float32Array.from(uv) : undefined, ...(p.alphas ? { alphas: Float32Array.from(alf) } : {}), index: Uint32Array.from(idx), joints: Uint8Array.from(jn), weights: Float32Array.from(wt), kind: p.name === 'Eyes' ? 'eye' : p.kind,
                 // The head casts no shadow onto the body: a muzzle's would fall as a long dark band down the chest.
                 onSkin: true }));
         }
@@ -1734,7 +1787,7 @@
                         let q = 613;
                         const rand = () => { q ^= q << 13; q >>>= 0; q ^= q >> 17; q ^= q << 5; q >>>= 0; return q / 4294967296; };
                         const coatLen = Math.min(1.6, r.bodyHair.length || 1), headLen = (0.012 + 0.016 * coatLen) * 0.25, footLen = 0.016 * coatLen;
-                        const per = Math.max(1, Math.round(4 * budget));
+                        const per = Math.max(1, Math.round(3 * budget));
                         for (let row = 0; row < C; row++) for (let col = 0; col < cols; col++) for (let j = 0; j < per; j++) {
                             const fu = rand(), fv = rand(), i00 = row * (cols + 1) + col, i10 = i00 + 1, i01 = i00 + cols + 1, i11 = i01 + 1;
                             const at = (A, k) => (A[i00 * 3 + k] * (1 - fu) + A[i10 * 3 + k] * fu) * (1 - fv) + (A[i01 * 3 + k] * (1 - fu) + A[i11 * 3 + k] * fu) * fv;
@@ -1743,7 +1796,7 @@
                             // Bound as the neck's skin under it is (its nearest corner), so the coat stays on it as the head turns.
                             const near = (row + (fv > 0.5 ? 1 : 0)) * (cols + 1) + col + (fu > 0.5 ? 1 : 0);
                             roots.push({ p, n: n3, flow: [0, -1, 0], len: (headLen + (footLen - headLen) * (1 - rowT)) * (0.75 + 0.5 * rand()),
-                                width: 0.0018 + 0.0027 * (1 - rowT), color: cc.map(x => x * 0.97), tip: cc.map(x => Math.min(1, x * 1.05)), lift: 0.08 + 0.1 * (1 - rowT), droop: 0.02, twist: 0.4,
+                                width: 0.0021 + 0.0031 * (1 - rowT), color: cc.map(x => x * 0.97), tip: cc.map(x => Math.min(1, x * 1.05)), lift: 0.08 + 0.1 * (1 - rowT), droop: 0.02, twist: 0.4,
                                 joints: joints.slice(near * 4, near * 4 + 4), weights: weights.slice(near * 4, near * 4 + 4) });
                         }
                     }
@@ -1751,7 +1804,7 @@
                         const catLike = h.kind === 'cat' ? 0.45 : 1, P2 = pos;
                         let q = 991;
                         const rand = () => { q ^= q << 13; q >>>= 0; q ^= q >> 17; q ^= q << 5; q >>>= 0; return q / 4294967296; };
-                        const per = Math.max(1, Math.round(6 * budget));
+                        const plush = cr.parts.some(p => /^Fur shell/.test(p.name)), per = Math.max(1, Math.round((plush ? 1 : 3) * budget));
                         // As long and as full as the body's coat at its foot (its tufts' length, RRCharacterDetail.hairStrands)
                         // and the head's coat where it meets the skull, standing off the skin as theirs do; in the neck's
                         // colors where each grows, bound as the neck's skin under it is: so the coat runs on up the neck
@@ -1769,7 +1822,7 @@
                             // the head's and its fur runs in under the skull's instead of stopping in a ledge below it.
                             const e = Math.max(0, Math.min(1, ((row + fv) / C - 0.55) / 0.45)), ruff = e * e * (3 - 2 * e);
                             roots.push({ p, n: n3, flow: [out[0] * 0.3, -1, out[2] * 0.3], len: (footLen + (topLen - footLen) * rowT) * (1 + 0.3 * ruff) * (0.85 + 0.3 * behind) * (0.7 + 0.6 * rand()),
-                                width: 0.005 - 0.0016 * rowT, color: cc.map(x => x * 0.97), tip: cc.map(x => Math.min(1, x * (1.06 - 0.08 * ruff))), lift: 0.45 - 0.15 * rowT + 0.1 * ruff, droop: 0.12,
+                                width: (0.0068 - 0.002 * rowT) * (plush ? 1.7 : 1), color: cc.map(x => x * 0.97), tip: cc.map(x => Math.min(1, x * (1.06 - 0.08 * ruff))), lift: 0.45 - 0.15 * rowT + 0.1 * ruff, droop: 0.12,
                                 joints: joints.slice(near * 4, near * 4 + 4), weights: weights.slice(near * 4, near * 4 + 4) });
                         }
                         // And up over the underside and back of the skull, combed down over where it meets the neck, no
@@ -1787,7 +1840,7 @@
                                     if (rand() > 0.55) continue;
                                     const p = [H[i * 3], y, z], out = Props.vec.norm([N[i * 3], 0, N[i * 3 + 2]]), c0 = topAt(H[i * 3], z);
                                     roots.push({ p, n: Props.vec.norm([N[i * 3], N[i * 3 + 1], N[i * 3 + 2]]), flow: [out[0] * 0.3, -1, out[2] * 0.3], len: catLike * 0.032 * (0.75 + 0.5 * rand()),
-                                        width: 0.004, color: c0.map(x => x * 0.97), tip: c0.map(x => Math.min(1, x * 1.06)), lift: 0.3, droop: 0.2, joints: [head, neck, 0, 0], weights: [0.85, 0.15, 0, 0] });
+                                        width: plush ? 0.0095 : 0.0055, color: c0.map(x => x * 0.97), tip: c0.map(x => Math.min(1, x * 1.06)), lift: 0.3, droop: 0.2, joints: [head, neck, 0, 0], weights: [0.85, 0.15, 0, 0] });
                                 }
                             }
                         }
@@ -1803,7 +1856,7 @@
                 const c = collar[k].q, out = Props.vec.norm([c[0], 0, c[2] - Ah[2]]);
                 for (let j = 0; j < 2; j++) roots.push({ p: Props.vec.add(c, [0, 0.006 * j, 0]), n: out, flow: [out[0] * 0.3, -1, out[2] * 0.3], len: 0.016 + 0.01 * ((k * 7 + j * 3) % 5) / 5, width: 0.0045, color: rgb.map(x => x * 0.92), tip: rgb, lift: 0.2, droop: 0.1, joints: [neck, head, 0, 0], weights: [0.7, 0.3, 0, 0] });
             }
-            fur = Detail.furCards(roots, { name: 'Head fur', seed: 17 });
+            fur = Detail.furCards(roots, { name: 'Head fur', seed: 17, rows: 2 });
             parts.push(fur);
         }
         // A tabby's lines over the back of the skull: from the brow back over the crown and down the nape, the coat's
@@ -1812,7 +1865,7 @@
             const Out = root.RRCharacterOutfit || require('./CharacterOutfit.js'), mark = Out.linear(r.skinPattern.color), base = Out.linear(coat);
             const ratio = mark.map((m2, k) => Math.min(1, m2 / Math.max(0.02, base[k])));
             for (const p of parts) {
-                if (!p.colors || !/^Head (Body|Coat fur|fur|neck)$/.test(p.name)) continue;
+                if (!p.colors || !/^Head (Body|Coat fur|fur|neck|Fur shell)$/.test(p.name)) continue;
                 for (let v = 0; v < p.positions.length / 3; v++) {
                     const x = p.positions[v * 3], y = p.positions[v * 3 + 1], z = p.positions[v * 3 + 2];
                     const behind = Math.max(0, Math.min(1, (eyeAt[2] - 0.02 - z) / 0.03)), high = Math.max(0, Math.min(1, (y - (cutY - 0.04)) / 0.05));

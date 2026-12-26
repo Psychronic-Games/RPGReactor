@@ -633,18 +633,116 @@ Reactor3D.preloadMapModels = function(mapData) {
             this.boundModelTemplate(loaded[0]);
             return loaded;
         })));
-        // What a battle here will show, readied under the same fade (a preparation, never a reason to fail the load).
-        let battle = null;
-        try { battle = this.preloadBattleModels(mapData); } catch (error) { battle = null; }
-        const settled = battle ? battle.catch(() => null) : Promise.resolve(null);
-        return Promise.all([mapLoads, settled]).then(([loaded]) => {
+        // Resolve map entry as soon as the map's own visible models and party models are ready;
+        // do NOT block the map loading fade on random-encounter battle models (which can add 4–8 s on town maps).
+        return mapLoads.then(loaded => {
             // One model at another size (a captain a fifth taller than his men) has a footprint of its own, kept per
             // pose: taken here too, or it was walked out on the frame its event first stood on the map (a battle's first).
             for (const spec of this.collectMapPoseSpecs(mapData)) { try { this.modelCollisionMask(spec); } catch (error) { /* the box remains */ } }
             this.loadLaterModels(later);
+            // Warm battle models lazily after the map has opened and settled (never stalling map entry or first frames).
+            if (typeof this.preloadBattleModels === "function") {
+                const startBattleWarm = () => {
+                    try {
+                        if (typeof root.$dataMap !== "undefined" && root.$dataMap === mapData) {
+                            this.preloadBattleModels(mapData).catch(() => null);
+                        }
+                    } catch (error) { /* battle models load on demand if skipped */ }
+                };
+                if (typeof setTimeout === "function") setTimeout(startBattleWarm, 2000);
+            }
             return loaded;
         });
     });
+};
+
+/**
+ * Feather-light post-arrival background trickle for 3D maps where Arrival already loaded the
+ * player's neighborhood, party, vehicles, and landmarks. Warms any remaining inactive-page or
+ * encounter templates strictly 1-at-a-time with frame yields (never Promise.all stampedes or
+ * synchronous modelCollisionMask loops that hitch the first seconds of live gameplay!).
+ */
+Reactor3D.trickleMapModels = function(mapData) {
+    if (!mapData || typeof this.ensureLoaded !== "function") return;
+    const token = (this._trickleToken = (this._trickleToken || 0) + 1);
+    const alive = () => this._trickleToken === token
+        && typeof root.$dataMap !== "undefined" && root.$dataMap === mapData;
+    const waitMs = ms => new Promise(r => setTimeout(r, ms));
+    const nextFrame = () => new Promise(r => {
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => r());
+        else setTimeout(r, 16);
+    });
+    const run = async () => {
+        const ok = await this.ensureLoaded();
+        if (!ok || !alive()) return;
+        // 1. Pace collision masks for already-cached "mesh"-collision templates 1 per frame (zero synchronous loop freezes!)
+        const poseSpecs = this.collectMapPoseSpecs ? this.collectMapPoseSpecs(mapData) : [];
+        for (let i = 0; i < poseSpecs.length; i++) {
+            if (!alive()) return;
+            const sp = poseSpecs[i];
+            const ck = this.modelCacheKey && this.modelCacheKey(sp.name, sp.ext, sp.file);
+            if (!ck || !this._glbCache || !this._glbCache[ck] || !this._glbCache[ck].template) continue;
+            const json = this._sidecarJson && this._sidecarJson[sp.name];
+            if (this.readModelCollision && this.readModelCollision(json) !== "mesh") continue;
+            const cKeys = this.collisionKeysFor && this.collisionKeysFor(sp);
+            if (cKeys && this._collisionMasks && this._collisionMasks[cKeys.pose] !== undefined) continue;
+            try { this.modelCollisionMask(sp); } catch (_) {}
+            await nextFrame();
+        }
+        // 2. Gently trickle-warm uncached inactive-page / encounter specs 1 at a time with quiet gaps,
+        // skipping distant small map NPCs (proximity streaming loads those when the player approaches!).
+        const all = this.collectMapModelSpecs ? this.collectMapModelSpecs(mapData) : [];
+        const later = this.laterActorSpecs ? new Set(this.laterActorSpecs(all, mapData)) : new Set();
+        const focus = this.Arrival && this.Arrival.focus ? this.Arrival.focus() : null;
+        // Build set of distant (>68-tile) small NPC spec keys so we don't undermine proximity streaming
+        const farOnly = new Set();
+        const nearKeys = new Set();
+        if (focus && Array.isArray(mapData.events)) {
+            for (const ev of mapData.events) {
+                if (!ev) continue;
+                const d = Math.hypot((ev.x || 0) + 0.5 - focus.x, (ev.y || 0) + 0.5 - focus.z);
+                const pages = Array.isArray(ev.pages) ? ev.pages : [];
+                for (const p of pages) {
+                    const m = p && p.reactor3d && p.reactor3d.model;
+                    if (!m || !m.name) continue;
+                    const k = this.modelCacheKey(m.name, m.ext, m.file);
+                    if (d <= 68 || (Number(m.size) || 2) * (Number(m.scale) || 1) >= 10) nearKeys.add(k);
+                    else farOnly.add(k);
+                }
+            }
+        }
+        for (let i = 0; i < all.length; i++) {
+            if (!alive()) return;
+            const spec = all[i];
+            if (later.has(spec)) continue;
+            const ck = this.modelCacheKey(spec.name, spec.ext, spec.file);
+            if (farOnly.has(ck) && !nearKeys.has(ck)) continue;
+            if (this._glbCache && this._glbCache[ck] && this._glbCache[ck].template) continue;
+            // Yield while arrival or neighbors are actively busy
+            while (alive() && ((this.Arrival && this.Arrival.pacing) || (this.ModelJoins && this.ModelJoins.queue.length > 0))) {
+                await waitMs(200);
+            }
+            if (!alive()) return;
+            try {
+                const [tpl] = await Promise.all([
+                    this.loadModel(spec.name, spec.ext, spec.file, spec.texture),
+                    this.loadModelSidecar(spec.name)
+                ]);
+                if (!alive()) return;
+                if (tpl) {
+                    await nextFrame();
+                    try { this.modelCollisionMask(spec); } catch (_) {}
+                    this.boundModelTemplate(tpl);
+                }
+            } catch (_) {}
+            await waitMs(350);
+        }
+        // 3. Trickle reserve party/database actor models (already 1-at-a-time via loadLaterModels)
+        if (alive() && later.size && typeof this.loadLaterModels === "function") {
+            this.loadLaterModels(Array.from(later));
+        }
+    };
+    run().catch(() => {});
 };
 
 /**
@@ -838,7 +936,7 @@ Reactor3D.prewarmTextures = function(renderer) {
 Reactor3D.warmLoadedTemplates = function() {
     const viewport = this._viewport;
     const renderer = viewport && viewport._renderer;
-    if (!renderer || typeof THREE === "undefined") return;
+    if (!renderer || renderer.isWebGPURenderer || typeof THREE === "undefined") return;
     this.prewarmTextures(renderer);
     // Where shaders compile in parallel, each placed model warms itself where
     // it will be drawn (ShaderWarmup): the right program variants, pictures
@@ -1032,8 +1130,8 @@ Reactor3D.COLLISION_FILL_ENCLOSED = true;
  */
 Reactor3D.COLLISION_UNIT_HEIGHT = 3;
 /** Past this many triangles a model's footprint is read from its vertices alone, this many of them. */
-Reactor3D.DENSE_TRIANGLES = 50000;
-Reactor3D.DENSE_SAMPLES = 40000;
+Reactor3D.DENSE_TRIANGLES = 8000;
+Reactor3D.DENSE_SAMPLES = 12000;
 Reactor3D.COLLISION_MASK_LIMIT = 64;
 /** Footprint cells per tile side: a quarter tile, fine enough to walk along a curved base. */
 Reactor3D.COLLISION_SUBDIV = 4;
@@ -2633,7 +2731,9 @@ Reactor3D.ModelUse = {
             if (!entry.template) continue;
             if (worn && worn.has(key)) continue;
             if (!(entry.used < this.generation) || named.has(key)) continue;
-            if (entry.name && text.indexOf(entry.name) >= 0) continue;
+            // Match quoted model names (including JSON-escaped quotes inside script commands) so common
+            // English words in dialogue (e.g. "Tree", "Car", "Door") never pin unrelated 3D models in VRAM.
+            if (entry.name && (text.indexOf('"' + entry.name + '"') >= 0 || text.indexOf('\\"' + entry.name + '\\"') >= 0 || text.indexOf("'" + entry.name + "'") >= 0)) continue;
             idle.push(key);
         }
         // The map's events as text were for these two sweeps: not kept for as long as the map is played.
@@ -2682,6 +2782,15 @@ Reactor3D.ModelUse = {
             });
             this.releasedBytes += entry.bytes || 0;
             this.released++;
+            if (entry.name && R._variantTextures) {
+                const prefix = entry.name + "/";
+                for (const [vKey, vTex] of Array.from(R._variantTextures.entries())) {
+                    if (vKey.startsWith(prefix)) {
+                        try { if (vTex && typeof vTex.dispose === "function") vTex.dispose(); } catch (e) {}
+                        R._variantTextures.delete(vKey);
+                    }
+                }
+            }
             delete cache[key];
             if (R._lodCache) delete R._lodCache[key];
             if (R._warmedTemplates) R._warmedTemplates.delete(key);
@@ -2713,8 +2822,13 @@ Reactor3D.ModelDownloads = {
     },
 
     next() {
-        // From the disk (a playtest, an installed game) there is no line to share.
-        const limit = typeof Utils !== "undefined" && typeof Utils.isLocal === "function" && Utils.isLocal() ? Infinity : this.LIMIT;
+        // Bound local disk concurrency so entering a dense town never fires 25+ GLBs simultaneously on live frames:
+        // high throughput (6) behind dark arrival screens, gentle trickle (2) during live gameplay.
+        const isLocal = typeof Utils !== "undefined" && typeof Utils.isLocal === "function" && Utils.isLocal();
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const dark = !!(Reactor3D.Arrival && Reactor3D.Arrival.pacing)
+            || !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > now);
+        const limit = isLocal ? (dark ? 6 : 2) : this.LIMIT;
         while (this.active < limit && this.waiting.length) {
             const start = this.waiting.shift();
             let held = true;
@@ -2835,8 +2949,10 @@ Reactor3D.loadModel = function(name, ext, file, texture) {
                             if (this.LayeredParts && this.isBuilderGlb(parsed.json) && (parsed.json.skins || []).length) {
                                 let template = null;
                                 try { template = this.buildGlbTemplate(parsed.json, parsed.bin, baseUrl, parsed.bitmaps); } catch (error) { buildFrom(() => { throw error; }); return; }
-                                this.LayeredParts.apply(template).catch(error => console.warn("Reactor3D: " + name + "'s parts stay apart:", error && error.message || error))
-                                    .then(() => buildFrom(() => template));
+                                const remake = () => fetch(job.url).then(answer => answer.arrayBuffer()).then(bytes => this.parseGlbAsync(bytes))
+                                    .then(read => (read && read.json ? this.buildGlbTemplate(read.json, read.bin, baseUrl, read.bitmaps) : null));
+                                this.LayeredParts.apply(template, remake).catch(error => console.warn("Reactor3D: " + name + "'s parts stay apart:", error && error.message || error))
+                                    .then(() => { this.FarFigure.add(template, template.__rrFarShape); template.__rrFarShape = null; buildFrom(() => template); });
                                 return;
                             }
                             buildFrom(() => this.buildGlbTemplate(
@@ -4526,8 +4642,12 @@ Reactor3D._loadGlbTexture = function(json, bin, texInfo, baseUrl, textures, bitm
         try {
             embedded = new THREE.TextureLoader().load(primary, loaded => {
                 if (loaded.userData) { delete loaded.userData.rrPending; delete loaded.userData.rrPendingCheck; }
-                if (blob && Reactor3D.ImageWorker && Reactor3D.ImageWorker.blobs) Reactor3D.ImageWorker.blobs.set(loaded.image, blob);
-                Reactor3D.fitModelTexture(loaded, loaded.image, ownCap);
+                const rawImg = loaded.image;
+                if (blob && Reactor3D.ImageWorker && Reactor3D.ImageWorker.blobs) Reactor3D.ImageWorker.blobs.set(rawImg, blob);
+                Reactor3D.fitModelTexture(loaded, rawImg, ownCap);
+                if (Reactor3D.isWebGPU && Reactor3D.isWebGPU() && Reactor3D.WebGPU && Reactor3D.WebGPU.predecodeImage) {
+                    Reactor3D.WebGPU.predecodeImage(loaded.image, true, loaded.image === rawImg ? blob : null);
+                }
                 releaseObjectUrl();
                 if (loaded.userData) delete loaded.userData.reactorObjectUrl;
             }, undefined, () => {
@@ -4574,6 +4694,9 @@ Reactor3D._loadGlbTexture = function(json, bin, texInfo, baseUrl, textures, bitm
             delete map.userData.rrPending;
             delete map.userData.rrPendingCheck;
             Reactor3D.fitModelTexture(map, img, ownCap);
+            if (Reactor3D.isWebGPU && Reactor3D.isWebGPU() && Reactor3D.WebGPU && Reactor3D.WebGPU.predecodeImage) {
+                Reactor3D.WebGPU.predecodeImage(map.image || img, true);
+            }
         };
         img.onerror = () => tryAt(index + 1);
         img.src = candidates[index];
@@ -5085,7 +5208,9 @@ Reactor3D.attachLodLevels = function(template, key, buffers) {
  * 1.0 it takes the quarter level instead and the small consoles, which are
  * coarser than the budget however far they drop, are unaffected.
  */
-Reactor3D.LOD_TRIANGLES_PER_PIXEL = 1;
+Reactor3D.LOD_TRIANGLES_PER_PIXEL = 1.0;
+/** Weak-GPU multiplier on authored LOD triangle budget (keeps close models sharp while switching distant models sooner). */
+Reactor3D.WEAK_LOD_BUDGET_SCALE = 0.75;
 /** Refining again needs this much more room than coarsening did, so a level cannot flicker. */
 Reactor3D.LOD_BUDGET_HYSTERESIS = 1.4;
 
@@ -5179,12 +5304,15 @@ Reactor3D.pickLod = function(object, size, eye, cacheKey, screen) {
     const dz = object.position.z - eye.z;
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const span = Math.max(size || 0, 0.5);
+    // Cap distance-rule span scaling for huge multi-building structures so a 30-tile block still switches
+    // to authored LOD1 at practical viewing distances instead of staying at LOD0 120 tiles away.
+    const distSpan = Math.min(span, 12);
     const current = object.userData.lodLevel || 0;
     let level = 0;
     for (let i = 0; i < this.LOD_DISTANCES.length && i + 1 < levels.length; i++) {
         // Going further out switches at the threshold; coming back needs
         // to be clearly inside it.
-        const threshold = this.LOD_DISTANCES[i] * span * (current > i ? this.LOD_HYSTERESIS : 1);
+        const threshold = this.LOD_DISTANCES[i] * distSpan * (current > i ? this.LOD_HYSTERESIS : 1);
         if (distance > threshold) level = i + 1;
     }
     // …and never finer than the pixels it covers can show. The distance
@@ -5202,24 +5330,20 @@ Reactor3D.pickLod = function(object, size, eye, cacheKey, screen) {
         // Demo's tower asked for 1.9M triangles again — the budget said a
         // model covering "several screens" could afford anything.
         const pixels = Math.min(Math.PI * radius * radius, screenPixels);
+        const weakScale = Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? (this.WEAK_LOD_BUDGET_SCALE || 0.75) : 1;
         let budgetLevel = levels.length - 1;
         for (let i = 0; i < levels.length; i++) {
-            // Refining below the level already in use has to clear a
-            // margin; holding or coarsening uses the plain budget. Both
-            // directions must be measured against the SAME current level or
-            // the rule oscillates: giving the finer level extra allowance
-            // only while it is not selected means it fits, gets chosen,
-            // stops fitting, and is dropped again — which is exactly what
-            // happened, 123 swaps in 40 frames on a still camera. Every
-            // swap bumps `_lodSwaps`, that invalidates the static shadow
-            // hash, and the whole prop set re-rendered into both cube maps
-            // every frame for a scene where nothing was moving.
             const margin = i < current ? 1 / this.LOD_BUDGET_HYSTERESIS : 1;
-            if (this._levelTriangles(entry, i) <= pixels * this.LOD_TRIANGLES_PER_PIXEL * margin) {
+            if (this._levelTriangles(entry, i) <= pixels * this.LOD_TRIANGLES_PER_PIXEL * weakScale * margin) {
                 budgetLevel = i;
                 break;
             }
         }
+        // Quality floor: never let the pixel-budget rule deform close-up models (vehicles, buildings, props)
+        // down to coarse/lumpy LODs when they are standing right in front of the camera.
+        const closeDist = this.LOD_DISTANCES[0] * distSpan;
+        if (distance < closeDist * 0.65) budgetLevel = 0;
+        else if (distance < closeDist * 1.4 && budgetLevel > 1) budgetLevel = 1;
         if (budgetLevel > level) level = budgetLevel;
     }
     if (level === current && object.userData.lodApplied) return;
@@ -5787,6 +5911,108 @@ Reactor3D.measureSkinnedBox = function(root) {
  * else the first) is sampled across its length and the lowest point it
  * reaches becomes the ground. Once per template; instances inherit it.
  */
+Reactor3D.measureSkinnedMinY = function(root, meshes, skeletons) {
+    let minY = Infinity;
+    root.updateMatrixWorld(true);
+    for (let si = 0; si < skeletons.length; si++) skeletons[si].update();
+    const box = this._groundTmpBox || (this._groundTmpBox = new THREE.Box3());
+    for (let mi = 0; mi < meshes.length; mi++) {
+        const child = meshes[mi];
+        if (!child.isSkinnedMesh) {
+            box.setFromObject(child);
+            if (!box.isEmpty() && box.min.y < minY) minY = box.min.y;
+            continue;
+        }
+        const geom = child.geometry;
+        const pos = geom && geom.attributes && geom.attributes.position;
+        if (!pos || !pos.count) continue;
+        const bm = child.skeleton && child.skeleton.boneMatrices;
+        const sIdx = geom.attributes.skinIndex;
+        const sWgt = geom.attributes.skinWeight;
+        const mw = child.matrixWorld.elements;
+        // World Y = mw[1]*lx + mw[5]*ly + mw[9]*lz + mw[13]
+        const my0 = mw[1], my1 = mw[5], my2 = mw[9], my3 = mw[13];
+        const step = Math.max(1, Math.floor(pos.count / 256));
+        if (!bm || !sIdx || !sWgt) {
+            for (let i = 0; i < pos.count; i += step) {
+                const wy = my0 * pos.getX(i) + my1 * pos.getY(i) + my2 * pos.getZ(i) + my3;
+                if (wy < minY) minY = wy;
+            }
+            continue;
+        }
+        const bind = child.bindMatrix.elements;
+        const inv = child.bindMatrixInverse.elements;
+        const b0 = bind[0], b1 = bind[1], b2 = bind[2], b4 = bind[4], b5 = bind[5], b6 = bind[6];
+        const b8 = bind[8], b9 = bind[9], b10 = bind[10], b12 = bind[12], b13 = bind[13], b14 = bind[14];
+        // Pre-compose worldY row with bindMatrixInverse: worldY = rowY * (bindMatrixInverse * skinnedPos) + mw[13]
+        // = iy0*sx + iy1*sy + iy2*sz + iy3
+        const iy0 = my0 * inv[0] + my1 * inv[1] + my2 * inv[2];
+        const iy1 = my0 * inv[4] + my1 * inv[5] + my2 * inv[6];
+        const iy2 = my0 * inv[8] + my1 * inv[9] + my2 * inv[10];
+        const iy3 = my0 * inv[12] + my1 * inv[13] + my2 * inv[14] + my3;
+        const pArr = (!pos.isInterleavedBufferAttribute && pos.itemSize === 3 && pos.array) ? pos.array : null;
+        const iArr = (!sIdx.isInterleavedBufferAttribute && sIdx.itemSize === 4 && sIdx.array) ? sIdx.array : null;
+        const wArr = (!sWgt.isInterleavedBufferAttribute && sWgt.itemSize === 4 && sWgt.array) ? sWgt.array : null;
+        for (let i = 0, n = pos.count; i < n; i += step) {
+            let vx, vy, vz;
+            if (pArr) { const o = i * 3; vx = pArr[o]; vy = pArr[o + 1]; vz = pArr[o + 2]; }
+            else { vx = pos.getX(i); vy = pos.getY(i); vz = pos.getZ(i); }
+            const bx = b0 * vx + b4 * vy + b8 * vz + b12;
+            const by = b1 * vx + b5 * vy + b9 * vz + b13;
+            const bz = b2 * vx + b6 * vy + b10 * vz + b14;
+            let sx = 0, sy = 0, sz = 0;
+            if (iArr && wArr) {
+                const o4 = i * 4;
+                const w0 = wArr[o4];
+                if (w0 > 0) {
+                    const m0 = iArr[o4] * 16;
+                    sx += (bm[m0] * bx + bm[m0 + 4] * by + bm[m0 + 8] * bz + bm[m0 + 12]) * w0;
+                    sy += (bm[m0 + 1] * bx + bm[m0 + 5] * by + bm[m0 + 9] * bz + bm[m0 + 13]) * w0;
+                    sz += (bm[m0 + 2] * bx + bm[m0 + 6] * by + bm[m0 + 10] * bz + bm[m0 + 14]) * w0;
+                }
+                if (w0 < 0.999) {
+                    const w1 = wArr[o4 + 1];
+                    if (w1 > 0) {
+                        const m1 = iArr[o4 + 1] * 16;
+                        sx += (bm[m1] * bx + bm[m1 + 4] * by + bm[m1 + 8] * bz + bm[m1 + 12]) * w1;
+                        sy += (bm[m1 + 1] * bx + bm[m1 + 5] * by + bm[m1 + 9] * bz + bm[m1 + 13]) * w1;
+                        sz += (bm[m1 + 2] * bx + bm[m1 + 6] * by + bm[m1 + 10] * bz + bm[m1 + 14]) * w1;
+                    }
+                    const w2 = wArr[o4 + 2];
+                    if (w2 > 0) {
+                        const m2 = iArr[o4 + 2] * 16;
+                        sx += (bm[m2] * bx + bm[m2 + 4] * by + bm[m2 + 8] * bz + bm[m2 + 12]) * w2;
+                        sy += (bm[m2 + 1] * bx + bm[m2 + 5] * by + bm[m2 + 9] * bz + bm[m2 + 13]) * w2;
+                        sz += (bm[m2 + 2] * bx + bm[m2 + 6] * by + bm[m2 + 10] * bz + bm[m2 + 14]) * w2;
+                    }
+                    const w3 = wArr[o4 + 3];
+                    if (w3 > 0) {
+                        const m3 = iArr[o4 + 3] * 16;
+                        sx += (bm[m3] * bx + bm[m3 + 4] * by + bm[m3 + 8] * bz + bm[m3 + 12]) * w3;
+                        sy += (bm[m3 + 1] * bx + bm[m3 + 5] * by + bm[m3 + 9] * bz + bm[m3 + 13]) * w3;
+                        sz += (bm[m3 + 2] * bx + bm[m3 + 6] * by + bm[m3 + 10] * bz + bm[m3 + 14]) * w3;
+                    }
+                }
+            } else {
+                const w0 = sWgt.getX(i), w1 = sWgt.getY(i), w2 = sWgt.getZ(i), w3 = sWgt.getW(i);
+                const ws = [w0, w1, w2, w3];
+                const is = [sIdx.getX(i), sIdx.getY(i), sIdx.getZ(i), sIdx.getW(i)];
+                for (let k = 0; k < 4; k++) {
+                    const wk = ws[k];
+                    if (!(wk > 0)) continue;
+                    const mk = is[k] * 16;
+                    sx += (bm[mk] * bx + bm[mk + 4] * by + bm[mk + 8] * bz + bm[mk + 12]) * wk;
+                    sy += (bm[mk + 1] * bx + bm[mk + 5] * by + bm[mk + 9] * bz + bm[mk + 13]) * wk;
+                    sz += (bm[mk + 2] * bx + bm[mk + 6] * by + bm[mk + 10] * bz + bm[mk + 14]) * wk;
+                }
+            }
+            const wy = iy0 * sx + iy1 * sy + iy2 * sz + iy3;
+            if (wy < minY) minY = wy;
+        }
+    }
+    return minY;
+};
+
 Reactor3D.groundAnimatedTemplate = function(template, sidecar) {
     if (!template || !template.userData || !template.userData.animated || typeof THREE === "undefined") return template;
     if (template.userData.reactorClipGrounded) return template;
@@ -5800,23 +6026,26 @@ Reactor3D.groundAnimatedTemplate = function(template, sidecar) {
     const named = (byTrigger("idle") || byTrigger("always") || {}).clip;
     const clip = clips.find(entry => entry.name === named) || clips[0];
     if (!clip || !(clip.duration > 0)) return template;
-    // Remember every node's rest transform: the mixer writes straight into
-    // the bones, and the template must be handed back exactly as it was.
-    const rest = [];
+    // Remember every node's rest transform and collect meshes/unique skeletons once outside the pose loop.
+    const rest = [], meshes = [], skeletons = [];
     template.traverse(node => {
         rest.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(),
             morphs: node.morphTargetInfluences ? node.morphTargetInfluences.slice() : null });
+        if (node.isMesh) {
+            meshes.push(node);
+            if (node.isSkinnedMesh && node.skeleton && !skeletons.includes(node.skeleton)) skeletons.push(node.skeleton);
+        }
     });
     let lowest = Infinity;
     try {
         const mixer = new THREE.AnimationMixer(template);
         const action = mixer.clipAction(clip);
         action.play();
-        const samples = 12;
+        const samples = 5;
         for (let i = 0; i < samples; i++) {
             mixer.setTime(clip.duration * i / samples);
-            const box = this.measureSkinnedBox(template);
-            if (!box.isEmpty() && box.min.y < lowest) lowest = box.min.y;
+            const y = this.measureSkinnedMinY(template, meshes, skeletons);
+            if (y < lowest) lowest = y;
         }
         action.stop();
         mixer.uncacheRoot(template);
@@ -6008,8 +6237,13 @@ Reactor3D.releaseModelInstance = function(object, template) {
         if (node.skeleton) skeletons.add(node.skeleton);
     });
     object.traverse(node => {
+        if (node.userData && node.userData.__rrLodSrc) {
+            node.geometry = node.userData.__rrLodSrc;
+            node.userData.__rrLodSrc = null;
+            node.userData.__rrLodIdx = -1;
+        }
         const geometry = node.geometry;
-        if (geometry && !geometries.has(geometry)) {
+        if (geometry && !geometries.has(geometry) && !(geometry.userData && (geometry.userData.rrSharedGeo || geometry.userData.rrLodLevel))) {
             for (const name of Object.keys(geometry.attributes)) if (buffers.has(geometry.attributes[name])) delete geometry.attributes[name];
             if (geometry.index && buffers.has(geometry.index)) geometry.index = null;
             geometry.dispose();
@@ -6314,6 +6548,8 @@ Reactor3D.readModelAnimationRules = function(json, clips) {
             if (Number.isFinite(length) && length > 1e-9) rule.axisVector = [x / length, y / length, z / length];
         }
         if (Number.isFinite(Number(raw.radius)) && Number(raw.radius) > 0) rule.radius = Number(raw.radius);
+        // `belt` (model units): a track, whose links run round by the road, one length of it a link (a shape of its mesh).
+        if (type === "spin" && Number(raw.belt) > 0) rule.belt = Number(raw.belt);
         if (type === "drive") rule.input = String(raw.input || "");
         if (type === "glow") {
             rule.mode = raw.mode === "flicker" || raw.mode === "scroll" ? raw.mode : "pulse";
@@ -6690,7 +6926,7 @@ Reactor3D.Worn = {
         this.clear(holder);
         holder.wornKey = key;
         holder.skeletons = null;
-        if (holder.object) { holder.object.__rrHeld = false; holder.matricesHeld = false; }
+        if (holder.object) { holder.object.__rrHeld = false; holder.object.matrixWorldAutoUpdate = true; holder.matricesHeld = false; }
         for (const entry of list) {
             Promise.all([Reactor3D.loadModel(entry.spec.name, entry.spec.ext, entry.spec.file), Reactor3D.loadModelSidecar(entry.spec.name)]).then(([template, json]) => {
                 if (holder.wornKey !== key || !template || !holder.object) return;
@@ -6699,6 +6935,7 @@ Reactor3D.Worn = {
                     (holder.worn || (holder.worn = [])).push(worn);
                     holder.skeletons = null;
                     holder.object.__rrHeld = false;
+                    holder.object.matrixWorldAutoUpdate = true;
                     holder.matricesHeld = false;
                 }
             }).catch(error => console.warn("Reactor3D: worn equipment could not be put on.", error));
@@ -7322,27 +7559,42 @@ Reactor3D.carveModelParts = function(root, parts) {
         const geometry = mesh.geometry;
         const position = geometry.getAttribute("position");
         if (!position) return;
-        const source = geometry.getIndex();
-        const indices = source ? source.array : null;
-        const triCount = Math.floor((indices ? indices.length : position.count) / 3);
-        const { remainder, groups } = this.partitionCarveIndex(
-            triCount, defs, indices ? (n => indices[n]) : null);
-        if (!groups.length) return;
-        const subGeometry = ids => {
-            const sub = new THREE.BufferGeometry();
-            for (const name of Object.keys(geometry.attributes)) {
-                sub.setAttribute(name, geometry.attributes[name]);
-            }
-            sub.setIndex(new THREE.BufferAttribute(Uint32Array.from(ids), 1));
-            if (!geometry.getAttribute("normal")) sub.computeVertexNormals();
-            // Its bounds are the whole mesh's: three measures a geometry by every vertex of its attributes,
-            // whichever its index names, so each copy of a model measured the same vertices again for each
-            // part (a detailed vehicle's fourteen, a quarter of a frame's time each time one came into view).
-            if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-            sub.boundingSphere = geometry.boundingSphere.clone();
-            if (geometry.boundingBox) sub.boundingBox = geometry.boundingBox.clone();
-            return sub;
-        };
+        const partKey = defs.map(entry => entry.part.name + "=" + entry.ranges.map(r => r[0] + ":" + r[1]).join(",")).join("|");
+        let carveCache = geometry.__rrCarveCache;
+        let cached = carveCache ? carveCache.get(partKey) : null;
+        if (!cached) {
+            const source = geometry.getIndex();
+            const indices = source ? source.array : null;
+            const triCount = Math.floor((indices ? indices.length : position.count) / 3);
+            const { remainder, groups } = this.partitionCarveIndex(
+                triCount, defs, indices ? (n => indices[n]) : null);
+            if (!groups.length) return;
+            const subGeometry = ids => {
+                const sub = new THREE.BufferGeometry();
+                for (const name of Object.keys(geometry.attributes)) {
+                    sub.setAttribute(name, geometry.attributes[name]);
+                }
+                sub.setIndex(new THREE.BufferAttribute(Uint32Array.from(ids), 1));
+                if (!geometry.getAttribute("normal")) sub.computeVertexNormals();
+                // Its bounds are the whole mesh's: three measures a geometry by every vertex of its attributes,
+                // whichever its index names, so each copy of a model measured the same vertices again for each
+                // part (a detailed vehicle's fourteen, a quarter of a frame's time each time one came into view).
+                if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+                sub.boundingSphere = geometry.boundingSphere.clone();
+                if (geometry.boundingBox) sub.boundingBox = geometry.boundingBox.clone();
+                sub.userData.rrSharedGeo = true;
+                return sub;
+            };
+            cached = {
+                remainderGeo: subGeometry(remainder),
+                groups: groups.map(g => ({
+                    memberIdx: g.defs.map(d => defs.indexOf(d)),
+                    geo: subGeometry(g.ids)
+                }))
+            };
+            if (!carveCache) geometry.__rrCarveCache = carveCache = new Map();
+            carveCache.set(partKey, cached);
+        }
         // The pivot is authored in model space; the mesh may sit offset
         // under the root (recentring), so convert through the chain.
         const relative = new THREE.Matrix4();
@@ -7352,10 +7604,11 @@ Reactor3D.carveModelParts = function(root, parts) {
         }
         const inverse = relative.clone().invert();
         const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        for (const { defs: members, ids } of groups) {
+        for (const { memberIdx, geo } of cached.groups) {
+            const members = memberIdx.map(idx => defs[idx]);
             const ordered = members.slice().sort((a, b) =>
                 sizeOf.get(a.part) - sizeOf.get(b.part));
-            const piece = new THREE.Mesh(subGeometry(ids), material);
+            const piece = new THREE.Mesh(geo, material);
             piece.name = ordered[0].part.name;
             piece.userData.parts = ordered.map(member => {
                 const pivot = new THREE.Vector3(
@@ -7368,7 +7621,7 @@ Reactor3D.carveModelParts = function(root, parts) {
             piece.scale.copy(mesh.scale);
             mesh.parent.add(piece);
         }
-        mesh.geometry = subGeometry(remainder);
+        mesh.geometry = cached.remainderGeo;
         // No distance levels for what is left: a level would hand it the whole mesh back, and the carved
         // triangles would be drawn twice (the pieces and, unmoving, here). This copy's note only.
         delete mesh.userData.lodIndex;
@@ -8787,12 +9040,17 @@ Reactor3D.HandGrip = {
         hand.updateWorldMatrix(true, false); object.updateMatrixWorld(true);
         M.a.copy(hand.matrixWorld).invert().multiply(object.matrixWorld);
         const e = M.a.elements;
-        // The same thing, held the same way: the fingers are where they were.
+        // The same thing, held nearly the same way: skip expensive 3D voxel-grid re-solves on micro wrist jitter
+        // during battle/walk animations (avoids 20-80ms main-thread spikes in classic battles while fingers stay wrapped).
         const span = Math.hypot(e[0], e[1], e[2]);
         let same = grip.thing === object && grip.relSet;
-        if (same) { const turn = span * 0.004, slide = layout.radius * 0.08; for (let i = 0; i < 15 && same; i++) if (Math.abs(e[i] - grip.rel[i]) > (i < 12 ? turn : slide)) same = false; }
+        if (same) {
+            const turn = span * 0.06, slide = layout.radius * 0.30;
+            for (let i = 0; i < 15 && same; i++) if (Math.abs(e[i] - grip.rel[i]) > (i < 12 ? turn : slide)) same = false;
+            if (!same && grip.solvedAt && (grip.heldAt - grip.solvedAt) < 120) same = true;
+        }
         if (same) return true;
-        grip.rel.set(e); grip.relSet = true; grip.thing = object;
+        grip.rel.set(e); grip.relSet = true; grip.thing = object; grip.solvedAt = grip.heldAt;
         // Held this way before, by this hand or another of the same model: the fingers the solve found then.
         const memo = R.GripMemo.enabled ? R.GripMemo.key(layout, grip.trigger, e) : null;
         if (memo) {
@@ -10161,6 +10419,15 @@ Reactor3D.loadModelSidecar = function(name) {
                 return;
             }
             const binUrl = "3d/" + name + "/" + file;
+            if (typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs()) {
+                const fs = require("fs");
+                const path = require("path");
+                const base = path.dirname(process.mainModule.filename);
+                if (!fs.existsSync(path.join(base, binUrl))) {
+                    done();
+                    return;
+                }
+            }
             const binXhr = new XMLHttpRequest();
             binXhr.open("GET", binUrl);
             binXhr.responseType = "arraybuffer";
@@ -10214,14 +10481,43 @@ Reactor3D.prepareModelInstance = function(object, clips) {
     inner.userData.__restQuaternion = new THREE.Quaternion();
     for (const child of object.children.slice()) inner.add(child);
     object.add(inner);
+    let clipTargets = null;
+    if (clips && clips.length) {
+        clipTargets = new Set();
+        for (let ci = 0; ci < clips.length; ci++) {
+            const tracks = clips[ci] && clips[ci].tracks;
+            if (!tracks) continue;
+            for (let ti = 0; ti < tracks.length; ti++) {
+                const nm = tracks[ti] && tracks[ti].name;
+                if (!nm) continue;
+                const dot = nm.indexOf(".");
+                clipTargets.add(dot > 0 ? nm.slice(0, dot) : nm);
+            }
+        }
+    }
+    const animRoleRx = /head|neck|jaw|mouth|eye|spine|chest|hip|pelvis|arm|hand|finger|leg|foot|toe|wing|tail|wheel|steer|turret|barrel|rotor|prop|flap|rudder|elevator|door|canopy|cloth|cape|hair|skirt/i;
     const meshes = [];
     inner.traverse(child => {
         if (child.isSkinnedMesh) Reactor3D.SkeletonUpdates.install(child.skeleton);
         // Rig bones register as parts too: rotating a bone's local
         // transform about its own origin is bone FK, and the bone
         // hierarchy carries parent motion to children on its own.
-        if (!(child.isMesh || Reactor3D.isRigJoint(child)) || !child.userData.parts
-            || !child.userData.parts.length) return;
+        const isJoint = child.isBone || Reactor3D.isRigJoint(child);
+        const hasParts = !!(child.userData && child.userData.parts && child.userData.parts.length);
+        if (!(child.isMesh || isJoint) || !hasParts) {
+            // Pure rigid non-animated child meshes and static wrapper nodes inside a model never change
+            // their local TRS after setup; freezing matrixAutoUpdate skips per-frame Matrix4.compose()
+            // and removes them from FramePacing pose tracking while still propagating parent motion.
+            if (child !== inner && !isJoint && !hasParts && !child.isSkinnedMesh && !child.isLight && !child.isCamera
+                && (!clipTargets || !child.name || !clipTargets.has(child.name))
+                && (!child.name || !animRoleRx.test(child.name))
+                && typeof child.updateMatrix === "function") {
+                child.updateMatrix();
+                child.matrixAutoUpdate = false;
+                child.__rrRigidFrozen = true;
+            }
+            return;
+        }
         // The rest turn stays on the node itself so anything holding only
         // the node — a video surface anchored to this part — can ask how
         // far the pose has turned it.
@@ -11394,6 +11690,16 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
                 // own `speed` when it has one: a fan always turns, and turns faster while its model moves.
                 // (The speed's share is none while the rule's state is not the model's.)
                 const travel = Number.isFinite(state.travel) ? state.travel : state.distance;
+                if (rule.belt) {
+                    // A tank's track: the run on the ground stands still under it, so the belt goes back as it goes on.
+                    const at = (((binding.angles[i] || 0) - (Number.isFinite(travel) ? travel : 0) / (rule.belt * (state.scale || 1))) % 1 + 1) % 1;
+                    binding.angles[i] = at;
+                    for (let e = 0; e < binding.meshes.length; e++) {
+                        const entry = binding.meshes[e], shapes = entry.mesh && entry.mesh.morphTargetInfluences;
+                        if (shapes && shapes.length && entry.parts.length && entry.parts.some(part => part.name === rule.part)) shapes[0] = at;
+                    }
+                    continue;
+                }
                 const turned = gate === false ? 0 : rule.speed / 60;
                 const gain = rule.radius
                     ? travel / (rule.radius * (state.scale || 1)) * (180 / Math.PI)
@@ -11449,6 +11755,7 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
             action.slide = slide;
             action.grow = grow;
             action.rest = restWeight;
+            action.spinRad = rule.type === "spin" && !rule.belt && binding.angles[i] !== undefined ? binding.angles[i] * Math.PI / 180 : undefined;
             partActions[actionCount++] = action;
             if (matches) byRule[i] = action;
         }
@@ -11459,7 +11766,7 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
     // slides along the turned barrel — whichever rule was written or
     // edited first. Same-depth contributions keep their rule order.
     const meshes = binding.meshes;
-    for (let e = 0; e < meshes.length; e++) {
+    if (actionCount > 0) for (let e = 0; e < meshes.length; e++) {
         const entry = meshes[e];
         let matched = null;
         if (matches) {
@@ -11511,6 +11818,8 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
         if (!matched) continue;
         if (!matches) matched.sort((a, b) => b.depth - a.depth || a.action.order - b.action.order);
         entry.acc = (entry.accMatrix || (entry.accMatrix = new THREE.Matrix4())).identity();
+        entry._spinPivot = null;
+        entry._spinRad = undefined;
         for (let m = 0; m < matched.length; m++) {
             const action = matched[m].action;
             const pivot = matched[m].pivot;
@@ -11521,7 +11830,11 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
             if (slide) {
                 entry.acc.multiply(animNextMat(pool).makeTranslation(slide.x, slide.y, slide.z));
             }
-            if (turn) entry.acc.multiply(animPivotTurn(pool, pivot, turn));
+            if (turn) {
+                entry.acc.multiply(animPivotTurn(pool, pivot, turn));
+                if (pivot && (pivot[0] || pivot[1] || pivot[2])) entry._spinPivot = pivot;
+                if (action.spinRad !== undefined) entry._spinRad = action.spinRad;
+            }
             if (action.grow) entry.acc.multiply(animPivotGrow(pool, pivot, action.grow));
         }
     }
@@ -11717,6 +12030,10 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
         // is playing — a boxing-guard idle no longer lifts the pistol to the
         // head — and a listed part at zero pins to rest while the pose stands.
         if (!entry.acc) {
+            if (entry.mesh.userData && entry.mesh.userData.__rrPivotLocal) {
+                entry.mesh.userData.__rrPivotLocal = null;
+                entry.mesh.userData.__rrSpinRad = undefined;
+            }
             // When mixer.update() just ran, entry.mesh already holds entry.clipBase and its Euler is already synced.
             if (clipRan && entry.clipBase) continue;
             const basePosition = entry.clipBase ? entry.clipBase.position : entry.basePosition;
@@ -11767,13 +12084,30 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
         entry.mesh.position.copy(outPos);
         animSetQuaternion(entry, outQuat);
         entry.mesh.scale.copy(outScale);
+        if (!entry.clipBase && entry._spinPivot) {
+            const ud = entry.mesh.userData;
+            const lp = ud.__rrPivotLocal || (ud.__rrPivotLocal = [0, 0, 0]);
+            lp[0] = entry._spinPivot[0] * outScale.x;
+            lp[1] = entry._spinPivot[1] * outScale.y;
+            lp[2] = entry._spinPivot[2] * outScale.z;
+            ud.__rrSpinRad = entry._spinRad;
+        } else if (entry.mesh.userData && entry.mesh.userData.__rrPivotLocal) {
+            entry.mesh.userData.__rrPivotLocal = null;
+            entry.mesh.userData.__rrSpinRad = undefined;
+        }
     }
     // Long clothing swings from where the body's motion left it. A seated rider's swings once the rider pass has
     // seated the body (ClothChains.afterRider), from the hips and legs where that pass puts them.
     if (binding.cloth !== null && this.ClothChains.specOf(binding)) {
         const cloth = this.ClothChains;
-        if (state && state.riding && cloth.afterRider) cloth.afterRider.push(binding, { frame: state.frame, far: state.far, seek: state.seek });
-        else cloth.step(binding, state);
+        const deferRide = !!((state && state.riding) || binding._rrRide || (state && state.mounting));
+        if (deferRide && cloth.afterRider) cloth.afterRider.push(binding, { frame: state && state.frame, far: state && state.far, seek: state && state.seek, riding: true });
+        else if (binding.cloth && state && !state.moving && !state.dashing && !state.airborne && !state.seek
+            && ((state.frame | 0) & 1) === 1 && binding.cloth.chains && binding.cloth.chains.length
+            && binding.cloth.chains[0]._lastQuats && typeof cloth._reapplyChain === "function") {
+            const chains = binding.cloth.chains;
+            for (let ci = 0; ci < chains.length; ci++) if (chains[ci]._lastQuats) cloth._reapplyChain(chains[ci]);
+        } else cloth.step(binding, state);
     }
 };
 
@@ -11793,7 +12127,9 @@ Reactor3D.ClothChains = {
      * the coat still passed through the hips in some poses): the vertex shader pushes it out of each collider after
      * skinning, by as much of it as the chains move (`rrCloth`), so the seam at the waist stays where it is.
      */
-    VERTEX_PUSH: true, MAX_CAPSULES: 12, SKIN_GAP: 1.08, KEEP_REST_GAP: true, WATER_KEEP: 0.35, LEG_FOLLOW: 0.3, LEG_FOLLOW_WATER: 0.8, 
+    VERTEX_PUSH: true, MAX_CAPSULES: 16, SKIN_GAP: 1.08, KEEP_REST_GAP: true, WATER_KEEP: 0.35, LEG_FOLLOW: 0.3, LEG_FOLLOW_WATER: 0.8,
+    /** Collide cloth against mounted vehicle capsules/planes, lower leg-follow, and apply slipstream wind while riding. */
+    VEHICLE_COLLISION: true, LEG_FOLLOW_RIDE: 0.06, RIDE_WIND: 0.00024, VEHICLE_GAP: 1.10,
 
     /** A saved `cloth` block checked against the rig's bones; null when it names none of them. */
     read(raw, bones) {
@@ -11952,6 +12288,71 @@ Reactor3D.ClothChains = {
             }
         }
         point.x = px; point.y = py; point.z = pz;
+        const vCount = sim._vehCapCount || 0;
+        if (vCount > 0) {
+            const vd = sim._vehCapData, upX = sim._vehUpX, upY = sim._vehUpY, upZ = sim._vehUpZ;
+            const astride = sim._vehAstride;
+            for (let k = 0; k < vCount; k++) {
+                const off = k * 10, reach = vd[off + 7];
+                const minY = vd[off + 8], maxY = vd[off + 9];
+                const ptHitY = py >= minY - reach && py <= maxY + reach;
+                let my = (py + ay) * 0.5;
+                if (!ptHitY && (my < minY - reach || my > maxY + reach)) continue;
+                const fx = vd[off], fy = vd[off + 1], fz = vd[off + 2];
+                const dx = vd[off + 3], dy = vd[off + 4], dz = vd[off + 5], inv = vd[off + 6];
+                if (ptHitY) {
+                    let t = ((px - fx) * dx + (py - fy) * dy + (pz - fz) * dz) * inv;
+                    if (t < 0) t = 0; else if (t > 1) t = 1;
+                    const nx = fx + dx * t, ny = fy + dy * t, nz = fz + dz * t;
+                    const rx = px - nx, ry = py - ny, rz = pz - nz;
+                    const distSq = rx * rx + ry * ry + rz * rz;
+                    if (distSq < reach * reach) {
+                        const at = Math.sqrt(distSq);
+                        let dirX = at > 1e-6 ? rx / at : upX, dirY = at > 1e-6 ? ry / at : upY, dirZ = at > 1e-6 ? rz / at : upZ;
+                        if (astride) {
+                            // Drape over saddle/tank/fender instead of pushing cloth downward into engine or rear wheel.
+                            const upDot = dirX * upX + dirY * upY + dirZ * upZ;
+                            if (upDot < 0.25) {
+                                dirX += upX * (0.45 - upDot); dirY += upY * (0.45 - upDot); dirZ += upZ * (0.45 - upDot);
+                                const dl = Math.hypot(dirX, dirY, dirZ) || 1;
+                                dirX /= dl; dirY /= dl; dirZ /= dl;
+                            }
+                        }
+                        px = nx + dirX * reach; py = ny + dirY * reach; pz = nz + dirZ * reach;
+                        my = (py + ay) * 0.5;
+                    }
+                }
+                if (my >= minY - reach && my <= maxY + reach) {
+                    const mx = (px + ax) * 0.5, mz = (pz + az) * 0.5;
+                    let t = ((mx - fx) * dx + (my - fy) * dy + (mz - fz) * dz) * inv;
+                    if (t < 0) t = 0; else if (t > 1) t = 1;
+                    const nx = fx + dx * t, ny = fy + dy * t, nz = fz + dz * t;
+                    const rx = mx - nx, ry = my - ny, rz = mz - nz;
+                    const distSq = rx * rx + ry * ry + rz * rz;
+                    if (distSq < reach * reach) {
+                        const at = Math.sqrt(distSq), push = (reach - at) * 2;
+                        let dirX = at > 1e-6 ? rx / at : upX, dirY = at > 1e-6 ? ry / at : upY, dirZ = at > 1e-6 ? rz / at : upZ;
+                        if (astride && (dirX * upX + dirY * upY + dirZ * upZ) < 0.15) {
+                            dirX += upX * 0.4; dirY += upY * 0.4; dirZ += upZ * 0.4;
+                            const dl = Math.hypot(dirX, dirY, dirZ) || 1;
+                            dirX /= dl; dirY /= dl; dirZ /= dl;
+                        }
+                        px += dirX * push; py += dirY * push; pz += dirZ * push;
+                    }
+                }
+            }
+        }
+        const pCount = sim._vehPlaneCount || 0;
+        if (pCount > 0) {
+            const pd = sim._vehPlaneData;
+            for (let k = 0; k < pCount; k++) {
+                const off = k * 4;
+                const nx = pd[off], ny = pd[off + 1], nz = pd[off + 2], d0 = pd[off + 3];
+                const dist = px * nx + py * ny + pz * nz - d0;
+                if (dist < 0) { px -= nx * dist; py -= ny * dist; pz -= nz * dist; }
+            }
+        }
+        point.x = px; point.y = py; point.z = pz;
     },
 
     /**
@@ -11987,6 +12388,38 @@ Reactor3D.ClothChains = {
                 point.addScaledVector(at > 1e-6 ? a.divideScalar(at) : a.set(0, 0, 1), push * 2);
             }
         });
+        const vCount = sim._vehCapCount || 0;
+        if (vCount > 0) {
+            const vd = sim._vehCapData, upX = sim._vehUpX, upY = sim._vehUpY, upZ = sim._vehUpZ, astride = sim._vehAstride;
+            for (let k = 0; k < vCount; k++) {
+                const off = k * 10, reach = vd[off + 7];
+                const fx = vd[off], fy = vd[off + 1], fz = vd[off + 2], dx = vd[off + 3], dy = vd[off + 4], dz = vd[off + 5], inv = vd[off + 6];
+                let t = ((point.x - fx) * dx + (point.y - fy) * dy + (point.z - fz) * dz) * inv;
+                if (t < 0) t = 0; else if (t > 1) t = 1;
+                const nx = fx + dx * t, ny = fy + dy * t, nz = fz + dz * t;
+                const rx = point.x - nx, ry = point.y - ny, rz = point.z - nz;
+                const distSq = rx * rx + ry * ry + rz * rz;
+                if (distSq < reach * reach) {
+                    const at = Math.sqrt(distSq);
+                    let dirX = at > 1e-6 ? rx / at : upX, dirY = at > 1e-6 ? ry / at : upY, dirZ = at > 1e-6 ? rz / at : upZ;
+                    if (astride && (dirX * upX + dirY * upY + dirZ * upZ) < 0.25) {
+                        dirX += upX * 0.45; dirY += upY * 0.45; dirZ += upZ * 0.45;
+                        const dl = Math.hypot(dirX, dirY, dirZ) || 1;
+                        dirX /= dl; dirY /= dl; dirZ /= dl;
+                    }
+                    point.set(nx + dirX * reach, ny + dirY * reach, nz + dirZ * reach);
+                }
+            }
+        }
+        const pCount = sim._vehPlaneCount || 0;
+        if (pCount > 0) {
+            const pd = sim._vehPlaneData;
+            for (let k = 0; k < pCount; k++) {
+                const off = k * 4, nx = pd[off], ny = pd[off + 1], nz = pd[off + 2], d0 = pd[off + 3];
+                const dist = point.x * nx + point.y * ny + point.z * nz - d0;
+                if (dist < 0) { point.x -= nx * dist; point.y -= ny * dist; point.z -= nz * dist; }
+            }
+        }
     },
 
     /**
@@ -11995,6 +12428,10 @@ Reactor3D.ClothChains = {
      */
     _dress(binding, sim) {
         sim.meshes = [];
+        // ClothChains._dress precomputes 30k-vertex spatial-hash attributes (rrCloth/rrClear/rrLayer/rrCover)
+        // exclusively for WebGL2's GLSL onBeforeCompile hook; WebGPU TSL shaders do not invoke onBeforeCompile,
+        // while CPU cloth bone chain physics still runs in full!
+        if (Reactor3D.isWebGPU && Reactor3D.isWebGPU()) return;
         binding.root.traverse(node => {
             if (!node.isSkinnedMesh || !node.geometry || !node.skeleton) return;
             const geometry = node.geometry, cloth = node.skeleton.bones.map(bone => /^Cloth\d+_\d+$/.test(bone.name));
@@ -12019,19 +12456,43 @@ Reactor3D.ClothChains = {
                     const at = node.skeleton.bones.indexOf(bone);
                     return at >= 0 ? new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(node.skeleton.boneInverses[at]).invert()) : null;
                 };
-                const segments = sim.colliders.map(collider => [restOf(collider.a), restOf(collider.b)]).filter(([a, b]) => a && b);
-                const units = new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1;
-                const clear = new Float32Array(position.count), point = new THREE.Vector3(), line = new THREE.Vector3(), near = new THREE.Vector3();
-                for (let v = 0; v < position.count; v++) {
-                    if (share.getX(v) <= 0.001) continue;
-                    point.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
-                    let best = Infinity;
-                    for (const [a, b] of segments) {
-                        line.subVectors(b, a);
-                        const t = Math.max(0, Math.min(1, near.subVectors(point, a).dot(line) / (line.lengthSq() || 1e-9)));
-                        best = Math.min(best, point.distanceTo(near.copy(a).addScaledVector(line, t)));
+                const segs = sim.colliders.map(collider => [restOf(collider.a), restOf(collider.b)]).filter(([a, b]) => a && b);
+                const sLen = segs.length;
+                const clear = new Float32Array(position.count);
+                if (sLen > 0) {
+                    const segData = new Float64Array(sLen * 7);
+                    for (let si = 0; si < sLen; si++) {
+                        const a = segs[si][0], b = segs[si][1];
+                        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+                        const o = si * 7;
+                        segData[o] = a.x; segData[o + 1] = a.y; segData[o + 2] = a.z;
+                        segData[o + 3] = dx; segData[o + 4] = dy; segData[o + 5] = dz;
+                        segData[o + 6] = 1 / (dx * dx + dy * dy + dz * dz || 1e-9);
                     }
-                    clear[v] = Number.isFinite(best) ? best / units : 0;
+                    const invUnits = 1 / (new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1);
+                    const bm = node.bindMatrix.elements, sa = share.array;
+                    const pa = position.isInterleavedBufferAttribute ? position.data.array : position.array;
+                    const pStride = position.isInterleavedBufferAttribute ? position.data.stride : (position.itemSize || 3);
+                    const pOff = position.isInterleavedBufferAttribute ? position.offset : 0;
+                    for (let v = 0, vc = position.count; v < vc; v++) {
+                        if (sa[v] <= 0.001) continue;
+                        const po = v * pStride + pOff;
+                        const lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
+                        const px = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
+                        const py = bm[1] * lx + bm[5] * ly + bm[9] * lz + bm[13];
+                        const pz = bm[2] * lx + bm[6] * ly + bm[10] * lz + bm[14];
+                        let bestSq = Infinity;
+                        for (let si = 0, o = 0; si < sLen; si++, o += 7) {
+                            const ax = segData[o], ay = segData[o + 1], az = segData[o + 2];
+                            const dx = segData[o + 3], dy = segData[o + 4], dz = segData[o + 5];
+                            let t = ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) * segData[o + 6];
+                            if (t < 0) t = 0; else if (t > 1) t = 1;
+                            const rx = px - (ax + dx * t), ry = py - (ay + dy * t), rz = pz - (az + dz * t);
+                            const d2 = rx * rx + ry * ry + rz * rz;
+                            if (d2 < bestSq) bestSq = d2;
+                        }
+                        clear[v] = Number.isFinite(bestSq) ? Math.sqrt(bestSq) * invUnits : 0;
+                    }
                 }
                 geometry.setAttribute("rrClear", new THREE.BufferAttribute(clear, 1));
             }
@@ -12048,34 +12509,69 @@ Reactor3D.ClothChains = {
                     const gapMin2 = (gap * 0.05) * (gap * 0.05), gapMax2 = gap * gap;
                     const at = new THREE.Vector3(), n = new THREE.Vector3();
                     const turn = new THREE.Matrix3().getNormalMatrix(node.bindMatrix);
-                    const seat = new Float32Array(position.count * 3), face = new Float32Array(position.count * 3);
-                    for (let v = 0; v < position.count; v++) {
-                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
-                        n.fromBufferAttribute(normal, v).applyMatrix3(turn).normalize();
+                    const bm = node.bindMatrix.elements, nm = turn.elements;
+                    const pa = position.isInterleavedBufferAttribute ? position.data.array : position.array;
+                    const pStride = position.isInterleavedBufferAttribute ? position.data.stride : (position.itemSize || 3);
+                    const pOff = position.isInterleavedBufferAttribute ? position.offset : 0;
+                    const na = normal.isInterleavedBufferAttribute ? normal.data.array : normal.array;
+                    const nStride = normal.isInterleavedBufferAttribute ? normal.data.stride : (normal.itemSize || 3);
+                    const nOff = normal.isInterleavedBufferAttribute ? normal.offset : 0;
+                    const vc = position.count;
+                    const seat = new Float32Array(vc * 3), face = new Float32Array(vc * 3);
+                    const vCell = new Float64Array(vc);
+                    for (let v = 0; v < vc; v++) {
+                        const po = v * pStride + pOff, lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
+                        const ax = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
+                        const ay = bm[1] * lx + bm[5] * ly + bm[9] * lz + bm[13];
+                        const az = bm[2] * lx + bm[6] * ly + bm[10] * lz + bm[14];
+                        const no = v * nStride + nOff, nlx = na[no], nly = na[no + 1], nlz = na[no + 2];
+                        let nx = nm[0] * nlx + nm[3] * nly + nm[6] * nlz;
+                        let ny = nm[1] * nlx + nm[4] * nly + nm[7] * nlz;
+                        let nz = nm[2] * nlx + nm[5] * nly + nm[8] * nlz;
+                        const nLen = Math.hypot(nx, ny, nz);
+                        if (nLen > 0) { const invN = 1 / nLen; nx *= invN; ny *= invN; nz *= invN; }
                         const v3 = v * 3;
-                        seat[v3] = at.x; seat[v3 + 1] = at.y; seat[v3 + 2] = at.z;
-                        face[v3] = n.x; face[v3 + 1] = n.y; face[v3 + 2] = n.z;
-                        const ix = Math.floor(at.x * invGap) + 2048, iy = Math.floor(at.y * invGap) + 2048, iz = Math.floor(at.z * invGap) + 2048;
+                        seat[v3] = ax; seat[v3 + 1] = ay; seat[v3 + 2] = az;
+                        face[v3] = nx; face[v3 + 1] = ny; face[v3 + 2] = nz;
+                        const ix = Math.floor(ax * invGap) + 2048, iy = Math.floor(ay * invGap) + 2048, iz = Math.floor(az * invGap) + 2048;
                         const k = (ix * 4096 + iy) * 4096 + iz;
+                        vCell[v] = k;
                         let bucket = cells.get(k);
                         if (!bucket) cells.set(k, bucket = []);
                         bucket.push(v);
                     }
-                    for (let v = 0; v < position.count; v++) {
+                    for (let v = 0; v < vc; v++) {
                         const v3 = v * 3;
                         const ax = seat[v3], ay = seat[v3 + 1], az = seat[v3 + 2];
                         const nx = face[v3], ny = face[v3 + 1], nz = face[v3 + 2];
+                        // Check own cell first: most double-layered cloth faces meet their opposite lining in the same bucket.
+                        const ownBucket = cells.get(vCell[v]);
+                        if (ownBucket && ownBucket.length > 1) {
+                            let hit = false;
+                            for (let bi = 0, bl = ownBucket.length; bi < bl; bi++) {
+                                const u = ownBucket[bi];
+                                if (u === v) continue;
+                                const u3 = u * 3;
+                                const ox = seat[u3] - ax, oy = seat[u3 + 1] - ay, oz = seat[u3 + 2] - az;
+                                const d2 = ox * ox + oy * oy + oz * oz;
+                                if (d2 <= gapMin2 || d2 >= gapMax2) continue;
+                                if (face[u3] * nx + face[u3 + 1] * ny + face[u3 + 2] * nz >= -0.5) continue;
+                                const dotN = ox * nx + oy * ny + oz * nz;
+                                if (dotN < 0 && dotN * dotN > d2 * 0.25) { layer[v] = 1; hit = true; break; }
+                            }
+                            if (hit) continue;
+                        }
                         const bx = Math.floor(ax * invGap) + 2048, by = Math.floor(ay * invGap) + 2048, bz = Math.floor(az * invGap) + 2048;
                         search: for (let dx = -1; dx <= 1; dx++) {
                             const kx = (bx + dx) * 4096;
                             for (let dy = -1; dy <= 1; dy++) {
                                 const kxy = (kx + by + dy) * 4096;
                                 for (let dz = -1; dz <= 1; dz++) {
+                                    if (dx === 0 && dy === 0 && dz === 0) continue;
                                     const bucket = cells.get(kxy + bz + dz);
                                     if (!bucket) continue;
-                                    for (let bi = 0; bi < bucket.length; bi++) {
+                                    for (let bi = 0, bl = bucket.length; bi < bl; bi++) {
                                         const u = bucket[bi];
-                                        if (u === v) continue;
                                         const u3 = u * 3;
                                         const ox = seat[u3] - ax, oy = seat[u3 + 1] - ay, oz = seat[u3 + 2] - az;
                                         const d2 = ox * ox + oy * oy + oz * oz;
@@ -12106,22 +12602,39 @@ Reactor3D.ClothChains = {
                     const invCell = 1 / (reach * 0.5), cells = new Map();
                     const at = new THREE.Vector3(), dir = new THREE.Vector3();
                     const points = [];
+                    let cMinX = Infinity, cMaxX = -Infinity, cMinY = Infinity, cMaxY = -Infinity, cMinZ = Infinity, cMaxZ = -Infinity;
+                    const sa = share.array;
                     for (let v = 0; v < position.count; v++) {
-                        if (share.getX(v) < 0.5) continue;
+                        if (sa[v] < 0.5) continue;
                         at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
                         const i = points.length;
                         points.push(at.x, at.y, at.z);
+                        if (at.x < cMinX) cMinX = at.x; if (at.x > cMaxX) cMaxX = at.x;
+                        if (at.y < cMinY) cMinY = at.y; if (at.y > cMaxY) cMaxY = at.y;
+                        if (at.z < cMinZ) cMinZ = at.z; if (at.z > cMaxZ) cMaxZ = at.z;
                         const ix = Math.floor(at.x * invCell) + 2048, iy = Math.floor(at.y * invCell) + 2048, iz = Math.floor(at.z * invCell) + 2048;
                         const k = (ix * 4096 + iy) * 4096 + iz;
                         let bucket = cells.get(k);
                         if (!bucket) cells.set(k, bucket = []);
                         bucket.push(i);
                     }
+                    if (points.length > 0) {
+                    cMinX -= reach; cMaxX += reach; cMinY -= reach; cMaxY += reach; cMinZ -= reach; cMaxZ += reach;
+                    const bm = node.bindMatrix.elements;
+                    const pa = position.isInterleavedBufferAttribute ? position.data.array : position.array;
+                    const pStride = position.isInterleavedBufferAttribute ? position.data.stride : (position.itemSize || 3);
+                    const pOff = position.isInterleavedBufferAttribute ? position.offset : 0;
                     for (let v = 0; v < position.count; v++) {
-                        if (share.getX(v) >= 0.3) continue;
-                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                        if (sa[v] >= 0.3) continue;
+                        const po = v * pStride + pOff;
+                        const lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
+                        const ax = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
+                        const ay = bm[1] * lx + bm[5] * ly + bm[9] * lz + bm[13];
+                        const az = bm[2] * lx + bm[6] * ly + bm[10] * lz + bm[14];
+                        // Fast cloth AABB reject skips 80-90% of non-cloth vertices (head, hands, boots) before 125 Map lookups.
+                        if (ax < cMinX || ax > cMaxX || ay < cMinY || ay > cMaxY || az < cMinZ || az > cMaxZ) continue;
                         dir.fromBufferAttribute(normal, v).applyMatrix3(turn).normalize();
-                        const ax = at.x, ay = at.y, az = at.z, dx0 = dir.x, dy0 = dir.y, dz0 = dir.z;
+                        const dx0 = dir.x, dy0 = dir.y, dz0 = dir.z;
                         const cx = Math.floor(ax * invCell) + 2048, cy = Math.floor(ay * invCell) + 2048, cz = Math.floor(az * invCell) + 2048;
                         let best = Infinity;
                         for (let dx = -2; dx <= 2; dx++) {
@@ -12146,6 +12659,7 @@ Reactor3D.ClothChains = {
                         }
                         cover[v] = Number.isFinite(best) ? best / units : 0;
                     }
+                    }
                     // A leg, a foot or the hips is under the clothing by at least half its own width wherever a pose takes
                     // it (a kick of a swimmer's boot up into the coat's back): its share of those bones, times that.
                     const index = geometry.getAttribute("skinIndex"), weight = geometry.getAttribute("skinWeight");
@@ -12166,7 +12680,8 @@ Reactor3D.ClothChains = {
             const hasCover = geometry.userData.rrHasCover !== false;
             const max = this.MAX_CAPSULES;
             const uniforms = { rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
-                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 } };
+                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 },
+                rrClothPlane0: { value: new THREE.Vector4() }, rrClothPlane1: { value: new THREE.Vector4() } };
             for (const material of [].concat(node.material || [])) {
                 if (!material || material.userData.rrClothUniforms) continue;
                 material.userData.rrClothUniforms = uniforms;
@@ -12176,10 +12691,11 @@ Reactor3D.ClothChains = {
                     if (compile) compile.call(this, shader, renderer);
                     Object.assign(shader.uniforms, this.userData.rrClothUniforms);
                     const writeDepth = this.userData.rrClothHasCover !== false;
-                    shader.vertexShader = "attribute float rrCloth;\nattribute float rrClear;\nattribute float rrCover;\nattribute float rrLayer;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\nuniform vec4 rrClothA[" + max + "];\nuniform vec4 rrClothB[" + max + "];\nuniform int rrClothCount;\nuniform vec3 rrClothAxisP;\nuniform vec3 rrClothAxisU;\nuniform float rrClothKeep;\n"
+                    shader.vertexShader = "attribute float rrCloth;\nattribute float rrClear;\nattribute float rrCover;\nattribute float rrLayer;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\nuniform vec4 rrClothA[" + max + "];\nuniform vec4 rrClothB[" + max + "];\nuniform int rrClothCount;\nuniform vec3 rrClothAxisP;\nuniform vec3 rrClothAxisU;\nuniform float rrClothKeep;\nuniform vec4 rrClothPlane0;\nuniform vec4 rrClothPlane1;\n"
                         + shader.vertexShader.replace("#include <skinning_vertex>", [
                             "#include <skinning_vertex>",
                             "\tif (rrCloth > 0.001) {",
+                            "\t\tfloat rrClothHeld = min(1.0, rrCloth * 3.0);",
                             "\t\tfor (int i = 0; i < " + max + "; i++) {",
                             "\t\t\tif (i >= rrClothCount) break;",
                             "\t\t\tvec3 ca = rrClothA[i].xyz, cb = rrClothB[i].xyz;",
@@ -12187,13 +12703,23 @@ Reactor3D.ClothChains = {
                             "\t\t\tfloat along = clamp(dot(transformed - ca, axis) / max(dot(axis, axis), 1e-8), 0.0, 1.0);",
                             "\t\t\tvec3 nearest = ca + axis * along, away = transformed - nearest;",
                             "\t\t\tfloat off = length(away), width = rrClothA[i].w;",
+                            "\t\t\tif (rrClothB[i].w > 0.5) {",
+                            "\t\t\t\tif (off < width) {",
+                            "\t\t\t\t\tvec3 radial = off > 1e-5 ? away / off : rrClothAxisU;",
+                            "\t\t\t\t\tfloat upDot = dot(radial, rrClothAxisU);",
+                            "\t\t\t\t\tvec3 biased = upDot < 0.25 ? radial + rrClothAxisU * (0.45 - upDot) : radial + rrClothAxisU * 0.20;",
+                            "\t\t\t\t\tvec3 pushDir = normalize(biased);",
+                            "\t\t\t\t\tfloat vehHeld = min(1.0, rrCloth * 4.5);",
+                            "\t\t\t\t\ttransformed = mix(transformed, nearest + pushDir * width, vehHeld);",
+                            "\t\t\t\t}",
+                            "\t\t\t\tcontinue;",
+                            "\t\t\t}",
                             "\t\t\tfloat reach = max(width, mix(width, rrClear * 0.97, rrClothKeep)), room = width * 1.2;",
                             "\t\t\tif (off < reach) {",
                             "\t\t\t\tvec3 radial = off > 1e-5 ? away / off : vec3(0.0, 0.0, 1.0);",
                             "\t\t\t\tvec3 rel = transformed - rrClothAxisP, outward = rel - rrClothAxisU * dot(rel, rrClothAxisU);",
                             "\t\t\t\tfloat spread = length(outward);",
                             "\t\t\t\tvec3 outDir = spread > 1e-5 ? outward / spread : radial;",
-                            "\t\t\t\tfloat held = min(1.0, rrCloth * 3.0);",
                             "\t\t\t\tvec3 both = radial + outDir;",
                             "\t\t\t\tvec3 lift = dot(both, both) > 0.04 ? normalize(both) : outDir;",
                             "\t\t\t\tvec3 lifted = transformed + lift * min((reach - off) / max(dot(lift, radial), 0.35), room);",
@@ -12201,8 +12727,16 @@ Reactor3D.ClothChains = {
                             "\t\t\t\tfloat behind = smoothstep(0.1, -0.3, dot(radial, outDir));",
                             "\t\t\t\tvec3 over = nearest + outDir * reach - transformed;",
                             "\t\t\t\tover *= min(1.0, room * 2.0 / max(length(over), 1e-5));",
-                            "\t\t\t\ttransformed = mix(transformed, mix(lifted, transformed + over, inside * behind), held);",
+                            "\t\t\t\ttransformed = mix(transformed, mix(lifted, transformed + over, inside * behind), rrClothHeld);",
                             "\t\t\t}",
+                            "\t\t}",
+                            "\t\tif (dot(rrClothPlane0.xyz, rrClothPlane0.xyz) > 0.25) {",
+                            "\t\t\tfloat pd0 = dot(transformed, rrClothPlane0.xyz) - rrClothPlane0.w;",
+                            "\t\t\tif (pd0 < 0.0) transformed -= rrClothPlane0.xyz * (pd0 * rrClothHeld);",
+                            "\t\t}",
+                            "\t\tif (dot(rrClothPlane1.xyz, rrClothPlane1.xyz) > 0.25) {",
+                            "\t\t\tfloat pd1 = dot(transformed, rrClothPlane1.xyz) - rrClothPlane1.w;",
+                            "\t\t\tif (pd1 < 0.0) transformed -= rrClothPlane1.xyz * (pd1 * rrClothHeld);",
                             "\t\t}",
                             "\t}"
                         ].join("\n")).replace("#include <project_vertex>", "#include <project_vertex>\n\tvRRCover = rrCover;\n\tvRRLayer = rrLayer;\n\tvRRView = mvPosition.xyz;");
@@ -12228,7 +12762,8 @@ Reactor3D.ClothChains = {
             // The colliders are this mesh's own (two copies of a model may share a material): set on the material just
             // before the mesh draws, and sent again.
             const own = { _rev: 0, rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
-                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 } };
+                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 },
+                rrClothPlane0: { value: new THREE.Vector4() }, rrClothPlane1: { value: new THREE.Vector4() } };
             const before = node.onBeforeRender;
             node.onBeforeRender = function(renderer, scene, camera, geometry, material, group) {
                 if (before) before.call(this, renderer, scene, camera, geometry, material, group);
@@ -12243,6 +12778,8 @@ Reactor3D.ClothChains = {
                 target.rrClothAxisU.value.copy(own.rrClothAxisU.value);
                 target.rrClothDepth.value = own.rrClothDepth.value;
                 target.rrClothKeep.value = own.rrClothKeep.value;
+                if (target.rrClothPlane0) target.rrClothPlane0.value.copy(own.rrClothPlane0.value);
+                if (target.rrClothPlane1) target.rrClothPlane1.value.copy(own.rrClothPlane1.value);
                 material.uniformsNeedUpdate = true;
             };
             sim.meshes.push({ mesh: node, uniforms: own });
@@ -12252,22 +12789,47 @@ Reactor3D.ClothChains = {
     /** The colliders, where the body is this frame, in each clothing mesh's own frame, for its shader. */
     _pushUniforms(sim, scale) {
         const inverse = sim.scratch.inverse || (sim.scratch.inverse = new THREE.Matrix4()), point = sim.scratch.point || (sim.scratch.point = new THREE.Vector3());
+        const pointB = sim.scratch.pointB || (sim.scratch.pointB = new THREE.Vector3());
+        const vCount = sim._vehCapCount || 0, pCount = sim._vehPlaneCount || 0;
+        const vd = sim._vehCapData, pd = sim._vehPlaneData, riding = !!(sim._riding);
         for (const entry of sim.meshes || []) {
             const { mesh, uniforms } = entry;
             mesh.updateWorldMatrix(true, false);
             inverse.copy(mesh.matrixWorld).invert();
             const own = mesh.getWorldScale(point).y || 1;
-            const count = this.VERTEX_PUSH ? Math.min(this.MAX_CAPSULES, sim.colliders.length) : 0;
-            for (let i = 0; i < count; i++) {
+            const bodyCount = this.VERTEX_PUSH ? Math.min(this.MAX_CAPSULES, sim.colliders.length) : 0;
+            for (let i = 0; i < bodyCount; i++) {
                 const collider = sim.colliders[i];
                 point.copy(collider.from).applyMatrix4(inverse);
                 uniforms.rrClothA.value[i].set(point.x, point.y, point.z, collider.radius * scale * this.SKIN_GAP / own);
                 point.copy(collider.end).applyMatrix4(inverse);
                 uniforms.rrClothB.value[i].set(point.x, point.y, point.z, 0);
             }
-            uniforms.rrClothCount.value = count;
-            // The mesh's units in the view's: the depth a covered vertex is drawn deeper by.
-            uniforms.rrClothDepth.value = this.VERTEX_PUSH ? own : 0;
+            let totalCount = bodyCount;
+            if (this.VERTEX_PUSH && vCount > 0) {
+                for (let k = 0; k < vCount && totalCount < this.MAX_CAPSULES; k++, totalCount++) {
+                    const off = k * 10;
+                    point.set(vd[off], vd[off + 1], vd[off + 2]).applyMatrix4(inverse);
+                    uniforms.rrClothA.value[totalCount].set(point.x, point.y, point.z, vd[off + 7] / own);
+                    point.set(vd[off] + vd[off + 3], vd[off + 1] + vd[off + 4], vd[off + 2] + vd[off + 5]).applyMatrix4(inverse);
+                    uniforms.rrClothB.value[totalCount].set(point.x, point.y, point.z, 1);
+                }
+            }
+            uniforms.rrClothCount.value = totalCount;
+            if (uniforms.rrClothPlane0) {
+                uniforms.rrClothPlane0.value.set(0, 0, 0, 0);
+                uniforms.rrClothPlane1.value.set(0, 0, 0, 0);
+                if (this.VERTEX_PUSH && pCount > 0) {
+                    for (let k = 0; k < Math.min(2, pCount); k++) {
+                        const off = k * 4, nx = pd[off], ny = pd[off + 1], nz = pd[off + 2], d0 = pd[off + 3];
+                        point.set(nx * d0, ny * d0, nz * d0).applyMatrix4(inverse);
+                        pointB.set(nx * (d0 + 1), ny * (d0 + 1), nz * (d0 + 1)).applyMatrix4(inverse).sub(point).normalize();
+                        (k === 0 ? uniforms.rrClothPlane0.value : uniforms.rrClothPlane1.value).set(pointB.x, pointB.y, pointB.z, point.dot(pointB));
+                    }
+                }
+            }
+            // Scale down covered-body depth bias while riding so nearby vehicle tank/fairing never Z-occludes the rider's legs.
+            uniforms.rrClothDepth.value = this.VERTEX_PUSH ? (riding ? own * 0.2 : own) : 0;
             uniforms.rrClothKeep.value = this.KEEP_REST_GAP ? sim.keep : 0;
             if (sim.axis) {
                 uniforms.rrClothAxisP.value.copy(sim.axis.from).applyMatrix4(inverse);
@@ -12331,6 +12893,26 @@ Reactor3D.ClothChains = {
             if (steps < stride) { this._reapplyAll(sim); return; }
             steps = 1;
         }
+        // Stationary idle character pacing: when standing completely still (not moving, riding, swimming, or seeking)
+        // and root world position has not shifted, solve gentle idle cloth every 4th logic tick (15 Hz) and re-apply
+        // cached local bone quaternions on intermediate ticks (instant 60 Hz wake-up on any movement or action).
+        const isMovingCloth = !!(state && (state.moving || state.airborne || state.swimming || state.treading || state.climbing || state.action))
+            || !!(binding._rrRide && binding._rrRide.rider);
+        if (!isMovingCloth && !reset && sim._pushedOnce && frame != null) {
+            const hObj = binding.root && (binding.root.parent || binding.root);
+            const he = hObj && hObj.matrixWorld ? hObj.matrixWorld.elements : null;
+            if (he) {
+                const movedH = sim._idleHx === undefined
+                    || Math.abs(he[12] - sim._idleHx) + Math.abs(he[13] - sim._idleHy) + Math.abs(he[14] - sim._idleHz) > 1e-4;
+                if (!movedH) {
+                    if (steps < 4) { this._reapplyAll(sim); return; }
+                    steps = 1;
+                }
+                sim._idleHx = he[12]; sim._idleHy = he[13]; sim._idleHz = he[14];
+            }
+        } else {
+            sim._idleHx = undefined;
+        }
         sim.frame = frame;
         if (this.FAST_STEP && steps === 0 && !reset && sim._pushedOnce) { this._reapplyAll(sim); return; }
         const root = binding.root;
@@ -12366,13 +12948,102 @@ Reactor3D.ClothChains = {
         const time = (frame || 0) / 60;
         const gust = wind ? wind.strength * (0.7 + 0.3 * Math.sin(time * 1.7) * Math.sin(time * 0.63 + 1.3) * (wind.gust || 0)) : 0;
         const blow = wind && !water ? height * 0.0009 * gust : 0, angle = wind ? wind.dir * Math.PI / 180 : 0;
-        const blowX = blow ? Math.cos(angle) * blow : 0, blowZ = blow ? Math.sin(angle) * blow : 0;
+        let blowX = blow ? Math.cos(angle) * blow : 0, blowY = 0, blowZ = blow ? Math.sin(angle) * blow : 0;
         const stiffness = (0.4 + spec.stiffness * 1.2) * (water ? 1.8 : 1);
         const { a, b, c, d, q, p, w } = sim.scratch;
         // The ground the model stands on (its own origin; the body's root group is the animation's).
         const holder = root.parent || root;
         holder.getWorldPosition(sim.scratch.s);
         sim.ground = sim.scratch.s.y + height * 0.004;
+        // Vehicle collision geometry & slipstream wind while mounted (motorcycles, cars, planes, boats, etc.).
+        const ride = this.VEHICLE_COLLISION && binding._rrRide && binding._rrRide.rider && binding._rrRide.vehicleHolder && binding._rrRide.vehicleHolder.object
+            ? binding._rrRide : null;
+        // Track rider root displacement so cloth advects with fast-moving vehicles instead of tunneling through seats/fairings.
+        // Advect cloth points with the vehicle frame so high-speed rides stay smooth and stable:
+        // astride open-air bikes keep subtle 12% slipstream trail; seated cockpits/cabins (shuttle, jet, car)
+        // move 100% with the enclosed cabin air so coats never drag backward or balloon out of the roof.
+        let rideVc = null;
+        if (ride && Reactor3D.Vehicles && typeof Reactor3D.Vehicles.clothColliders === "function") {
+            rideVc = Reactor3D.Vehicles.clothColliders(ride.vehicleHolder.object, ride.rider.block, ride.rider.seatIndex);
+        }
+        const rideAstride = !!(rideVc && rideVc.posture === "astride");
+        const rideSeatedCabin = !!(ride && !rideAstride);
+        let rideAdvX = 0, rideAdvY = 0, rideAdvZ = 0;
+        const rx = sim.scratch.s.x, ry = sim.scratch.s.y, rz = sim.scratch.s.z;
+        if (ride && sim._wasRiding && sim._rideRef && !reset) {
+            const dx = rx - sim._rideRef.x, dy = ry - sim._rideRef.y, dz = rz - sim._rideRef.z;
+            const dLen = Math.hypot(dx, dy, dz);
+            if (dLen > 1e-5 && dLen < height * 4.0) {
+                const advShare = rideSeatedCabin ? 1.0 : 0.88;
+                rideAdvX = dx * advShare; rideAdvY = dy * advShare; rideAdvZ = dz * advShare;
+            }
+        }
+        if (ride) {
+            if (!sim._rideRef) sim._rideRef = new THREE.Vector3();
+            sim._rideRef.set(rx, ry, rz);
+        }
+        sim._wasRiding = !!ride;
+        sim._riding = !!ride;
+        sim._vehCapCount = 0;
+        sim._vehPlaneCount = 0;
+        sim._vehAstride = false;
+        sim._vehUpX = 0; sim._vehUpY = 1; sim._vehUpZ = 0;
+        if (ride && rideVc) {
+            const rider = ride.rider, vh = ride.vehicleHolder, vo = vh.object;
+            const vc = rideVc;
+            if (vc) {
+                vo.updateWorldMatrix(true, false);
+                const vm = vo.matrixWorld;
+                const vScale = vo.getWorldScale(sim.scratch.s).y || 1;
+                if (Number.isFinite(rider.groundY)) sim.ground = rider.groundY + height * 0.01;
+                sim._vehAstride = rideAstride;
+                // World-space vehicle up & forward axes
+                a.set(0, 0, 0).applyMatrix4(vm);
+                b.set(vc.up[0], vc.up[1], vc.up[2]).applyMatrix4(vm).sub(a).normalize();
+                sim._vehUpX = b.x; sim._vehUpY = b.y; sim._vehUpZ = b.z;
+                c.set(vc.f[0], vc.f[1], vc.f[2]).applyMatrix4(vm).sub(a).normalize();
+                // Slipstream airflow ONLY on open-air astride vehicles (motorcycles/hoverbikes):
+                // seated enclosed cabins (shuttle, jets, cars) have calm interior air so coats never billow outside.
+                const spd = Math.min(45, Math.abs(vh.character && Number.isFinite(vh.character._rrSpeed) ? vh.character._rrSpeed : 0));
+                if (sim._vehAstride && spd > 0.2 && !water) {
+                    const slip = height * this.RIDE_WIND * spd;
+                    blowX -= c.x * slip;
+                    blowY += b.y * slip * 0.35 - c.y * slip;
+                    blowZ -= c.z * slip;
+                }
+                if (rideSeatedCabin) { blowX = 0; blowY = 0; blowZ = 0; }
+                const caps = vc.capsules;
+                if (caps && caps.length) {
+                    const nCap = Math.min(6, caps.length);
+                    const vd = sim._vehCapData && sim._vehCapData.length >= nCap * 10 ? sim._vehCapData : (sim._vehCapData = new Float64Array(60));
+                    for (let k = 0; k < nCap; k++) {
+                        const cap = caps[k], off = k * 10;
+                        a.set(cap.a[0], cap.a[1], cap.a[2]).applyMatrix4(vm);
+                        b.set(cap.b[0], cap.b[1], cap.b[2]).applyMatrix4(vm);
+                        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+                        vd[off] = a.x; vd[off + 1] = a.y; vd[off + 2] = a.z;
+                        vd[off + 3] = dx; vd[off + 4] = dy; vd[off + 5] = dz;
+                        vd[off + 6] = 1 / ((dx * dx + dy * dy + dz * dz) || 1e-9);
+                        vd[off + 7] = cap.r * vScale * this.VEHICLE_GAP;
+                        vd[off + 8] = a.y < b.y ? a.y : b.y;
+                        vd[off + 9] = a.y > b.y ? a.y : b.y;
+                    }
+                    sim._vehCapCount = nCap;
+                }
+                const pls = vc.planes;
+                if (pls && pls.length) {
+                    const nPl = Math.min(4, pls.length);
+                    const pd = sim._vehPlaneData && sim._vehPlaneData.length >= nPl * 4 ? sim._vehPlaneData : (sim._vehPlaneData = new Float64Array(16));
+                    for (let k = 0; k < nPl; k++) {
+                        const pl = pls[k], off = k * 4;
+                        a.set(pl.origin[0], pl.origin[1], pl.origin[2]).applyMatrix4(vm);
+                        b.set(pl.origin[0] + pl.normal[0], pl.origin[1] + pl.normal[1], pl.origin[2] + pl.normal[2]).applyMatrix4(vm).sub(a).normalize();
+                        pd[off] = b.x; pd[off + 1] = b.y; pd[off + 2] = b.z; pd[off + 3] = a.dot(b);
+                    }
+                    sim._vehPlaneCount = nPl;
+                }
+            }
+        }
         // The legs and the hips where the animation put them this frame.
         const colCount = sim.colliders.length;
         let colData = null;
@@ -12380,7 +13051,7 @@ Reactor3D.ClothChains = {
             if (!sim._colData || sim._colData.length < colCount * 10) sim._colData = new Float64Array(Math.max(10, colCount * 10));
             colData = sim._colData;
         }
-        let colChanged = !sim._pushedOnce || reset || water || blow !== 0 || Math.abs((sim._lastKeep || 0) - sim.keep) > 1e-4;
+        let colChanged = !sim._pushedOnce || reset || water || !!ride || blow !== 0 || Math.abs((sim._lastKeep || 0) - sim.keep) > 1e-4;
         for (let k = 0; k < colCount; k++) {
             const collider = sim.colliders[k];
             const prevFrom = collider.from, prevEnd = collider.end;
@@ -12425,7 +13096,8 @@ Reactor3D.ClothChains = {
             return point.distanceTo(d);
         };
         const useFast = this.FAST_STEP;
-        const damp = water ? this.DAMPING * 0.8 : this.DAMPING;
+        const damp = water ? this.DAMPING * 0.8 : (rideSeatedCabin ? this.DAMPING * 0.65 : this.DAMPING);
+        const effStiffness = rideSeatedCabin ? stiffness * 1.65 : stiffness;
         let anyMoved = colChanged;
         for (const chain of sim.chains) {
             const n = chain.bones.length;
@@ -12450,7 +13122,7 @@ Reactor3D.ClothChains = {
                 best.updateWorldMatrix(true, false);
                 return { bone: best, offset: best.worldToLocal(point.clone()) };
             });
-            const follow = water ? this.LEG_FOLLOW_WATER : this.LEG_FOLLOW;
+            const follow = water ? this.LEG_FOLLOW_WATER : (ride ? this.LEG_FOLLOW_RIDE : this.LEG_FOLLOW);
             if (follow > 0) for (let j = 1; j <= n; j++) {
                 const link = chain.follow[j];
                 if (!link) continue;
@@ -12478,6 +13150,13 @@ Reactor3D.ClothChains = {
                 continue;
             }
             anyMoved = true;
+            if (rideAdvX || rideAdvY || rideAdvZ) {
+                for (let j = 1; j <= n; j++) {
+                    const pt = chain.points[j], bp = chain.prev[j];
+                    pt.x += rideAdvX; pt.y += rideAdvY; pt.z += rideAdvZ;
+                    bp.x += rideAdvX; bp.y += rideAdvY; bp.z += rideAdvZ;
+                }
+            }
             let maxVelSq = 0;
             for (let s = 0; s < steps; s++) {
                 chain.points[0].copy(chain.target[0]);
@@ -12487,15 +13166,21 @@ Reactor3D.ClothChains = {
                     const vx = (point.x - before.x) * damp, vy = (point.y - before.y) * damp, vz = (point.z - before.z) * damp;
                     before.x = point.x; before.y = point.y; before.z = point.z;
                     point.x += vx + blowX;
-                    point.y += vy - fall;
+                    point.y += vy - fall + blowY;
                     point.z += vz + blowZ;
-                    const pull = Math.min(1, (this.STIFF_TOP + (this.STIFF_HEM - this.STIFF_TOP) * (j / n)) * stiffness);
+                    const pull = Math.min(1, (this.STIFF_TOP + (this.STIFF_HEM - this.STIFF_TOP) * (j / n)) * effStiffness);
                     const tgt = chain.target[j];
                     point.x += (tgt.x - point.x) * pull;
                     point.y += (tgt.y - point.y) * pull;
                     point.z += (tgt.z - point.z) * pull;
+                    // Inside a seated cockpit/cabin, keep coats below the waist/seat-top line so they never billow up like a sail.
+                    if (rideSeatedCabin) {
+                        const maxY = chain.target[0].y + height * 0.02;
+                        if (point.y > maxY) point.y = maxY;
+                    }
                 }
-                const iters = cpuLevel >= 2 ? Math.min(2, this.ITERATIONS) : this.ITERATIONS;
+                const idleCloth = !!(state && !state.moving && !state.dashing && !state.airborne && !ride && !state.seek);
+                const iters = (cpuLevel >= 2 || idleCloth) ? Math.min(2, this.ITERATIONS) : this.ITERATIONS;
                 for (let it = 0; it < iters; it++) {
                     for (let j = 1; j <= n; j++) {
                         const point = chain.points[j], prevPt = chain.points[j - 1];
@@ -12513,6 +13198,10 @@ Reactor3D.ClothChains = {
                 for (let j = 1; j <= n; j++) {
                     if (useFast) this._collideFast(chain, j, sim, colData, colCount, axisFx, axisFy, axisFz, axisUx, axisUy, axisUz, hasAxis);
                     else this._collide(chain, j, sim, offLine, a, c, d);
+                    if (rideSeatedCabin) {
+                        const maxY = chain.target[0].y + height * 0.02;
+                        if (chain.points[j].y > maxY) chain.points[j].y = maxY;
+                    }
                 }
             }
             if (useFast) {
@@ -13891,14 +14580,15 @@ Reactor3D.lookMaterial = function(material) {
     if (!material || material.__reactorLook) return material;
     material.__reactorLook = true;
     const earlier = material.onBeforeCompile;
+    const ownKey = Object.prototype.hasOwnProperty.call(material, "customProgramCacheKey") ? material.customProgramCacheKey : null;
+    const baseKey = ownKey ? null : (typeof earlier === "function" ? earlier.toString() : "");
     material.onBeforeCompile = function(shader, renderer) {
         if (typeof earlier === "function") earlier.call(this, shader, renderer);
         // A lit material's own chain places the adjustment (last, so the texel is adjusted before anything mixed over it).
         if (!this.__reactorLit) Reactor3D.injectLook(this, shader);
     };
-    const earlierKey = material.customProgramCacheKey;
     material.customProgramCacheKey = function() {
-        return (typeof earlierKey === "function" ? earlierKey.call(this) : "") + (!this.__reactorLit && Reactor3D.lookOf(this) ? "|look" : "");
+        return (ownKey ? ownKey.call(this) : baseKey) + (!this.__reactorLit && Reactor3D.lookOf(this) ? "|look" : "");
     };
     return material;
 };
@@ -14516,6 +15206,32 @@ Reactor3D.MapScene.prototype.modelsGroup = function() {
     if (!this._modelsGroup) {
         this._modelsGroup = new THREE.Group();
         this._modelsGroup.name = "character-models";
+        // Hold this identity container so Three.js does not recompute its matrix and cascade force=true
+        // into all 500+ model and still-parts children on every single frame.
+        if (Reactor3D.StillGroup) Reactor3D.StillGroup.hold(this._modelsGroup);
+        // Skip recursing updateMatrixWorld into off-screen roots hidden by InstanceCull for this render pass
+        // (cuts 75-90% of scene.updateMatrixWorld traversal cost on 512x512 / multi-thousand-node maps).
+        const mg = this._modelsGroup;
+        const baseUmg = mg.updateMatrixWorld;
+        mg.updateMatrixWorld = function(force) {
+            if (this.matrixAutoUpdate) this.updateMatrix();
+            let f = force;
+            if (this.matrixWorldNeedsUpdate || f) {
+                if (this.matrixWorldAutoUpdate === true) {
+                    if (this.parent === null) this.matrixWorld.copy(this.matrix);
+                    else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+                }
+                this.matrixWorldNeedsUpdate = false;
+                f = true;
+            }
+            const ch = this.children;
+            for (let i = 0, l = ch.length; i < l; i++) {
+                const c = ch[i];
+                if (c.__rrCullHide && !f) continue;
+                c.updateMatrixWorld(f);
+            }
+        };
+        mg.__rrBaseUmg = baseUmg;
         this._scene.add(this._modelsGroup);
         // Where `InstanceCull` finds the placed instances from the scene alone.
         this._scene.userData.rrModelsGroup = this._modelsGroup;
@@ -14538,11 +15254,39 @@ Reactor3D.MapScene.prototype.modelsGroup = function() {
  */
 Reactor3D.InstanceCull = {
     enabled: true,
+    /**
+     * The least share of the picture's height a figure is drawn at: under it (16 pixels of 1080) nobody can tell a person
+     * from the pavement, and each was still several draws and a posed skeleton. A city's people seen from a jet over it.
+     */
+    LEAST_SHARE: 0.022,
+    tiny(object, span, camera) {
+        const p = object.position, v = camera.matrixWorldInverse.elements, depth = -(v[2] * p.x + v[6] * (p.y + span / 2) + v[10] * p.z + v[14]);
+        return depth > 0 && span * camera.projectionMatrix.elements[5] / 2 < this.LEAST_SHARE * depth;
+    },
     SPAN_REACH: 1.5,
     PAD: 1,
     hide(scene, camera) {
         const group = this.enabled && scene && camera && scene.userData && scene.userData.rrModelsGroup;
         if (!group || !group.visible || !group.children.length || typeof THREE === "undefined") return null;
+        // Cache both skinned character roots and rigid multi-mesh model roots (vehicles, hangars, props) so
+        // InstanceCull hides off-frustum subtrees in O(1) before Three.js _projectObject traverses 1,000+ child meshes!
+        const ch = group.children, clen = ch.length;
+        const ends = clen > 0 ? (((ch[0] && ch[0].id) | 0) ^ (((ch[clen - 1] && ch[clen - 1].id) | 0) << 8)) : 0;
+        let skinnedList = group._rrSkinnedList;
+        let rigidList = group._rrRigidList;
+        if (!skinnedList || !rigidList || group._rrSkinnedLen !== clen || group._rrSkinnedEnds !== ends) {
+            skinnedList = group._rrSkinnedList = [];
+            rigidList = group._rrRigidList = [];
+            for (let i = 0; i < clen; i++) {
+                const obj = ch[i];
+                if (!obj || obj.isMesh || (obj.userData && obj.userData.rrStillPartsFor)) continue;
+                if (this.skinned(obj)) skinnedList.push(obj);
+                else if (obj.userData && obj.userData.glbSize) rigidList.push(obj);
+            }
+            group._rrSkinnedLen = clen;
+            group._rrSkinnedEnds = ends;
+        }
+        if (!skinnedList.length && !rigidList.length) return null;
         const frustum = this._frustum || (this._frustum = new THREE.Frustum());
         const matrix = this._matrix || (this._matrix = new THREE.Matrix4());
         const sphere = this._sphere || (this._sphere = new THREE.Sphere());
@@ -14550,14 +15294,35 @@ Reactor3D.InstanceCull = {
         frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         let hidden = null;
         this.last.measured = 0; this.last.hidden = 0;
-        for (const object of group.children) {
-            if (!object.visible || object.userData.rrNoCull || !this.skinned(object)) continue;
+        // (A figure's height on screen, in thousandths of the picture's: its span over its depth, by the lens.)
+        const least = camera.isPerspectiveCamera ? this.LEAST_SHARE : 0, lens = least > 0 ? camera.projectionMatrix.elements[5] / 2 : 0, view = camera.matrixWorldInverse.elements;
+        for (let i = 0, n = skinnedList.length; i < n; i++) {
+            const object = skinnedList[i];
+            if (!object.visible || object.userData.rrNoCull) continue;
             const span = Reactor3D.instanceSpan(object);
             sphere.center.setFromMatrixPosition(object.matrixWorld);
             sphere.center.y += span * 0.5;
             sphere.radius = span * this.SPAN_REACH + this.PAD;
+            if (least > 0) {
+                const c = sphere.center, depth = -(view[2] * c.x + view[6] * c.y + view[10] * c.z + view[14]);
+                if (depth > 0 && span * lens < least * depth) { object.visible = false; object.__rrCullHide = true; (hidden || (hidden = [])).push(object); continue; }
+            }
             if (frustum.intersectsSphere(sphere) && !(this.tight && this.outside(object, frustum, sphere, span))) continue;
             object.visible = false;
+            object.__rrCullHide = true;
+            (hidden || (hidden = [])).push(object);
+        }
+        // Hierarchical frustum cull for rigid multi-mesh model roots (never tiny-culled so distant landmarks stay visible!)
+        for (let i = 0, n = rigidList.length; i < n; i++) {
+            const object = rigidList[i];
+            if (!object.visible || object.userData.rrNoCull) continue;
+            const span = Reactor3D.instanceSpan(object);
+            sphere.center.setFromMatrixPosition(object.matrixWorld);
+            sphere.center.y += span * 0.5;
+            sphere.radius = span * 1.15 + 2.0;
+            if (frustum.intersectsSphere(sphere)) continue;
+            object.visible = false;
+            object.__rrCullHide = true;
             (hidden || (hidden = [])).push(object);
         }
         return hidden;
@@ -14635,7 +15400,11 @@ Reactor3D.InstanceCull = {
         return true;
     },
     show(hidden) {
-        if (hidden) for (const object of hidden) object.visible = true;
+        if (hidden) for (let i = 0; i < hidden.length; i++) {
+            const object = hidden[i];
+            object.visible = true;
+            object.__rrCullHide = false;
+        }
     },
     /** Whether an instance draws a skinned mesh (asked once per instance). */
     skinned(object) {
@@ -14678,6 +15447,7 @@ Reactor3D.mapHasAboveEvents = function(mapData) {
 
 const STILL_UNIT_EXTENT = { x: 1, y: 1, z: 1 };
 const STILL_NO_STRETCH = [1, 1, 1];
+const STILL_NO_STRETCH_ZERO = [0, 0, 0];
 
 /**
  * A model standing where it stood last frame is not placed again.
@@ -14904,13 +15674,36 @@ Reactor3D.mirrorImageInView = function(object, span, camera, out) {
  * stride, each on its own frame of it so a crowd's samples are spread.
  */
 Reactor3D.IDLE_ANIM_STRIDE = 4;
+/** Step standing-still distant non-party NPC idle breathing at 30 Hz (>12 tiles) or 15 Hz (>25 tiles) on all tiers so holdModelMatrices freezes their skeletons between beats. */
+Reactor3D.UNIVERSAL_IDLE_STRIDE = true;
 Reactor3D.animationDue = function(holder, character, object, camera) {
     holder.sampled = true;
     holder.poseHeld = false;
     // Whether the frames between game updates blend this body's pose (Graphics.FramePacing.capturePoses): not
     // for one out of view or small on screen, whose pose and place of the update stand until the next.
     holder.blendPose = true;
-    if (!camera || holder.action || (typeof $gamePlayer !== "undefined" && character === $gamePlayer)) return true;
+    holder.skipIdleBlend = false;
+    const isPlayer = typeof $gamePlayer !== "undefined" && character === $gamePlayer;
+    if (!camera || holder.action || (character && character._rrBoarded)) return true;
+    const activelyMoving = !!(character && ((character.isMoving && character.isMoving()) || character._rrFree || (Reactor3D.isAirborne && Reactor3D.isAirborne(character))));
+    // Standing-still idle breathing runs smoothly at 60 Hz (or 30 Hz for followers) without needing 144 Hz
+    // sub-frame bone interpolation or redundant intermediate boneTexture GPU uploads; moving/acting characters
+    // keep full 144 Hz bone SLERP! (Keep holder.blendPose = true so FarParts never hides close-up facial trims.)
+    if (!activelyMoving) holder.skipIdleBlend = true;
+    if (isPlayer) {
+        // When the player is standing completely still (pure subtle idle breathing, no input/turn/action/ride/swim/climb),
+        // step idle breathing at 30 Hz (staggered opposite party followers, keeping FarParts blendPose = true) with
+        // instant 60 Hz wake-up on the very first frame of any movement, turn, jump, climb, swim, ride, or action!
+        const playerStillIdle = !activelyMoving && !(character && (character._rrVehicle > 0 || character._reactorKnockedOut
+            || character._reactorRagdoll || character._reactorMantle || character._reactorGrapple
+            || (Reactor3D.isClimbing && Reactor3D.isClimbing(character))
+            || (Reactor3D.isSwimming && Reactor3D.isSwimming(character))))
+            && holder.posedOnce && holder.stillNow;
+        if (playerStillIdle) {
+            return (holder.sampled = (((typeof Graphics !== "undefined" ? Graphics.frameCount : 0) & 1) === 0));
+        }
+        return true;
+    }
     const span = Reactor3D.instanceSpan(object);
     // Out of view, a body keeps the pose it had: sampling a clip nobody sees was most of a crowd's cost.
     // Its first pose is always taken, and the sphere is generous, so it never steps in frozen mid-stride.
@@ -14920,23 +15713,43 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
         image = Reactor3D.mirrorImageInView(object, span, camera, Reactor3D._mirrorImageAt || (Reactor3D._mirrorImageAt = new THREE.Vector3()));
         if (!image) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
     }
+    // Too small on screen to be drawn at all (InstanceCull.LEAST_SHARE): as out of view.
+    if (holder.posedOnce && !image && camera.isPerspectiveCamera && Reactor3D.InstanceCull.tiny(object, span, camera)) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
     holder.posedOnce = true;
     // A Quality level may animate what is not the party (props, machines, NPCs) every other update or less often.
     // Moving party followers right behind the player keep stride 1 + pose blending; moving near-camera NPCs cap floor at 2 so legs never freeze while translating.
     const isParty = !!(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character));
-    const activelyMoving = !!(character && ((character.isMoving && character.isMoving()) || (Reactor3D.isAirborne && Reactor3D.isAirborne(character))));
     const Q = Reactor3D.Quality;
     const rawFloor = !Q || !Q.animationStride ? 1 : isParty ? (activelyMoving ? 1 : (Q.partyStride ? Q.partyStride() : 1)) : Q.animationStride();
     const floor = !isParty && activelyMoving && rawFloor > 2 ? 2 : rawFloor;
     let stride = Math.max(floor, image ? Reactor3D.animationStride(image.x, image.y, image.z, span, camera)
         : Reactor3D.animationStride(object.position.x, object.position.y + span / 2, object.position.z, span, camera));
+    // Stationary idle party followers step slow idle breathing at 30 Hz (staggered) without hiding FarParts trims!
+    let keepBlendFlag = false;
+    if (isParty && !activelyMoving && !(character && character._rrVehicle > 0) && stride < 2) {
+        stride = 2;
+        keepBlendFlag = true;
+    }
     // At the deepest CPU level, standing-still non-party NPCs step idle breathing at a gentler cadence until they move.
     if (Reactor3D.IDLE_ANIM_STRIDE > 1 && Q && Q.c >= 5 && holder.stillNow
         && !isParty && !activelyMoving) {
         stride = Math.max(stride, Reactor3D.IDLE_ANIM_STRIDE);
+    } else if (Reactor3D.UNIVERSAL_IDLE_STRIDE && !isParty
+        && !(character && character._rrVehicle > 0) && camera.position && object.position) {
+        const dx = object.position.x - camera.position.x, dy = object.position.y - camera.position.y, dz = object.position.z - camera.position.z;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (holder.stillNow && !activelyMoving) {
+            if (dSq > 625) stride = Math.max(stride, Reactor3D.IDLE_ANIM_STRIDE || 4);
+            else if (dSq > 144) stride = Math.max(stride, 2);
+        } else {
+            // Distant walking/moving non-party crowd NPCs (>30 tiles: 20 Hz, >55 tiles: 10 Hz) freeze their
+            // skeletons & skip redundant GPU bone-texture uploads between beats with zero visible stutter.
+            if (dSq > 3025) stride = Math.max(stride, 6);
+            else if (dSq > 900) stride = Math.max(stride, 3);
+        }
     }
     if (stride === 1) return true;
-    holder.blendPose = false;
+    if (!keepBlendFlag) holder.blendPose = false;
     if (holder.strideAt === undefined) holder.strideAt = (Reactor3D._strideSeed = (Reactor3D._strideSeed || 0) + 1);
     // Kept for what is laid over the motion each frame (the look's lean): a frame not sampled keeps last frame's pose whole.
     return (holder.sampled = ((typeof Graphics !== "undefined" ? Graphics.frameCount : 0) + holder.strideAt) % stride === 0);
@@ -15004,6 +15817,8 @@ Reactor3D.FarParts = {
         holder.farParts = want;
         object.userData.rrFarPartsApplied = want;
         for (const part of this.partsOf(object)) {
+            // (Drawn in one with its model's other still parts: Reactor3D.StillParts.)
+            if (part.userData.rrStillOwned) continue;
             if (want) part.layers.disable(this.VIEW_LAYER); else part.layers.enable(this.VIEW_LAYER);
         }
         // The mouth's inside is among these parts: shown again here, it is ClosedMouth's to hide again, which it
@@ -15083,9 +15898,9 @@ Reactor3D.ClosedMouth = {
  * built, more only inside BUDGET ms a frame; otherwise every model is built the moment its files are in.
  */
 Reactor3D.ModelJoins = {
-    BUDGET: 4,
+    BUDGET: 2.5,
     /** Higher budget per frame while a map loads behind a dark screen (`Arrival.pacing`) so model joins do not stretch across 60+ frames (0: BUDGET). */
-    ARRIVAL_BUDGET: 32,
+    ARRIVAL_BUDGET: 120,
     spent: 0,
     queue: [],
     budget() {
@@ -15118,9 +15933,12 @@ Reactor3D.ModelJoins = {
         return scene instanceof Scene_Map && !!scene._active && !(scene._fadeDuration > 0) && !(scene._fadeOpacity > 0)
             && !(typeof $gamePlayer !== "undefined" && $gamePlayer && $gamePlayer.isTransferring());
     },
-    /** A model whose files are in: built now, or after those already waiting. */
+    /** A model whose files are in: built now when unthrottled or under arrival budget, or queued for the next budgeted drain() in live play so async loads never ambush mid-frame. */
     add(job) {
-        if (this.limited() && (this.queue.length || this.spent >= this.budget())) { this.queue.push(job); return; }
+        if (this.limited()) {
+            const arrival = !!(Reactor3D.Arrival && Reactor3D.Arrival.pacing);
+            if (!arrival || this.queue.length || this.spent >= this.budget()) { this.queue.push(job); return; }
+        }
         const start = this.now();
         try { job(); } finally { this.spent += this.now() - start; }
     },
@@ -15151,8 +15969,8 @@ Reactor3D.ModelJoins = {
  */
 Reactor3D.CrowdTiers = {
     enabled: true,
-    OFF_VIEW_EVERY: 4,
-    SPRITE_OFF_VIEW_EVERY: 4,
+    OFF_VIEW_EVERY: 8,
+    SPRITE_OFF_VIEW_EVERY: 8,
     /** Placements left out (a counter for probes). */
     skipped: 0,
     _seed: 0,
@@ -15188,7 +16006,7 @@ Reactor3D.CrowdTiers = {
  */
 Reactor3D.BareBones = {
     enabled: true,
-    EVERY: 30,
+    EVERY: 90,
     _joints: new Set(),
     /** Whether a node is something a pass may draw, light or look from. */
     draws(node) {
@@ -15198,10 +16016,12 @@ Reactor3D.BareBones = {
     apply(root) {
         if (!root) return 0;
         if (!this.enabled) { this.release(root); return 0; }
+        if (root.__rrHasSkins === false) return 0;
         const joints = this._joints;
         joints.clear();
         root.traverse(node => { if (node.isSkinnedMesh && node.skeleton && node.skeleton.bones) for (const bone of node.skeleton.bones) if (bone) joints.add(bone); });
-        if (!joints.size) return 0;
+        if (!joints.size) { root.__rrHasSkins = false; return 0; }
+        root.__rrHasSkins = true;
         let hidden = 0;
         const walk = node => {
             let draws = this.draws(node);
@@ -15262,14 +16082,57 @@ Reactor3D.BareBones = {
 Reactor3D.holdUnsampled = true;
 Reactor3D.holdStaticProps = true;
 Reactor3D.holdWornUnsampled = true;
-Reactor3D.STATIC_PROP_EVERY = 12;
+Reactor3D.STATIC_PROP_EVERY = 48;
+Reactor3D._ensureHolderSkeletons = function(holder, object) {
+    if (!holder || !object) return null;
+    if (holder.skeletons && holder.skeletonsOf === object) return holder.skeletons;
+    const list = [];
+    object.traverse(child => {
+        if (child.isSkinnedMesh && child.skeleton && !list.includes(child.skeleton)) {
+            if (child.skeleton.__rrAnimSeq === undefined) child.skeleton.__rrAnimSeq = 1;
+            list.push(child.skeleton);
+        }
+    });
+    holder.skeletons = list;
+    holder.skeletonsOf = object;
+    return list;
+};
 Reactor3D.holdModelMatrices = function(holder, character, object) {
+    // O(1) fast path: already held, stationary, unsampled, visible, no active ragdoll/mantle/effects/inner-hold mismatch
+    if (holder.matricesHeld && holder.stillNow && holder.sampled === false && object.visible
+        && !character._reactorKnockedOut && !character._reactorRagdoll && !holder.mantlePose
+        && !(holder.effects && holder.effects.length)
+        && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false)) {
+        const innerF = holder.binding && holder.binding.root;
+        const wantInnerF = !!(innerF && holder.poseHeld && object.userData.rrShadowCasts === false);
+        if (!innerF || wantInnerF === !!innerF.__rrPoseHeld) return;
+    }
     // A prop with no motion of its own (holdStaticProps) is held as an unsampled body is; one sampled this update
     // (animationDue said so) never: its joints were just written.
-    const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && holder.sampled !== true && !(holder.binding && holder.rules && holder.rules.length));
+    const parkedVeh = !!(character && character._rrVehicle > 0 && !character._rrBoarded && !(character._rrPilot && character._rrPilot.mode > 0));
+    const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && holder.sampled !== true && (parkedVeh || !(holder.binding && holder.rules && holder.rules.length)));
     const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && unsampled && object.visible
         && !character._reactorKnockedOut && !character._reactorRagdoll && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false) && !holder.mantlePose
         && !(holder.effects && holder.effects.length));
+    // An out-of-view character (`poseHeld && !shadowCasts`) keeps its root transform live for frustum/shadow
+    // checks when moving, while its internal bone/rig hierarchy (`binding.root`) stays held across walk/pause
+    // transitions without ping-ponging `updateMatrixWorld(true)` until it re-enters view, a mirror, or shadow range.
+    const inner = holder.binding && holder.binding.root;
+    const holdInner = !!(inner && holder.poseHeld && holder.sampled === false && object.userData.rrShadowCasts === false
+        && !character._reactorKnockedOut && !character._reactorRagdoll && !holder.mantlePose);
+    if (inner && holdInner !== !!inner.__rrPoseHeld) {
+        if (!inner.__rrPoseHoldable) {
+            const origInner = inner.updateMatrixWorld;
+            inner.updateMatrixWorld = function(force) {
+                if (this.__rrPoseHeld) return;
+                origInner.call(this, force);
+            };
+            inner.__rrPoseHoldable = true;
+        }
+        inner.__rrPoseHeld = holdInner;
+        object.__rrInnerHeld = holdInner ? inner : null;
+        if (!holdInner && !held) inner.updateMatrixWorld(true);
+    }
     if (held === !!holder.matricesHeld) return;
     // three walks every child with force once any parent recomputes, so the walk is stopped at the body itself. Held,
     // it still goes with what it stands in: a map left over a border is drawn past it, moved under an offset
@@ -15279,8 +16142,16 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
         const update = object.updateMatrixWorld;
         object.updateMatrixWorld = function(force) {
             if (!this.__rrHeld) { update.call(this, force); return; }
-            const under = this.__rrHeldUnder, parent = this.parent;
-            if (under && parent && !parent.matrixWorld.equals(under)) { update.call(this, true); under.copy(parent.matrixWorld); }
+            const parent = this.parent;
+            if (parent && parent === this.__rrHeldParent && parent.__rrStill && (parent.__rrWorldGen | 0) === this.__rrHeldGen) return;
+            const under = this.__rrHeldUnder;
+            if (under && parent && !parent.matrixWorld.equals(under)) {
+                update.call(this, true);
+                under.copy(parent.matrixWorld);
+                this.__rrHeldStamp = (this.__rrHeldStamp | 0) + 1;
+            }
+            this.__rrHeldParent = parent;
+            this.__rrHeldGen = parent ? (parent.__rrWorldGen | 0) : -1;
         };
         object.__rrHoldable = true;
     }
@@ -15288,17 +16159,19 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
         // Forced, as updateMatrixWorld(true) was: in a world that stands still nothing of it is marked for an update.
         object.updateWorldMatrix(true, true, true);
         object.__rrHeldUnder = (object.__rrHeldUnder || new THREE.Matrix4()).copy(object.parent ? object.parent.matrixWorld : new THREE.Matrix4());
+        object.__rrHeldParent = object.parent || null;
+        object.__rrHeldGen = object.parent ? (object.parent.__rrWorldGen | 0) : -1;
+        object.__rrHeldStamp = (object.__rrHeldStamp | 0) + 1;
     }
     object.__rrHeld = held;
+    // Skip Three.js scene.updateMatrixWorld() traversal entirely on held models under stationary parents
+    // (restored immediately on thaw or parent force-update), cutting 50-80% of updateMatrixWorld CPU on dense maps!
+    object.matrixWorldAutoUpdate = !(held && object.parent && object.parent.__rrStill) && !object.__rrFullyPooled;
     holder.matricesHeld = held;
     // Measured afresh at the next hold: it may be somewhere else by then.
     holder.heldBox = null;
-    if (!holder.skeletons || holder.skeletonsOf !== object) {
-        holder.skeletons = [];
-        holder.skeletonsOf = object;
-        object.traverse(child => { if (child.isSkinnedMesh && child.skeleton && !holder.skeletons.includes(child.skeleton)) holder.skeletons.push(child.skeleton); });
-    }
-    for (const skeleton of holder.skeletons) if (skeleton.__rrPaletteCache) skeleton.__rrPaletteCache.held = held;
+    const skels = Reactor3D._ensureHolderSkeletons(holder, object);
+    if (skels) for (const skeleton of skels) if (skeleton.__rrPaletteCache) skeleton.__rrPaletteCache.held = held;
 };
 
 Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
@@ -15306,8 +16179,9 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     const group = this.modelsGroup();
     Reactor3D.ModelJoins.drain();
     if (!this._modelInstances) this._modelInstances = new Map();
-    const live = this._liveKeys || (this._liveKeys = new Set());
-    live.clear();
+    const syncStamp = (this._liveSyncStamp = ((this._liveSyncStamp || 0) + 1) | 0) || (this._liveSyncStamp = 1);
+    let seenCount = 0;
+    const markLive = h => { if (h._rrLiveStamp !== syncStamp) { h._rrLiveStamp = syncStamp; seenCount++; } };
     // The camera is aimed for this frame before the models are synced;
     // distance levels are picked against where it stands.
     const lodViewport = Reactor3D.viewport();
@@ -15325,17 +16199,65 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     const crowdTiers = Reactor3D.CrowdTiers, offEvery = crowdTiers.enabled ? crowdTiers.OFF_VIEW_EVERY : 1;
     const bareBones = Reactor3D.BareBones;
     const staticEvery = Reactor3D.STATIC_PROP_EVERY > 1 ? Reactor3D.STATIC_PROP_EVERY : 1;
-    for (const character of characters || []) {
+    const propBase = Reactor3D.PROP_EVENT_BASE;
+    const checkEyeDelta = !!(lodEye && (this._lastPropEyeX === undefined
+        || Math.abs(lodEye.x - this._lastPropEyeX) + Math.abs(lodEye.z - this._lastPropEyeZ) >= 4.0));
+    if (checkEyeDelta && lodEye) { this._lastPropEyeX = lodEye.x; this._lastPropEyeZ = lodEye.z; }
+    // Track nearest unloaded distant (>45-tile) small NPC/prop so outer-ring streaming always expands
+    // outward from the player (closest first!) 1 at a time with zero main-thread spikes.
+    let bestFarChar = null, bestFarSpec = null, bestFarKey = null, bestFarSpecKey = null, bestFarD2 = Infinity;
+    const focusPos = (Reactor3D.Arrival && Reactor3D.Arrival.focus && Reactor3D.Arrival.focus()) || lodEye;
+    const nowSync = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const inArrivalSync = !!(Reactor3D.Arrival && Reactor3D.Arrival.pacing)
+        || !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowSync);
+    const fadingInSync = !!(typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._fadeDuration > 0);
+    const charList = characters || [];
+    for (let ci = 0, cn = charList.length; ci < cn; ci++) {
+        const character = charList[ci];
+        if (!character) continue;
+        // Fast-path purely immutable synthetic static props (trees, rocks, buildings; id >= PROP_EVENT_BASE):
+        // O(1) dirty check with hoisted camera-travel delta so orbiting in place skips 100% of prop sync work.
+        if (propEvery > 1 || staticEvery > 1) {
+            const kept = character._rrPropSkip;
+            if (kept && !kept.vehicle && character._eventId >= propBase && kept.until > tick
+                && kept.x === character._realX && kept.y === character._realY && kept.page === character._pageIndex && kept.lift === (character._reactorLift || 0)
+                && !character._erased && !character._reactorTransform && !kept.holder.flash && !kept.holder._rrRemoved && kept.holder.object
+                && kept.holder.scene === this && this._modelInstances.get(kept.key) === kept.holder
+                && (!checkEyeDelta || kept.eyeX === undefined || (Math.abs(lodEye.x - kept.eyeX) + Math.abs(lodEye.z - kept.eyeZ) < 4.0))) {
+                if (!kept.holder._rrInStaticCell && Reactor3D.StaticPropCells && Reactor3D.StaticPropCells.enabled
+                    && kept.holder.matricesHeld && kept.holder.stillNow && kept.holder.object.visible && !kept.holder.object.__rrFullyPooled
+                    && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)) {
+                    Reactor3D.StaticPropCells.promote(kept.holder, this._scene, group);
+                }
+                markLive(kept.holder);
+                continue;
+            }
+        }
         // Out of view (its pose held, see animationDue) and not the party: placed every few updates only.
         if (offEvery > 1) {
-            const crowd = character && character._rrCrowd;
-            if (crowd && crowd.off && crowd.holder.object && this._modelInstances.get(crowd.key) === crowd.holder
-                && crowd.page === character._pageIndex && ((tick + crowd.seed) % offEvery) !== 0) { live.add(crowd.key); crowdTiers.skipped++; continue; }
+            const crowd = character._rrCrowd;
+            if (crowd && crowd.off && crowd.holder.object && !crowd.holder._rrRemoved
+                && crowd.holder.scene === this && this._modelInstances.get(crowd.key) === crowd.holder
+                && crowd.page === character._pageIndex && ((tick + crowd.seed) % offEvery) !== 0
+                && !(crowd.holder.object.userData.reactorShadowCaster === "dynamic" && Reactor3D.StillParts.parked(character))) { markLive(crowd.holder); crowdTiers.skipped++; continue; }
         }
         if (propEvery > 1 || staticEvery > 1) {
-            const kept = character && character._rrPropSkip;
-            if (kept && kept.holder && kept.holder.stillNow && kept.holder.object && this._modelInstances.get(kept.key) === kept.holder
-                && kept.page === character._pageIndex && !kept.holder.flash
+            const kept = character._rrPropSkip;
+            // A parked vehicle (whether absorbed in StillCrowd or standalone, e.g. parked jets/cars): its wheels stand, and its place, heading and pose are unchanged.
+            if (kept && kept.vehicle && kept.holder.object && !kept.holder._rrRemoved && Reactor3D.StillParts.parked(character)
+                && kept.holder.scene === this && this._modelInstances.get(kept.key) === kept.holder
+                && kept.holder.object.userData.reactorShadowCaster !== "dynamic"
+                && kept.holder.stillNow
+                && kept.lean === (character._rrLean || 0) && kept.pitch === (character._rrPitch || 0) && kept.steer === (character._rrSteer || 0) && kept.rules === kept.holder.rules && !(kept.holder.effects && kept.holder.effects.length)
+                && character._rrFree !== 2 && character._rrSink === undefined && !character._rrWreck && !kept.holder.flash && !kept.holder.action && !character._erased && kept.page === character._pageIndex
+                && kept.x === character._realX && kept.y === character._realY && kept.pose === character._rrPose && kept.yaw === character._rrYaw && kept.ground === character._reactorGround
+                && kept.trans === !!(character.isTransparent && character.isTransparent()) && !character._reactorTransform && (tick + kept.seed) % Math.max(propEvery, staticEvery) !== 0) {
+                markLive(kept.holder);
+                continue;
+            }
+            if (kept && kept.holder && kept.holder.stillNow && kept.holder.object && !kept.holder._rrRemoved
+                && kept.holder.scene === this && this._modelInstances.get(kept.key) === kept.holder
+                && kept.page === character._pageIndex && !kept.holder.flash && !kept.holder.action
                 && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)
                 && !(character.isMoving && character.isMoving())
                 && kept.x === character._realX && kept.y === character._realY && kept.dir === character._direction
@@ -15344,14 +16266,73 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 && !character._reactorKnockedOut && !character._reactorRagdoll
                 && still.enabled && still.unchanged(kept.holder, character)) {
                 const stride = staticEvery > 1 ? Math.max(propEvery, staticEvery) : propEvery;
-                if (stride > 1 && ((tick + kept.seed) % stride) !== 0) { live.add(kept.key); continue; }
+                if (stride > 1 && ((tick + kept.seed) % stride) !== 0) {
+                    markLive(kept.holder);
+                    const sp = kept.holder.rrStillParts;
+                    if (character._eventId >= Reactor3D.PROP_EVENT_BASE || (sp && !sp.planned.length && (sp.groups.length || sp.skip))) {
+                        kept.lift = character._reactorLift || 0;
+                        // Stagger static prop wakeups by seed so 200+ props never expire on the exact same tick and spike updateMain.
+                        const baseSpan = character._eventId >= Reactor3D.PROP_EVENT_BASE ? 240 : 48;
+                        kept.until = tick + baseSpan + ((kept.seed || 0) % 48);
+                        if (lodEye) { kept.eyeX = lodEye.x; kept.eyeZ = lodEye.z; }
+                    }
+                    continue;
+                }
             }
+            // Stationary idle/animated NPCs whose animation is not due this tick: skip redundant per-tick placement/LOD/spec checks.
+            if (kept && !kept.vehicle && kept.holder && kept.holder.stillNow && kept.holder.object && !kept.holder._rrRemoved
+                && kept.holder.scene === this && this._modelInstances.get(kept.key) === kept.holder
+                && kept.page === character._pageIndex && !kept.holder.flash && !kept.holder.action
+                && kept.holder.rules && kept.holder.rules.length && !(kept.holder.effects && kept.holder.effects.length)
+                && !(character.isMoving && character.isMoving())
+                && kept.x === character._realX && kept.y === character._realY && kept.dir === character._direction
+                && kept.dir8 === (character._reactorDir8 || 0)
+                && kept.trans === !!(character.isTransparent && character.isTransparent())
+                && !character._reactorKnockedOut && !character._reactorRagdoll && !character._reactorTransform
+                && still.enabled && still.unchanged(kept.holder, character)
+                && ((tick + kept.seed) & 3) !== 0
+                && !Reactor3D.animationDue(kept.holder, character, kept.holder.object, lodCamera)) {
+                markLive(kept.holder);
+                continue;
+            }
+        }
+        // Fast-path stationary idle party members on their off-beat 30 Hz idle ticks:
+        // when position, direction, altitude, page, vehicle, action, flash, and ragdoll are unchanged and
+        // animationDue returns false, skip redundant ground/spec/lean/hold/BareBones work in O(1)!
+        const pKeep = character._rrPartySkip;
+        if (pKeep && pKeep.holder && pKeep.holder.object && !pKeep.holder._rrRemoved
+            && pKeep.holder.scene === this && this._modelInstances.get(pKeep.key) === pKeep.holder
+            && pKeep.holder.stillNow && pKeep.holder.posedOnce
+            && !pKeep.holder.flash && !pKeep.holder.action && !pKeep.holder.mantlePose
+            && !(pKeep.holder.effects && pKeep.holder.effects.length)
+            && !(character.isMoving && character.isMoving()) && !character._rrFree && !character._rrVehicle
+            && !character._reactorKnockedOut && !character._reactorRagdoll && !character._reactorTransform
+            && !character._reactorMantle && !character._reactorGrapple
+            && pKeep.x === character._realX && pKeep.y === character._realY
+            && pKeep.dir === character._direction && pKeep.dir8 === (character._reactorDir8 || 0)
+            && pKeep.alt === (character._reactorAlt || 0) && pKeep.trans === !!(character.isTransparent && character.isTransparent())
+            && !Reactor3D.animationDue(pKeep.holder, character, pKeep.holder.object, lodCamera)) {
+            markLive(pKeep.holder);
+            continue;
         }
         const spec = Reactor3D.characterModelSpec(character);
         if (!spec) continue;
         const key = Reactor3D.modelInstanceKey(character);
-        live.add(key);
         let holder = this._modelInstances.get(key);
+        if (holder && character && Reactor3D.partyCharacter && Reactor3D.partyCharacter(character)) {
+            let pk = character._rrPartySkip;
+            if (!pk) {
+                pk = { key, holder };
+                try { Object.defineProperty(character, "_rrPartySkip", { value: pk, enumerable: false, configurable: true, writable: true }); } catch (_) { pk = null; }
+            }
+            if (pk) {
+                pk.key = key; pk.holder = holder;
+                pk.x = character._realX; pk.y = character._realY;
+                pk.dir = character._direction; pk.dir8 = character._reactorDir8 || 0;
+                pk.alt = character._reactorAlt || 0;
+                pk.trans = !!(character.isTransparent && character.isTransparent());
+            }
+        }
         if ((propEvery > 1 || staticEvery > 1) && holder && character && !Reactor3D.partyCharacter(character)) {
             let kept = character._rrPropSkip;
             if (!kept) {
@@ -15362,6 +16343,8 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 kept.key = key; kept.holder = holder; kept.page = character._pageIndex;
                 kept.x = character._realX; kept.y = character._realY; kept.dir = character._direction;
                 kept.dir8 = character._reactorDir8 || 0;
+                kept.vehicle = character._rrVehicle > 0; kept.pose = character._rrPose; kept.yaw = character._rrYaw; kept.ground = character._reactorGround;
+                kept.lean = character._rrLean || 0; kept.pitch = character._rrPitch || 0; kept.steer = character._rrSteer || 0; kept.rules = holder.rules;
                 kept.trans = !!(character.isTransparent && character.isTransparent());
             }
         }
@@ -15369,6 +16352,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         // Another model for the same character (a page turned to one, a party member swapped in): the one
         // it wore is let go and the new one loads, as A.remodel does in a battle. A variant only is below.
         if (holder && holder.spec !== specKey) {
+            holder._rrRemoved = true;
             if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
             if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.detach(holder);
             Reactor3D.stopModelEffects(holder);
@@ -15377,8 +16361,31 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             holder = null;
         }
         if (!holder) {
-            holder = { character, spec: specKey, object: null };
+            // Universal AAA proximity streaming: party, vehicles, landmarks (size >= 10), and every NPC/prop
+            // within 56 tiles of spawn load immediately behind the dark fade screen so frame 1 is complete.
+            // Small NPCs/props beyond 56 tiles stay dormant until the player approaches within 68 tiles, then
+            // stream in nearest-first (1 at a time) long before entering visual range -> fast loads & 0 spikes!
+            const nOffX = this._neighborAt ? (this._neighborAt.x || 0) : 0;
+            const nOffZ = this._neighborAt ? (this._neighborAt.z || 0) : 0;
+            const dxF = focusPos ? (character._realX + 0.5 + nOffX - focusPos.x) : 0;
+            const dzF = focusPos ? (character._realY + 0.5 + nOffZ - focusPos.z) : 0;
+            const d2F = dxF * dxF + dzF * dzF;
+            const isSmallNonKey = !!(focusPos && !Reactor3D.partyCharacter(character) && !(character._rrVehicle > 0)
+                && !((spec.size || 2) * (spec.scale || 1) >= 10));
+            const isFarSmall = isSmallNonKey && d2F > 56 * 56;
+            if (isFarSmall) {
+                if (!inArrivalSync && !fadingInSync && d2F <= 68 * 68 && (this._distantLoading | 0) < 1 && (!this._distantNextAt || nowSync >= this._distantNextAt) && d2F < bestFarD2) {
+                    bestFarD2 = d2F;
+                    bestFarChar = character;
+                    bestFarSpec = spec;
+                    bestFarKey = key;
+                    bestFarSpecKey = specKey;
+                }
+                continue;
+            }
+            holder = { character, spec: specKey, object: null, scene: this };
             this._modelInstances.set(key, holder);
+            markLive(holder);
             Promise.all([
                 Reactor3D.loadModel(spec.name, spec.ext, spec.file, spec.texture),
                 Reactor3D.loadModelSidecar(spec.name)
@@ -15421,8 +16428,11 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 // The shadow budget is measured from the player, not the eye.
                 object.userData.reactorPlayer = typeof $gamePlayer !== "undefined" && character === $gamePlayer;
                 this.adoptModelMaterials(object);
-            })).finally(() => { holder.settled = true; });
+            })).finally(() => {
+                holder.settled = true;
+            });
         }
+        markLive(holder);
         const object = holder.object;
         if (!object) continue;
         object.userData.reactorRidden = !!character._rrBoarded;
@@ -15434,8 +16444,19 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         const span = Math.max(extent.x, extent.y, extent.z, 0.0001);
         const fit = (spec.size > 0 ? spec.size : 2) / span;
         const scale = fit * (spec.scale > 0 ? spec.scale : 1);
-        const ground = Reactor3D.characterGround(
-            typeof $dataMap !== "undefined" ? $dataMap : null, character);
+        const curMap = typeof $dataMap !== "undefined" ? $dataMap : null;
+        let ground;
+        if (holder._rrGndMap === curMap && holder._rrGndX === character._realX && holder._rrGndY === character._realY
+            && holder._rrGndOn === character._reactorGround && holder._rrGnd !== undefined) {
+            ground = holder._rrGnd;
+        } else {
+            ground = Reactor3D.characterGround(curMap, character);
+            holder._rrGndMap = curMap;
+            holder._rrGndX = character._realX;
+            holder._rrGndY = character._realY;
+            holder._rrGndOn = character._reactorGround;
+            holder._rrGnd = ground;
+        }
         const dir8 = Reactor3D.characterModelDir8(character);
         if (lodEye && !lodScreen) {
             lodScreen = this._lodScreenScratch || (this._lodScreenScratch = { factor: 0, pixels: 0 });
@@ -15484,7 +16505,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             // authored facing the wrong way, not part of where the character
             // looks, so it comes back off.
             Reactor3D.noteModelFacing(character, holder.smoothYaw - (spec.yaw || 0));
-            const offset = spec.offset || [0, 0, 0];
+            const offset = spec.offset || STILL_NO_STRETCH_ZERO;
             // A jump or a fall (reactor_physics) lifts the model by its air.
             const air = character._reactorAir || 0;
             // A climber hangs against its ladder, not in the middle of the cell.
@@ -15522,9 +16543,14 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             else if (holder.lyingLift) holder.lyingLift = null;
             if (still.enabled) still.note(holder, character, object, spec, extent, ground, dir8, lodSpan, targetYaw);
         }
-        object.visible = !(character.isTransparent && character.isTransparent())
+        const nextVis = !object.__rrFullyPooled
+            && !(character.isTransparent && character.isTransparent())
             && !Reactor3D.cameraInsideModel(character, object)
             && !Reactor3D.characterHiddenByCamera(character, true);
+        if (object.visible !== nextVis) {
+            object.visible = nextVis;
+            group._rrSigGen = (group._rrSigGen | 0) + 1;
+        }
         // Idempotent; asked once a sync, at the first placed model, which is
         // when the first of the per-model calls it replaces used to run.
         if (!commandsAsked) {
@@ -15534,11 +16560,14 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         // A hit flash runs on every model: one with no animation or effect of its own (a prop struck), a body that
         // fell, and one whose pose is held this frame.
         if (holder.flash && Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
+        if (object.userData) object.userData.__rrFlashing = !!holder.flash;
         // A knocked-out body owns its pose; idle/weapon/death clips must not
         // add a second whole-body fall on top of the combat fall transform.
         if (!character._reactorKnockedOut && holder.downedPose) Reactor3D.DownedPose.restore(holder);
+        let bonesTouched = !holder.stillNow;
         // A limp body (a fatal fall) is the ragdoll's, not the animation's.
         if (character._reactorKnockedOut) {
+            bonesTouched = true;
             const combatDoll = character._reactorRagdoll && character._reactorRagdoll.combat;
             if (!combatDoll || !holder.downedPose || (holder.ragdoll && holder.ragdoll.rigid)) Reactor3D.DownedPose.update(holder, character);
             if (combatDoll && !(holder.ragdoll && holder.ragdoll.rigid)) {
@@ -15546,8 +16575,10 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 if (holder.ragdoll && holder.ragdoll.rigid) Reactor3D.DownedPose.update(holder, character);
             }
         } else if (character._reactorRagdoll && holder.binding) {
+            bonesTouched = true;
             Reactor3D.stepRagdoll(holder, character);
         } else if (holder.binding && holder.rules && holder.rules.length && Reactor3D.animationDue(holder, character, object, lodCamera)) {
+            bonesTouched = true;
             let frame = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
             const distance = holder.lastX === undefined
                 ? 0
@@ -15588,7 +16619,10 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         // Stow a carried weapon before the grapple/climb takes the arms.
         if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.update(holder, character, this, !object.visible);
         // One overlay follows the hook, then the ledge, without dropping the arms between them.
-        if (!character._reactorKnockedOut && !character._reactorRagdoll && (character._reactorMantle || character._reactorGrapple || holder.mantlePose)) Reactor3D.MantlePose.update(holder, character);
+        if (!character._reactorKnockedOut && !character._reactorRagdoll && (character._reactorMantle || character._reactorGrapple || holder.mantlePose)) {
+            bonesTouched = true;
+            Reactor3D.MantlePose.update(holder, character);
+        }
         // Effects run for every placed model, rules or none: a reactor with
         // no animation of its own still plays its core glow. Asked for by
         // name (the Play 3D Effect command, a rule that names one), by
@@ -15607,15 +16641,15 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                     if (definition && definition.trigger !== "action") continue;
                     Reactor3D.fireNamedEffect(definition, character, holder);
                 }
-                Reactor3D.updateTriggeredEffects(holder, character, {
-                    moving,
-                    dashing: typeof Game_Follower !== "undefined" && character instanceof Game_Follower
-                        ? $gamePlayer.isDashing()
-                        : !!(character.isDashing && character.isDashing()),
-                    airborne: Reactor3D.isAirborne(character),
-                    swimming: Reactor3D.isSwimming(character),
-                    crouching: Reactor3D.isCrouching(character)
-                });
+                const fxState = this._scratchFxState || (this._scratchFxState = { moving: false, dashing: false, airborne: false, swimming: false, crouching: false });
+                fxState.moving = moving;
+                fxState.dashing = typeof Game_Follower !== "undefined" && character instanceof Game_Follower
+                    ? $gamePlayer.isDashing()
+                    : !!(character.isDashing && character.isDashing());
+                fxState.airborne = Reactor3D.isAirborne(character);
+                fxState.swimming = Reactor3D.isSwimming(character);
+                fxState.crouching = Reactor3D.isCrouching(character);
+                Reactor3D.updateTriggeredEffects(holder, character, fxState);
                 Reactor3D.updateAnchoredAnimations(holder);
                 if (!(holder.binding && holder.rules && holder.rules.length)) {
                     holder.lastX = character._realX;
@@ -15624,6 +16658,40 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             }
         }
         Reactor3D.holdModelMatrices(holder, character, object);
+        // Promote settled immutable rigid static props (both synthetic palette props AND resting non-party rigid
+        // authored events with no movement/rules/effects/vehicles) out of character-models into spatial 64x64
+        // static-props:cx,cz RenderBundle cells on the root scene (and eject immediately on flash/move/transform/hide).
+        if (Reactor3D.StaticPropCells && Reactor3D.StaticPropCells.enabled && character && !character._rrVehicle
+            && !(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character))) {
+            const isSynthProp = character._eventId >= propBase;
+            const baseStillOk = !!(holder.matricesHeld && holder.stillNow && !holder.flash && object.visible
+                && !object.__rrFullyPooled && !character._reactorTransform && !character._erased
+                && !(character.isMoving && character.isMoving())
+                && !(holder.rules && holder.rules.length) && !(holder.effects && holder.effects.length));
+            if (!isSynthProp) {
+                if (baseStillOk) {
+                    if (holder._rrRestStaticSince === undefined) holder._rrRestStaticSince = tick;
+                } else {
+                    holder._rrRestStaticSince = undefined;
+                }
+            }
+            const wantStaticCell = baseStillOk && (isSynthProp || (holder._rrRestStaticSince !== undefined && (tick - holder._rrRestStaticSince) >= 30));
+            if (wantStaticCell && !holder._rrInStaticCell) {
+                Reactor3D.StaticPropCells.promote(holder, this._scene, group);
+            } else if (!wantStaticCell && holder._rrInStaticCell) {
+                Reactor3D.StaticPropCells.eject(holder, group);
+            }
+        }
+        if (bonesTouched) {
+            const skels = (holder.skeletons && holder.skeletonsOf === object)
+                ? holder.skeletons
+                : Reactor3D._ensureHolderSkeletons(holder, object);
+            if (skels && skels.length) {
+                for (let si = 0; si < skels.length; si++) {
+                    skels[si].__rrAnimSeq = (skels[si].__rrAnimSeq | 0) + 1;
+                }
+            }
+        }
         // Demote stationary unboarded rigid Game_Events (parked vehicles, pickups, trees, shut doors) to static shadow rows
         // after resting, and promote back immediately on movement, boarding, or active animation.
         if (Reactor3D.DEMOTE_RESTING_EVENT_SHADOWS !== false && Reactor3D.Shadows && character
@@ -15631,7 +16699,8 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             && !(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character))) {
             if (holder._continuousRuleRules !== holder.rules) {
                 holder._continuousRuleRules = holder.rules;
-                holder._continuousRule = Array.isArray(holder.rules) && holder.rules.some(r => r && (r.trigger === "always" || r.trigger === "idle"));
+                // Exclude vehicle-synthesized wheel/control rules (r.rrVehicle) so parked vehicles demote cleanly to static shadows.
+                holder._continuousRule = Array.isArray(holder.rules) && holder.rules.some(r => r && !r.rrVehicle && (r.trigger === "always" || r.trigger === "idle"));
             }
             const continuous = !!holder._continuousRule;
             const activeEvent = !!character._rrBoarded || !holder.stillNow || !!holder.action
@@ -15639,11 +16708,12 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 || !!(Reactor3D.Shadows._isCharacter && Reactor3D.Shadows._isCharacter(object));
             if (activeEvent) {
                 holder._stillShadowFrames = 0;
-                if (object.userData.reactorShadowCaster === "static") Reactor3D.Shadows.markCaster(object, true);
+                if (object.userData.reactorShadowCaster === "static") Reactor3D.Shadows.markCaster(object, true, "local");
             } else {
                 holder._stillShadowFrames = (holder._stillShadowFrames || 0) + 1;
-                if (holder._stillShadowFrames >= 20 && object.userData.reactorShadowCaster === "dynamic") {
-                    Reactor3D.Shadows.markCaster(object, false);
+                const demoteAt = Reactor3D.StillParts.parked(character) ? 2 : 20;
+                if (holder._stillShadowFrames >= demoteAt && object.userData.reactorShadowCaster === "dynamic") {
+                    Reactor3D.Shadows.markCaster(object, false, "local");
                 }
             }
         }
@@ -15658,13 +16728,63 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             bareBones.apply(object);
         }
     }
-    for (const [key, holder] of this._modelInstances) {
-        if (live.has(key)) continue;
-        if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
-        if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.detach(holder);
-        Reactor3D.stopModelEffects(holder);
-        Reactor3D.releaseModelHolder(holder);
-        this._modelInstances.delete(key);
+    // Launch at most ONE nearest unloaded distant (>45-tile) small NPC/prop per background wave, expanding outward!
+    if (bestFarChar && !inArrivalSync && !fadingInSync && (this._distantLoading | 0) < 1) {
+        this._distantLoading = (this._distantLoading | 0) + 1;
+        const farChar = bestFarChar, farSpec = bestFarSpec, farKey = bestFarKey, farSpecKey = bestFarSpecKey;
+        const farHolder = { character: farChar, spec: farSpecKey, object: null, scene: this };
+        this._modelInstances.set(farKey, farHolder);
+        markLive(farHolder);
+        Promise.all([
+            Reactor3D.loadModel(farSpec.name, farSpec.ext, farSpec.file, farSpec.texture),
+            Reactor3D.loadModelSidecar(farSpec.name)
+        ]).then(([template, sidecar]) => Reactor3D.ModelJoins.add(() => {
+            if (!template || !this._modelsGroup) return;
+            const current = this._modelInstances.get(farKey);
+            if (current !== farHolder || current.spec !== Reactor3D.modelCacheKey(farSpec.name, farSpec.ext, farSpec.file)) return;
+            Reactor3D.groundAnimatedTemplate(template, sidecar);
+            const joinTransform = Reactor3D.readModelTransform(sidecar, farSpec);
+            const shareKey = JSON.stringify([joinTransform && "surface" in joinTransform ? joinTransform.surface : null,
+                joinTransform && "look" in joinTransform ? joinTransform.look : null, farSpec.variant || ""]);
+            const object = Reactor3D.cloneModelTemplate(template, { shareKey });
+            Reactor3D.applyModelTransform(object, joinTransform);
+            current.joinTransform = joinTransform;
+            current.scene = this;
+            object.userData.glbSize = template.userData.glbSize;
+            const rig = Reactor3D.readModelRig(sidecar);
+            if (rig) {
+                Reactor3D.applyModelRig(object, rig);
+            } else {
+                Reactor3D.carveModelParts(object, Reactor3D.readModelParts(sidecar));
+                Reactor3D.applyPivotOverrides(object, Reactor3D.readModelPivots(sidecar));
+            }
+            current.object = object;
+            current.binding = Reactor3D.prepareModelInstance(object, object.__reactorClips);
+            Reactor3D.bindModelLandmarks(object, Reactor3D.readModelLandmarks(sidecar));
+            current.wornRest = rig && Reactor3D.partyCharacter(farChar) ? Reactor3D.Worn.rest(object) : null;
+            current.rules = sidecar ? Reactor3D.readModelAnimationRules(sidecar, object.__reactorClips) : [];
+            current.effects = sidecar ? Reactor3D.readModelEffects(sidecar, farSpec) : [];
+            current.variant = farSpec.variant || "";
+            group.add(object);
+            Reactor3D.Shadows.markCaster(object, Reactor3D.modelCasterMoves(farChar, current.rules));
+            object.userData.reactorPlayer = false;
+            this.adoptModelMaterials(object);
+        })).finally(() => {
+            farHolder.settled = true;
+            if (this._distantLoading > 0) this._distantLoading--;
+            this._distantNextAt = (typeof performance !== "undefined" ? performance.now() : Date.now()) + 300;
+        });
+    }
+    if (seenCount !== this._modelInstances.size) {
+        for (const [key, holder] of this._modelInstances) {
+            if (holder._rrLiveStamp === syncStamp) continue;
+            holder._rrRemoved = true;
+            if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
+            if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.detach(holder);
+            Reactor3D.stopModelEffects(holder);
+            Reactor3D.releaseModelHolder(holder);
+            this._modelInstances.delete(key);
+        }
     }
     // On maps with ladders or vertical levels, lazily pre-resolve party members' climbLadder library clips
     // one per quiet tick so the first frame each character grabs a ladder never spikes syncCharacterModels by 3-6 ms.
@@ -15772,21 +16892,23 @@ Reactor3D.BlobShadows = {
     active() {
         if (!this.enabled) return false;
         if (!this.ONLY_WITHOUT_DYNAMIC) return true;
+        if (Reactor3D.isWebGPU && Reactor3D.isWebGPU() && Reactor3D.WebGPU && Reactor3D.WebGPU.Shadows && Reactor3D.WebGPU.Shadows._enabled) return false;
         const S = Reactor3D.Shadows;
         if (!S || !S.active() || S.held || S.staticOnly) return true;
         const Q = Reactor3D.Quality;
         return !!(Q && Q.shadows && !Q.shadows());
     },
     _lightInfo() {
+        const out = this._lightOut || (this._lightOut = { x: 0, y: 1, z: 0, point: false });
         const S = Reactor3D.Shadows;
-        if (S && S._sun && S._sun.dir) return { x: S._sun.dir[0], y: S._sun.dir[1], z: S._sun.dir[2], point: false };
+        if (S && S._sun && S._sun.dir) { out.x = S._sun.dir[0]; out.y = S._sun.dir[1]; out.z = S._sun.dir[2]; out.point = false; return out; }
         const u = Reactor3D.lightUniforms ? Reactor3D.lightUniforms() : null;
         const k = u && u.rrKeyLight ? u.rrKeyLight.value : null;
         if (k && k.length >= 3 && (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]) > 0.001) {
-            return { x: k[0], y: k[1], z: k[2], point: !!(k[3] > 0.5) };
+            out.x = k[0]; out.y = k[1]; out.z = k[2]; out.point = !!(k[3] > 0.5); return out;
         }
         const d = Reactor3D.KEY_LIGHT_DEFAULT || [0.35, 1, 0.3];
-        return { x: d[0], y: d[1], z: d[2], point: false };
+        out.x = d[0]; out.y = d[1]; out.z = d[2]; out.point = false; return out;
     },
     sync(mapScene) {
         if (!mapScene || !mapScene._modelInstances) return;
@@ -15871,9 +16993,25 @@ Reactor3D.BlobShadows = {
         const out = sync.apply(this, arguments);
         try {
             if (Reactor3D.ClosedMouth.enabled && this._modelInstances) {
-                for (const holder of this._modelInstances.values()) {
-                    const obj = holder.object;
-                    if (!holder.character || !obj || !obj.visible || obj.userData.rrFarHidden) continue;
+                const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
+                const cache = this._mouthHolders || (this._mouthHolders = { size: -1, tick: -999, list: [] });
+                if (cache.size !== this._modelInstances.size || tick - cache.tick >= 30 || tick < cache.tick) {
+                    cache.size = this._modelInstances.size;
+                    cache.tick = tick;
+                    cache.list.length = 0;
+                    for (const holder of this._modelInstances.values()) {
+                        const ch = holder.character, obj = holder.object;
+                        if (!ch || !obj) continue;
+                        if (ch._eventId >= Reactor3D.PROP_EVENT_BASE || ch._rrVehicle > 0) continue;
+                        const rec = obj.userData && obj.userData.rrMouth;
+                        if (rec && !rec.inside.length && rec.of === obj.children.length) continue;
+                        cache.list.push(holder);
+                    }
+                }
+                const list = cache.list;
+                for (let i = 0; i < list.length; i++) {
+                    const holder = list[i], obj = holder.object;
+                    if (!holder.character || !obj || !obj.visible || obj.userData.rrFarHidden || holder.matricesHeld || holder.poseHeld) continue;
                     const rec = obj.userData && obj.userData.rrMouth;
                     if (rec && !rec.inside.length && rec.of === obj.children.length) continue;
                     Reactor3D.ClosedMouth.update(obj);
@@ -15961,6 +17099,8 @@ Reactor3D.MapScene.prototype.syncCharacterBillboards = function(sprites) {
         const character = sprite && sprite._character;
         if (!character) continue;
         if (fastSkip && sprite._rrDrawnByModel) continue;
+        if (character._eventId >= Reactor3D.PROP_EVENT_BASE) continue;
+        if (fastSkip && !sprite._characterName && !sprite._tileId) continue;
         if (fastSkip && sprite.isEmptyCharacter && sprite.isEmptyCharacter()) continue;
         if (Reactor3D.hasCharacterModel(character)) continue;
         if (typeof character.eventId === "function" && Reactor3D.isEventProp(character.eventId())) continue;
@@ -16012,6 +17152,7 @@ Reactor3D.MapScene.prototype.syncCharacterBillboards = function(sprites) {
         }
         this._updateCharacterBillboard(holder, sprite, character);
     }
+    if (this._billboards.size === 0) return;
     for (const [key, holder] of this._billboards) {
         if (live.has(key)) continue;
         if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
@@ -16118,27 +17259,33 @@ Reactor3D.MapScene.prototype._updateCharacterBillboard = function(holder, sprite
     const th = map && map.tileHeight ? map.tileHeight() : 48;
     if (look) holder.object.scale.set(look.wide, look.tall, 1);
     else holder.object.scale.set(frame.width / tw, frame.height / th, 1);
-    const ground = Reactor3D.characterGround(
-        typeof $dataMap !== "undefined" ? $dataMap : null, character);
     const viewport = Reactor3D.viewport();
     const camera = viewport && viewport.camera && viewport.camera();
-    // The same half-cell step towards the camera the tile cut-out shader
-    // takes (`footward`), for the same reason — and, more than that, so a
-    // character billboard and the tile art on its cell keep the alignment
-    // they were authored with in 2D. Without it a console screen event
-    // drifted off its tile-drawn pedestal as the camera crossed the map:
-    // the pedestal's anchor slid with the view while the event's stood
-    // still, and only agreed at dead centre.
     let footX = 0;
     let footZ = 0;
+    let camE8 = 0, camE9 = 0, camE10 = 0, camE4 = 0, camE5 = 0, camE6 = 0;
     if (camera && camera.matrixWorld) {
         const e = camera.matrixWorld.elements;
-        const reach = Math.hypot(e[8], e[10]);
+        camE8 = e[8]; camE9 = e[9]; camE10 = e[10];
+        camE4 = e[4]; camE5 = e[5]; camE6 = e[6];
+        const reach = Math.hypot(camE8, camE10);
         if (reach > 0.0001) {
-            footX = (e[8] / reach) * 0.5;
-            footZ = (e[10] / reach) * 0.5;
+            footX = (camE8 / reach) * 0.5;
+            footZ = (camE10 / reach) * 0.5;
         }
     }
+    const isMov = !!(character.isMoving && character.isMoving());
+    const pCache = holder._placeCache || (holder._placeCache = { x: NaN, y: NaN, g: NaN, mov: false, prio: -1, rot: NaN, spin: null, e8: NaN, e9: NaN, e10: NaN, e4: NaN, e5: NaN, e6: NaN, facadeVer: -1 });
+    const fVer = Reactor3D._facadeVersion || 0;
+    const gNow = character._reactorAlt !== undefined && Number.isFinite(character._reactorAlt) ? character._reactorAlt : (character._reactorGround !== undefined ? character._reactorGround : NaN);
+    if (!isMov && Number.isFinite(gNow) && pCache.x === character._realX && pCache.y === character._realY && pCache.g === gNow
+        && pCache.mov === isMov && pCache.prio === character._priorityType && pCache.rot === sprite.rotation && pCache.spin === character._rrSpinPivot
+        && pCache.e8 === camE8 && pCache.e9 === camE9 && pCache.e10 === camE10 && pCache.e4 === camE4 && pCache.e5 === camE5 && pCache.e6 === camE6
+        && pCache.facadeVer === fVer) {
+        return;
+    }
+    const ground = Reactor3D.characterGround(
+        typeof $dataMap !== "undefined" ? $dataMap : null, character);
     // A sized event's picture stands at the middle of its footprint.
     const middle = Reactor3D.eventGraphicOffset(character);
     let baseX = character._realX + 0.5 + footX + (middle ? middle[0] : 0);
@@ -16237,6 +17384,9 @@ Reactor3D.MapScene.prototype._updateCharacterBillboard = function(holder, sprite
     holder.object.position.set(baseX, baseY, baseZ);
     Reactor3D.aimCharacterBillboard(holder.object, camera);
     Reactor3D.turnCharacterBillboard(holder.object, sprite.rotation, character._rrSpinPivot === "center");
+    pCache.x = character._realX; pCache.y = character._realY; pCache.g = gNow;
+    pCache.mov = isMov; pCache.prio = character._priorityType; pCache.rot = sprite.rotation; pCache.spin = character._rrSpinPivot;
+    pCache.e8 = camE8; pCache.e9 = camE9; pCache.e10 = camE10; pCache.e4 = camE4; pCache.e5 = camE5; pCache.e6 = camE6; pCache.facadeVer = fVer;
 };
 
 /**
@@ -16273,6 +17423,11 @@ const _reactorClearModels = Reactor3D.MapScene.prototype.clear;
 Reactor3D.MapScene.prototype.clear = function() {
     if (this._modelInstances) {
         for (const holder of this._modelInstances.values()) {
+            holder._rrRemoved = true;
+            if (holder.character) {
+                if (holder.character._rrPropSkip && holder.character._rrPropSkip.holder === holder) holder.character._rrPropSkip = null;
+                if (holder.character._rrCrowd && holder.character._rrCrowd.holder === holder) holder.character._rrCrowd = null;
+            }
             Reactor3D.pauseModelPlayback(holder);
             if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
             Reactor3D.releaseModelHolder(holder);
@@ -16363,18 +17518,34 @@ Reactor3D.StillParts = {
     // the same hairline differences at light and dark edges the still parts' own merge has (688 pixels of 1 in 255
     // and 8 single pixels up to 69 in a frozen frame of the tank, 2026-11-11), not a picture the same to the bit.
     atRest: false,
+    /**
+     * Still parts with no pictures that differ in their shine, coat and glow as well as in colour (a car's paint, tires,
+     * brightwork and lamps) drawn as one: each vertex names its part's row in one table (Reactor3D.LayeredParts' own, as
+     * a built character's parts are), and every such model on the map draws with the same material. What a draw costs is
+     * mostly the change of material before it: a street of parked cars was nine of them a car (2026-12-23). `byLook`
+     * false: grouped by colour alone, from each model's next grouping.
+     */
+    byLook: true,
+    // Rows in the one table (a look each).
+    LOOKS: 256,
     // Fewer parts than this with one material are left alone: nothing to save.
     MIN_PARTS: 2,
     // Updates a model stands before its parts are merged, and again after anything changed them.
     SETTLE: 30,
     // Milliseconds of merging an update may spend (one model is always merged when one is due).
-    BUDGET: 3,
+    BUDGET: 1.2,
+    // The same while a map loads behind its dark screen.
+    UNSEEN_BUDGET: 25,
     // A model whose groups were made this many times gives up and draws its parts.
     MAX_BUILDS: 12,
     /** On lower CPU quality levels, verify settled still-part groups every few ticks instead of every tick. */
     CHECK_STRIDE: true,
     /** Also stride StillParts checks on records waiting for their next buildAt window. */
     SKIP_WAITING_CHECK: true,
+    /** Updates between two looks at the groups of a model that stands still and is not flashing (a street of parked cars). */
+    STILL_EVERY: 32,
+    /** Stride StillParts material/transform integrity checks on already-merged moving vehicles (e.g. flying jets) when not flashing. 1 checks every tick. */
+    MOVING_CHECK_EVERY: 4,
     /** Stride StillParts checks on resting groups while their holder stands still (only warming groups check every tick). */
     STRIDE_RESTING: true,
     _records: new Set(),
@@ -16414,12 +17585,21 @@ Reactor3D.StillParts = {
             && (m.blending === THREE.NormalBlending || m.blending === THREE.NoBlending) && !m.alphaToCoverage
             && !m.__reactorBillboard && !(m.userData && m.userData.rrLayers));
     },
+    /**
+     * Whether a material is plain see-through glass (a car's windows and lamp covers): blended the usual way, writing no
+     * depth, both faces in one draw. A model's panes then draw as one, each with its own opacity in its vertices (`byLook`).
+     */
+    glassFits(m) {
+        return !!(this.byLook && this.byColour && m && !Array.isArray(m) && m.__reactorModel && m.transparent && !m.depthWrite && m.depthTest && m.colorWrite !== false
+            && m.blending === THREE.NormalBlending && !m.alphaToCoverage && !m.premultipliedAlpha && (m.side !== THREE.DoubleSide || m.forceSinglePass) && !m.map
+            && !m.__reactorBillboard && !(m.userData && m.userData.rrLayers));
+    },
     /** Whether a part may be merged at all (its rules aside). */
-    partFits(part) {
+    partFits(part, rigid, authoredLod) {
         if (!part.isMesh || part.isSkinnedMesh || part.isInstancedMesh || part.isBatchedMesh) return false;
         if ((part.userData && part.userData.__reactorOverlay) || !(part.layers.mask & 1)) return false;
         if (part.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || part.onAfterRender !== THREE.Object3D.prototype.onAfterRender) return false;
-        if (!this.materialFits(part.material)) return false;
+        if (!this.materialFits(part.material) && !(rigid && this.glassFits(part.material))) return false;
         const g = part.geometry, position = g && g.attributes && g.attributes.position;
         if (!position || position.isInterleavedBufferAttribute || !(position.array instanceof Float32Array) || position.itemSize !== 3) return false;
         for (const k in g.morphAttributes) if (g.morphAttributes[k] && g.morphAttributes[k].length) return false;
@@ -16434,11 +17614,17 @@ Reactor3D.StillParts = {
         if (g.drawRange.start !== 0 || g.drawRange.count < count || count % 3) return false;
         // Hidden by name at a distance or with the mouth shut: those switch the view's layer themselves.
         const names = (part.name || "") + " " + (part.material.name || "");
-        if (Reactor3D.FarParts && Reactor3D.FarParts.PATTERN.test(names)) return false;
+        // (A car's indicator lamps are named like those too: merged they cost nothing, and FarParts passes over a merged part.)
+        if (!rigid && Reactor3D.FarParts && Reactor3D.FarParts.PATTERN.test(names)) return false;
         if (Reactor3D.ClosedMouth && Reactor3D.ClosedMouth.PATTERN.test(names)) return false;
-        // One that takes distance levels of its own in the view keeps them.
+        // One that takes runtime distance levels of its own in the view keeps them; models with authored
+        // LOD GLBs (`relevel`) switch levels inside StillParts already so all their parts merge & pool into StillCrowd.
         const detail = Reactor3D.GeometryDetail;
-        if (detail && this._detailEligible && this._detailEligible.call(detail, part)) return false;
+        if (!authoredLod && detail && this._detailEligible && this._detailEligible.call(detail, part)) return false;
+        // Vehicle turret/cannon parts rotate independently when aiming: never freeze them into the static hull merge.
+        if (part.name && /turret|1_gun_01/i.test(part.name)) {
+            for (let p = part.parent; p; p = p.parent) if (p.__reactorVehicle) return false;
+        }
         return true;
     },
     attributeKey(g, withoutColour) {
@@ -16459,6 +17645,7 @@ Reactor3D.StillParts = {
     // Where `colourNumbers` puts what `colourKey` asks about by name.
     COLOUR_AT: { vertexColors: 15, pictures: 26, blend: 30, look: 45 },
     colourNumbers(m, out) {
+        if (m && m.__rrSrcMat) m = m.__rrSrcMat;
         const d = m.userData || this._noData, c = m.color;
         let i = 0;
         out[i++] = d.rrStamp || 0; out[i++] = m.version;
@@ -16502,13 +17689,18 @@ Reactor3D.StillParts = {
      * cannot be in one. Everything of it but its colour: three's own values, the program its hooks build, what its
      * userData holds. Made when a model's groups are planned, not each update.
      */
-    colourKey(m) {
-        if (!m || !m.isMeshBasicMaterial || !m.__reactorLit || !m.color || !m.color.isColor || !this.materialFits(m)) return null;
+    colourKey(m, look) {
+        if (m && m.__rrSrcMat) m = m.__rrSrcMat;
+        if (!m || !m.isMeshBasicMaterial || !m.__reactorLit || !m.color || !m.color.isColor || !(this.materialFits(m) || (look && this.glassFits(m)))) return null;
         const d = m.userData || this._noData;
         // A shine or a glow that came through a copy as plain numbers is made whole first (Reactor3D.shineOf).
         if (d.rrShine && Reactor3D.shineOf) Reactor3D.shineOf(m);
         if (d.rrShine && d.rrShine.vector && !(d.rrShine.tint && d.rrShine.tint.isColor)) return null;
         if (d.rrEmissive && !d.rrEmissive.isColor) return null;
+        // (By look: a shine of a Builder's own kind, untinted, or none; that is what the table can say.)
+        if (look && d.rrShine && d.rrShine.vector && d.rrShine.vector.x > 0
+            && (!(d.rrShine.albedo && d.rrShine.albedo.value === 1) || d.rrShine.tint.r !== 1 || d.rrShine.tint.g !== 1 || d.rrShine.tint.b !== 1)) return null;
+        if (look && (m.__reactorSelfLit || d.rrInspectionPbr || d.rrHair || d.rrSoftCard)) return null;
         const n = this._numbers, count = this.colourNumbers(m, n);
         for (let i = 0; i < count; i++) if (!Number.isFinite(n[i])) return null;
         // No picture; nothing laid over the colour (a blend takes the vertex colour, which the sources have not);
@@ -16517,12 +17709,12 @@ Reactor3D.StillParts = {
         if (n[at.pictures] !== 0 || n[at.blend] !== 0 || n[at.look] !== 0) return null;
         if (m.alphaTest || m.alphaHash || m.wireframe || m.stencilWrite || (m.clippingPlanes && m.clippingPlanes.length)) return null;
         if (m.vertexColors && m.vertexColors !== true) return null;
-        let key = m.type;
-        for (let i = this.COLOUR_OWN; i < count; i++) key += "," + n[i];
+        let key = look ? "look;" + m.type : m.type;
+        for (let i = this.COLOUR_OWN; i < count; i++) if (!look || !(this.LOOK_OWN.has(i) || (i === 5 && m.transparent))) key += "," + n[i];
         // Every other value three or a hook keeps on it: a number, a flag or a word by its value; anything else must
         // be nothing, or the material is left to its own group.
         for (const name of Object.keys(m).sort()) {
-            if (name === "uuid" || name === "name" || name === "version" || name === "userData" || name === "color" || name === "_listeners") continue;
+            if (name === "uuid" || name === "name" || name === "version" || name === "userData" || name === "color" || name === "_listeners" || (look && (name === "vertexColors" || (name === "opacity" && m.transparent)))) continue;
             const value = m[name];
             if (name.charCodeAt(0) === 95 && name.charCodeAt(1) === 95) {
                 // (`__rr…`: marks of the passes that draw it, none of them its picture; the program's key below
@@ -16539,7 +17731,7 @@ Reactor3D.StillParts = {
             } else key += "|" + name + "=" + value;
         }
         for (const name of Object.keys(d).sort()) {
-            if (this.COLOUR_READ.has(name)) continue;
+            if (this.COLOUR_READ.has(name) || (look && (name === "glbShine" || name === "glbShineOwn"))) continue;
             const value = d[name];
             if (value === null || value === undefined || value === false) continue;
             if (typeof value === "function" || (typeof value === "object" && (value.isTexture || value.isObject3D || value.isMaterial))) return null;
@@ -16548,8 +17740,69 @@ Reactor3D.StillParts = {
             if (text === undefined || text.length > 2000) return null;
             key += "|" + name + ":" + text;
         }
-        try { key += "|" + (typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey() : ""); } catch (error) { return null; }
+        try {
+            const program = typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey() : "";
+            key += "|" + (look ? program.replace(/\|shine|\|emit/g, "") : program);
+        } catch (error) { return null; }
         return key;
+    },
+    // The numbers of `colourNumbers` a look's row holds, or its vertices: vertex colours, shine, glow, coat.
+    LOOK_OWN: new Set([15, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47]),
+    /** The row of the one table a material's shine, coat and glow stand in; -1 when the table is full. */
+    lookRow(m) {
+        if (m && m.__rrSrcMat) m = m.__rrSrcMat;
+        const L = this._looks || (this._looks = { rows: new Map(), data: new Float32Array(this.LOOKS * 20), table: null });
+        const d = m.userData || this._noData, v = d.rrShine && d.rrShine.vector && d.rrShine.vector.x > 0 ? d.rrShine.vector : null, coat = v ? d.rrClearcoat : null, glow = d.rrEmissive;
+        const row = [-1, -1, -1, -1, 1, 1, 1, 0, v ? v.x : 0, v ? v.y : 0, v ? v.z : 0, v ? v.w : 0, coat ? coat.factor || 0 : 0, coat ? coat.roughness || 0 : 0, 0, 0,
+            glow ? glow.r : 0, glow ? glow.g : 0, glow ? glow.b : 0, -1];
+        const key = row.join();
+        let at = L.rows.get(key);
+        if (at !== undefined) return at;
+        if (L.rows.size >= this.LOOKS) return -1;
+        at = L.rows.size;
+        L.rows.set(key, at);
+        L.data.set(row, at * 20);
+        if (!L.table) {
+            L.table = new THREE.DataTexture(L.data, 5, this.LOOKS, THREE.RGBAFormat, THREE.FloatType);
+            L.table.magFilter = L.table.minFilter = THREE.NearestFilter;
+            L.table.generateMipmaps = false;
+        }
+        L.table.needsUpdate = true;
+        return at;
+    },
+    /** The one material every group by look of the same key draws with (see `byLook`), counted as `colourMaterial`'s are. */
+    lookMaterial(key, first) {
+        let entry = this._colourMaterials.get(key);
+        if (entry && !this.sameColourNumbers(entry.material, entry.numbers, 0)) { this._colourMaterials.delete(key); entry.lost = true; if (!entry.users) this.disposeColourMaterial(entry); entry = null; }
+        if (!entry) {
+            const layered = Reactor3D.LayeredParts;
+            if (!layered || !layered.inject || typeof Reactor3D.instanceModelMaterial !== "function" || !this._looks || !this._looks.table) return null;
+            const srcFirst = (first && first.__rrSrcMat) || first;
+            const m = Reactor3D.instanceModelMaterial(srcFirst), d = m.userData, blank = layered.blank("base");
+            m.name = "still-parts-look";
+            // Many models wait on this one program: built and read ahead of others (ShaderWarmup).
+            m.__rrUrgent = true;
+            m.color.setRGB(1, 1, 1);
+            if (m.transparent) { m.opacity = 1; m.forceSinglePass = first.forceSinglePass; }
+            m.vertexColors = true;
+            m.__rrStillColour = true;
+            // (Only for the picture coordinates the shader reads: every picture in the table is none.)
+            m.map = layered.blank("map");
+            d.baseColor = new THREE.Color(1, 1, 1);
+            d.rrStamp = 0;
+            delete d.rrCutRides; delete d.rrCutWas;
+            d.rrShine = { vector: new THREE.Vector4(1, 1, 0, 0), tint: new THREE.Color(1, 1, 1), albedo: { value: 1 } };
+            d.rrEmissive = new THREE.Color(1, 1, 1);
+            d.rrClearcoat = { factor: 1, roughness: 0 };
+            d.rrLayers = { table: this._looks.table, base: [blank, blank, blank, blank], detail: layered.blank("detail"), rows: this.LOOKS, own: [], cut: false, sided: false, classes: 0, glow: false };
+            if (Reactor3D.Reflections && Reactor3D.Reflections.hook) Reactor3D.Reflections.hook(m);
+            m.needsUpdate = true;
+            const count = this.colourNumbers(m, this._numbers);
+            entry = { key, material: m, numbers: Float64Array.from(this._numbers.subarray(0, count)), users: 0, lost: false };
+            this._colourMaterials.set(key, entry);
+        }
+        entry.users++;
+        return entry;
     },
     _colourMaterials: new Map(),
     /**
@@ -16563,7 +17816,8 @@ Reactor3D.StillParts = {
         if (entry && !this.sameColourNumbers(entry.material, entry.numbers, 0)) { this._colourMaterials.delete(key); entry.lost = true; if (!entry.users) this.disposeColourMaterial(entry); entry = null; }
         if (!entry) {
             if (typeof Reactor3D.instanceModelMaterial !== "function") return null;
-            const m = Reactor3D.instanceModelMaterial(first), d = m.userData, from = first.userData || this._noData;
+            const srcFirst = (first && first.__rrSrcMat) || first;
+            const m = Reactor3D.instanceModelMaterial(srcFirst), d = m.userData, from = srcFirst.userData || this._noData;
             m.name = "still-parts-colour";
             m.color.setRGB(1, 1, 1);
             m.vertexColors = true;
@@ -16574,14 +17828,14 @@ Reactor3D.StillParts = {
             const shine = from.rrShine;
             if (shine && shine.vector) {
                 d.rrShine = { vector: new THREE.Vector4(shine.vector.x, shine.vector.y, shine.vector.z, shine.vector.w), tint: shine.tint.clone(), albedo: { value: shine.albedo ? shine.albedo.value : 0 } };
-                if (first.__reactorReflects && Reactor3D.Reflections && Reactor3D.Reflections.hook) Reactor3D.Reflections.hook(m);
+                if (srcFirst.__reactorReflects && Reactor3D.Reflections && Reactor3D.Reflections.hook) Reactor3D.Reflections.hook(m);
             }
             // The same program but for the vertex colours, and the same values: or no group.
             let same = false;
             try {
-                same = m.customProgramCacheKey() === first.customProgramCacheKey();
+                same = m.customProgramCacheKey() === srcFirst.customProgramCacheKey();
                 if (same) {
-                    const a = this._numbers, count = this.colourNumbers(first, a), b = new Float64Array(count);
+                    const a = this._numbers, count = this.colourNumbers(srcFirst, a), b = new Float64Array(count);
                     this.colourNumbers(m, b);
                     for (let i = this.COLOUR_OWN; i < count && same; i++) if (a[i] !== b[i] && i !== this.COLOUR_AT.vertexColors) same = false;
                     entry = { key, material: m, numbers: b, users: 0, lost: false };
@@ -16605,15 +17859,62 @@ Reactor3D.StillParts = {
         m.dispose();
     },
     sameColourNumbers(m, numbers, from) {
-        const now = this._numbers, count = this.colourNumbers(m, now);
-        if (count !== numbers.length) return false;
-        for (let i = from; i < count; i++) if (now[i] !== numbers[i]) return false;
+        if (m && m.__rrSrcMat) m = m.__rrSrcMat;
+        const d = m.userData || this._noData, c = m.color;
+        if (numbers.length !== 51) {
+            const now = this._numbers, count = this.colourNumbers(m, now);
+            if (count !== numbers.length) return false;
+            for (let i = from; i < count; i++) if (now[i] !== numbers[i]) return false;
+            return true;
+        }
+        if (from <= 0) {
+            if ((d.rrStamp || 0) !== numbers[0] || m.version !== numbers[1] || c.r !== numbers[2] || c.g !== numbers[3] || c.b !== numbers[4]) return false;
+        } else if (from < 5) {
+            if (from <= 1 && m.version !== numbers[1]) return false;
+            if (from <= 2 && c.r !== numbers[2]) return false;
+            if (from <= 3 && c.g !== numbers[3]) return false;
+            if (from <= 4 && c.b !== numbers[4]) return false;
+        }
+        if (m.opacity !== numbers[5] || (m.transparent ? 1 : 0) !== numbers[6] || (m.visible ? 1 : 0) !== numbers[7]
+            || m.side !== numbers[8] || m.blending !== numbers[9]
+            || (m.depthTest ? 1 : 0) !== numbers[10] || (m.depthWrite ? 1 : 0) !== numbers[11]
+            || m.depthFunc !== numbers[12] || m.alphaTest !== numbers[13] || (m.colorWrite ? 1 : 0) !== numbers[14]
+            || (m.vertexColors ? 1 : 0) !== numbers[15] || (m.wireframe ? 1 : 0) !== numbers[16]
+            || (m.fog ? 1 : 0) !== numbers[17] || (m.toneMapped ? 1 : 0) !== numbers[18]
+            || (m.polygonOffset ? 1 : 0) !== numbers[19] || m.polygonOffsetFactor !== numbers[20] || m.polygonOffsetUnits !== numbers[21]
+            || (m.premultipliedAlpha ? 1 : 0) !== numbers[22] || (m.dithering ? 1 : 0) !== numbers[23]
+            || (m.alphaToCoverage ? 1 : 0) !== numbers[24] || (m.alphaHash ? 1 : 0) !== numbers[25]) return false;
+        const pics = (m.map ? 1 : 0) + (m.alphaMap ? 1 : 0) + (m.envMap ? 1 : 0) + (m.lightMap ? 1 : 0) + (m.aoMap ? 1 : 0) + (m.specularMap ? 1 : 0)
+            + (d.rrNormalMap ? 1 : 0) + (d.rrEmissiveMap ? 1 : 0) + (d.rrSurfaceMap ? 1 : 0) + (d.rrOcclusionMap ? 1 : 0) + (d.rrDetail ? 1 : 0) + (d.rrLayers ? 1 : 0);
+        if (pics !== numbers[26]) return false;
+        const blend = d.rrBlend && d.rrBlend.value;
+        if (blend ? (blend.x !== numbers[27] || blend.y !== numbers[28] || blend.z !== numbers[29] || blend.w !== numbers[30])
+            : (numbers[27] !== 0 || numbers[28] !== 0 || numbers[29] !== 0 || numbers[30] !== 0)) return false;
+        if ((d.rrDissolve ? d.rrDissolve.value : -1e9) !== numbers[31]
+            || (d.rrCutBody ? d.rrCutBody.value : 0) !== numbers[32]
+            || (d.rrFightStump ? d.rrFightStump.value : 1e9) !== numbers[33]) return false;
+        const shine = d.rrShine, vec = shine && shine.vector, tint = shine && shine.tint;
+        if (vec ? (vec.x !== numbers[34] || vec.y !== numbers[35] || vec.z !== numbers[36] || vec.w !== numbers[37])
+            : (numbers[34] !== 0 || numbers[35] !== 0 || numbers[36] !== 0 || numbers[37] !== 0)) return false;
+        if (tint ? (tint.r !== numbers[38] || tint.g !== numbers[39] || tint.b !== numbers[40])
+            : (numbers[38] !== 1 || numbers[39] !== 1 || numbers[40] !== 1)) return false;
+        if ((shine && shine.albedo ? shine.albedo.value : 0) !== numbers[41]) return false;
+        const glow = d.rrEmissive;
+        if (glow ? (glow.r !== numbers[42] || glow.g !== numbers[43] || glow.b !== numbers[44])
+            : (numbers[42] !== 0 || numbers[43] !== 0 || numbers[44] !== 0)) return false;
+        const look = d.rrLook && d.rrLook.a;
+        if ((look ? look.x : 0) !== numbers[45]) return false;
+        const coat = d.rrClearcoat;
+        if ((coat ? coat.factor || 0 : 0) !== numbers[46] || (coat ? coat.roughness || 0 : 0) !== numbers[47]) return false;
+        if ((m.__reactorSelfLit ? 1 : 0) !== numbers[48] || (m.__reactorGhost ? 1 : 0) !== numbers[49] || (m.__reactorLit ? 1 : 0) !== numbers[50]) return false;
         return true;
     },
     /** Whether every source material of a group by colour, and the copy it draws with, is as it was merged. */
     coloursHold(group) {
-        for (const source of group.sources) {
-            if (!this.materialFits(source.material) || !this.sameColourNumbers(source.material, source.numbers, 0)) return false;
+        const sources = group.sources, glass = group.glass;
+        for (let i = 0; i < sources.length; i++) {
+            const source = sources[i];
+            if (!(this.materialFits(source.material) || (glass && this.glassFits(source.material))) || !this.sameColourNumbers(source.material, source.numbers, 0)) return false;
         }
         const drawn = group.drawn;
         return !!drawn && !drawn.lost && this.sameColourNumbers(drawn.material, drawn.numbers, 0);
@@ -16627,7 +17928,7 @@ Reactor3D.StillParts = {
         let changed = false;
         record.inner.traverse(node => {
             const m = node.isMesh ? node.material : null;
-            if (!m || !m.isMeshBasicMaterial || !m.__reactorLit || m.map || !m.color) return;
+            if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorLit || m.map || !m.color) return;
             const count = this.colourNumbers(m, now), was = seen.get(m);
             if (!was || was.length !== count) { seen.set(m, Float64Array.from(now.subarray(0, count))); changed = true; return; }
             for (let i = 0; i < count; i++) if (was[i] !== now[i]) { was.set(now.subarray(0, count)); changed = true; break; }
@@ -16678,19 +17979,34 @@ Reactor3D.StillParts = {
     merge(list) {
         // By colour (`tint`): the parts' own colour attribute is not copied; each vertex takes its part's colour.
         const tinted = !!list[0].tint;
-        const first = list[0].geometry, names = Object.keys(first.attributes).filter(name => !(tinted && name === "color"));
+        const first = list[0].geometry, names = list[0].row >= 0 ? ["position", "normal"] : Object.keys(first.attributes).filter(name => !(tinted && name === "color"));
         const used = [];
         let vertices = 0, indices = 0;
+        let maxVerts = 0;
+        for (const { geometry } of list) {
+            const n = geometry.attributes.position.count;
+            if (n > maxVerts) maxVerts = n;
+        }
         for (const { geometry } of list) {
             const n = geometry.attributes.position.count, index = geometry.index ? geometry.index.array : null;
-            const remap = new Int32Array(n).fill(-1);
-            let count = 0;
             const total = index ? geometry.index.count : n;
-            for (let i = 0; i < total; i++) {
-                const v = index ? index[i] : i;
-                if (remap[v] < 0) remap[v] = count++;
+            let remap = null, count = 0, direct = false;
+            if (!index) {
+                count = n;
+                direct = true;
+            } else {
+                remap = new Int32Array(n).fill(-1);
+                let isDirect = true;
+                for (let i = 0; i < total; i++) {
+                    const v = index[i];
+                    if (remap[v] < 0) {
+                        if (v !== count) isDirect = false;
+                        remap[v] = count++;
+                    }
+                }
+                if (isDirect && count === n) { direct = true; remap = null; }
             }
-            used.push({ remap, count, total });
+            used.push({ remap, count, total, direct });
             vertices += count;
             indices += total;
         }
@@ -16702,36 +18018,70 @@ Reactor3D.StillParts = {
         const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
         const normalMatrix = new THREE.Matrix3();
         let base = 0, k = 0;
-        list.forEach(({ geometry, matrix }, p) => {
-            const { remap, count, total } = used[p];
+        for (let p = 0; p < list.length; p++) {
+            const { geometry, matrix } = list[p];
+            const { remap, count, total, direct } = used[p];
             const e = matrix.elements, identity = this.isIdentity(matrix);
             normalMatrix.getNormalMatrix(matrix);
             const nm = normalMatrix.elements;
             const flip = matrix.determinant() < 0;
             const n = geometry.attributes.position.count;
-            for (const name of names) {
+            for (let ni = 0; ni < names.length; ni++) {
+                const name = names[ni];
                 const a = geometry.attributes[name], size = a.itemSize, src = a.array, dst = out[name];
                 // One loop per kind, the kind chosen once an attribute (a merge is tens of thousands of vertices).
                 const kind = identity ? 0 : name === "position" ? 1 : name === "normal" ? 2 : name === "tangent" ? 3 : 0;
-                if (kind === 1) {
+                if (direct) {
+                    if (kind === 0) {
+                        const len = n * size;
+                        dst.set(src.length === len ? src : src.subarray(0, len), base * size);
+                    } else if (kind === 1) {
+                        const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
+                        for (let v = 0, from = 0, at = base * 3; v < n; v++, from += 3, at += 3) {
+                            const x = src[from], y = src[from + 1], z = src[from + 2];
+                            dst[at] = e0 * x + e4 * y + e8 * z + e12;
+                            dst[at + 1] = e1 * x + e5 * y + e9 * z + e13;
+                            dst[at + 2] = e2 * x + e6 * y + e10 * z + e14;
+                        }
+                    } else if (kind === 2) {
+                        const nm0 = nm[0], nm1 = nm[1], nm2 = nm[2], nm3 = nm[3], nm4 = nm[4], nm5 = nm[5], nm6 = nm[6], nm7 = nm[7], nm8 = nm[8];
+                        for (let v = 0, from = 0, at = base * 3; v < n; v++, from += 3, at += 3) {
+                            const x = src[from], y = src[from + 1], z = src[from + 2];
+                            dst[at] = nm0 * x + nm3 * y + nm6 * z;
+                            dst[at + 1] = nm1 * x + nm4 * y + nm7 * z;
+                            dst[at + 2] = nm2 * x + nm5 * y + nm8 * z;
+                        }
+                    } else {
+                        const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10];
+                        for (let v = 0, from = 0, at = base * 4; v < n; v++, from += 4, at += 4) {
+                            const x = src[from], y = src[from + 1], z = src[from + 2];
+                            dst[at] = e0 * x + e4 * y + e8 * z;
+                            dst[at + 1] = e1 * x + e5 * y + e9 * z;
+                            dst[at + 2] = e2 * x + e6 * y + e10 * z;
+                            dst[at + 3] = src[from + 3];
+                        }
+                    }
+                } else if (kind === 1) {
+                    const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
                     for (let v = 0; v < n; v++) {
                         const o = remap[v];
                         if (o < 0) continue;
                         const at = (base + o) * 3, from = v * 3, x = src[from], y = src[from + 1], z = src[from + 2];
-                        dst[at] = e[0] * x + e[4] * y + e[8] * z + e[12];
-                        dst[at + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-                        dst[at + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+                        dst[at] = e0 * x + e4 * y + e8 * z + e12;
+                        dst[at + 1] = e1 * x + e5 * y + e9 * z + e13;
+                        dst[at + 2] = e2 * x + e6 * y + e10 * z + e14;
                     }
                 } else if (kind === 2) {
                     // Through the normal matrix and not renormalized: the shader's own normal matrix and
                     // normalize then give exactly the direction, and interpolation, the part had.
+                    const nm0 = nm[0], nm1 = nm[1], nm2 = nm[2], nm3 = nm[3], nm4 = nm[4], nm5 = nm[5], nm6 = nm[6], nm7 = nm[7], nm8 = nm[8];
                     for (let v = 0; v < n; v++) {
                         const o = remap[v];
                         if (o < 0) continue;
                         const at = (base + o) * 3, from = v * 3, x = src[from], y = src[from + 1], z = src[from + 2];
-                        dst[at] = nm[0] * x + nm[3] * y + nm[6] * z;
-                        dst[at + 1] = nm[1] * x + nm[4] * y + nm[7] * z;
-                        dst[at + 2] = nm[2] * x + nm[5] * y + nm[8] * z;
+                        dst[at] = nm0 * x + nm3 * y + nm6 * z;
+                        dst[at + 1] = nm1 * x + nm4 * y + nm7 * z;
+                        dst[at + 2] = nm2 * x + nm5 * y + nm8 * z;
                     }
                 } else if (kind === 3) {
                     for (let v = 0; v < n; v++) {
@@ -16753,14 +18103,30 @@ Reactor3D.StillParts = {
                 }
             }
             const source = geometry.index ? geometry.index.array : null;
-            for (let i = 0; i < total; i += 3) {
-                const a = base + remap[source ? source[i] : i], b = base + remap[source ? source[i + 1] : i + 1], c = base + remap[source ? source[i + 2] : i + 2];
-                // A mirrored part was drawn with its winding turned by its own matrix: here the triangle is turned.
-                if (flip) { index[k++] = a; index[k++] = c; index[k++] = b; }
-                else { index[k++] = a; index[k++] = b; index[k++] = c; }
+            if (direct) {
+                if (!flip && source && base === 0) {
+                    index.set(source.length === total ? source : source.subarray(0, total), k);
+                    k += total;
+                } else if (!flip && source) {
+                    for (let i = 0; i < total; i++) index[k++] = base + source[i];
+                } else if (!flip) {
+                    for (let i = 0; i < total; i++) index[k++] = base + i;
+                } else {
+                    for (let i = 0; i < total; i += 3) {
+                        const a = base + (source ? source[i] : i), b = base + (source ? source[i + 1] : i + 1), c = base + (source ? source[i + 2] : i + 2);
+                        index[k++] = a; index[k++] = c; index[k++] = b;
+                    }
+                }
+            } else {
+                for (let i = 0; i < total; i += 3) {
+                    const a = base + remap[source ? source[i] : i], b = base + remap[source ? source[i + 1] : i + 1], c = base + remap[source ? source[i + 2] : i + 2];
+                    // A mirrored part was drawn with its winding turned by its own matrix: here the triangle is turned.
+                    if (flip) { index[k++] = a; index[k++] = c; index[k++] = b; }
+                    else { index[k++] = a; index[k++] = b; index[k++] = c; }
+                }
             }
             base += count;
-        });
+        }
         const geometry = new THREE.BufferGeometry();
         for (const name of names) {
             const a = first.attributes[name];
@@ -16768,21 +18134,40 @@ Reactor3D.StillParts = {
         }
         if (tinted) {
             // The material's colour, times the vertex colour the part drew with (`own`: its material had them on).
-            const colours = new Float32Array(vertices * 3);
+            // (Glass: four numbers a vertex, its part's opacity the fourth, times its vertex color's own.)
+            const glass = list[0].alpha >= 0, step = glass ? 4 : 3, colours = new Float32Array(vertices * step);
             let at = 0;
-            list.forEach(({ geometry: g, tint, own }, p) => {
-                const { remap, count } = used[p], c = own ? g.attributes.color : null, n = g.attributes.position.count;
-                for (let v = 0; v < n; v++) {
-                    const o = remap[v];
-                    if (o < 0) continue;
-                    const k = (at + o) * 3;
-                    colours[k] = c ? tint[0] * c.getX(v) : tint[0];
-                    colours[k + 1] = c ? tint[1] * c.getY(v) : tint[1];
-                    colours[k + 2] = c ? tint[2] * c.getZ(v) : tint[2];
+            list.forEach(({ geometry: g, tint, own, alpha }, p) => {
+                const { remap, count, direct } = used[p], c = own ? g.attributes.color : null, n = g.attributes.position.count;
+                if (direct) {
+                    const tr = tint[0], tg = tint[1], tb = tint[2];
+                    for (let v = 0, k = at * step; v < n; v++, k += step) {
+                        if (glass) colours[k + 3] = alpha * (c && c.itemSize === 4 ? c.getW(v) : 1);
+                        colours[k] = c ? tr * c.getX(v) : tr;
+                        colours[k + 1] = c ? tg * c.getY(v) : tg;
+                        colours[k + 2] = c ? tb * c.getZ(v) : tb;
+                    }
+                } else {
+                    for (let v = 0; v < n; v++) {
+                        const o = remap[v];
+                        if (o < 0) continue;
+                        const k = (at + o) * step;
+                        if (glass) colours[k + 3] = alpha * (c && c.itemSize === 4 ? c.getW(v) : 1);
+                        colours[k] = c ? tint[0] * c.getX(v) : tint[0];
+                        colours[k + 1] = c ? tint[1] * c.getY(v) : tint[1];
+                        colours[k + 2] = c ? tint[2] * c.getZ(v) : tint[2];
+                    }
                 }
                 at += count;
             });
-            geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+            geometry.setAttribute("color", new THREE.BufferAttribute(colours, step));
+        }
+        if (list[0].row >= 0) {
+            // Each part's row in the table of looks.
+            const rows = new Float32Array(vertices);
+            let at = 0;
+            list.forEach(({ row }, p) => { rows.fill(row, at, at + used[p].count); at += used[p].count; });
+            geometry.setAttribute("rrLayer", new THREE.BufferAttribute(rows, 1));
         }
         geometry.setIndex(new THREE.BufferAttribute(index, 1));
         geometry.computeBoundingBox();
@@ -16796,26 +18181,39 @@ Reactor3D.StillParts = {
         for (let i = 0; i < 16; i++) if (e[i] !== (i % 5 === 0 ? 1 : 0)) return false;
         return true;
     },
-    /** A hash of an index's numbers, kept per attribute and version: carved pieces of every instance have their own. */
+    /** A hash of an index's numbers, kept per attribute/version and shared across clones reusing the same typed array. */
     indexHash(attribute) {
         const known = this._hashes.get(attribute);
         if (known && known.version === attribute.version) return known.hash;
         const a = attribute.array;
+        const arrCache = attribute.version === 0 && a && typeof a === "object"
+            ? (this._arrayHashes || (this._arrayHashes = new WeakMap())) : null;
+        if (arrCache) {
+            const shared = arrCache.get(a);
+            if (shared !== undefined) {
+                this._hashes.set(attribute, { version: 0, hash: shared });
+                return shared;
+            }
+        }
         let h1 = 0x811c9dc5, h2 = 0x9747b28c;
-        for (let i = 0; i < a.length; i++) {
-            h1 = Math.imul(h1 ^ a[i], 16777619) >>> 0;
-            h2 = Math.imul(h2 + a[i] + 1, 2246822519) >>> 0;
+        for (let i = 0, len = a.length; i < len; i++) {
+            const v = a[i];
+            h1 = Math.imul(h1 ^ v, 16777619) >>> 0;
+            h2 = Math.imul(h2 + v + 1, 2246822519) >>> 0;
         }
         const hash = h1.toString(36) + "." + h2.toString(36) + "." + a.length;
         this._hashes.set(attribute, { version: attribute.version, hash });
+        if (arrCache) arrCache.set(a, hash);
         return hash;
     },
     /** What makes a merged geometry: each part's buffers (by identity; an index by its numbers) and its place. */
     geometryKey(list) {
         let key = "";
-        for (const { geometry, matrix, tint, own } of list) {
+        for (const { geometry, matrix, tint, own, row, alpha } of list) {
+            if (row >= 0) key += "L" + row + (alpha >= 0 ? "a" + alpha : "") + ",";
             for (const name of Object.keys(geometry.attributes).sort()) {
                 if (tint && !own && name === "color") continue;
+                if (row >= 0 && name !== "position" && name !== "normal" && name !== "color") continue;
                 key += name + this.idOf(geometry.attributes[name]) + ",";
             }
             key += geometry.index ? "i" + this.indexHash(geometry.index) : "n";
@@ -16846,11 +18244,19 @@ Reactor3D.StillParts = {
             entry = { key, geometry: this.merge(list), users: 0, sources: list.map(({ geometry }) => geometry.index ? geometry.index.array : null) };
             if (!this._shared.has(key)) this._shared.set(key, entry);
         }
+        if (!entry.users) this._idle.delete(entry);
         entry.users++;
         return entry;
     },
-    give(entry) {
+    // Shapes of a distance level nobody shows now, kept a while for the next model that comes to it: { entry: the tick }.
+    _idle: new Map(),
+    IDLE_KEEP: 3600,
+    sweepIdle(all) {
+        for (const [entry, at] of this._idle) if (all || this._tick - at > this.IDLE_KEEP) { this._idle.delete(entry); entry.users = 1; this.give(entry); }
+    },
+    give(entry, keep) {
         if (!entry || --entry.users > 0) return;
+        if (keep) { this._idle.set(entry, this._tick); return; }
         if (this._shared.get(entry.key) === entry) this._shared.delete(entry.key);
         entry.geometry.dispose();
     },
@@ -16869,7 +18275,9 @@ Reactor3D.StillParts = {
         if (!parent) return;
         const out = mesh.matrixWorld, local = this._local || (this._local = new THREE.Matrix4());
         out.copy(parent.matrixWorld);
-        for (const node of record.path) {
+        const path = record.path;
+        for (let i = 0, n = path.length; i < n; i++) {
+            const node = path[i];
             if (node.matrixAutoUpdate) out.multiply(local.compose(node.position, node.quaternion, node.scale));
             else out.multiply(node.matrix);
         }
@@ -16882,22 +18290,37 @@ Reactor3D.StillParts = {
      */
     follow(record) {
         const object = record.object, self = this;
-        if (object.__rrStillFollow !== undefined) { object.__rrStillFollow = record; return; }
+        if (object.__rrStillFollow !== undefined) { object.__rrStillFollow = record; record._placedUnder = null; return; }
         const update = object.updateMatrixWorld;
         object.__rrStillFollow = record;
         object.updateMatrixWorld = function(force) {
             update.call(this, force);
             const own = this.__rrStillFollow;
             if (!own || !own.groups.length) return;
-            for (const group of own.groups) if (group.mesh && group.mesh.parent) self.place(own, group.mesh);
+            const groups = own.groups, gLen = groups.length;
+            const parent = this.parent;
+            // Held static model whose parent world matrix has not moved since its merged meshes were placed: skip work.
+            if (this.__rrHeld && parent && own._placedUnder && own._placedGroups === gLen && parent.matrixWorld.equals(own._placedUnder)) return;
+            let firstMesh = null;
+            for (let i = 0; i < gLen; i++) {
+                const m = groups[i].mesh;
+                if (!m || !m.parent) continue;
+                if (!firstMesh) {
+                    self.place(own, m);
+                    firstMesh = m;
+                } else if (m.parent === firstMesh.parent) {
+                    m.matrixWorld.copy(firstMesh.matrixWorld);
+                } else {
+                    self.place(own, m);
+                }
+            }
+            if (this.__rrHeld && parent && firstMesh) {
+                own._placedUnder = (own._placedUnder || new THREE.Matrix4()).copy(parent.matrixWorld);
+                own._placedGroups = gLen;
+            } else {
+                own._placedUnder = null;
+            }
         };
-    },
-    /** Whether the model a merged mesh stands for is shown, every node down to its root. */
-    shown(record, mesh) {
-        const object = record.object;
-        if (object.parent !== mesh.parent) return false;
-        for (const node of record.path) if (!node.visible) return false;
-        return true;
     },
     makeMesh(record, group) {
         const self = this;
@@ -16908,13 +18331,19 @@ Reactor3D.StillParts = {
         mesh.matrixAutoUpdate = false;
         mesh.matrixWorldAutoUpdate = false;
         mesh.layers.mask = group.mask;
-        mesh.castShadow = false;
+        mesh.castShadow = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
         mesh.receiveShadow = group.receiveShadow;
-        mesh.renderOrder = group.renderOrder;
+        mesh.renderOrder = (group.renderOrder === 0 && !(mesh.material && mesh.material.transparent)) ? -4 : group.renderOrder;
         mesh.userData.rrStillParts = true;
         mesh.userData.rrStillPartsFor = record.object;
-        // Placed at its model's root each time the scene's matrices are walked, whatever order the group holds them in.
-        mesh.updateMatrixWorld = function() { self.place(record, this); };
+        // Placed at its model's root each time the scene's matrices are walked, skipping absorbed StillCrowd meshes and frozen held props.
+        mesh.updateMatrixWorld = function() {
+            if (group.crowd && group.crowd.slot) return;
+            const obj = record.object;
+            if (obj.__rrHeld && this.__rrPlacedUnder === obj.__rrHeldUnder && this.parent && obj.__rrHeldUnder && this.parent.matrixWorld.equals(obj.__rrHeldUnder)) return;
+            self.place(record, this);
+            this.__rrPlacedUnder = obj.__rrHeld ? obj.__rrHeldUnder : null;
+        };
         mesh.updateWorldMatrix = function(updateParents) {
             if (updateParents && this.parent) this.parent.updateWorldMatrix(true, false);
             self.place(record, this);
@@ -16922,18 +18351,32 @@ Reactor3D.StillParts = {
         // A ray that reaches it meets the parts it draws, where they stand (they are off the view's layer).
         mesh.raycast = function(raycaster, intersects) { for (const part of group.parts) part.mesh.raycast(raycaster, intersects); };
         // Shown with its model: a pass that hides the model (a reflection taken from inside it) hides it too.
+        group.record = record;
         let own = true;
+        mesh.__rrOwnVis = true;
+        const ownerObj = record.object, ownerPath = record.path, singlePath = ownerPath.length === 1 && ownerPath[0] === ownerObj;
         Object.defineProperty(mesh, "visible", {
             configurable: true,
-            get() { return own && self.shown(record, this); },
-            set(value) { own = !!value; }
+            get() {
+                if (!own || ownerObj.parent !== this.parent) return false;
+                if (singlePath) return ownerObj.visible;
+                for (let i = 0, n = ownerPath.length; i < n; i++) if (!ownerPath[i].visible) return false;
+                return true;
+            },
+            set(value) { own = !!value; this.__rrOwnVis = own; }
         });
         return mesh;
     },
+    /** Whether a vehicle stands parked: nobody drives it, no awake pilot flies it. Then it is as still as a prop. */
+    parked(character) { return !!character && character._rrVehicle > 0 && !character._rrBoarded && !(character._rrPilot && character._rrPilot.mode > 0) && !character._rrStage; },
     start(holder) {
         const object = holder.object, binding = holder.binding, character = holder.character;
         const record = { holder, object, binding, inner: binding.root, path: null, rules: null, moving: null,
-            groups: [], planned: [], volatile: new Set(), buildAt: this._tick + this.SETTLE, builds: 0, skip: false };
+            groups: [], planned: [], volatile: new Set(), buildAt: this._tick + this.SETTLE, builds: 0, skip: false, prop: false };
+        // A map's prop stands from the first: merged at once, behind the loading screen where there is one.
+        // (So does a parked vehicle, until it is driven: a street of parked cars is one draw.)
+        record.vehicle = !!character && character._rrVehicle > 0;
+        if (character && (character._eventId >= Reactor3D.PROP_EVENT_BASE || this.parked(character))) { record.prop = true; record.buildAt = this._tick + 1; }
         const remote = typeof Game_RemotePlayer !== "undefined" && character instanceof Game_RemotePlayer;
         if (remote || (character && Reactor3D.partyCharacter(character)) || holder.wornRest || binding.mixer
             || (binding.clips && binding.clips.length)) record.skip = true;
@@ -16946,7 +18389,8 @@ Reactor3D.StillParts = {
     },
     /** The record's merged meshes are taken away and its parts draw themselves. */
     breakGroup(record, group) {
-        for (const part of group.parts) part.mesh.layers.enable(0);
+        if (group.crowd) Reactor3D.StillCrowd.leave(group);
+        for (const part of group.parts) { part.mesh.layers.enable(0); part.mesh.userData.rrStillOwned = false; }
         if (group.mesh && group.mesh.parent) group.mesh.parent.remove(group.mesh);
         this.give(group.entry);
         group.entry = null;
@@ -16960,12 +18404,14 @@ Reactor3D.StillParts = {
         for (const group of record.planned) if (group.drawn) { this.giveColourMaterial(group.drawn); group.drawn = null; }
         record.groups.length = 0;
         record.planned.length = 0;
+        record._placedUnder = null;
     },
     release(record) {
         if (!record) return;
         this.dissolve(record);
         this._records.delete(record);
         if (record.holder && record.holder.rrStillParts === record) record.holder.rrStillParts = null;
+        if (!this._records.size) this.sweepIdle(true);
         // No model left (a map let go): the materials made for groups by colour go with their programs.
         if (!this._records.size && this._colourMaterials.size) {
             for (const entry of this._colourMaterials.values()) { entry.lost = true; if (!entry.users) this.disposeColourMaterial(entry); }
@@ -17013,11 +18459,27 @@ Reactor3D.StillParts = {
             record.moving = moving;
             // (Groups planned and not yet merged too: they were planned without that rule.)
             for (const list of [record.groups, record.planned]) {
-                for (const group of list) if (!group.resting && group.parts.some(part => moving.has(part.mesh))) { changed = true; break; }
+                for (const group of list) if (!group.resting && !group.wheels && group.parts.some(part => moving.has(part.mesh))) { changed = true; break; }
             }
         }
         if (changed) { this.dissolve(record); record.buildAt = this._tick + this.SETTLE; return; }
         if (!record.groups.length) return;
+        if (record.level !== (object.userData.lodLevel || 0)) this.relevel(record);
+        // Settled static props & parked vehicles skip per-tick colour/transform checks between staggered intervals unless flashed.
+        const propEvery = this.PROP_CHECK_EVERY !== undefined ? this.PROP_CHECK_EVERY : 20;
+        if (propEvery > 1 && record.prop && holder.stillNow && !holder.flash) {
+            if (record._checkAt !== undefined && this._tick < record._checkAt && record._checkAt - this._tick <= propEvery * 2) {
+                let anyWarm = false;
+                for (let gi = 0; gi < record.groups.length; gi++) {
+                    const g = record.groups[gi];
+                    // Only a warming group actually drawn in the last 2 ticks needs per-tick colourReady checks;
+                    // off-screen/frustum-culled warming props stay strided instead of checking 51 material fields every tick.
+                    if (g.warming && g.drawnAt >= this._tick - 2) { anyWarm = true; break; }
+                }
+                if (!anyWarm) return;
+            }
+            record._checkAt = this._tick + propEvery + (record._checkAt === undefined ? ((record.object.id || 0) % propEvery) : 0);
+        }
         const moved = this._moved || (this._moved = []);
         moved.length = 0;
         let broken = false;
@@ -17049,6 +18511,35 @@ Reactor3D.StillParts = {
         // breaking, not for one whose distance level or fade changed twelve times in a long stay.
         else if (record.builds && this._tick - record.buildAt > this.SETTLE * 10) record.builds = 0;
     },
+    /**
+     * The model took another distance level: each group draws that level's merged shapes from the same update, in place.
+     * Let go and settled again instead, a car passed at speed was nine draws for half a second at every change. A level
+     * whose shapes do not match is left to `holds`, which lets the group go.
+     */
+    relevel(record) {
+        const lists = [];
+        for (const group of record.groups) {
+            if (group.resting) continue;
+            const list = [], look = group.parts[0].row >= 0, wanted = look ? "" : this.attributeKey(group.parts[0].geometry, group.colour);
+            for (const part of group.parts) {
+                const g = part.mesh.geometry, a = g && g.attributes;
+                if (!a || !a.position || (look ? !a.normal : this.attributeKey(g, group.colour) !== wanted) || (part.own && !(a.color && a.color.itemSize >= 3)) || g.drawRange.start !== 0
+                    || g.drawRange.count < (g.index ? g.index.count : a.position.count) || g.groups.length) return;
+                const matrix = new THREE.Matrix4(), local = this._levelLocal || (this._levelLocal = new THREE.Matrix4());
+                for (let i = part.nodes.length - 1; i >= 0; i--) { const n = part.nodes[i]; matrix.multiply(local.compose(n.position, n.quaternion, n.scale)); }
+                list.push({ geometry: g, matrix, tint: part.tint, own: part.own, row: part.row, alpha: part.alpha });
+            }
+            lists.push({ group, list });
+        }
+        for (const { group, list } of lists) {
+            const entry = this.take(list);
+            this.give(group.entry, true);
+            group.entry = entry;
+            group.mesh.geometry = entry.geometry;
+            for (const part of group.parts) part.geometry = part.mesh.geometry;
+        }
+        record.level = record.object.userData.lodLevel || 0;
+    },
     /** The record's parts grouped where they stand now, each group to be merged by `makeGroup`. */
     plan(record) {
         this.dissolve(record);
@@ -17062,15 +18553,18 @@ Reactor3D.StillParts = {
         const byColour = this.byColour && !record.plainOnly, colourKeys = byColour ? new Map() : null, buckets = byColour ? new Map() : null;
         const found = [];
         record.seen = null;
+        const authoredLod = !!(record.object && record.object.userData && record.object.userData.lodKey);
         inner.traverse(node => {
             if (node === inner || !node.isMesh || record.volatile.has(node)) return;
             // A part a rule can move goes with the others at rest, never with the parts that cannot move.
-            const resting = record.moving.has(node);
-            if ((resting && !this.atRest) || !this.partFits(node)) return;
+            // (A parked vehicle's wheels stand, in a group of their own: it lets go when somebody gets in.)
+            const wheels = record.vehicle && record.prop && record.moving.has(node), resting = record.moving.has(node) && !wheels;
+            if ((resting && !this.atRest) || !this.partFits(node, !resting, authoredLod)) return;
             // Its nodes up to the animation root, each shown and placed by its own numbers.
+            // Rigid leaves frozen by prepareModelInstance (`__rrRigidFrozen`) keep authoritative TRS and are safe to merge.
             const nodes = [];
             for (let at = node; at && at !== inner; at = at.parent) {
-                if (!at.visible || !at.matrixAutoUpdate) return;
+                if (!at.visible || (!at.matrixAutoUpdate && !at.__rrRigidFrozen)) return;
                 nodes.push(at);
             }
             if (!nodes.length || nodes[nodes.length - 1].parent !== inner) return;
@@ -17081,27 +18575,44 @@ Reactor3D.StillParts = {
                 this.numbersOf(nodes[i], numbers, i * 10);
             }
             const m = node.material, mask = node.layers.mask & ~hidden;
-            const entry = { node, nodes, numbers, matrix, resting, mask, taken: false };
+            const entry = { node, nodes, numbers, matrix, resting, wheels, mask, taken: false };
             found.push(entry);
             if (!byColour || resting) return;
             let colourKey = colourKeys.get(m);
-            if (colourKey === undefined) colourKeys.set(m, colourKey = this.colourKey(m));
+            if (colourKey === undefined) colourKeys.set(m, colourKey = (this.byLook && this.colourKey(m, true)) || this.colourKey(m));
             if (colourKey === null) return;
+            const look = colourKey.startsWith("look;");
             // Its own vertex colours, when its material draws them: three numbers a vertex, or it keeps its own group.
             const own = node.geometry.attributes.color;
-            if (m.vertexColors && !(own && own.itemSize === 3)) return;
-            const key = colourKey + "|" + (node.receiveShadow ? 1 : 0) + "|" + node.renderOrder + "|" + mask + "|" + this.attributeKey(node.geometry, true);
+            if ((m.vertexColors || m.__rrVertexColors) && !(own && (own.itemSize === 3 || (look && own.itemSize === 4)))) return;
+            if (look && !node.geometry.attributes.normal) return;
+            const key = colourKey + "|" + (node.receiveShadow ? 1 : 0) + "|" + node.renderOrder + "|" + mask + "|" + (look ? "" : this.attributeKey(node.geometry, true)) + (wheels ? "|wheels" : "");
             let bucket = buckets.get(key);
-            if (!bucket) buckets.set(key, bucket = { key: colourKey, list: [], materials: new Set() });
+            if (!bucket) buckets.set(key, bucket = { key: colourKey, look, list: [], materials: new Set() });
             bucket.list.push(entry);
             bucket.materials.add(m);
         });
         if (byColour) for (const bucket of buckets.values()) {
+            // (Paints that differ in colour alone keep the plainer program, by colour, as they had.)
+            // (Not a parked vehicle's wheels: with the look they are drawn with the street's others.)
+            if (bucket.look && !bucket.list[0].wheels) {
+                const plain = new Set();
+                for (const m of bucket.materials) plain.add(this.colourKey(m));
+                const shape = this.attributeKey(bucket.list[0].node.geometry, true);
+                if (plain.size === 1 && !plain.has(null) && bucket.list.every(({ node }) => this.attributeKey(node.geometry, true) === shape && (!(node.material.vertexColors || node.material.__rrVertexColors) || node.geometry.attributes.color.itemSize === 3))) {
+                    bucket.look = false;
+                    bucket.key = plain.values().next().value;
+                }
+            }
             // One material alone is its own group as before, drawn with itself.
-            if (bucket.materials.size < 2 || bucket.list.length < this.MIN_PARTS) continue;
-            const first = bucket.list[0].node, drawn = this.colourMaterial(bucket.key, first.material);
+            if ((bucket.materials.size < 2 && !bucket.look) || bucket.list.length < this.MIN_PARTS) continue;
+            const rows = bucket.look ? new Map() : null;
+            if (rows) for (const m of bucket.materials) rows.set(m, this.lookRow(m));
+            if (rows && [...rows.values()].some(row => row < 0)) continue;
+            const first = bucket.list[0].node, drawn = bucket.look ? this.lookMaterial(bucket.key, first.material) : this.colourMaterial(bucket.key, first.material);
             if (!drawn) continue;
             const group = { material: null, colour: true, drawn, sources: [], mask: bucket.list[0].mask, receiveShadow: first.receiveShadow, renderOrder: first.renderOrder,
+                glass: !!first.material.transparent, wheels: bucket.list[0].wheels,
                 parts: [], mesh: null, entry: null, resting: false, shown: false, still: 0, bakes: 0, warming: false, warm: 0, drawnAt: -1 };
             for (const m of bucket.materials) {
                 const count = this.colourNumbers(m, this._numbers);
@@ -17111,17 +18622,17 @@ Reactor3D.StillParts = {
                 const node = entry.node, m = node.material;
                 entry.taken = true;
                 group.parts.push({ mesh: node, geometry: node.geometry, matrix: entry.matrix, nodes: entry.nodes, numbers: entry.numbers,
-                    material: m, tint: [m.color.r, m.color.g, m.color.b], own: !!m.vertexColors });
+                    material: m, tint: [m.color.r, m.color.g, m.color.b], own: !!(m.vertexColors || m.__rrVertexColors), row: rows ? rows.get(m) : -1, alpha: group.glass ? m.opacity : -1 });
             }
             record.planned.push(group);
         }
         for (const entry of found) {
             if (entry.taken) continue;
             const node = entry.node, m = node.material, mask = entry.mask, resting = entry.resting;
-            const key = (resting ? "rest|" : "") + m.id + "|" + (node.receiveShadow ? 1 : 0) + "|" + node.renderOrder + "|" + mask + "|" + this.attributeKey(node.geometry);
+            const key = (resting ? "rest|" : entry.wheels ? "wheels|" : "") + m.id + "|" + (node.receiveShadow ? 1 : 0) + "|" + node.renderOrder + "|" + mask + "|" + this.attributeKey(node.geometry);
             let group = groups.get(key);
             if (!group) groups.set(key, group = { material: m, mask, receiveShadow: node.receiveShadow, renderOrder: node.renderOrder, parts: [], mesh: null, entry: null,
-                resting, shown: false, still: 0, bakes: 0 });
+                resting, wheels: entry.wheels, shown: false, still: 0, bakes: 0 });
             group.parts.push({ mesh: node, geometry: node.geometry, matrix: resting ? null : entry.matrix, nodes: entry.nodes, numbers: entry.numbers });
         }
         // (A group at rest is merged by `rest`, once its parts have stood for SETTLE updates.)
@@ -17230,7 +18741,7 @@ Reactor3D.StillParts = {
             if (group.drawn) { this.giveColourMaterial(group.drawn); group.drawn = null; }
             return false;
         }
-        group.entry = this.take(group.parts.map(part => ({ geometry: part.geometry, matrix: part.matrix, tint: part.tint, own: part.own })));
+        group.entry = this.take(group.parts.map(part => ({ geometry: part.geometry, matrix: part.matrix, tint: part.tint, own: part.own, row: part.row, alpha: part.alpha })));
         for (const part of group.parts) part.matrix = null;
         group.mesh = this.makeMesh(record, group);
         this.follow(record);
@@ -17239,8 +18750,17 @@ Reactor3D.StillParts = {
         // drew a mesh merged in it where nothing stands, 2026-11-11).
         this.place(record, group.mesh);
         // By colour: its parts stay in the view under it until the view has drawn it (`colourReady`).
-        if (group.colour) { group.warming = true; group.warm = 0; group.drawnAt = -1; }
+        // (A prop merged behind the loading screen has nobody looking: its parts leave at once, and the programs they
+        // would have been drawn with are never built. Of vehicles the first of each model draws itself a while: boarded, its wheels are on their own at once.)
+        const W = Reactor3D.ShaderWarmup, early = record.prop && !!W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now());
+        const firsts = this._firstVehicles || (this._firstVehicles = new Map()), model = record.holder.spec;
+        if (early && record.vehicle && !firsts.has(model)) firsts.set(model, record);
+        const unseen = early && !(record.vehicle && firsts.get(model) === record);
+        const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
+        if (group.colour && !unseen && !isWebGPU) { group.warming = true; group.warm = 0; group.drawnAt = -1; }
         else for (const part of group.parts) part.mesh.layers.disable(0);
+        record.level = record.object.userData.lodLevel || 0;
+        for (const part of group.parts) part.mesh.userData.rrStillOwned = true;
         record.groups.push(group);
         return true;
     },
@@ -17269,18 +18789,29 @@ Reactor3D.StillParts = {
                 record.buildAt = this._tick + this.SETTLE;
             }
         }
-        // A model gone from its scene without being released lets its merged meshes go.
-        for (const record of this._records) {
-            if (!record.object.parent || record.holder.object !== record.object || record.holder.binding !== record.binding) this.release(record);
+        // A model gone from its scene without being released lets its merged meshes go (swept every 16 ticks;
+        // releaseModelHolder already releases immediately on normal removal).
+        if ((this._tick & 15) === 0) {
+            for (const record of this._records) {
+                if (!record.object.parent || record.holder.object !== record.object || record.holder.binding !== record.binding) this.release(record);
+            }
         }
         const instances = mapScene && mapScene._modelInstances;
         if (!instances || !instances.size) return;
+        if (this._tick % 600 === 0) this.sweepIdle(false);
         // The merging is spread: a group at least each update, more while BUDGET lasts (a group of a large model
         // is several milliseconds of copying the first time; its other instances share it).
         const clock = typeof performance !== "undefined" ? performance : Date;
-        let started = 0, made = 0;
-        const room = () => made === 0 || clock.now() - started < this.BUDGET;
-        const merged = () => { if (!made) started = clock.now(); made++; };
+        const updateStart = clock.now();
+        let planned = 0, made = 0;
+        const unseen = !!Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > updateStart;
+        const FB = Reactor3D.FrameBudget;
+        const ownBudget = unseen ? Math.max(this.BUDGET, this.UNSEEN_BUDGET) : this.BUDGET;
+        const budget = !unseen && FB ? FB.budgetFor("stillParts", ownBudget) : ownBudget;
+        const gFrame = typeof Graphics !== "undefined" && Graphics ? Graphics.frameCount : 0;
+        const deferHeavy = !unseen && (!!(Reactor3D.Neighbors && gFrame > 0 && Reactor3D.Neighbors._builtAt === gFrame) || (!!FB && !FB.canRun("stillParts", 0.5)));
+        const room = () => !deferHeavy && ((planned === 0 && made === 0) || clock.now() - updateStart < budget);
+        const merged = () => { made++; };
         const cLevel = this.CHECK_STRIDE && Reactor3D.Quality ? Reactor3D.Quality.c : 0;
         const weakCheck = this.CHECK_STRIDE && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? 4 : 1;
         const checkEvery = Math.max(weakCheck, cLevel >= 5 ? 16 : cLevel >= 4 ? 8 : cLevel >= 2 ? 4 : 1);
@@ -17289,17 +18820,52 @@ Reactor3D.StillParts = {
             if (!object || !holder.binding || !object.parent) continue;
             const record = holder.rrStillParts || this.start(holder);
             if (record.skip) continue;
-            if (checkEvery > 1 && !record.planned.length
-                && ((record.groups.length && !record.groups.some(g => g.warming || (g.resting && !(this.STRIDE_RESTING && holder.stillNow))))
-                    || (this.SKIP_WAITING_CHECK !== false && !record.groups.length && this._tick < record.buildAt - this.SETTLE))
-                && ((this._tick + (record._strideSeed || (record._strideSeed = ++this._serial))) % checkEvery) !== 0) {
+            // (Boarded, its body stays merged as it is and draws itself; its wheels are let go.)
+            if (record.vehicle && record.prop !== this.parked(holder.character)) {
+                record.prop = !record.prop;
+                if (!record.prop) for (const list of [record.groups, record.planned]) for (let i = list.length - 1; i >= 0; i--) {
+                    const group = list[i];
+                    if (!group.wheels) continue;
+                    if (list === record.groups) this.breakGroup(record, group); else if (group.drawn) { this.giveColourMaterial(group.drawn); group.drawn = null; }
+                    list.splice(i, 1);
+                }
+            }
+            const movingEvery = record.vehicle && !record.prop && !holder.flash && record.groups.length && this.MOVING_CHECK_EVERY > 1 ? this.MOVING_CHECK_EVERY : 1;
+            const every = holder.stillNow && !holder.flash && this.STILL_EVERY > checkEvery ? this.STILL_EVERY : Math.max(checkEvery, movingEvery);
+            // Static props already pooled in StillInstances need no per-tick StillParts scan (StillInstances validates them on its own stride).
+            if (record.prop && holder.stillNow && !holder.flash && !record.planned.length && !record.groups.length
+                && Reactor3D.StillInstances && Reactor3D.StillInstances._byRecord.has(record)) {
                 continue;
+            }
+            let anyWarm = false, anyRestUnstrided = false;
+            const rGroups = record.groups;
+            for (let gi = 0; gi < rGroups.length; gi++) {
+                const g = rGroups[gi];
+                if (g.warming && g.drawnAt >= this._tick - 2) anyWarm = true;
+                if (g.resting && !(this.STRIDE_RESTING && holder.stillNow)) anyRestUnstrided = true;
+            }
+            const beat = every > 1 ? ((this._tick + (record._strideSeed || (record._strideSeed = ++this._serial))) % every) : 0;
+            if (every > 1 && beat !== 0 && !record.planned.length) {
+                if (rGroups.length && !anyWarm) {
+                    if (!anyRestUnstrided) continue;
+                    // Moving vehicles with resting parts (wheels/rudders): still update rest() every tick,
+                    // while striding expensive full-material colourNumbers check() every MOVING_CHECK_EVERY ticks.
+                    if (record.vehicle && !record.prop && !holder.flash) {
+                        this.rest(record, room, merged);
+                        continue;
+                    }
+                } else if (this.SKIP_WAITING_CHECK !== false && !rGroups.length && this._tick < record.buildAt - this.SETTLE) {
+                    continue;
+                }
             }
             this.check(record);
             if (record.skip) continue;
             if (record.groups.length) this.rest(record, room, merged);
             // Grouped by its own materials because they would not rest: once they have, it is grouped again, by colour.
-            if (record.plainOnly && this.byColour && record.groups.length && this.quietFor(record) >= this.SETTLE) {
+            // Never dissolve a prop/vehicle that StillInstances already hardware-instanced (dissolving would nuke 20+
+            // already-pooled vehicle submeshes at ~sec 3 only to rebuild them from scratch!).
+            if (record.plainOnly && this.byColour && record.groups.length && this.quietFor(record) >= this.SETTLE
+                && !(Reactor3D.StillInstances && Reactor3D.StillInstances._byRecord.has(record))) {
                 this.dissolve(record);
                 record.plainOnly = false;
                 record.buildAt = this._tick;
@@ -17307,23 +18873,28 @@ Reactor3D.StillParts = {
             }
             if (!record.planned.length) {
                 if (record.groups.length) continue;
+                // Behind a dark arrival fade screen, settle static props & parked vehicles immediately so StillInstances
+                // can hardware-instance them before frame 1 renders instead of waiting 45+ live frames!
+                if (unseen && record.prop && !record.builds && holder.stillNow && record.buildAt > this._tick) {
+                    record.buildAt = this._tick;
+                }
                 // By colour: its plain-coloured materials are watched from a SETTLE before it is due, and it waits
                 // until they have stood unchanged that long (a flash still fading, a cutaway still opening); one
                 // whose materials never rest is grouped by its own materials alone, as before.
-                const quiet = this.byColour && record.buildAt - this._tick <= this.SETTLE ? this.quietFor(record) : Infinity;
+                const quiet = this.byColour && record.buildAt - this._tick <= this.SETTLE && !(record.prop && !record.builds) ? this.quietFor(record) : Infinity;
                 if (this._tick < record.buildAt || !room()) continue;
                 record.plainOnly = false;
                 if (quiet < this.SETTLE) {
                     if (this._tick - record.buildAt < this.SETTLE * 4) continue;
                     record.plainOnly = true;
                 }
+                planned++;
                 this.plan(record);
                 // Nothing to merge (every part moves, none shares a material, or a fade has them see-through):
                 // asked again much later, at most MAX_BUILDS times.
                 if (!record.planned.length) { record.buildAt = this._tick + this.SETTLE * 10; continue; }
             }
             while (record.planned.length && room()) {
-                if (!made) started = clock.now();
                 made++;
                 if (!this.makeGroup(record, record.planned.shift())) {
                     // A part changed between the plan and its merge: drawn by its parts until it is still again.
@@ -17332,6 +18903,713 @@ Reactor3D.StillParts = {
                 }
             }
         }
+        if (FB && (planned > 0 || made > 0)) FB.spend("stillParts", clock.now() - updateStart);
+    }
+};
+
+/**
+ * A map's props that stand still, drawn together. StillParts makes one shape of a prop's parts, all of one material;
+ * a street of forty parked cars and sixteen buildings was still a draw each, and one more each for their glass. Here
+ * those shapes stand in one buffer, already placed in the world (a prop does not move), and what is in view of a camera
+ * is drawn as ranges of it in one call (WEBGL_multi_draw, as Reactor3D.CasterCrowd draws the moving shadows). A prop near
+ * enough for its full shape (more than `NEAR_VERTICES`) draws itself; one that moves, flashes or fades leaves the buffer
+ * and draws itself from then on. Each distance level a prop has shown keeps its place, so a change is another range.
+ */
+Reactor3D.StillCrowd = {
+    enabled: true,
+    LEAST: 6,
+    START_VERTICES: 131072, WGPU_START_VERTICES: 16384, MAX_VERTICES: 1500000, NEAR_VERTICES: 30000,
+    CELL_SIZE: 64,
+    // Vertices copied in an update of play (behind a loading screen: capped per tick to avoid 500 ms freezes).
+    BUDGET: 12000,
+    UNSEEN_BUDGET: 120000,
+    // Updates between two looks at who may join.
+    EVERY: 12,
+    /** Minimum projected bounding-sphere radius/distance ratio for small StillCrowd slots (~1.6 px full, ~2.7 px weak); large trees/buildings (>= 3.5 tiles) are never screen-size culled. */
+    MIN_SHARE: 0.0007,
+    WEAK_MIN_SHARE: 0.0016,
+    _pools: new Map(), _tick: 0,
+    pool(group) {
+        const material = group.drawn.material, parent = group.mesh.parent;
+        const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
+        let key = material;
+        if (isWebGPU) {
+            const cs = this.CELL_SIZE || 64;
+            const p = group.record && group.record.object ? group.record.object.position : null;
+            const cx = p ? Math.floor(p.x / cs) : 0, cz = p ? Math.floor(p.z / cs) : 0;
+            key = material.id + "|" + (parent ? parent.id : 0) + "|" + cx + "," + cz;
+        }
+        let pool = this._pools.get(key);
+        if (pool && pool.parent !== parent) { this.dispose(pool); pool = null; }
+        if (!pool) this._pools.set(key, pool = { key, material, parent, size: group.glass ? 4 : 3, mesh: null, geometry: null, capV: 0, capI: 0, vertices: 0, indices: 0, free: [], groups: new Set(), live: [], dirty: true, sent: false,
+            ranges: { offsets: new Int32Array(64), counts: new Int32Array(64), n: 0 } });
+        return pool;
+    },
+    dispose(pool) {
+        for (const group of pool.groups) { if (group.mesh) group.mesh.layers.mask = group.mask; group.crowd = null; }
+        if (pool.mesh && pool.mesh.parent) pool.mesh.parent.remove(pool.mesh);
+        if (pool.geometry) pool.geometry.dispose();
+        this._pools.delete(pool.key !== undefined ? pool.key : pool.material);
+    },
+    /** A group draws itself again, and its room is another's. */
+    leave(group) {
+        const held = group.crowd, pool = held.pool;
+        group.crowd = null;
+        if (group.mesh) group.mesh.layers.mask = group.mask;
+        const zeroIdx = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && pool.geometry && pool.geometry.index;
+        for (const slot of held.slots.values()) {
+            if (zeroIdx && slot.iCount > 0) {
+                pool.geometry.index.array.fill(0, slot.iStart, slot.iStart + slot.iCount);
+                pool.geometry.index.addUpdateRange(slot.iStart, slot.iCount);
+                pool.geometry.index.needsUpdate = true;
+            }
+            pool.free.push(slot);
+        }
+        pool.groups.delete(group); pool.dirty = true;
+        if (!pool.groups.size) this.dispose(pool);
+    },
+    usable(record, group) {
+        const mesh = group.mesh, g = mesh && mesh.geometry;
+        return this.enabled && record.prop && record.holder.stillNow && !record.holder.flash && group.colour && (!group.resting || (record.vehicle && group.shown)) && !group.warming && !!mesh.parent && mesh.parent === record.object.parent
+            && !!g.attributes.rrLayer && g.attributes.position.count <= this.NEAR_VERTICES;
+    },
+    update(S) {
+        if (!S || !S._records || !S._records.size) return;
+        const clock = typeof performance !== "undefined" ? performance : Date;
+        const t0 = clock.now();
+        const W = Reactor3D.ShaderWarmup, unseen = !!W && W.unseenUntil > t0;
+        if (!unseen && ++this._tick % this.EVERY) return;
+        const FB = Reactor3D.FrameBudget;
+        if (!unseen && FB && !FB.canRun("stillCrowd", 0.5)) return;
+        let budget = unseen ? (this.UNSEEN_BUDGET || 120000) : this.BUDGET;
+        const waiting = this._waiting || (this._waiting = []);
+        waiting.length = 0;
+        for (const record of S._records) for (const group of record.groups) {
+            if (!this.usable(record, group)) { if (group.crowd) this.leave(group); continue; }
+            const held = group.crowd;
+            if (!held) { waiting.push(record, group); continue; }
+            if (held.slot && held.slot.geometry === group.mesh.geometry) continue;
+            budget = this.show(S, record, group, budget);
+        }
+        if (waiting.length && (this._pools.size || waiting.length >= this.LEAST * 2)) for (let i = 0; i < waiting.length && budget > 0; i += 2) {
+            const group = waiting[i + 1];
+            group.crowd = { pool: this.pool(group), slots: new Map(), slot: null };
+            group.crowd.pool.groups.add(group);
+            budget = this.show(S, waiting[i], group, budget);
+        }
+        waiting.length = 0;
+        for (const pool of this._pools.values()) if (pool.dirty) {
+            pool.dirty = false; pool.live.length = 0;
+            for (const group of pool.groups) if (group.crowd.slot) pool.live.push(group);
+            pool.live.sort((a, b) => a.crowd.slot.iStart - b.crowd.slot.iStart);
+            if (Reactor3D.isWebGPU && Reactor3D.isWebGPU() && pool.geometry) {
+                pool.geometry.setDrawRange(0, pool.indices);
+                if (pool.live.length) {
+                    const box = this._cellBox || (this._cellBox = new THREE.Box3());
+                    box.makeEmpty();
+                    for (let li = 0; li < pool.live.length; li++) {
+                        const sp = pool.live[li].crowd.slot.sphere;
+                        if (!sp) continue;
+                        const r = sp.radius;
+                        if (sp.center.x - r < box.min.x) box.min.x = sp.center.x - r;
+                        if (sp.center.y - r < box.min.y) box.min.y = sp.center.y - r;
+                        if (sp.center.z - r < box.min.z) box.min.z = sp.center.z - r;
+                        if (sp.center.x + r > box.max.x) box.max.x = sp.center.x + r;
+                        if (sp.center.y + r > box.max.y) box.max.y = sp.center.y + r;
+                        if (sp.center.z + r > box.max.z) box.max.z = sp.center.z + r;
+                    }
+                    if (!box.isEmpty()) {
+                        if (!pool.geometry.boundingSphere) pool.geometry.boundingSphere = new THREE.Sphere();
+                        box.getBoundingSphere(pool.geometry.boundingSphere);
+                        if (pool.mesh) {
+                            if (pool.parent) pool.mesh.matrixWorld.copy(pool.parent.matrixWorld);
+                            pool.mesh.frustumCulled = true;
+                        }
+                    }
+                } else if (pool.mesh) {
+                    pool.mesh.frustumCulled = false;
+                }
+            }
+        }
+        if (FB && !unseen && budget < this.BUDGET) FB.spend("stillCrowd", clock.now() - t0);
+    },
+    /** The group's shape as it is now, drawn from the buffer: baked in `pool.parent` local space so seamless border crossings (`Neighbors.adopt`) move every pooled tree/building atomically with its map without re-baking. */
+    show(S, record, group, budget) {
+        const held = group.crowd, pool = held.pool, geometry = group.mesh.geometry;
+        let slot = held.slots.get(geometry);
+        if (!slot && budget > 0) {
+            const localM = this._localMat || (this._localMat = new THREE.Matrix4());
+            const stepM = this._stepMat || (this._stepMat = new THREE.Matrix4());
+            localM.identity();
+            const path = record.path;
+            for (let i = 0, n = path.length; i < n; i++) {
+                const node = path[i];
+                if (node.matrixAutoUpdate) localM.multiply(stepM.compose(node.position, node.quaternion, node.scale));
+                else localM.multiply(node.matrix);
+            }
+            slot = this.append(pool, geometry, localM);
+            if (slot) { held.slots.set(geometry, slot); budget -= slot.vCount; }
+        }
+        held.slot = slot || null;
+        group.mesh.layers.mask = slot ? 0 : group.mask;
+        pool.dirty = true;
+        return budget;
+    },
+    reserve(pool, v, i) {
+        if (pool.vertices + v <= pool.capV && pool.indices + i <= pool.capI) return true;
+        if (pool.vertices + v > this.MAX_VERTICES) return false;
+        const startV = (Reactor3D.isWebGPU && Reactor3D.isWebGPU()) ? (this.WGPU_START_VERTICES || 16384) : this.START_VERTICES;
+        const capV = Math.min(this.MAX_VERTICES, Math.max(startV, pool.capV * 2, pool.vertices + v)), capI = Math.max(startV * 2, pool.capI, (pool.indices + i) * 2), old = pool.geometry, g = new THREE.BufferGeometry();
+        for (const [name, size] of [["position", 3], ["normal", 3], ["color", pool.size], ["rrLayer", 1]]) {
+            const a = new Float32Array(capV * size);
+            if (old) a.set(old.attributes[name].array.subarray(0, pool.vertices * size));
+            g.setAttribute(name, new THREE.BufferAttribute(a, size));
+        }
+        const index = new Uint32Array(capI);
+        if (old) index.set(old.index.array.subarray(0, pool.indices));
+        g.setIndex(new THREE.BufferAttribute(index, 1));
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+        g.userData.rrStillParts = true;
+        pool.geometry = g; pool.capV = capV; pool.capI = capI; pool.sent = false;
+        if (pool.mesh) {
+            if (Reactor3D.isWebGPU && Reactor3D.isWebGPU()) {
+                // Recreate mesh on WebGPU so Three.js r188 RenderObject gets fresh vertexBuffers instead of stale references to `old`.
+                if (pool.mesh.parent) pool.mesh.parent.remove(pool.mesh);
+                pool.mesh = null;
+                this.makeMesh(pool);
+            } else {
+                pool.mesh.geometry = g;
+            }
+        } else {
+            this.makeMesh(pool);
+        }
+        if (old) old.dispose();
+        return true;
+    },
+    append(pool, source, matrix) {
+        const P = source.attributes.position, n = P.count, m = source.index ? source.index.count : n;
+        let v0, i0, at = -1;
+        for (let r = 0; r < pool.free.length; r++) if (pool.free[r].vRoom >= n && pool.free[r].iRoom >= m) { at = r; break; }
+        const room = at >= 0 ? pool.free.splice(at, 1)[0] : null;
+        if (room) { v0 = room.vStart; i0 = room.iStart; } else { if (!this.reserve(pool, n, m)) return null; v0 = pool.vertices; i0 = pool.indices; pool.vertices += n; pool.indices += m; }
+        const g = pool.geometry, e = matrix.elements, nm = (this._normal || (this._normal = new THREE.Matrix3())).getNormalMatrix(matrix).elements;
+        const p = g.attributes.position.array, q = g.attributes.normal.array, from = P.array, turn = source.attributes.normal.array;
+        for (let v = 0, o = v0 * 3; v < n * 3; v += 3, o += 3) {
+            const x = from[v], y = from[v + 1], z = from[v + 2], a = turn[v], b = turn[v + 1], c = turn[v + 2];
+            p[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; p[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; p[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+            const nx = nm[0] * a + nm[3] * b + nm[6] * c, ny = nm[1] * a + nm[4] * b + nm[7] * c, nz = nm[2] * a + nm[5] * b + nm[8] * c, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+            q[o] = nx / l; q[o + 1] = ny / l; q[o + 2] = nz / l;
+        }
+        g.attributes.color.array.set(source.attributes.color.array, v0 * pool.size);
+        g.attributes.rrLayer.array.set(source.attributes.rrLayer.array, v0);
+        const index = g.index.array, I = source.index ? source.index.array : null, flip = matrix.determinant() < 0;
+        for (let k = 0; k < m; k += 3) { const a = I ? I[k] : k, b = I ? I[k + 1] : k + 1, c = I ? I[k + 2] : k + 2; index[i0 + k] = a + v0; index[i0 + k + 1] = (flip ? c : b) + v0; index[i0 + k + 2] = (flip ? b : c) + v0; }
+        if (pool.sent || (Reactor3D.isWebGPU && Reactor3D.isWebGPU())) {
+            for (const name of ["position", "normal", "color", "rrLayer"]) { const a = g.attributes[name]; a.addUpdateRange(v0 * a.itemSize, n * a.itemSize); a.needsUpdate = true; }
+            g.index.addUpdateRange(i0, m); g.index.needsUpdate = true;
+        }
+        if (!source.boundingSphere) source.computeBoundingSphere();
+        const sphere = source.boundingSphere.clone().applyMatrix4(matrix);
+        return { geometry: source, vStart: v0, vCount: n, vRoom: room ? room.vRoom : n, iStart: i0, iCount: m, iRoom: room ? room.iRoom : m, sphere };
+    },
+    makeMesh(pool) {
+        const crowd = this, mesh = pool.mesh = new THREE.Mesh(pool.geometry, pool.material), frustum = new THREE.Frustum(), view = new THREE.Matrix4();
+        mesh.name = "still-crowd";
+        mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+        mesh.castShadow = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
+        mesh.userData.rrStillParts = true;
+        if (pool.parent) { pool.parent.updateWorldMatrix(true, false); mesh.matrixWorld.copy(pool.parent.matrixWorld); }
+        mesh.updateMatrixWorld = function() {
+            if (pool.parent) this.matrixWorld.copy(pool.parent.matrixWorld);
+        };
+        mesh.raycast = function() { /* the parts themselves are met */ };
+        mesh.onBeforeRender = function(renderer, scene, camera) {
+            const parent = pool.parent;
+            if (Reactor3D.isWebGPU && Reactor3D.isWebGPU()) {
+                if (parent && !mesh.matrixWorld.equals(parent.matrixWorld)) {
+                    mesh.matrixWorld.copy(parent.matrixWorld);
+                }
+                pool.geometry.setDrawRange(0, pool.indices);
+                crowd.drawn = pool.live.length;
+                return;
+            }
+            const live = pool.live, ranges = pool.ranges.offsets.length < live.length ? (pool.ranges = { offsets: new Int32Array(live.length * 2), counts: new Int32Array(live.length * 2), n: 0 }) : pool.ranges;
+            if (parent) {
+                if (!mesh.matrixWorld.equals(parent.matrixWorld)) {
+                    mesh.matrixWorld.copy(parent.matrixWorld);
+                    mesh.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+                    mesh.normalMatrix.getNormalMatrix(mesh.modelViewMatrix);
+                }
+                view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(parent.matrixWorld);
+            } else {
+                view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+            }
+            frustum.setFromProjectionMatrix(view);
+            const minShare = camera.isPerspectiveCamera
+                ? (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? (crowd.WEAK_MIN_SHARE > 0 ? crowd.WEAK_MIN_SHARE : crowd.MIN_SHARE) : crowd.MIN_SHARE) : 0;
+            const minShareSq = minShare * minShare;
+            const cp = minShareSq > 0 ? camera.position : null;
+            const pe = parent ? parent.matrixWorld.elements : null;
+            const cx = cp ? cp.x - (pe ? pe[12] : 0) : 0, cy = cp ? cp.y - (pe ? pe[13] : 0) : 0, cz = cp ? cp.z - (pe ? pe[14] : 0) : 0;
+            let n = 0, end = -1, total = 0;
+            for (let i = 0; i < live.length; i++) {
+                const group = live[i], slot = group.crowd && group.crowd.slot;
+                if (!slot) continue;
+                const rec = group.record;
+                if (rec) {
+                    if (group.mesh.__rrOwnVis === false || rec.object.parent !== group.mesh.parent) continue;
+                    const path = rec.path;
+                    if (path) {
+                        let vis = true;
+                        for (let pi = 0; pi < path.length; pi++) if (!path[pi].visible) { vis = false; break; }
+                        if (!vis) continue;
+                    } else if (!rec.object.visible) continue;
+                } else if (!group.mesh.visible) continue;
+                const sp = slot.sphere;
+                if (minShareSq > 0 && sp.radius < 3.5) {
+                    const dx = sp.center.x - cx, dy = sp.center.y - cy, dz = sp.center.z - cz;
+                    const r = sp.radius;
+                    if (r * r < (dx * dx + dy * dy + dz * dz) * minShareSq) continue;
+                }
+                if (!frustum.intersectsSphere(sp)) continue;
+                total += slot.iCount;
+                if (n && slot.iStart === end) { ranges.counts[n - 1] += slot.iCount; end += slot.iCount; continue; }
+                ranges.offsets[n] = slot.iStart * 4; ranges.counts[n] = slot.iCount; n++; end = slot.iStart + slot.iCount;
+            }
+            ranges.n = n; crowd.drawn = n;
+            pool.geometry.setDrawRange(0, total);
+            const shared = Reactor3D.CasterCrowd;
+            shared.install(renderer.getContext());
+            shared._pending = ranges;
+        };
+        mesh.onAfterRender = function() {
+            if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU())) Reactor3D.CasterCrowd._pending = null;
+            pool.sent = true;
+        };
+        mesh.renderOrder = (pool.material && pool.material.transparent) ? 0 : -4;
+        pool.parent.add(mesh);
+    }
+};
+
+/**
+ * Universal hardware instancing for repeated rigid static props & parked vehicles that StillParts does not merge
+ * (e.g. 150 identical trees, parked cars/tanks/jets, rocks, fences, crates, or lamps with textured materials). Collapses
+ * N identical static meshes sharing (parent, spatial cell, geometry, material) into a single frustum-culled THREE.InstancedMesh
+ * draw call in `parent` local space so border crossings (Neighbors.adopt) move them atomically.
+ */
+/**
+ * Spatial 64x64 static prop container cells (`static-props:cx,cz`) directly on the root scene.
+ * Separates settled immutable rigid static 3D props (and their StillParts + StillInstances pools) out of
+ * dynamic `character-models` so FrustumCullHolders frustum-culls them per cell in O(1) and WebGPU
+ * GPURenderBundles replay all visible static props via native Dawn executeBundles()!
+ */
+Reactor3D.StaticPropCells = {
+    enabled: true,
+    CELL_SIZE: 64,
+    cellFor(scRoot, x, z) {
+        if (!scRoot || typeof THREE === "undefined") return null;
+        const cs = this.CELL_SIZE || 64;
+        const cellKey = Math.floor((x || 0) / cs) + "," + Math.floor((z || 0) / cs);
+        let cells = scRoot._rrStaticPropCells;
+        if (!cells) cells = scRoot._rrStaticPropCells = new Map();
+        let cell = cells.get(cellKey);
+        if (!cell || cell.parent !== scRoot) {
+            cell = new THREE.Group();
+            cell.name = "static-props:" + cellKey;
+            cell.matrixAutoUpdate = false;
+            cell.matrixWorldAutoUpdate = false;
+            cell.__rrStill = true;
+            scRoot.add(cell);
+            cells.set(cellKey, cell);
+        }
+        return cell;
+    },
+    expandBounds(cell, box) {
+        if (!cell || !box || box.isEmpty()) return;
+        const uBox = cell.userData.rrCellBox || (cell.userData.rrCellBox = new THREE.Box3());
+        uBox.union(box);
+        const uSp = cell.userData.rrCellSphere || (cell.userData.rrCellSphere = new THREE.Sphere());
+        uBox.getBoundingSphere(uSp);
+    },
+    _isEligibleObject(object) {
+        let ok = true;
+        object.traverse(n => {
+            if (!ok || !n.isMesh) return;
+            if (n.isSkinnedMesh || n.isPoints || n.isSprite) { ok = false; return; }
+            const m = n.material;
+            if (!m || Array.isArray(m) || m.__rrIsSky || m.__rrOpeningUniforms
+                || (m.map && m.map.isVideoTexture)
+                || (m.__rrSrcMat && m.__rrSrcMat.map && m.__rrSrcMat.map.isVideoTexture)) { ok = false; return; }
+        });
+        return ok;
+    },
+    promote(holder, scRoot, modelsGroup) {
+        if (!holder || !holder.object || !scRoot || !scRoot.isScene || holder._rrInStaticCell) return false;
+        if (holder.mixer || (holder.rules && holder.rules.length) || (holder.effects && holder.effects.length)) return false;
+        const obj = holder.object;
+        if (obj.userData && obj.userData.animated) return false;
+        if (obj.parent !== modelsGroup) return false;
+        // Wait until StillParts has finished planning/merging (and never move a StillCrowd or StillInstances-pooled prop)
+        const sp = holder.rrStillParts;
+        if (sp) {
+            if (sp.planned && sp.planned.length) return false;
+            if (Reactor3D.StillInstances && Reactor3D.StillInstances._byRecord && Reactor3D.StillInstances._byRecord.has(sp)) return false;
+            if (sp.groups) {
+                for (let i = 0; i < sp.groups.length; i++) {
+                    if (sp.groups[i] && sp.groups[i].crowd) return false;
+                }
+            }
+        }
+        if (obj.__rrStaticElig === undefined) obj.__rrStaticElig = this._isEligibleObject(obj);
+        if (!obj.__rrStaticElig) return false;
+        const cell = this.cellFor(scRoot, obj.position.x, obj.position.z);
+        if (!cell) return false;
+        cell.add(obj);
+        obj.updateWorldMatrix(true, true);
+        if (sp && sp.groups) {
+            for (let i = 0; i < sp.groups.length; i++) {
+                const gm = sp.groups[i] && sp.groups[i].mesh;
+                if (gm && gm.parent === modelsGroup) cell.add(gm);
+            }
+        }
+        const sz = obj.userData && obj.userData.glbSize;
+        const rad = sz ? 0.65 * Math.hypot((sz.x || 1) * Math.abs(obj.scale.x), (sz.y || 1) * Math.abs(obj.scale.y), (sz.z || 1) * Math.abs(obj.scale.z)) + 1.5 : 6.0;
+        const b = this._tmpB || (this._tmpB = new THREE.Box3());
+        b.min.set(obj.position.x - rad, obj.position.y - 1, obj.position.z - rad);
+        b.max.set(obj.position.x + rad, obj.position.y + rad * 2, obj.position.z + rad);
+        this.expandBounds(cell, b);
+        cell.__rrGroupDirty = true;
+        cell.__rrBundleDirty = true;
+        cell.version = ((cell.version | 0) + 1) | 0;
+        holder._rrInStaticCell = cell;
+        return true;
+    },
+    eject(holder, modelsGroup) {
+        if (!holder || !holder._rrInStaticCell) return;
+        const cell = holder._rrInStaticCell;
+        holder._rrInStaticCell = null;
+        const obj = holder.object;
+        if (obj && obj.parent === cell) {
+            obj.traverse(n => { if (n.isMesh && n.static) n.static = false; });
+            if (modelsGroup) modelsGroup.add(obj);
+            else cell.remove(obj);
+        }
+        const sp = holder.rrStillParts;
+        if (sp && sp.groups) {
+            for (let i = 0; i < sp.groups.length; i++) {
+                const gm = sp.groups[i] && sp.groups[i].mesh;
+                if (gm && gm.parent === cell) {
+                    if (modelsGroup) modelsGroup.add(gm);
+                    else cell.remove(gm);
+                }
+            }
+        }
+        cell.__rrBundleDirty = true;
+        cell.version = ((cell.version | 0) + 1) | 0;
+    }
+};
+
+Reactor3D.StillInstances = {
+    enabled: true,
+    MIN_COUNT: 2,
+    CELL_SIZE: 64,
+    EVERY: 30,
+    _tick: 0,
+    _buildGen: 0,
+    _pools: new Map(),
+    _byRecord: new Map(),
+
+    _syncFullyPooled(record) {
+        if (!record || !record.object || !record.inner) return;
+        let anyActive = false;
+        record.inner.traverse(n => {
+            if (!anyActive && n && n.isMesh && n.visible && (n.layers.mask & 1) !== 0) anyActive = true;
+        });
+        const pooled = !anyActive;
+        const wasPooled = !!record.object.__rrFullyPooled;
+        record.object.__rrFullyPooled = pooled;
+        if (pooled) {
+            // Hide fully-pooled source root so Three.js _projectObject & prepareScene skip 1,500+ dead meshes in O(1)!
+            record.object.visible = false;
+            record.object.matrixWorldAutoUpdate = false;
+        } else if (wasPooled) {
+            record.object.visible = true;
+            if (!record.object.__rrHeld) record.object.matrixWorldAutoUpdate = true;
+        }
+    },
+
+    _disposePool(key, pool) {
+        if (!pool) return;
+        for (const item of pool.items) {
+            if (item.mesh) {
+                if (!item.group || !item.group.crowd) item.mesh.layers.enable(0);
+                if (item.mesh.userData && item.mesh.userData.__rrPrevAutoUpd !== undefined) {
+                    item.mesh.matrixAutoUpdate = item.mesh.userData.__rrPrevAutoUpd;
+                    delete item.mesh.userData.__rrPrevAutoUpd;
+                }
+                item.mesh.userData.rrStillInstanced = false;
+            }
+            if (item.record) {
+                item.record._siScanned = -1;
+                if (item.record.object) {
+                    const wasPooled = !!item.record.object.__rrFullyPooled;
+                    item.record.object.__rrFullyPooled = false;
+                    if (wasPooled) item.record.object.visible = true;
+                    if (!item.record.object.__rrHeld) item.record.object.matrixWorldAutoUpdate = true;
+                }
+            }
+            const set = this._byRecord.get(item.record);
+            if (set) { set.delete(key); if (!set.size) this._byRecord.delete(item.record); }
+        }
+        if (pool.inst && pool.inst.userData && pool.inst.userData.__rrLodSrc) {
+            pool.inst.geometry = pool.inst.userData.__rrLodSrc;
+            pool.inst.userData.__rrLodSrc = null;
+            pool.inst.userData.__rrLodIdx = -1;
+        }
+        if (pool.inst && pool.inst.parent) {
+            const mp = pool.inst.parent;
+            mp.remove(pool.inst);
+            mp.__rrBundleDirty = true;
+            mp.version = ((mp.version | 0) + 1) | 0;
+        }
+        if (pool.inst && typeof pool.inst.dispose === "function") pool.inst.dispose();
+        this._pools.delete(key);
+        this._buildGen = ((this._buildGen || 0) + 1) | 0;
+    },
+
+    releaseRecord(record) {
+        const set = this._byRecord.get(record);
+        if (!set) return;
+        for (const key of Array.from(set)) this._disposePool(key, this._pools.get(key));
+    },
+
+    releaseAll() {
+        for (const [key, pool] of Array.from(this._pools)) this._disposePool(key, pool);
+        this._byRecord.clear();
+    },
+
+    _eligible(record, S) {
+        const h = record && record.holder, obj = record && record.object;
+        if (!(record && record.prop && !record.skip && !record.planned.length
+            && h && h.stillNow && !h.flash && !(h.effects && h.effects.length)
+            && obj && (obj.visible || obj.__rrFullyPooled) && obj.parent)) return false;
+        // Let StillParts finish its first merge pass on a vehicle before instancing its remaining textured/large meshes.
+        if (record.vehicle && !record.groups.length && S && S._tick <= record.buildAt) return false;
+        return true;
+    },
+
+    _validatePool(S, key, pool) {
+        const expectedParent = pool.mountParent || pool.parent;
+        let ok = !!(pool.inst && pool.inst.parent === expectedParent);
+        if (ok) {
+            for (let i = 0; i < pool.items.length; i++) {
+                const it = pool.items[i], rec = it.record, obj = rec.object;
+                const itGeo = (it.mesh.userData && it.mesh.userData.__rrLodSrc) || it.mesh.geometry;
+                if (!S._records.has(rec) || !this._eligible(rec, S) || obj.parent !== pool.parent
+                    || itGeo !== pool.geometry || it.mesh.material !== pool.material
+                    || it.mesh.visible !== true || (it.mesh.layers.mask & 1) !== 0
+                    || (it.group ? (!!it.group.crowd || it.group.mesh !== it.mesh || rec.groups.indexOf(it.group) < 0) : !!(it.mesh.userData && it.mesh.userData.rrStillOwned))) {
+                    ok = false; break;
+                }
+                if (obj.position.x !== it.px || obj.position.y !== it.py || obj.position.z !== it.pz
+                    || obj.scale.x !== it.sx || obj.scale.y !== it.sy || obj.scale.z !== it.sz
+                    || obj.quaternion.x !== it.qx || obj.quaternion.y !== it.qy || obj.quaternion.z !== it.qz || obj.quaternion.w !== it.qw) {
+                    ok = false; break;
+                }
+            }
+        }
+        if (!ok) this._disposePool(key, pool);
+    },
+
+    update(S, forceFull) {
+        if (!this.enabled || typeof THREE === "undefined" || !THREE.InstancedMesh) {
+            if (this._pools.size) this.releaseAll();
+            return;
+        }
+        const W0 = Reactor3D.ShaderWarmup;
+        const unseen0 = !!(W0 && W0.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
+        const fullPass = !!forceFull || unseen0 || (++this._tick % this.EVERY) === 0;
+        if (!fullPass) {
+            // Instant frame-0 dissolution when a player boards or moves a parked vehicle in an instance pool
+            // (zero-allocation scan of Map; only collect keys if dissolving)
+            let staleVeh = null;
+            for (const [key, pool] of this._pools) {
+                if (pool.hasVehicle) {
+                    if (!staleVeh) staleVeh = [];
+                    staleVeh.push(key, pool);
+                }
+            }
+            if (staleVeh) {
+                for (let i = 0; i < staleVeh.length; i += 2) this._validatePool(S, staleVeh[i], staleVeh[i + 1]);
+            }
+            return;
+        }
+        // 1. Validate existing pools (dissolve any pool whose parent or member moved, hid, flashed, or left)
+        for (const [key, pool] of Array.from(this._pools)) {
+            this._validatePool(S, key, pool);
+        }
+        // 2. Collect un-pooled eligible static prop & parked vehicle meshes (including un-crowded StillParts groups)
+        const buckets = new Map();
+        const cs = this.CELL_SIZE || 64;
+        const collectMesh = (rec, parent, node, group) => {
+            if (!node || !node.isMesh || node.isSkinnedMesh || node.isInstancedMesh || node.isBatchedMesh) return;
+            if (!node.visible || !(node.layers.mask & 1) || !node.geometry || !node.material || Array.isArray(node.material)) return;
+            if (node.userData && (node.userData.rrStillInstanced || node.userData.__reactorOverlay || (!group && node.userData.rrStillOwned))) return;
+            if (!group && (node.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || node.onAfterRender !== THREE.Object3D.prototype.onAfterRender)) return;
+            const g = (node.userData && node.userData.__rrLodSrc) || node.geometry, m = node.material;
+            if (!g.attributes || !g.attributes.position || !g.attributes.position.count) return;
+            if (g.index && !g.index.count) return;
+            if (m.transparent || m.__reactorBillboard || (g.morphAttributes && g.morphAttributes.position && g.morphAttributes.position.length)) return;
+            const cx = Math.floor(rec.object.position.x / cs), cz = Math.floor(rec.object.position.z / cs);
+            const key = parent.id + "|" + cx + "," + cz + "|" + g.id + "|" + m.id + "|" + (node.castShadow ? 1 : 0) + "|" + (node.receiveShadow ? 1 : 0) + "|" + node.renderOrder;
+            let list = buckets.get(key);
+            if (!list) buckets.set(key, list = []);
+            list.push({ record: rec, mesh: node, group: group || null, parent, geometry: g, material: m });
+        };
+        let hasNew = false;
+        for (const rec of S._records) {
+            if (!this._eligible(rec, S)) continue;
+            const parent = rec.object.parent;
+            if (!parent) continue;
+            const sig = (parent.id * 31 + rec.groups.length) | 0;
+            if (rec._siScanned !== sig) { hasNew = true; break; }
+        }
+        if (!hasNew) return;
+        const scanned = [];
+        for (const rec of S._records) {
+            if (!this._eligible(rec, S)) continue;
+            const parent = rec.object.parent;
+            if (!parent) continue;
+            const gLen = rec.groups.length;
+            scanned.push(rec, (parent.id * 31 + gLen) | 0);
+            rec.inner.traverse(node => collectMesh(rec, parent, node, null));
+            for (let gi = 0; gi < gLen; gi++) {
+                const grp = rec.groups[gi];
+                if (!grp || grp.crowd || grp.warming || grp.resting || !grp.mesh || grp.mesh.parent !== parent) continue;
+                collectMesh(rec, parent, grp.mesh, grp);
+            }
+        }
+        if (!buckets.size) {
+            for (let si = 0; si < scanned.length; si += 2) scanned[si]._siScanned = scanned[si + 1];
+            return;
+        }
+        const localM = this._localMat || (this._localMat = new THREE.Matrix4());
+        const invParent = this._invParent || (this._invParent = new THREE.Matrix4());
+        // Pace live pool builds (max 3 pools per 12-tick beat during active gameplay; unlimited behind dark loading
+        // screens) so streaming 30 submesh pools of parked vehicles NEVER stalls 40-60 ms on a single frame!
+        const W = Reactor3D.ShaderWarmup;
+        const unseen = !!(W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
+        const maxBuilds = unseen ? Infinity : 6;
+        let built = 0, deferred = false;
+        for (const [key, list] of buckets) {
+            const existing = this._pools.get(key);
+            if (existing) {
+                if (built >= maxBuilds) { deferred = true; break; }
+                const combined = existing.items.map(it => ({ record: it.record, mesh: it.mesh, group: it.group || null, parent: existing.parent, geometry: existing.geometry, material: existing.material })).concat(list);
+                this._disposePool(key, existing);
+                this._buildPool(key, combined, localM, invParent);
+                built++;
+            } else if (list.length >= this.MIN_COUNT) {
+                if (built >= maxBuilds) { deferred = true; break; }
+                this._buildPool(key, list, localM, invParent);
+                built++;
+            }
+        }
+        // Only mark records settled once all pending buckets have been built (so deferred pools finish smoothly on subsequent beats).
+        if (!deferred) {
+            for (let si = 0; si < scanned.length; si += 2) scanned[si]._siScanned = scanned[si + 1];
+        }
+    },
+
+    _buildPool(key, list, localM, invParent) {
+        const first = list[0], parent = first.parent;
+        // Mount pooled InstancedMeshes into unified per-64x64 spatial cell groups ("static-props:cx,cz") on the root
+        // scene alongside unique rigid static props so every populated cell bundles into ONE Dawn GPURenderBundle!
+        let mountParent = parent;
+        if (parent && (parent.name === "character-models" || (parent.name && parent.name.indexOf("static-props:") === 0))
+            && parent.parent && parent.parent.isScene) {
+            const scRoot = parent.parent;
+            const p0 = first.record && first.record.object ? first.record.object.position : null;
+            mountParent = Reactor3D.StaticPropCells.cellFor(scRoot, p0 ? p0.x : 0, p0 ? p0.z : 0) || parent;
+        }
+        mountParent.updateWorldMatrix(true, false);
+        invParent.copy(mountParent.matrixWorld).invert();
+        const inst = new THREE.InstancedMesh(first.geometry, first.material, list.length);
+        if (first.material && first.material.__rrSrcMat) inst.__rrOrigMat = first.material.__rrSrcMat;
+        inst.name = "still-instances";
+        inst.castShadow = !!first.mesh.castShadow;
+        inst.receiveShadow = !!first.mesh.receiveShadow;
+        inst.renderOrder = (first.mesh.renderOrder === 0 && !(first.material && first.material.transparent)) ? -4 : first.mesh.renderOrder;
+        inst.frustumCulled = true;
+        inst.matrixAutoUpdate = false;
+        inst.userData.rrStillParts = true;
+        inst.userData.rrStillInstances = true;
+        if (!first.geometry.boundingBox) first.geometry.computeBoundingBox();
+        const gBox = first.geometry.boundingBox;
+        const cellBox = this._cellBox || (this._cellBox = new THREE.Box3());
+        const tmpBox = this._tmpBox || (this._tmpBox = new THREE.Box3());
+        cellBox.makeEmpty();
+        const items = [];
+        let hasVehicle = false, maxInstScale = 0;
+        for (let i = 0; i < list.length; i++) {
+            const entry = list[i], mesh = entry.mesh, obj = entry.record.object;
+            if (entry.record.vehicle) hasVehicle = true;
+            mesh.updateWorldMatrix(true, false);
+            localM.multiplyMatrices(invParent, mesh.matrixWorld);
+            inst.setMatrixAt(i, localM);
+            const me = localM.elements;
+            const sMax = Math.sqrt(Math.max(
+                me[0] * me[0] + me[1] * me[1] + me[2] * me[2],
+                me[4] * me[4] + me[5] * me[5] + me[6] * me[6],
+                me[8] * me[8] + me[9] * me[9] + me[10] * me[10]
+            ));
+            if (sMax > maxInstScale) maxInstScale = sMax;
+            if (gBox) {
+                tmpBox.copy(gBox).applyMatrix4(localM);
+                cellBox.union(tmpBox);
+            }
+            mesh.layers.disable(0);
+            if (mesh.matrixAutoUpdate) {
+                mesh.userData.__rrPrevAutoUpd = true;
+                mesh.matrixAutoUpdate = false;
+            }
+            mesh.userData.rrStillInstanced = true;
+            items.push({
+                record: entry.record, mesh, group: entry.group || null,
+                px: obj.position.x, py: obj.position.y, pz: obj.position.z,
+                sx: obj.scale.x, sy: obj.scale.y, sz: obj.scale.z,
+                qx: obj.quaternion.x, qy: obj.quaternion.y, qz: obj.quaternion.z, qw: obj.quaternion.w
+            });
+            let set = this._byRecord.get(entry.record);
+            if (!set) this._byRecord.set(entry.record, set = new Set());
+            set.add(key);
+        }
+        // Mark prop roots whose entire mesh hierarchy is now pooled so FrustumCullHolders skips their subtrees in O(1)
+        const touchedRecs = new Set();
+        for (let i = 0; i < items.length; i++) {
+            const rec = items[i].record;
+            if (rec && !touchedRecs.has(rec)) { touchedRecs.add(rec); this._syncFullyPooled(rec); }
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        if (maxInstScale > 0) inst.userData.rrInstMaxScale = maxInstScale;
+        if (!cellBox.isEmpty()) {
+            inst.boundingBox = cellBox.clone();
+            inst.boundingSphere = new THREE.Sphere();
+            cellBox.getBoundingSphere(inst.boundingSphere);
+        } else {
+            inst.frustumCulled = false;
+        }
+        mountParent.add(inst);
+        mountParent.__rrGroupDirty = true;
+        mountParent.__rrBundleDirty = true;
+        mountParent.version = ((mountParent.version | 0) + 1) | 0;
+        if (!cellBox.isEmpty() && mountParent.name && (mountParent.name.indexOf("still-instances:") === 0 || mountParent.name.indexOf("static-props:") === 0)) {
+            Reactor3D.StaticPropCells.expandBounds(mountParent, cellBox);
+        }
+        inst.updateMatrix();
+        inst.updateMatrixWorld(true);
+        this._buildGen = ((this._buildGen || 0) + 1) | 0;
+        this._pools.set(key, { inst, parent, mountParent, geometry: first.geometry, material: first.material, items, hasVehicle });
     }
 };
 (function() {
@@ -17340,20 +19618,26 @@ Reactor3D.StillParts = {
     const detail = Reactor3D.GeometryDetail;
     if (detail && typeof detail.eligible === "function") {
         const eligible = S._detailEligible = detail.eligible;
-        detail.eligible = function(object) {
-            if (object && object.userData && object.userData.rrStillParts) return false;
-            return eligible.call(this, object);
+        detail.eligible = function(object, srcGeo, allowInstanced) {
+            if (object && object.userData && object.userData.rrStillParts && !(allowInstanced && object.userData.rrStillInstances)) return false;
+            return eligible.apply(this, arguments);
         };
     }
     const sync = Reactor3D.MapScene.prototype.syncCharacterModels;
     Reactor3D.MapScene.prototype.syncCharacterModels = function() {
         const out = sync.apply(this, arguments);
-        try { S.update(this); } catch (error) { console.warn("Reactor3D.StillParts", error); S.enabled = false; try { S.releaseAll(); } catch (e) { /* the parts draw themselves */ } }
+        try { S.update(this); Reactor3D.StillCrowd.update(S); Reactor3D.StillInstances.update(S); } catch (error) { console.warn("Reactor3D.StillParts", error); S.enabled = false; try { S.releaseAll(); Reactor3D.StillInstances.releaseAll(); } catch (e) { /* the parts draw themselves */ } }
         return out;
     };
     const release = Reactor3D.releaseModelHolder;
     Reactor3D.releaseModelHolder = function(holder) {
-        if (holder && holder.rrStillParts) S.release(holder.rrStillParts);
+        if (holder && holder._rrInStaticCell && Reactor3D.StaticPropCells) {
+            Reactor3D.StaticPropCells.eject(holder, null);
+        }
+        if (holder && holder.rrStillParts) {
+            Reactor3D.StillInstances.releaseRecord(holder.rrStillParts);
+            S.release(holder.rrStillParts);
+        }
         return release.apply(this, arguments);
     };
 })();
@@ -17982,6 +20266,7 @@ Reactor3D.LayeredParts = {
      * (glowKey): the Grappler's metal carries a surface map on its first coordinates and no picture, and draws without it.
      */
     maps(material) {
+        if (material && material.__rrSrcMat) material = material.__rrSrcMat;
         const d = material.userData || {};
         const tex = t => (t && t.isTexture ? t : null);
         const base = tex(material.map), read = (t, uv1) => (uv1 || base ? tex(t) : null);
@@ -17995,6 +20280,7 @@ Reactor3D.LayeredParts = {
      * that makes a map on the first coordinates read), and what a merged part lets go of.
      */
     textures(material) {
+        if (material && material.__rrSrcMat) material = material.__rrSrcMat;
         const d = material.userData || {};
         return [material.map, d.rrNormalMap, d.rrSurfaceMap, d.rrOcclusionMap, d.rrEmissiveMap].filter(t => t && t.isTexture);
     },
@@ -18036,8 +20322,9 @@ Reactor3D.LayeredParts = {
 
     /** Whether a part's material draws as a row of the table does: lit, opaque or cut out, its maps plain pictures. */
     drawnAlike(m) {
+        if (m && m.__rrSrcMat) m = m.__rrSrcMat;
         const d = m && m.userData;
-        if (!m || !m.isMeshBasicMaterial || !m.__reactorLit || !m.__reactorModel || m.__reactorSelfLit || !d || d.rrInspectionPbr) return false;
+        if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorLit || !m.__reactorModel || m.__reactorSelfLit || !d || d.rrInspectionPbr) return false;
         if (m.transparent || m.blending !== THREE.NormalBlending || d.rrHair || d.rrLook || d.rrDetail || d.rrLayers) return false;
         // A glow is a color in the table, and its picture a layer (GLOW_MAPS); without that, one with a picture stays apart.
         if (!this.GLOW_MAPS && d.rrEmissive && d.rrEmissiveMap && d.rrEmissiveMap.isTexture) return false;
@@ -18134,7 +20421,30 @@ Reactor3D.LayeredParts = {
         const worker = this.worker();
         const shared = !!worker && this.SHARE_BITMAPS;
         const owned = images.map((image, i) => !(isBitmap(image) && (shared || (give && give[i]))) || !!(give && give[i]));
-        const bitmaps = await Promise.all(images.map((image, i) => (isBitmap(image) && (shared || (give && give[i])) ? image : this.decode(image))));
+        // During live gameplay (outside dark arrival), pace non-bitmap decodes 2 per frame (and pass resizeWidth/Height
+        // for small <=256px FarFigure thumbnails) so streaming NPCs never stall the main thread for 60-260 ms!
+        const W = Reactor3D.ShaderWarmup;
+        const inDark = !!(W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
+        const resizeSmall = (width > 0 && height > 0 && width <= 256 && height <= 256) ? { w: width, h: height } : null;
+        let bitmaps;
+        if (inDark) {
+            bitmaps = await Promise.all(images.map((image, i) => (isBitmap(image) && (shared || (give && give[i])) ? image : this.decode(image, resizeSmall))));
+        } else {
+            bitmaps = new Array(images.length);
+            let batch = 0;
+            for (let i = 0; i < images.length; i++) {
+                const image = images[i];
+                if (isBitmap(image) && (shared || (give && give[i]))) {
+                    bitmaps[i] = image;
+                } else {
+                    bitmaps[i] = await this.decode(image, resizeSmall);
+                    if (++batch >= 2 && i + 1 < images.length) {
+                        batch = 0;
+                        await this.nextFrame();
+                    }
+                }
+            }
+        }
         if (worker) {
             const id = (this._jobs = (this._jobs || 0) + 1);
             const data = await new Promise(resolve => {
@@ -18166,8 +20476,13 @@ Reactor3D.LayeredParts = {
      * second of North Haven's arrival with the shaders already cached, 2026-11-10). Here when the worker cannot
      * (a canvas; a picture whose bytes and address it cannot read). `DECODE_FAR = false` decodes here, as before.
      */
-    decode(image) {
+    decode(image, resize) {
         const options = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        if (resize && resize.w > 0 && resize.h > 0) {
+            options.resizeWidth = resize.w;
+            options.resizeHeight = resize.h;
+            options.resizeQuality = "medium";
+        }
         const W = Reactor3D.ImageWorker;
         const far = this.DECODE_FAR && image && image.tagName === "IMG" && W && W.bitmap ? W.bitmap(image, options) : null;
         if (!far) return createImageBitmap(image, options);
@@ -18269,7 +20584,7 @@ Reactor3D.LayeredParts = {
             const bind = rigid ? (part.matrix.equals(lead.matrix) ? new THREE.Matrix4() : new THREE.Matrix4().multiplyMatrices(unlead, part.matrix)) : part.bindMatrix;
             const identity = Reactor3D.CasterMerge ? Reactor3D.CasterMerge.isIdentity(bind) : false;
             turn.getNormalMatrix(bind);
-            const tint = colorOf(part), c = part.material.vertexColors ? a.color : null;
+            const tint = colorOf(part), c = (part.material.vertexColors || part.material.__rrVertexColors) ? a.color : null;
             // Whole arrays at once where they are plain (a GLB's always are): reading a vertex at a time through
             // getX was most of a merge's 5 to 15 ms, a character at a time as a crowd arrived.
             const plain = x => !x || (!x.isInterleavedBufferAttribute && !x.normalized && x.array && x.array.length === x.count * x.itemSize);
@@ -18430,8 +20745,91 @@ Reactor3D.LayeredParts = {
         return table;
     },
 
-    /** Merge the template's parts that draw alike. Returns how many meshes went and how many came. */
-    async apply(template) {
+    /**
+     * Merge the template's parts that draw alike. Returns how many meshes went and how many came. `remake` makes the
+     * same template again from its file: the pictures merged here are let go of, and a graphics context that comes
+     * back after a loss needs them once more (`restored`).
+     */
+    async apply(template, remake) {
+        // During live gameplay (not behind a dark loading fade), serialize Character Builder LayeredParts + FarFigure
+        // merges 1-at-a-time so multiple streaming NPCs never fire hundreds of concurrent createImageBitmap/bounds calls!
+        const run = async () => {
+            const merged = await this.mergeAll(template);
+            if (!merged) return null;
+            const { made, report } = merged;
+            // Swapped in all at once, after every await: the template is whole the moment anything clones it. Each merged
+            // mesh takes its first part's place among the parts that stay, so the model's own order is kept.
+            for (const { mesh, parts } of made) {
+                const lead = parts[0], parent = lead.parent;
+                parent.add(mesh);
+                parent.children.splice(parent.children.indexOf(mesh), 1);
+                parent.children.splice(parent.children.indexOf(lead), 0, mesh);
+                for (const part of parts) { if (part.parent) part.parent.remove(part); part.geometry.dispose(); }
+                const list = template.userData.glbTextures;
+                if (Array.isArray(list)) for (const t of mesh.material.userData.rrLayers.own) list.push(t);
+                report.groups++;
+            }
+            template.traverse(child => { if (child.isMesh) report.after++; });
+            template.userData.rrLayered = report;
+            if (made.length) this.release(template, made);
+            if (made.length && remake) this.refillable(template, made, async () => {
+                const again = await this.mergeAll(await remake());
+                return again && again.made;
+            });
+            // The first clone would work these out (every vertex of each part): here, in a frame of their own.
+            if (Reactor3D.presetSkinnedBounds) { Reactor3D.presetSkinnedBounds(template); await this.nextFrame(); }
+            await this.within(this.preload(made.map(entry => entry.mesh.material.userData.rrLayers.own)), this.WARM_WAIT_MS * 4);
+            await this.within(this.warm(template), this.WARM_WAIT_MS + 1000);
+            return report;
+        };
+        const nowA = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const darkA = !!(Reactor3D.Arrival && Reactor3D.Arrival.pacing)
+            || !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowA);
+        if (darkA) return run();
+        const prev = this._liveApplyChain || Promise.resolve();
+        const next = prev.catch(() => {}).then(run);
+        this._liveApplyChain = next.catch(() => {});
+        return next;
+    },
+
+    /** A template's merged picture arrays, and what makes the same ones again (`restored`). */
+    refillable(template, made, make) {
+        const all = this._refills || (this._refills = new WeakMap());
+        if (!all.has(template)) all.set(template, []);
+        all.get(template).push({ own: made.map(entry => entry.mesh.material.userData.rrLayers.own), make });
+    },
+
+    /**
+     * The graphics context is back after a loss: the arrays' pixels, let go once sent, are made again and put in the
+     * same arrays, one model after another, so whatever wears them is whole again with nothing rebuilt. Without it
+     * the characters came back black (2026-12-22). One pass after another when it is lost again meanwhile.
+     */
+    restored() {
+        const run = async () => {
+            const cache = Reactor3D._glbCache || {};
+            for (const template of new Set(Object.keys(cache).map(key => cache[key].template).filter(Boolean))) {
+                for (const { own, make } of (this._refills && this._refills.get(template)) || []) {
+                    const empty = array => array.isDataArrayTexture && array.image && !array.image.data;
+                    if (!own.some(list => list.some(empty))) continue;
+                    try {
+                        const made = await make();
+                        if (!made || made.length !== own.length) continue;
+                        own.forEach((list, g) => list.forEach((array, i) => {
+                            const from = made[g].mesh.material.userData.rrLayers.own[i], a = array.image, b = from && from.image;
+                            if (!empty(array) || !b || !b.data || a.width !== b.width || a.height !== b.height || a.depth !== b.depth) return;
+                            a.data = b.data;
+                            array.needsUpdate = true;
+                        }));
+                        await this.preload(own);
+                    } catch (error) { console.warn("Reactor3D: a character's pictures could not be sent again:", error && error.message || error); }
+                }
+            }
+        };
+        return (this._refilling = (this._refilling || Promise.resolve()).then(run));
+    },
+
+    /** The template's parts that draw alike, merged into meshes of their own; the template is not changed yet. */
+    async mergeAll(template) {
         if (!this.enabled || !template || typeof THREE === "undefined" || !THREE.DataArrayTexture || typeof createImageBitmap !== "function") return null;
         const candidates = [];
         template.traverse(child => { if (child.isMesh && this.eligible(child)) candidates.push(child); });
@@ -18441,6 +20839,13 @@ Reactor3D.LayeredParts = {
         for (const part of candidates) for (const t of Object.values(this.maps(part.material))) if (t && !waits.has(t)) waits.set(t, this.ready(t));
         const settled = new Map();
         for (const [t, wait] of waits) settled.set(t, await wait);
+        if (!template.__rrFarRead) {
+            template.__rrFarRead = true;
+            template.__rrFarShape = await Reactor3D.FarFigure.prepare(template);
+            const nowM = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const darkM = !!(Reactor3D.Arrival && Reactor3D.Arrival.pacing) || !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowM);
+            if (!darkM) await this.nextFrame();
+        }
         const parts = candidates.filter(p => Object.values(this.maps(p.material)).every(t => !t || settled.get(t)));
         const report = { before: 0, after: 0, groups: 0 };
         template.traverse(child => { if (child.isMesh) report.before++; });
@@ -18452,26 +20857,7 @@ Reactor3D.LayeredParts = {
             if (one) made.push(one);
             await this.nextFrame();
         }
-        // Swapped in all at once, after every await: the template is whole the moment anything clones it. Each merged
-        // mesh takes its first part's place among the parts that stay, so the model's own order is kept.
-        for (const { mesh, parts: merged } of made) {
-            const lead = merged[0], parent = lead.parent;
-            parent.add(mesh);
-            parent.children.splice(parent.children.indexOf(mesh), 1);
-            parent.children.splice(parent.children.indexOf(lead), 0, mesh);
-            for (const part of merged) { if (part.parent) part.parent.remove(part); part.geometry.dispose(); }
-            const list = template.userData.glbTextures;
-            if (Array.isArray(list)) for (const t of mesh.material.userData.rrLayers.own) list.push(t);
-            report.groups++;
-        }
-        template.traverse(child => { if (child.isMesh) report.after++; });
-        template.userData.rrLayered = report;
-        if (made.length) this.release(template, made);
-        // The first clone would work these out (every vertex of each part): here, in a frame of their own.
-        if (Reactor3D.presetSkinnedBounds) { Reactor3D.presetSkinnedBounds(template); await this.nextFrame(); }
-        await this.within(this.preload(made.map(entry => entry.mesh.material.userData.rrLayers.own)), this.WARM_WAIT_MS * 4);
-        await this.within(this.warm(template), this.WARM_WAIT_MS + 1000);
-        return report;
+        return { made, report };
     },
 
     /**
@@ -18511,6 +20897,7 @@ Reactor3D.LayeredParts = {
             if (one) made.push(one);
         }
         if (!made.length) return false;
+        this.refillable(template, made, () => Promise.all(made.map(({ parts }) => this.mergeGroup({ parts }, null))));
         // Its arrays go with the model's own pictures when the model is let go (ModelUse).
         const list = template.userData.glbTextures;
         if (Array.isArray(list)) for (const { mesh } of made) for (const t of mesh.material.userData.rrLayers.own) list.push(t);
@@ -18540,11 +20927,16 @@ Reactor3D.LayeredParts = {
         const viewport = Reactor3D.viewport && Reactor3D.viewport(), renderer = viewport && viewport._renderer;
         const camera = viewport && typeof viewport.camera === "function" ? viewport.camera() : null;
         const target = viewport && typeof viewport.scene === "function" ? viewport.scene() : null;
-        if (!this.WARM || !renderer || !camera || typeof renderer.compileAsync !== "function" || !template || template.parent) return;
+        if (!this.WARM || !renderer || !camera || !target || typeof renderer.compileAsync !== "function" || !template || template.parent) return;
+        if (Reactor3D.Arrival && Reactor3D.Arrival.pacing) return;
         const W0 = Reactor3D.ShaderWarmup;
         if (!this.WARM_ON_SERIAL && W0 && typeof W0.serial === "function" && W0.serial(renderer)) return;
         if (!this.WARM_LIVE && W0 && typeof performance !== "undefined" && W0.unseenUntil > 0 && performance.now() >= W0.unseenUntil) return;
+        if (W0 && typeof W0.canStart === "function" && !W0.canStart(renderer, { priority: "secondary", allowWhileHidden: true, started: 0, liveCap: 1, unseenCap: 4 })) return;
         const scene = this._warmScene || (this._warmScene = new THREE.Scene());
+        // Match the live map scene's fog and environment so warmNow never compiles duplicate fog-less skinned shaders.
+        scene.fog = target.fog || null;
+        scene.environment = target.environment || null;
         // Set up as the view's own target is (Viewport: sRGB written in the shader, RGBA8): a plain target makes three
         // write linear colour, another program for every material, compiled on the spot and waited for.
         let pixels = this._warmTarget;
@@ -18667,22 +21059,69 @@ Reactor3D.LayeredParts = {
         let slice = performance.now();
         for (const list of lists) for (const array of list) {
             if (!array || !array.isDataArrayTexture || !array.image || !array.image.data || typeof array.addLayerUpdate !== "function") continue;
-            const depth = array.image.depth, mips = array.generateMipmaps;
-            array.userData.rrLayersLeft = depth;
-            for (let layer = 0; layer < depth; layer++) {
-                array.addLayerUpdate(layer);
-                array.userData.rrLayersLeft--;
-                // The mip levels made once, after the last layer: three makes them for the whole array after every
-                // upload (49 ms a layer for a 1024 array). The first upload keeps them on, which sizes the storage with its levels.
-                array.generateMipmaps = mips && (layer === 0 || layer === depth - 1);
+            slice = await this.sendLayers(renderer, viewport, array, slice);
+        }
+    },
+
+    /**
+     * One array's layers to the GPU, as preloadNow paces them. three sends the first, which sizes the storage with its
+     * mip levels; the others go straight into that storage, and the levels are made once, after the last (three makes
+     * them for the whole array at every upload: 49 ms a layer for a 1024 array). Nothing about the texture may change
+     * on the way: three knows a texture by its settings, `generateMipmaps` among them, and made a new, empty one when
+     * that was switched off between layers, so only the last layer was left and the other parts drew black
+     * (2026-11-05 to 2026-12-22). Returns when the frame it ended in began.
+     */
+    async sendLayers(renderer, viewport, array, slice) {
+        if (renderer && renderer.isWebGPURenderer) {
+            // WebGPU uploads the full DataArrayTexture in one GPUQueue.writeTexture + compute mipmap pass
+            // (no WebGL2 gl.texSubImage3D or renderer.properties.__webglTexture). Upload cleanly ONCE,
+            // free CPU pixel backing immediately, and pace 1 array/frame during live play!
+            array.userData.rrLayersLeft = 0;
+            array.clearLayerUpdates();
+            if (!this.moreThisFrame(slice)) { await this.nextFrame(); slice = performance.now(); }
+            if (array.image && array.image.data) {
                 array.needsUpdate = true;
+                try { renderer.initTexture(array); } catch (error) { /* uploads on first draw */ }
+                if (array.image) array.image.data = null;
+            }
+            if (!this.moreThisFrame(slice)) { await this.nextFrame(); slice = performance.now(); }
+            return slice;
+        }
+        const { width, height, depth } = array.image, gl = renderer.getContext(), size = width * height * 4;
+        const stored = () => renderer.properties.get(array).__webglTexture;
+        let texture = null;
+        array.userData.rrLayersLeft = depth - 1;
+        try {
+            for (let layer = 0; layer < depth; layer++) {
+                if (layer && (!array.image.data || stored() !== texture)) throw new Error("the array changed");
                 this.plainUnpack(renderer);
-                try { renderer.initTexture(array); } catch (error) { array.userData.rrLayersLeft = 0; array.clearLayerUpdates(); array.generateMipmaps = mips; array.needsUpdate = true; break; }
-                finally { this.handBack(viewport); }
+                try {
+                    if (layer === 0) {
+                        array.addLayerUpdate(0);
+                        array.needsUpdate = true;
+                        renderer.initTexture(array);
+                        texture = stored();
+                        if (!texture) throw new Error("no storage");
+                    } else {
+                        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+                        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, gl.RGBA, gl.UNSIGNED_BYTE, array.image.data, layer * size);
+                        array.userData.rrLayersLeft = depth - 1 - layer;
+                        if (layer === depth - 1) {
+                            if (array.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+                            array.image.data = null;
+                        }
+                        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+                    }
+                } finally { this.handBack(viewport); }
                 if (!this.moreThisFrame(slice)) { await this.nextFrame(); slice = performance.now(); }
             }
-            array.generateMipmaps = mips;
+        } catch (error) {
+            // Sent whole when it is next drawn, as without a preload.
+            array.userData.rrLayersLeft = 0;
+            array.clearLayerUpdates();
+            if (array.image.data) array.needsUpdate = true;
         }
+        return slice;
     },
 
     /**
@@ -18798,7 +21237,13 @@ Reactor3D.LayeredParts = {
         // draws where the body did: its garments' groups still come after it. A worn prop's pieces were all drawn
         // at one order, and their group keeps it.
         const body = parts.some(p => this.isBody(p));
-        mesh.renderOrder = lead.renderOrder + (rigid || body ? 0 : 1) + (!rigid && shiny.length === rows.length && this.SPLIT_SHINE ? 1 : 0);
+        if (lead.renderOrder === 0 && !material.transparent) {
+            // Draw opaque characters & rigid props ahead of terrain (-2) and foliage (-1) for hardware Early-Z,
+            // while keeping body (-3.5) < matte garment (-3.2) < shiny garment (-3.0).
+            mesh.renderOrder = rigid ? -4 : (body ? -3.5 : (shiny.length === rows.length && this.SPLIT_SHINE ? -3.0 : -3.2));
+        } else {
+            mesh.renderOrder = lead.renderOrder + (rigid || body ? 0 : 1) + (!rigid && shiny.length === rows.length && this.SPLIT_SHINE ? 1 : 0);
+        }
         mesh.position.copy(lead.position); mesh.quaternion.copy(lead.quaternion); mesh.scale.copy(lead.scale);
         mesh.userData.rrLayeredParts = parts.map(p => this.nameOf(p));
         if (geometry.morphAttributes.position) mesh.updateMorphTargets();
@@ -18816,10 +21261,12 @@ Reactor3D.LayeredParts = {
         "#define RR_MIP_BIAS",
         "uniform float rrMipBias;",
         "#endif",
+        "vec2 rrUv0Dx, rrUv0Dy, rrUv1Dx, rrUv1Dy;",
         "vec2 rrLayerUv(int bit) { return (int(vRRLayerB.w + 0.5) & bit) != 0 ? vRRUv1 : vMapUv; }",
         "vec4 rrLayerTexel(highp sampler2DArray s, float k, int bit, vec4 none) {",
-        "\tvec2 uv = rrLayerUv(bit), dx = dFdx(uv), dy = dFdy(uv);",
-        "\treturn k < -0.5 ? none : textureGrad(s, vec3(uv, k), dx, dy);",
+        "\tif (k < -0.5) return none;",
+        "\tbool u1 = (int(vRRLayerB.w + 0.5) & bit) != 0;",
+        "\treturn textureGrad(s, vec3(u1 ? vRRUv1 : vMapUv, k), u1 ? rrUv1Dx : rrUv0Dx, u1 ? rrUv1Dy : rrUv0Dy);",
         "}",
         "%BASE%",
         // A single-sided part's other side, as culling would have left it.
@@ -18914,7 +21361,7 @@ Reactor3D.LayeredParts = {
         const usesC = fs.indexOf("vRRLayerC") >= 0;
         const usesD = fs.indexOf("vRRLayerD") >= 0;
         const usesE = fs.indexOf("vRRLayerE") >= 0 || count > 1;
-        const fetches = ["void main() {", "\tint rrRow = int(vRRLayerRow + 0.5);", "\tvRRLayerA = texelFetch(rrLayerTable, ivec2(0, rrRow), 0);"];
+        const fetches = ["void main() {", "\trrUv0Dx = dFdx(vMapUv); rrUv0Dy = dFdy(vMapUv); rrUv1Dx = dFdx(vRRUv1); rrUv1Dy = dFdy(vRRUv1);", "\tint rrRow = int(vRRLayerRow + 0.5);", "\tvRRLayerA = texelFetch(rrLayerTable, ivec2(0, rrRow), 0);"];
         if (usesB) fetches.push("\tvRRLayerB = texelFetch(rrLayerTable, ivec2(1, rrRow), 0);");
         if (usesC) fetches.push("\tvRRLayerC = texelFetch(rrLayerTable, ivec2(2, rrRow), 0);");
         if (usesD) fetches.push("\tvRRLayerD = texelFetch(rrLayerTable, ivec2(3, rrRow), 0);");
@@ -18934,6 +21381,255 @@ Reactor3D.LayeredParts = {
         return layers ? "|layers" + (layers.classes || 0) + (layers.cut ? "-cut" : "") + (layers.sided ? "-sided" : "") + (layers.glow ? "-glow" : "") : "";
     }
 };
+if (Array.isArray(Reactor3D.contextRestoredHandlers)) Reactor3D.contextRestoredHandlers.push(() => { Reactor3D.LayeredParts.restored(); });
+
+/**
+ * A character small on screen is one draw. The Character Builder's people are a handful of draws each after LayeredParts
+ * (body, face, clothes, hair), with fifty thousand triangles and a dozen pictures, whether they fill the view or stand forty
+ * pixels tall at the end of a street: thirty people in a city were more work than the city (2026-12-23). Under `SHARE` of
+ * the picture's height such a figure shows a stand-in made once for its model: every part in one mesh on the same bones,
+ * its vertices joined where they are closer than a pixel or so at that size, each with the colour its part's picture has
+ * there. Only the view's own draw changes: its shadow is its parts', and whatever else hides or shows them is put back
+ * as it was when it comes near. Not for the party, nor a body that wears or holds models of its own, or is flashed or fading.
+ */
+Reactor3D.FarFigure = {
+    enabled: true,
+    /** The share of the picture's height under which the stand-in shows, and (nearer) over which the parts come back. */
+    SHARE: 0.095, BACK: 0.105,
+    /** How many cells tall its vertices are joined in. */
+    CELLS: 40,
+    NAME: "Far figure",
+    SKIP: /\b(teeth|tongue|mouth inside|soft|seams?|stitch|stitching|lashes|eyelids|linings?|shadows)\b/i,
+    PICTURE: 128,
+    BUDGET: 1.2,
+    _canvas: null,
+    _srgbLut: null,
+    _linearize(from, srgb) {
+        let lut = this._srgbLut;
+        if (!lut) {
+            lut = this._srgbLut = new Float32Array(256);
+            for (let i = 0; i < 256; i++) {
+                const v = i / 255;
+                lut[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+            }
+        }
+        const out = new Float32Array(from.length);
+        const inv255 = 1 / 255;
+        if (srgb) {
+            for (let i = 0; i < from.length; i += 4) {
+                out[i] = lut[from[i]];
+                out[i + 1] = lut[from[i + 1]];
+                out[i + 2] = lut[from[i + 2]];
+                out[i + 3] = from[i + 3] * inv255;
+            }
+        } else {
+            for (let i = 0; i < from.length; i++) out[i] = from[i] * inv255;
+        }
+        return out;
+    },
+    async preloadPixels(parts) {
+        const missing = [], images = [];
+        const seen = new Set();
+        for (let i = 0; i < parts.length; i++) {
+            const tex = parts[i].mesh && parts[i].mesh.material && parts[i].mesh.material.map;
+            if (!tex || seen.has(tex) || (tex.userData && tex.userData.rrSmallPixels)) continue;
+            const image = tex.image || (tex.source && tex.source.data);
+            if (!image) continue;
+            seen.add(tex);
+            missing.push(tex);
+            images.push(image);
+        }
+        if (!missing.length) return;
+        const LP = Reactor3D.LayeredParts;
+        const n = this.PICTURE;
+        // Run all 128x128 downsamples + pixel readbacks in ONE off-main-thread Worker batch so we never
+        // trigger synchronous 50-70 ms GPU->CPU Canvas2D getImageData stalls on the main thread!
+        if (LP && typeof LP.pixels === "function" && LP.worker && LP.worker()) {
+            try {
+                const packed = await LP.pixels(images, n, n);
+                const stride = n * n * 4;
+                if (packed && packed.length >= stride * missing.length) {
+                    for (let i = 0; i < missing.length; i++) {
+                        const tex = missing[i];
+                        const slice = packed.subarray(i * stride, (i + 1) * stride);
+                        const srgb = tex.colorSpace === THREE.SRGBColorSpace;
+                        const entry = { data: this._linearize(slice, srgb), n, flip: tex.flipY };
+                        if (tex.userData) tex.userData.rrSmallPixels = entry;
+                    }
+                    return;
+                }
+            } catch (error) { /* fall through to per-texture fallback */ }
+        }
+    },
+    pixels(texture) {
+        const image = texture && (texture.image || (texture.source && texture.source.data));
+        if (!image || typeof document === "undefined") return null;
+        const kept = texture.userData && texture.userData.rrSmallPixels;
+        if (kept) return kept;
+        const n = this.PICTURE, canvas = this._canvas || (this._canvas = document.createElement("canvas"));
+        canvas.width = canvas.height = n;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.clearRect(0, 0, n, n);
+        context.drawImage(image, 0, 0, n, n);
+        // (Its colours as the light works with them.)
+        const from = context.getImageData(0, 0, n, n).data, srgb = texture.colorSpace === THREE.SRGBColorSpace;
+        const entry = { data: this._linearize(from, srgb), n, flip: texture.flipY };
+        if (texture.userData) texture.userData.rrSmallPixels = entry;
+        return entry;
+    },
+    /** `read`, once the pictures its colours come from are decoded (LayeredParts.mergeAll, before the parts are joined). */
+    async prepare(template) {
+        if (!this.enabled) return null;
+        const pictures = new Set();
+        template.traverse(mesh => { if (mesh.isSkinnedMesh && mesh.material && mesh.material.map) pictures.add(mesh.material.map); });
+        const all = await Promise.all(Array.from(pictures, t => Reactor3D.LayeredParts.ready(t)));
+        return all.every(Boolean) ? this.read(template) : null;
+    },
+    /** The stand-in's shape from a template's parts as they were read: null where they are not all on one set of bones. */
+    async read(template) {
+        if (!this.enabled || !template) return null;
+        // (A little a frame: whole, a model was a tenth of a second of standing still.)
+        let slice = performance.now();
+        const rest = async () => { const W = Reactor3D.ShaderWarmup; if (performance.now() - slice > (W && W.unseenUntil > performance.now() ? 30 : this.BUDGET)) { await Reactor3D.LayeredParts.nextFrame(); slice = performance.now(); } };
+        try {
+            const parts = [];
+            template.traverse(mesh => {
+                if (!mesh.isSkinnedMesh || !mesh.visible || Array.isArray(mesh.material)) return;
+                const name = ((mesh.name || "") + " " + (mesh.parent && mesh.parent.name || "")).replace(/_/g, " ");
+                if (this.SKIP.test(name)) return;
+                const a = mesh.geometry.attributes;
+                if (a.position && a.normal && a.skinIndex && a.skinWeight && mesh.geometry.index) parts.push({ mesh, name, skin: /\b(body|head skin)\b/i.test(name) });
+            });
+            if (parts.length < 2) return null;
+            const skeleton = parts[0].mesh.skeleton, same = s => s === skeleton || (s.bones.length === skeleton.bones.length && s.bones.every((b, i) => b === skeleton.bones[i]));
+            if (!parts.every(p => same(p.mesh.skeleton) && Reactor3D.CasterMerge.isIdentity(p.mesh.bindMatrix))) return null;
+            let low = Infinity, high = -Infinity;
+            for (const { mesh } of parts) { const P = mesh.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (y < low) low = y; if (y > high) high = y; } }
+            const cell = (high - low) / this.CELLS;
+            if (!(cell > 0)) return null;
+            const keyOf = (x, y, z, s) => (Math.floor(x / s) + 512) * 1048576 + (Math.floor(y / s) + 512) * 1024 + Math.floor(z / s) + 512;
+            // Where the clothes are: skin under them is left out, or it would come through where vertices were joined.
+            const wide = cell * 1.6, covered = new Set();
+            for (const { mesh, skin, name } of parts) if (!skin && !/\b(eyes|lips|hair|brows)\b/i.test(name)) { const P = mesh.geometry.attributes.position; for (let i = 0; i < P.count; i++) covered.add(keyOf(P.getX(i), P.getY(i), P.getZ(i), wide)); await rest(); }
+            // Batch-downsample all character textures off the main thread before building the stand-in geometry.
+            await this.preloadPixels(parts);
+            slice = performance.now();
+            const at = [], turn = [], paint = [], bones = [], weights = [], count = [], index = [];
+            for (const { mesh, skin } of parts) {
+                await rest();
+                const g = mesh.geometry, { position: P, normal: N, uv: U, color: C, skinIndex: SI, skinWeight: SW } = g.attributes, m = mesh.material, base = m.userData && m.userData.baseColor && m.userData.baseColor.isColor ? m.userData.baseColor : m.color, picture = m.map ? this.pixels(m.map) : null;
+                const cells = new Map(), to = new Int32Array(P.count), cut = (m.alphaTest || m.__rrAlphaTest || 0) > 0 || m.transparent ? 0.3 : 0, clear = new Uint8Array(P.count);
+                for (let i = 0; i < P.count; i++) {
+                    if ((i & 1023) === 1023) await rest();
+                    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+                    let r = base.r, gr = base.g, b = base.b;
+                    if (C && (m.vertexColors || m.__rrVertexColors)) { r *= C.getX(i); gr *= C.getY(i); b *= C.getZ(i); }
+                    if (picture && U) {
+                        const n = picture.n; let u = U.getX(i), v = U.getY(i); u -= Math.floor(u); v -= Math.floor(v); if (picture.flip) v = 1 - v;
+                        const q = (Math.min(n - 1, v * n | 0) * n + Math.min(n - 1, u * n | 0)) * 4;
+                        if (cut && picture.data[q + 3] < cut) clear[i] = 1;
+                        r *= picture.data[q]; gr *= picture.data[q + 1]; b *= picture.data[q + 2];
+                    }
+                    if (skin && covered.has(keyOf(x, y, z, wide))) clear[i] = 2;
+                    // Joined only on the same side of the part (a sleeve's front and back are not one).
+                    const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), key = keyOf(x, y, z, cell) * 4 + (nx > 0 ? 1 : 0) + (nz > 0 ? 2 : 0);
+                    let v = cells.get(key);
+                    if (v === undefined) {
+                        cells.set(key, v = count.length); count.push(0); at.push(0, 0, 0); turn.push(0, 0, 0); paint.push(0, 0, 0);
+                        bones.push(SI.getX(i), SI.getY(i), SI.getZ(i), SI.getW(i)); weights.push(SW.getX(i), SW.getY(i), SW.getZ(i), SW.getW(i));
+                    }
+                    to[i] = v; count[v]++;
+                    at[v * 3] += x; at[v * 3 + 1] += y; at[v * 3 + 2] += z; turn[v * 3] += nx; turn[v * 3 + 1] += ny; turn[v * 3 + 2] += nz; paint[v * 3] += r; paint[v * 3 + 1] += gr; paint[v * 3 + 2] += b;
+                }
+                const I = g.index, seen = new Set();
+                for (let i = 0, k = 0; i + 2 < I.count; i += 3) {
+                    if ((++k & 2047) === 0) await rest();
+                    const i0 = I.getX(i), i1 = I.getX(i + 1), i2 = I.getX(i + 2);
+                    if (clear[i0] && clear[i1] && clear[i2]) continue;
+                    const a = to[i0], b = to[i1], c = to[i2];
+                    if (a === b || b === c || a === c) continue;
+                    const s = Math.min(a, b, c), e = Math.max(a, b, c), key = s * 4294967296 + (a + b + c - s - e) * 65536 + e % 65536;
+                    if (seen.has(key)) continue;
+                    seen.add(key); index.push(a, b, c);
+                }
+            }
+            if (!index.length || count.length > 65535) return null;
+            for (let v = 0; v < count.length; v++) for (let k = 0; k < 3; k++) { at[v * 3 + k] /= count[v]; paint[v * 3 + k] /= count[v]; }
+            for (let v = 0; v < count.length; v++) { const o = v * 3, l = Math.hypot(turn[o], turn[o + 1], turn[o + 2]) || 1; turn[o] /= l; turn[o + 1] /= l; turn[o + 2] /= l; }
+            const geometry = new THREE.BufferGeometry(), F = (list, n) => new THREE.BufferAttribute(Float32Array.from(list), n);
+            geometry.setAttribute("position", F(at, 3)); geometry.setAttribute("normal", F(turn, 3)); geometry.setAttribute("color", F(paint, 3)); geometry.setAttribute("skinWeight", F(weights, 4));
+            geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count.length * 2), 2));
+            geometry.setAttribute("skinIndex", new THREE.BufferAttribute(Uint16Array.from(bones), 4)); geometry.setIndex(new THREE.BufferAttribute(Uint16Array.from(index), 1));
+            geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+            return { geometry, skeleton, parent: parts[0].mesh.parent, bindMode: parts[0].mesh.bindMode };
+        } catch (error) { console.warn("Reactor3D.FarFigure", error); return null; }
+    },
+    add(template, made) {
+        if (!made || !template) return;
+        const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide });
+        material.name = "far-figure"; material.__reactorModel = true;
+        material.userData.baseColor = material.color.clone();
+        Reactor3D.litMaterial(material);
+        const mesh = new THREE.SkinnedMesh(made.geometry, material);
+        mesh.name = this.NAME; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.rrFarFigure = true;
+        mesh.layers.mask = 0;
+        template.add(mesh);
+        template.updateMatrixWorld(true);
+        mesh.bind(made.skeleton, new THREE.Matrix4());
+        template.userData.rrFarFigure = true;
+    },
+    wants(holder, character, object, camera, span) {
+        if (!this.enabled || !object.userData.rrFarFigure || !camera || !camera.isPerspectiveCamera || holder.flash || holder.action || (holder.worn && holder.worn.length) || character._rrVehicle
+            || Reactor3D.partyCharacter(character) || (character._opacity !== undefined && character._opacity < 255) || character._reactorModelVariant || (Reactor3D.Mirrors && Reactor3D.Mirrors._rendering)) return false;
+        const p = object.position, v = camera.matrixWorldInverse.elements, depth = -(v[2] * p.x + v[6] * (p.y + span / 2) + v[10] * p.z + v[14]);
+        const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) || !!(Reactor3D.Quality && Reactor3D.Quality.g >= 2);
+        const share = weak ? (this.WEAK_SHARE || 0.135) : this.SHARE;
+        const back = weak ? (this.WEAK_BACK || 0.15) : this.BACK;
+        return depth > 0 && span * camera.projectionMatrix.elements[5] / 2 < (holder.farFigure ? back : share) * depth;
+    },
+    apply(holder, character, object, camera) {
+        if (!object || !object.userData || !object.userData.rrFarFigure) return;
+        const want = this.wants(holder, character, object, camera, Reactor3D.instanceSpan(object));
+        let parts = object.userData.rrFarFigureParts;
+        if (!parts || parts.of !== object) { parts = { of: object, stand: null, list: [] }; object.traverse(node => { if (node.isMesh) { if (node.userData.rrFarFigure) parts.stand = node; else parts.list.push(node); } }); Object.defineProperty(object.userData, "rrFarFigureParts", { value: parts, enumerable: false, configurable: true, writable: true }); }
+        if (!parts.stand) return;
+        const stand = parts.stand;
+        const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
+        if (want && !stand.material.__rrFarDrawn && !isWebGPU) {
+            // Its program is still being made on WebGL2: the parts stay until it has been drawn once.
+            // (THREE.Object3D.prototype.onAfterRender is truthy, so compare against prototype!)
+            if (stand.onAfterRender === THREE.Object3D.prototype.onAfterRender || !stand.onAfterRender) {
+                stand.onAfterRender = this._markDrawn || (this._markDrawn = function() { this.material.__rrFarDrawn = true; });
+            }
+            stand.layers.mask = 1;
+            return;
+        }
+        if (want) {
+            // Re-assert layer mask each time (FarParts runs just before us) and sync rrFarHidden so ClosedMouth skips far figures.
+            for (let i = 0; i < parts.list.length; i++) parts.list[i].layers.mask &= ~1;
+            parts.stand.layers.mask = 1;
+            object.userData.rrFarHidden = true;
+            if (!holder.farFigure) this.shown = (this.shown || 0) + 1;
+        } else if (holder.farFigure) {
+            for (let i = 0; i < parts.list.length; i++) parts.list[i].layers.mask |= 1;
+            parts.stand.layers.mask = 0;
+            object.userData.rrFarHidden = false;
+            if (this.shown > 0) this.shown--;
+            // What is left out for being small, or for a closed mouth, is left out again by its own rule.
+            object.userData.rrFarPartsApplied = object.userData.rrSoftPartsApplied = undefined;
+            if (object.userData.rrMouth) object.userData.rrMouth.hidden = undefined;
+        }
+        holder.farFigure = want;
+    }
+};
+(function() {
+    const due = Reactor3D.animationDue;
+    Reactor3D.animationDue = function(holder, character, object, camera) {
+        const answer = due.apply(this, arguments);
+        if (object && object.userData && object.userData.rrFarFigure) Reactor3D.FarFigure.apply(holder, character, object, camera);
+        return answer;
+    };
+})();
 
 Reactor3D.Models = { file: "reactor_3d_models.js" };
 })(typeof globalThis !== "undefined" ? globalThis : this);

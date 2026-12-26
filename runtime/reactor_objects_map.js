@@ -201,6 +201,12 @@ Game_Map.prototype.refreshCommonEventTriggerCache = function() {
     }
 };
 
+/** Where a prop stood when it was last updated (Game_Map.propRests): kept off what a save writes. */
+const restingProp = event => {
+    if (event._rrRestX === undefined) for (const key of ["_rrRestX", "_rrRestY"]) Object.defineProperty(event, key, { value: 0, writable: true, configurable: true, enumerable: false });
+    event._rrRestX = event._x; event._rrRestY = event._y;
+};
+
 // The live event list, rebuilt at most once a frame.
 //
 // `_events` is indexed by event id, and model props stand in the map as
@@ -220,7 +226,8 @@ Game_Map.prototype.events = function() {
     if (!events) return [];
     const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : -1;
     const memo = reactorEventLists.get(events);
-    if (memo && memo.length === events.length && memo.frame === frame) return memo.list;
+    // Reuse cached compact list across frames while length is unchanged (refreshed every 16 frames or on refreshEventList)
+    if (memo && memo.length === events.length && (frame < 0 || (frame - memo.frame) < 16 && frame >= memo.frame)) return memo.list;
     const list = [];
     if (events.length > 512) {
         // Sparse: visit the slots that exist, in index order, not the holes.
@@ -235,8 +242,34 @@ Game_Map.prototype.events = function() {
             if (event) list.push(event);
         }
     }
-    reactorEventLists.set(events, { length: events.length, frame, list });
+    reactorEventLists.set(events, { length: events.length, frame, list, authored: null, props: null });
     return list;
+};
+
+/** Authored (non-prop) events only: skips hundreds of static 3D map props (id >= PROP_EVENT_BASE) in hot trigger checks. */
+Game_Map.prototype._authoredEventsList = function() {
+    const events = this._events;
+    if (!events) return [];
+    const list = this.events();
+    const memo = reactorEventLists.get(events);
+    if (memo && memo.authored) return memo.authored;
+    const base = typeof Reactor3D !== "undefined" && Reactor3D.PROP_EVENT_BASE || 10000;
+    const authored = [], props = [];
+    for (let i = 0; i < list.length; i++) {
+        if (list[i]._eventId < base) authored.push(list[i]);
+        else props.push(list[i]);
+    }
+    if (memo) { memo.authored = authored; memo.props = props; }
+    return authored;
+};
+
+/** Synthetic 3D prop events (id >= PROP_EVENT_BASE) separated for O(1) staggered resting in updateEvents. */
+Game_Map.prototype._propEventsList = function() {
+    const events = this._events;
+    if (!events) return [];
+    this._authoredEventsList();
+    const memo = reactorEventLists.get(events);
+    return (memo && memo.props) || [];
 };
 
 /**
@@ -892,11 +925,65 @@ Game_Map.prototype.doScroll = function(direction, distance) {
 
 // RPG Maker 2000/2003 run parallel common events before map events (System.json rrLegacyEventOrder,
 // set by the importer): when both write the same screen text or picture, the map event's lands last.
+/**
+ * A model prop (a synthetic event, id 10000 up) that stands still with nothing to run has nothing to update: it is
+ * looked at every PROP_REST updates, each prop on its own one, and at once while it moves, starts, runs commands or
+ * is off the ground. A city's 250 props were a tenth of every update (Ironwing Airfield, 2026-12-23). 1 updates each
+ * prop in every update, as before. Of the events the author placed, only a parked vehicle is (nobody aboard, no pilot).
+ */
+Game_Map.PROP_REST = 60;
+/** Also rest completely stationary, non-animating, non-autorun/parallel ordinary map events between staggered PROP_REST beats. */
+Game_Map.STILL_EVENT_REST = true;
+Game_Map.prototype.propRests = function(event, tick) {
+    return (tick + event._eventId) % Game_Map.PROP_REST !== 0 && !event._starting && !event._interpreter && !event._moveRouteForcing
+        && event._moveType === 0 && event._trigger !== 3 && event._trigger !== 4 && !event._reactorVz && !(event._reactorAir > 0) && !(event._jumpCount > 0)
+        && event._x === event._rrRestX && event._y === event._rrRestY;
+};
 Game_Map.prototype.updateEvents = function() {
     const commonFirst = $dataSystem && $dataSystem.rrLegacyEventOrder;
     if (commonFirst) for (const commonEvent of this._commonEvents) commonEvent.update();
-    for (const event of this.events()) {
+    const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0, rests = Game_Map.PROP_REST > 1;
+    const restStill = rests && Game_Map.STILL_EVENT_REST !== false;
+    // Update all authored map events (NPCs, vehicles, triggers, switches)
+    const authored = this._authoredEventsList();
+    for (let i = 0, n = authored.length; i < n; i++) {
+        const event = authored[i];
+        if (rests && event._rrRestFast
+            && !event._starting && !event._interpreter && !event._moveRouteForcing
+            && !event._balloonId && !event._animationId && !event._rrBoarded
+            && event._x === event._rrRestX && event._y === event._rrRestY) {
+            if ((tick + event._eventId) % Game_Map.PROP_REST !== 0) continue;
+            event.update();
+            restingProp(event);
+            continue;
+        }
+        if (rests && ((event._rrVehicle > 0 && !event._rrBoarded && !(event._rrPilot && event._rrPilot.mode > 0) && event._rrFree !== 2 && event._rrSink === undefined && !event._rrStage && !event._rrWreck)
+            || (restStill && !event._rrVehicle && !event._rrPilot && event._moveType === 0 && !event._stepAnime && event._trigger !== 3 && event._trigger !== 4
+                && !event._balloonId && !event._animationId && !event._reactorRagdoll && !event._reactorKnockedOut && !event._reactorClimb && !event._reactorMantle && !event._reactorGrapple
+                && event._x === event._realX && event._y === event._realY))) {
+            event._rrRestFast = true;
+            if (this.propRests(event, tick)) continue;
+            event.update();
+            restingProp(event);
+            continue;
+        }
+        event._rrRestFast = false;
         event.update();
+    }
+    // Synthetic 3D prop events (trees, rocks, parked buildings; id >= PROP_EVENT_BASE): visit only the
+    // staggered 1/PROP_REST slice per tick instead of scanning hundreds of static props every frame!
+    const props = this._propEventsList();
+    if (props.length) {
+        if (rests) {
+            const step = Game_Map.PROP_REST;
+            for (let i = tick % step, n = props.length; i < n; i += step) {
+                const event = props[i];
+                event.update();
+                restingProp(event);
+            }
+        } else {
+            for (let i = 0, n = props.length; i < n; i++) props[i].update();
+        }
     }
     if (!commonFirst) for (const commonEvent of this._commonEvents) commonEvent.update();
 };
@@ -996,8 +1083,11 @@ Game_Map.prototype.setupTestEvent = function() {
 };
 
 Game_Map.prototype.setupStartingMapEvent = function() {
-    for (const event of this.events()) {
-        if (event.isStarting()) {
+    const events = this._authoredEventsList();
+    const stock = Game_Map._stockIsStarting;
+    for (let i = 0, n = events.length; i < n; i++) {
+        const event = events[i];
+        if (event.isStarting === stock ? event._starting : event.isStarting()) {
             event.clearStartingFlag();
             this._interpreter.setup(event.list(), event.eventId());
             return true;
@@ -1017,7 +1107,13 @@ Game_Map.prototype.setupAutorunCommonEvent = function() {
 };
 
 Game_Map.prototype.isAnyEventStarting = function() {
-    return this.events().some(event => event.isStarting());
+    const events = this._authoredEventsList();
+    const stock = Game_Map._stockIsStarting;
+    for (let i = 0; i < events.length; i++) {
+        const event = events[i];
+        if (event.isStarting === stock ? event._starting : event.isStarting()) return true;
+    }
+    return false;
 };
 
 //-----------------------------------------------------------------------------
@@ -3341,6 +3437,10 @@ Game_Player.prototype.arriveByOpening = function(exit) {
     const drive = typeof ReactorVehicles !== "undefined" && ReactorVehicles.Drive;
     if (riding && drive && typeof drive.outOfOpening === "function") drive.outOfOpening(this, Number.isFinite(this._rrOpeningSpeed) ? this._rrOpeningSpeed : this._rrDrive ? this._rrDrive.v : NaN);
     this._rrOpeningSpeed = undefined;
+    // Snap camera, vehicle feel, and frame-pacing interpolation so crossing a tunnel/opening never hitches on the old angle.
+    if (typeof Reactor3D !== "undefined" && Reactor3D.Camera && typeof Reactor3D.Camera.snap === "function") Reactor3D.Camera.snap();
+    if (typeof ReactorVehicles !== "undefined" && ReactorVehicles.Feel && typeof ReactorVehicles.Feel.snap === "function") ReactorVehicles.Feel.snap();
+    if (typeof Graphics !== "undefined" && Graphics.FramePacing && typeof Graphics.FramePacing.cut === "function") Graphics.FramePacing.cut();
     // Fallen in through a floor (or up through a ceiling) and out of a wall: thrown out of it as fast as it fell,
     // a leap of up to FLING_MOST tiles, cut short by what stands in the way. Walked in, it steps out.
     const fling = riding ? 0 : this.openingFlingTiles(exit);
@@ -3430,17 +3530,21 @@ Game_Player.prototype.openingGunSpec = function() {
 };
 
 Game_Player.prototype.updateOpeningGun = function() {
-    if (typeof Reactor3D === "undefined" || !Reactor3D.Openings || !Reactor3D.isMap3D || !$dataMap || !Reactor3D.isMap3D($dataMap)) return;
+    if (typeof Input === "undefined" || typeof Reactor3D === "undefined" || !Reactor3D.Openings || !Reactor3D.isMap3D || !$dataMap || !Reactor3D.isMap3D($dataMap)) return;
     if (!this.canMove() || this.isMoving() || this.isTransferring()) return;
-    if (!this.openingGun()) return;
     const G = Game_Player.OPENING_GUN;
-    // Its keys, where nothing else has them (a battle in action takes F and G for its own while it lasts).
-    if (typeof Input !== "undefined") {
-        for (const [code, name] of Object.entries(G.KEYS)) if (Input.keyMapper[code] === undefined) Input.keyMapper[code] = name;
-        for (const [button, name] of Object.entries(G.BUTTONS)) if (Input.gamepadMapper[button] === undefined) Input.gamepadMapper[button] = name;
-        if (Input.isTriggered("rrGunA")) this.fireOpeningGun("a");
-        else if (Input.isTriggered("rrGunB")) this.fireOpeningGun("b");
+    // Bind default gun keys once (a battle in action overrides F and G while it lasts) before checking triggers,
+    // so stationary ticks never allocate leader.equips() or run note regexes unless a fire key was actually pressed.
+    if (!G._bound) {
+        G._bound = true;
+        for (const code in G.KEYS) if (Input.keyMapper[code] === undefined) Input.keyMapper[code] = G.KEYS[code];
+        for (const button in G.BUTTONS) if (Input.gamepadMapper[button] === undefined) Input.gamepadMapper[button] = G.BUTTONS[button];
     }
+    const fireA = Input.isTriggered("rrGunA");
+    const fireB = !fireA && Input.isTriggered("rrGunB");
+    if (!fireA && !fireB) return;
+    if (!this.openingGun()) return;
+    this.fireOpeningGun(fireA ? "a" : "b");
 };
 
 /**
@@ -3936,9 +4040,10 @@ Game_Player.prototype.update = function(sceneActive) {
     // Fallen into a custom opening in the floor, or jumped into one in the ceiling; and the Stargate Gun fired.
     // (A crossing into a map still being built waits at its opening, asked again each frame.) Asked before the map
     // under or over: a fall into a floor end of a room with a map under it went to that map instead (2026-12-11).
-    if ((sceneActive || this.crossesWhileFading()) && this._openingPending && !this.isTransferring()) this.enterOpening(this._openingPending.end, this._openingPending.body);
-    else if (sceneActive || this.crossesWhileFading()) this.goThroughOpening();
-    if ((sceneActive || this.crossesWhileFading()) && !this.isTransferring() && !this._openingPending) this.leaveByLevel();
+    const canCross = sceneActive || this.crossesWhileFading();
+    if (canCross && this._openingPending && !this.isTransferring()) this.enterOpening(this._openingPending.end, this._openingPending.body);
+    else if (canCross) this.goThroughOpening();
+    if (canCross && !this.isTransferring() && !this._openingPending) this.leaveByLevel();
     if (sceneActive) this.updateOpeningGun();
     this.updateScroll(lastScrolledX, lastScrolledY);
     this.updateVehicle();
@@ -4797,11 +4902,13 @@ Game_Event.prototype.event = function() {
 };
 
 Game_Event.prototype.page = function() {
-    return this.event().pages[this._pageIndex];
+    const ev = this.event();
+    return ev && ev.pages ? ev.pages[this._pageIndex] : undefined;
 };
 
 Game_Event.prototype.list = function() {
-    return this.page().list;
+    const page = this.page();
+    return page ? page.list : [];
 };
 
 Game_Event.prototype.isCollidedWithCharacters = function(x, y) {
@@ -4867,10 +4974,16 @@ Game_Event.prototype.updateStop = function() {
     }
 };
 
+/** Whether its movement goes on however far off screen it is (Event Editor › Off screen › Keeps moving). Every other event rests there, as in MZ. */
+Game_Event.prototype.movesOffScreen = function() {
+    const data = this.event();
+    return !!data && data.rrOffScreen === true;
+};
+
 Game_Event.prototype.updateSelfMovement = function() {
     if (
         !this._locked &&
-        this.isNearTheScreen() &&
+        (this.isNearTheScreen() || this.movesOffScreen()) &&
         this.checkStop(this.stopCountThreshold())
     ) {
         switch (this._moveType) {
@@ -4942,6 +5055,7 @@ Game_Event.prototype.moveTypeCustom = function() {
 Game_Event.prototype.isStarting = function() {
     return this._starting;
 };
+Game_Map._stockIsStarting = Game_Event.prototype.isStarting;
 
 Game_Event.prototype.clearStartingFlag = function() {
     this._starting = false;

@@ -50,13 +50,9 @@
     for (const def of SHAPES) {
         const kind = RR_EfkModel.SHAPE_KINDS[def.shape];
         const is4D = kind === '4d';
-        // Solid style exists everywhere it has geometry to fill: surfaces,
-        // 3D polytopes, and the 4D shapes with real 2-faces (hypercube,
-        // pentachoron — their faces re-texture every morph frame). The
-        // hypersphere and helix stay wireframe-only: shells/coils have no
-        // faces to fill.
-        const hasSolid = kind === 'surface' || kind === '3d' ||
-                         def.shape === 'hypercube' || def.shape === 'pentachoron';
+        // Solid style now exists on EVERY geometric shape (surfaces, 3D polytopes,
+        // 4D polytopes including Hypersphere, and tubular solid Double Helix).
+        const hasSolid = true;
 
         const params = [
             ...(hasSolid ? [{

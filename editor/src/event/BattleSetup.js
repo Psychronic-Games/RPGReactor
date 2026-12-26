@@ -102,6 +102,17 @@
         'battleSetup.side.neutral': 'Bystander',
         'battleSetup.distance': 'Distance',
         'battleSetup.tiles': 'tiles',
+        'battleSetup.partyStart': 'Party start',
+        'battleSetup.partyStart.asIs': 'Where they stand',
+        'battleSetup.partyStart.line': 'Side by side',
+        'battleSetup.partyStart.wedge': 'Wedge',
+        'battleSetup.partyStart.twoRows': 'Two rows',
+        'battleSetup.partyStart.custom': 'Custom tiles…',
+        'battleSetup.partySlot.leader': 'Leader',
+        'battleSetup.partySlot.follower': 'Follower {n}',
+        'battleSetup.partySlot.asIs': 'As is',
+        'battleSetup.partySlot.pick': 'Pick',
+        'battleSetup.partySlot.add': '+ Follower',
         'battleSetup.play': 'Play this battle',
         'battleSetup.showAll': 'Show every unit on the map'
     };
@@ -198,6 +209,47 @@
     function withMode(note, mode) {
         const named = MODES.find(each => each.toLowerCase() === String(mode || '').trim().toLowerCase()) || null;
         return Check().withTag(note, 'mode', named);
+    }
+
+    /** What `<battle party: ...>` in a map's Note says: `{ mode: '' | 'line' | 'wedge' | 'twoRows' | 'custom', spots: [...] }`. */
+    function partyStartOf(note) {
+        const found = Check().tagOf(note, 'party');
+        if (!found) return { mode: '', spots: [] };
+        const raw = found.text.trim(), low = raw.toLowerCase();
+        if (low === 'line' || low === 'wedge') return { mode: low, spots: [] };
+        if (low === 'tworows' || low === 'two_rows' || low === 'rows') return { mode: 'twoRows', spots: [] };
+        const spots = raw.split(';').map(part => {
+            const p = part.trim();
+            if (!p || p === '-') return null;
+            const nums = p.split(/[,\s]+/).filter(Boolean).map(Number);
+            if (nums.length < 2 || !Number.isFinite(nums[0]) || !Number.isFinite(nums[1])) return null;
+            const dir = nums.length >= 3 && TURN.includes(Math.floor(nums[2])) ? Math.floor(nums[2]) : 0;
+            return { x: Math.max(0, Math.floor(nums[0])), y: Math.max(0, Math.floor(nums[1])), direction: dir };
+        });
+        while (spots.length && spots[spots.length - 1] === null) spots.pop();
+        return spots.length ? { mode: 'custom', spots } : { mode: '', spots: [] };
+    }
+
+    /** The Note with `<battle party: ...>` written; empty removes the tag. */
+    function withPartyStart(note, value) {
+        if (!value || !value.mode) return Check().withTag(note, 'party', null);
+        if (value.mode === 'line' || value.mode === 'wedge' || value.mode === 'twoRows') return Check().withTag(note, 'party', value.mode);
+        if (value.mode === 'custom') {
+            const list = Array.isArray(value.spots) ? value.spots.slice() : [];
+            while (list.length && !list[list.length - 1]) list.pop();
+            if (!list.length) return Check().withTag(note, 'party', null);
+            const text = list.map(s => (s ? `${Math.max(0, Math.floor(Number(s.x) || 0))},${Math.max(0, Math.floor(Number(s.y) || 0))}${TURN.includes(Number(s.direction)) ? ',' + Number(s.direction) : ''}` : '-')).join('; ');
+            return Check().withTag(note, 'party', text);
+        }
+        return Check().withTag(note, 'party', null);
+    }
+
+    /** Writes `<battle party: ...>` into the map's Note. Returns whether the map changed. */
+    function setPartyStart(map, value) {
+        if (!map) return false;
+        const before = String(map.note || ''), next = withPartyStart(before, value);
+        map.note = next;
+        return next !== before;
     }
 
     /** When the map starts its battle: `{ kind: 'near' | 'open' | 'event', tiles, from, ... }` (RRBattleCheck.startOf). */
@@ -1264,6 +1316,7 @@
         const made = unitEvent(manager, brush, x, y, { actors: data.actors, enemies: data.enemies, direction: brush.direction });
         const small = where && where.editor ? tileOnScreen(where.editor, x, y, verdict.height) < TILE_SMALL : !where && tileOnMap(manager) < TILE_SMALL;
         if (!commit(manager, made.event, verdict.z)) return false;
+        if (root.RRAchievements) root.RRAchievements.earn('MAP_BATTLE');
         state.verdict = null;
         hover2D(manager, null);
         hover3D(editor3D(manager), null);
@@ -1817,17 +1870,47 @@
         host.querySelector('.rr-battle-setup-remove').addEventListener('click', () => { manager.deleteEvent(picked); render(); });
     }
 
-    /** Starts, and the distance when the party coming near is what starts the battle. */
+    /** Starts, distance, and (for Tactical maps) Party start formation / custom start tiles. */
     function drawStart() {
         const host = part('start'), map = state.manager && state.manager.currentMap;
         if (!host || !map) return;
-        const start = startOf(map);
+        const start = startOf(map), inForce = modeInForce(map, systemOf()), tactical = inForce.mode === 'tactical';
         const tiles = start.kind === 'near' ? start.tiles : DISTANCE;
         const starts = [['near', say('starts.near', { tiles })], ['open', say('starts.open')], ['event', say('starts.event')]];
+        const ps = partyStartOf(map.note);
+        const uiMode = state.partyStartCustom && !ps.mode ? 'custom' : ps.mode;
+        const partyChoices = [
+            ['', say('partyStart.asIs')],
+            ['line', say('partyStart.line')],
+            ['wedge', say('partyStart.wedge')],
+            ['twoRows', say('partyStart.twoRows')],
+            ['custom', say('partyStart.custom')]
+        ];
+        let slotsHtml = '';
+        if (tactical && uiMode === 'custom') {
+            const sys = systemOf();
+            const baseCount = Math.max(4, Number(sys && sys.maxBattleMembers) || 4, ps.spots.length, state.partySlots || 0);
+            const count = Math.min(12, baseCount);
+            state.partySlots = count;
+            for (let i = 0; i < count; i++) {
+                const spot = ps.spots[i] || null;
+                const label = i === 0 ? say('partySlot.leader') : say('partySlot.follower', { n: i });
+                const coord = spot ? `(${spot.x}, ${spot.y})` : say('partySlot.asIs');
+                slotsHtml += `<div class="rr-battle-setup-party-slot" data-slot="${i}">`
+                    + `<span class="rr-battle-setup-party-name">${escapeHtml(label)}</span>`
+                    + `<span class="rr-battle-setup-party-coord${spot ? '' : ' is-empty'}">${escapeHtml(coord)}</span>`
+                    + `<button type="button" class="rr-btn-secondary rr-battle-setup-party-pick" data-slot="${i}">${escapeHtml(say('partySlot.pick'))}</button>`
+                    + (spot ? `<button type="button" class="rr-btn-secondary rr-battle-setup-party-clear" data-slot="${i}" title="${escapeHtml(say('remove'))}">&times;</button>` : '')
+                    + `</div>`;
+            }
+            if (count < 12) slotsHtml += `<button type="button" class="rr-btn-secondary rr-battle-setup-party-add">${escapeHtml(say('partySlot.add'))}</button>`;
+            slotsHtml = `<div class="rr-battle-setup-party-slots">${slotsHtml}</div>`;
+        }
         host.innerHTML = `<div class="rr-battle-setup-grid"><label for="rr-battle-setup-starts">${escapeHtml(say('starts'))}</label>`
             + `<select id="rr-battle-setup-starts" class="database-field-value rr-battle-setup-starts">${optionsHtml(starts, start.kind)}</select>`
             + (start.kind === 'near' ? `<label for="rr-battle-setup-distance">${escapeHtml(say('distance'))}</label><span class="rr-battle-setup-distance"><input type="number" id="rr-battle-setup-distance" class="database-field-value" data-no-stepper min="1" max="${DISTANCE_MAX}" step="1" value="${tiles}"><span>${escapeHtml(say('tiles'))}</span></span>` : '')
-            + '</div>';
+            + (tactical ? `<label for="rr-battle-setup-party-start">${escapeHtml(say('partyStart'))}</label><select id="rr-battle-setup-party-start" class="database-field-value rr-battle-setup-party-start">${optionsHtml(partyChoices, uiMode)}</select>` : '')
+            + '</div>' + slotsHtml;
         host.querySelector('.rr-battle-setup-starts').addEventListener('change', event => {
             const kind = event.target.value;
             if (setStart(map, kind === 'open' ? 'open' : kind === 'event' ? 0 : tiles)) noteChanged();
@@ -1838,6 +1921,43 @@
             const asked = Math.max(1, Math.min(DISTANCE_MAX, Math.floor(Number(distance.value) || DISTANCE)));
             if (setStart(map, asked)) noteChanged();
             else render();
+        });
+        const partySelect = host.querySelector('.rr-battle-setup-party-start');
+        if (partySelect) partySelect.addEventListener('change', event => {
+            const chosen = event.target.value;
+            state.partyStartCustom = chosen === 'custom';
+            if (chosen === 'custom') {
+                if (ps.mode !== 'custom') setPartyStart(map, { mode: '' });
+                render();
+                return;
+            }
+            if (setPartyStart(map, chosen ? { mode: chosen } : null)) noteChanged();
+            else render();
+        });
+        host.querySelectorAll('.rr-battle-setup-party-pick').forEach(btn => btn.addEventListener('click', async () => {
+            const slot = Number(btn.dataset.slot), cur = ps.spots[slot] || null;
+            const partyMembers = (systemOf() && Array.isArray(systemOf().partyMembers)) ? systemOf().partyMembers : [];
+            const actorId = Number(partyMembers[slot]) || Number(partyMembers[0]) || 1;
+            const picked = await pickTile({ unit: { team: 'ally', record: 'actor', id: actorId }, x: cur ? cur.x : null, y: cur ? cur.y : null, direction: cur && cur.direction ? cur.direction : 8 });
+            if (!picked) return;
+            const nextSpots = ps.spots.slice();
+            while (nextSpots.length <= slot) nextSpots.push(null);
+            nextSpots[slot] = { x: Math.max(0, Math.floor(Number(picked.x) || 0)), y: Math.max(0, Math.floor(Number(picked.y) || 0)), direction: TURN.includes(Number(picked.direction)) ? Number(picked.direction) : 0 };
+            state.partyStartCustom = true;
+            if (setPartyStart(map, { mode: 'custom', spots: nextSpots })) noteChanged();
+            else render();
+        }));
+        host.querySelectorAll('.rr-battle-setup-party-clear').forEach(btn => btn.addEventListener('click', () => {
+            const slot = Number(btn.dataset.slot), nextSpots = ps.spots.slice();
+            if (slot < nextSpots.length) nextSpots[slot] = null;
+            state.partyStartCustom = true;
+            if (setPartyStart(map, { mode: 'custom', spots: nextSpots })) noteChanged();
+            else render();
+        }));
+        const addSlot = host.querySelector('.rr-battle-setup-party-add');
+        if (addSlot) addSlot.addEventListener('click', () => {
+            state.partySlots = Math.min(12, (state.partySlots || 4) + 1);
+            drawStart();
         });
     }
 
@@ -2226,7 +2346,7 @@
     const api = {
         MODES, TEAMS, TEAM_COLORS, WORDS, DISTANCE, DISTANCE_MAX, PREVIEW_MIN,
         parseUnitText, unitOf, isStarter, census, turned, face, facingOf,
-        triggerOf, withTrigger, withMode, startOf, modeInForce, setStart, setMode, ensureStart,
+        triggerOf, withTrigger, withMode, partyStartOf, withPartyStart, startOf, modeInForce, setStart, setMode, setPartyStart, ensureStart,
         unitEvent, battleStartEvent, playSpot, facingToward, sentenceParts, tileRecords, modeChoices, playsLine, say,
         lookOf, artOf, modelShot, shotFile, warm, warmModel, previewPage, modelSpec, teamTone, ghostProp, liftAt, standNewEvent, standEvent,
         placeAt, removeAt, turnSelected, turnHand, hover2D, hover3D, whereOf, judge, roofAt, previewGrow, fadeModel, holding, lookupsFor, spotFor, readsPlayAt, pickTile,

@@ -12,7 +12,7 @@
     const LINING=[.20,.055,.065],LIP=[.05,.03,.03],TONGUE=[.52,.17,.19],TOOTH=[.82,.78,.66];
     const FANGED=new Set(['cat','lion','tiger','dog','wolf','fox','bear','drake']);
     /** How far the opening runs back along the head, as a share of its length, by snout. */
-    const depthOf=r=>Math.max(.24,Math.min(.38,.22+.11*(r.snoutLength??1)));
+    const depthOf=r=>r.kind==='cat'&&(r.snoutLength??1)<.1?.13:Math.max(.24,Math.min(.38,.22+.11*(r.snoutLength??1)));
     /** The Mouth open slider at full travel, and what one unit of speech turns the jaw: see reactor_3d_speech.js. */
     const OPEN_RADIANS=.5;
 
@@ -37,7 +37,9 @@
         let low=Infinity,high=-Infinity;
         for(let v=0;v<n;v++)if(onHead[v]&&Math.abs(P[v*3])<side*.14&&F[v]>front-length*.14){low=Math.min(low,U[v]);high=Math.max(high,U[v]);}
         if(!Number.isFinite(low)||!(front>corner))return null;
-        const lipFront=low+(high-low)*.40,lipCorner=lipFront+length*.05;
+        // (A flat face, a Persian's, has its brow as far forward as its nose: the mouth still lies below the nose.)
+        if(r.kind==='cat')high=Math.min(high,length*.05);
+        const lipFront=low+(high-low)*.40,lipCorner=lipFront+length*(r.kind==='cat'&&(r.snoutLength??1)<.1?.015:.05);
         const lip=f=>mix(lipCorner,lipFront,Math.pow(Math.max(0,Math.min(1,(f-corner)/depth)),.7));
         const hinge=add(add(origin,mul(forward,corner-length*.10)),mul(up,lip(corner)));
         return{origin,forward,up,length,front,corner,depth,lip,hinge,F,U,onHead,side};
@@ -135,10 +137,10 @@
         for(let t=rows-1;t>=0;t--)if(!widths[t])widths[t]=widths[t+1];
         const head={joints:[headIndex,0,0,0],weights:[1,0,0,0]},low={joints:[jaw,0,0,0],weights:[1,0,0,0]};
         // Each sheet meets the lip all round, so the pocket is closed and nothing shows through the muzzle.
-        const lining=Piece(),arch=length*.05,inset=.90,grids=[[],[]];
+        const lining=Piece(),arch=length*.05,flat=r.kind==='cat'&&(r.snoutLength??1)<.1,inset=flat?.5:r.kind==='cat'?.70:.90,reach=flat?.5:r.kind==='cat'?.74:.93,grids=[[],[]];
         for(const [s,sign] of [[0,1],[1,-1]]){
             for(let t=0;t<=rows;t++){
-                const q=t/rows,f=corner+depth*.93*q,row=[];
+                const q=t/rows,f=corner+depth*reach*q,row=[];
                 for(let k=0;k<=cols;k++){
                     const c=k/cols*2-1,x=c*widths[t]*inset*Math.sqrt(1-.55*q*q*q*q),roof=(1-c*c)*arch*(1-q*q)*sign;
                     const edge=Math.max(smooth(.86,1,Math.abs(c)),smooth(.8,1,q)),shade=[0,1,2].map(i=>mix(LINING[i],LIP[i],edge));
@@ -152,7 +154,7 @@
         for(let k=0;k<cols;k++)lining.quad(grids[0][0][k],grids[0][0][k+1],grids[1][0][k+1],grids[1][0][k]);
         const parts=[finishPiece(lining,'Mouth interior',{kind:'skin',roughness:.55,doubleSided:true})];
         // A flattened tongue on the floor of the mouth.
-        const tongue=Piece(),rings=8,around=10,span=depth*.72,start=corner+depth*.08,top=length*.018;
+        const tongue=Piece(),rings=8,around=10,span=depth*(flat?.2:r.kind==='cat'?.45:.72),start=corner+depth*.08,top=length*.018;
         const ring=[];
         for(let t=0;t<=rings;t++){
             const q=t/rings,f=start+span*q,tip=Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,q-.45)/.55,2.4))),half=widths[Math.min(rows,Math.round(q*.72*rows))]*.52*tip,row=[];
@@ -167,11 +169,11 @@
             for(let k=0;k<6;k++){const a=k/6*Math.PI*2;rim.push(teeth.vertex(at(x+Math.cos(a)*wide,base,f+Math.sin(a)*wide),TOOTH,skin));}
             for(let k=0;k<6;k++){const a=rim[k],b=rim[(k+1)%6];if(upper)teeth.index.push(a,b,centre);else teeth.index.push(b,a,centre);}
         };
-        const wide=widths[Math.round(rows*.88)]||widths[rows-1],f0=corner+depth*.90,fanged=FANGED.has(r.kind);
+        const wide=widths[Math.round(rows*.88)]||widths[rows-1],f0=corner+depth*(flat?.15:r.kind==='cat'?.50:.80),fanged=FANGED.has(r.kind);
         for(const upper of [true,false]){
             const row=upper?1:.86;
             for(let i=0;i<6;i++){const c=(i-2.5)/2.5;tooth(c*wide*.34*row,f0-Math.abs(c)*depth*.03,length*.012,length*.009,upper);}
-            if(fanged)for(const s of [-1,1])tooth(s*wide*.56*row,f0-depth*.09,length*(upper?.036:.03),length*.012,upper);
+            if(fanged)for(const s of [-1,1])tooth(s*wide*.56*row,f0-depth*.09,length*(upper?.030:.025),length*.0105,upper);
         }
         parts.push(finishPiece(teeth,'Teeth',{kind:'skin',roughness:.28}));
         return parts;

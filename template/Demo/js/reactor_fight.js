@@ -1779,11 +1779,11 @@
         return interpreter._waitMode === "reactorFight" && interpreter._rrFightSerial === this._serial ? interpreter : null;
     };
 
-    /** Whether an event of the map is about to start (no list is built to ask). */
+    /** Whether an event of the map is about to start (skips static 3D props via Game_Map._authoredEventsList). */
     F.anyEventStarting = function() {
-        // The map's own list (kept for the frame): the props' ids start at 10000, and walking the raw array
-        // was ten thousand holes each time the battle asked whether it waits (2 to 3 ms a frame).
-        const events = typeof $gameMap !== "undefined" && $gameMap ? $gameMap.events() : null;
+        const map = typeof $gameMap !== "undefined" ? $gameMap : null;
+        if (!map) return false;
+        const events = typeof map._authoredEventsList === "function" ? map._authoredEventsList() : (typeof map.events === "function" ? map.events() : null);
         if (!events) return false;
         for (let i = 0; i < events.length; i++) if (events[i] && typeof events[i].isStarting === "function" && events[i].isStarting()) return true;
         return false;
@@ -2950,8 +2950,10 @@
             if (battler && battler.isAlive()) unit.down = false;
         }
         // The party in the battle: a member an event took out of the party since stands on the map as nobody, and is not counted.
+        // In an air dogfight, living ally aircraft keep the fight going even if the player ejected from their jet.
         const party = this._units.filter(unit => unit.party && !unit.gone && this.character(unit));
-        if (party.length && party.every(unit => this.battler(unit).isDead())) {
+        const allyAirAlive = !!(this._air && this._units.some(unit => !unit.party && unit.team === "ally" && unit.flyer && !unit.gone && !unit.defeated && this.isAlive(unit)));
+        if (party.length && party.every(unit => this.battler(unit).isDead()) && !allyAirAlive) {
             this.end(F.LOSE);
             return;
         }
@@ -4003,6 +4005,7 @@
         if (!camera) return true;
         const eye = camera.position;
         const length = Math.hypot(world.x - eye.x, world.y - eye.y, world.z - eye.z);
+        if (character && (character._reactorAir || 0) > 6 && length > 40) return true;
         const shown = !!(character && R.cutawayShows && R.cutawayShows(character, world.x, world.z));
         // Up to the unit itself: what it stands against hides nothing of it.
         return R.cameraArm($dataMap, eye, world, 0, 0, 0.4, shown ? "ground" : "") >= length - 0.75;
@@ -4263,7 +4266,9 @@
             const serial = fight.start({
                 mode, troopId, who, taken, canEscape, canLose,
                 turns: args.turns === "initiative" || args.turns === "team" ? args.turns : undefined,
-                objective, onTransfer: args.onTransfer, view: args.view
+                objective, onTransfer: args.onTransfer, view: args.view,
+                partyStart: typeof args.partyStart === "string" ? args.partyStart : "",
+                partySpots: Array.isArray(args.partySpots) ? args.partySpots : null
             });
             if (serial && bool(args.wait)) F.waitForBattle(this, serial, variable);
         });

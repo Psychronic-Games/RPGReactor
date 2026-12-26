@@ -93,8 +93,11 @@
         flyLead: 0.4,           // share of the distance it looks ahead of the craft
         flyTurn: 0.18,          // seconds the view's nose follows the craft's over
         flyRoll: 0.3,           // and its top
+        flyBarrel: 6,           // and its top through a barrel roll: hardly at all, so the roll is seen from outside
+        flyRise: 0.15,          // an airplane is looked at from this share of the distance over it: it sits under the cursor, clear of its shots
         sightsReach: 0.3,       // the aim cursor's furthest from the middle, a share of the view's smaller side
         gunsAt: 60,             // tiles along the cursor's ray the guns aim at
+        gunsFar: 130,           // and an airplane's, whose guns stand wide apart under its wings
         flyLengths: 1.5         // free flight's view is at least this many of the craft's lengths behind it
     };
 
@@ -390,6 +393,27 @@
         state.braking = false;
     }
 
+    /** Immediately snap vehicle camera state to the player/look (used on tunnel/opening cuts so there is no split-second swing). */
+    Feel.snap = function() {
+        const player = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
+        const look = lookOf();
+        const drive = player ? player._rrDrive : null;
+        const rideId = player && player._rrRide ? player._rrRide.id : 0;
+        const heading = player ? headingOf(player, drive, rideId) : cam.heading;
+        if (look && finite(look.yaw)) { cam.yaw = norm(look.yaw); cam.wrote = cam.yaw; }
+        else { cam.yaw = heading; cam.wrote = heading; }
+        cam.vyaw = 0; cam.heading = heading; cam.turn = 0;
+        const rad = heading * DEG; cam.hx = Math.sin(rad); cam.hz = -Math.cos(rad);
+        cam.ax = 0; cam.az = 0; cam.board = 0; cam.boardT = 0;
+        if (player) { const h = heightOf(player); if (finite(h)) cam.h = h; }
+        cam.dy = 0;
+        handClear();
+        unclear();
+        chase.on = false; chase.reach = 1;
+        kept.stamp = -1;
+        state.stamp++;
+    };
+
     /**
      * One logic tick of the ride: every eased value of the view and the engine's rate and volume. `drive` is
      * `$gamePlayer._rrDrive` (or null in a hop), `type` the filled type record (or null: found from the ridden
@@ -583,8 +607,12 @@
             unclear(); flyView(R, camera, current, drive, Math.max(distance / zoom, least * (1 + cam.kDist * cam.dist)), fov + cam.kFov * cam.fov); showSights(true); return;
         }
         chase.on = false;
-        showSights(false);
-        if (ReactorVehicles.Combat && ReactorVehicles.Combat.aim) ReactorVehicles.Combat.aim.on = false;
+        const riddenEv = aboard && player && player._rrRide ? riddenEvent(player, player._rrRide.id) : null;
+        const groundArmed = !!(aboard && third && riddenEv && ReactorVehicles.Combat && typeof ReactorVehicles.Combat.isArmed === "function" && ReactorVehicles.Combat.isArmed(riddenEv));
+        if (!groundArmed) {
+            showSights(false);
+            if (ReactorVehicles.Combat && ReactorVehicles.Combat.aim) ReactorVehicles.Combat.aim.on = false;
+        }
         if (third) {
             fov += cam.kFov * cam.fov;
             // Looking up past the horizon the map camera sits over the shoulder: only the field of view is this file's.
@@ -603,6 +631,7 @@
             camera.quaternion.set(kept.qx, kept.qy, kept.qz, kept.qw);
             setFov(camera, fov);
             camera.updateMatrixWorld();
+            if (groundArmed) { aimGroundGuns(camera); showGroundSights(true); }
             return;
         }
         settings.pitch = current.pitch; settings.yaw = yaw; settings.distance = distance / zoom;
@@ -619,6 +648,7 @@
             push(camera);
         }
         camera.updateMatrixWorld();
+        if (groundArmed) { aimGroundGuns(camera); showGroundSights(true); }
         kept.stamp = state.stamp; kept.camera = camera; kept.third = third;
         kept.x = current.x; kept.y = current.y; kept.z = current.z; kept.pitch = current.pitch;
         kept.yaw = yaw; kept.distance = distance; kept.fov = fov; kept.zoom = zoom;
@@ -642,7 +672,8 @@
         } else {
             const ticks = state.ticks - chase.at;
             if (ticks > 0) {
-                const a = stepOver(T.flyTurn, ticks), b = stepOver(T.flyRoll, ticks);
+                const spin = ReactorVehicles.Drive && ReactorVehicles.Drive.spin && ReactorVehicles.Drive.spin.dir;
+                const a = stepOver(spin ? T.flyTurn * 2.5 : T.flyTurn, ticks), b = stepOver(spin ? T.flyBarrel : T.flyRoll, ticks);
                 chase.fx += (d.fx - chase.fx) * a; chase.fy += (d.fy - chase.fy) * a; chase.fz += (d.fz - chase.fz) * a;
                 chase.ux += (tx - chase.ux) * b; chase.uy += (ty - chase.uy) * b; chase.uz += (tz - chase.uz) * b;
             }
@@ -662,7 +693,8 @@
         const above = distance * T.flyAbove, lead = distance * T.flyLead;
         const ex = cx - fx * distance + ux * above, ey = cy - fy * distance + uy * above, ez = cz - fz * distance + uz * above;
         // The camera's back (+z) from what it looks at to the eye, its right (+x) = up x back, its up (+y) = back x right.
-        let zx = ex - (cx + fx * lead), zy = ey - (cy + fy * lead), zz = ez - (cz + fz * lead);
+        const rise = state.kind && state.kind.flight && state.kind.flight.fixedWing ? distance * T.flyRise : 0;
+        let zx = ex - (cx + fx * lead + ux * rise), zy = ey - (cy + fy * lead + uy * rise), zz = ez - (cz + fz * lead + uz * rise);
         n = Math.hypot(zx, zy, zz) || 1; zx /= n; zy /= n; zz /= n;
         let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx;
         n = Math.hypot(xx, xy, xz);
@@ -676,7 +708,15 @@
         else if (xx > yy && xx > zz) { const k = 2 * Math.sqrt(1 + xx - yy - zz); qw = (yz - zy) / k; qx = 0.25 * k; qy = (yx + xy) / k; qz = (zx + xz) / k; }
         else if (yy > zz) { const k = 2 * Math.sqrt(1 + yy - xx - zz); qw = (zx - xz) / k; qx = (yx + xy) / k; qy = 0.25 * k; qz = (zy + yz) / k; }
         else { const k = 2 * Math.sqrt(1 + zz - xx - yy); qw = (xy - yx) / k; qx = (zx + xz) / k; qy = (zy + yz) / k; qz = 0.25 * k; }
-        camera.position.set(ex, ey, ez);
+        // Never through a wall or a roof the craft is not in: the view comes in to the near side of it at once, and goes
+        // back out by degrees.
+        const field = R.SolidField;
+        let reach = 1;
+        if (field && field.w && field.data === (typeof $dataMap !== "undefined" ? $dataMap : null) && !field.inside(cx, cy, cz)) {
+            for (let k = 1; k <= 16; k++) { const f = k / 16; if (field.inside(cx + (ex - cx) * f, cy + (ey - cy) * f, cz + (ez - cz) * f)) { reach = Math.max(0.22, f - 0.1); break; } }
+        }
+        chase.reach = !(chase.reach > 0) || reach < chase.reach ? reach : chase.reach + (reach - chase.reach) * 0.06;
+        camera.position.set(cx + (ex - cx) * chase.reach, cy + (ey - cy) * chase.reach, cz + (ez - cz) * chase.reach);
         camera.quaternion.set(qx, qy, qz, qw);
         setFov(camera, fov);
         const mapData = typeof $dataMap !== "undefined" ? $dataMap : null;
@@ -707,15 +747,29 @@
         const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
         const dx = vx + qw * tx + (qy * tz - qz * ty), dy = vy + qw * ty + (qz * tx - qx * tz), dz = vz + qw * tz + (qx * ty - qy * tx);
         const p = camera.position;
-        aim.on = true; aim.x = p.x + dx * T.gunsAt; aim.y = p.y + dy * T.gunsAt; aim.z = p.z + dz * T.gunsAt;
+        const gunsAt = state.kind && state.kind.flight && state.kind.flight.fixedWing ? T.gunsFar : T.gunsAt;
+        aim.on = true; aim.x = p.x + dx * gunsAt; aim.y = p.y + dy * gunsAt; aim.z = p.z + dz * gunsAt;
         // (The ray itself: a craft it passes through is aimed at where it is.)
         const n2 = Math.hypot(dx, dy, dz) || 1;
         aim.ray = true; aim.ox = p.x; aim.oy = p.y; aim.oz = p.z; aim.dx = dx / n2; aim.dy = dy / n2; aim.dz = dz / n2;
     }
 
+    /** Aim point for armed ground vehicles (tanks, armed motorcycles): along the camera's forward look ray. */
+    function aimGroundGuns(camera) {
+        const C = ReactorVehicles.Combat, aim = C && C.aim;
+        if (!aim || !camera) return;
+        const q = camera.quaternion, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+        const tx = 2 * qy, ty = -2 * qx, tz = 0;
+        const dx = qw * tx - qz * ty, dy = qw * ty + qz * tx, dz = -1 + (qx * ty - qy * tx);
+        const n = Math.hypot(dx, dy, dz) || 1, ux = dx / n, uy = dy / n, uz = dz / n;
+        const p = camera.position, dist = T.gunsAt;
+        aim.on = true; aim.x = p.x + ux * dist; aim.y = p.y + uy * dist; aim.z = p.z + uz * dist;
+        aim.ray = true; aim.ox = p.x; aim.oy = p.y; aim.oz = p.z; aim.dx = ux; aim.dy = uy; aim.dz = uz;
+    }
+
     // Free flight's sights: a ring in the middle of the view (where the nose leads) and the aim cursor the mouse moves
     // (ReactorVehicles.Drive.aim): the further out the cursor, the faster the craft turns toward it. Made once, moved each frame.
-    const sights = { scene: null, ring: null, cursor: null, line: null };
+    const sights = { scene: null, ring: null, cursor: null, line: null, ground: false };
     function makeSights() {
         if (typeof PIXI === "undefined" || !PIXI.Graphics) return false;
         const ring = new PIXI.Graphics();
@@ -729,6 +783,7 @@
     }
     /** The sights shown over the map scene while the player flies freely in third person, hidden otherwise. */
     function showSights(on) {
+        sights.ground = false;
         // (The Flight HUD of Database › User Interfaces draws its own reticle: reactor_ui.js.)
         if (on && typeof ReactorUI !== "undefined" && ReactorUI.flightHudShown && ReactorUI.flightHudShown()) on = false;
         if (!on) { if (sights.ring) { sights.ring.visible = false; sights.cursor.visible = false; } return; }
@@ -754,6 +809,28 @@
         sights.cursor.position.set(w / 2 + (aim ? aim.x : 0) * reach, h / 2 + (aim ? aim.y : 0) * reach);
     }
 
+    /** Subtle center aiming reticle while driving an armed ground vehicle (tank cannon, motorcycle cannons). */
+    function showGroundSights(on) {
+        if (!on) { sights.ground = false; showSights(false); return; }
+        const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
+        if (!scene || typeof scene.addChild !== "function") return;
+        if (sights.ring && (sights.ring.destroyed || sights.cursor.destroyed)) { sights.ring = null; sights.cursor = null; sights.scene = null; }
+        if (!sights.ring && !makeSights()) return;
+        const map = scene._spriteset, kids = scene.children;
+        if (sights.scene !== scene || sights.ring.parent !== scene || (map && map.parent === scene && kids.indexOf(sights.ring) < kids.indexOf(map))) {
+            const at = map && map.parent === scene ? kids.indexOf(map) + 1 : kids.length;
+            if (sights.ring.parent) sights.ring.parent.removeChild(sights.ring);
+            if (sights.cursor.parent) sights.cursor.parent.removeChild(sights.cursor);
+            scene.addChildAt(sights.ring, Math.min(at, scene.children.length)); scene.addChildAt(sights.cursor, Math.min(at + 1, scene.children.length));
+            sights.scene = scene;
+        }
+        const w = typeof Graphics !== "undefined" ? Graphics.width : 816, h = typeof Graphics !== "undefined" ? Graphics.height : 624;
+        sights.ground = true;
+        sights.ring.visible = true; sights.cursor.visible = true;
+        sights.ring.position.set(w / 2, h / 2);
+        sights.cursor.position.set(w / 2, h / 2);
+    }
+
     function hookCamera() {
         const R = world();
         if (!R || !R.Camera || typeof R.Camera.update !== "function" || R.Camera.update.__reactorVehiclesFeel) return;
@@ -762,8 +839,9 @@
             const placed = update.call(this, spriteset);
             const player = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
             const aboard = !!player && player._vehicleType === "reactor";
-            // The sights are free flight's only: whatever else the view does, they go when it ends.
-            if (sights.ring && sights.ring.visible && !(aboard && player._rrDrive && player._rrDrive.fly > 0)) showSights(false);
+            // The sights are free flight's or an armed ground vehicle's only: whatever else the view does, they go when the ride ends.
+            if (sights.ring && sights.ring.visible && !aboard) showSights(false);
+            else if (sights.ring && sights.ring.visible && !sights.ground && !(player._rrDrive && player._rrDrive.fly > 0)) showSights(false);
             if (!aboard && !state.busy) return placed;
             // The scene updates its sprites, then the game: a mover at work advanced on the tick before this one (or,
             // in the other order, on this one). A tick no mover advanced is advanced here, once.

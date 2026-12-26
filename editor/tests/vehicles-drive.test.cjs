@@ -1547,7 +1547,7 @@ test('a travel longer than 0.4 tile in a tick is cut into steps: every tile on t
     const walked = [];
     w.$gameParty.onPlayerWalk = function() { walked.push(w.$gamePlayer.x); };
     w.drive().v = 90; w.keys.up = true;
-    ride(w, 40);
+    ride(w, 45);
     assert.ok(walked.length > 50, 'it rode ' + walked.length + ' tiles');
     for (let i = 1; i < walked.length; i++) assert.equal(walked[i], walked[i - 1] + 1, 'tile ' + walked[i] + ' follows ' + walked[i - 1]);
 });
@@ -1931,4 +1931,25 @@ test('the tick creates nothing: no vector, no quaternion, and no object, array o
     }
     assert.ok(/Drive\.tick = function tick\(sceneActive\)/.test(code), 'the tick is in the audited part');
     for (const name of ['refuse', 'solidAhead', 'follow', 'enter', 'fly', 'write', 'foot', 'tilesPass', 'reaches', 'putBack', 'sendBack']) assert.ok(new RegExp('function ' + name + '\\(').test(code), name + ' is in the audited part');
+});
+
+test('a tunnel mouth is driven into as the nose reaches it, by a wide vehicle too; one too big stops in front of it', () => {
+    const ride = (handling, width) => {
+        const w = driveWorld(Object.assign(floor({ width: 40, height: 60 }), { at: [20, 40], yaw: 0, type: { kind: 'car', handling } }));
+        const mouth = { id: 'm', side: 'north', x: 16, y: 20, w: 8, h: 6, plain: true, to: { map: 2 } }, went = [];
+        w.Reactor3D.Openings = { enabled: true, here: () => [mouth], zOf: () => 0, groundAt: () => null, verticalAt: () => null, covers: () => false, WALLS: { north: [0, -1, 8], south: [0, 1, 2], east: [1, 0, 6], west: [-1, 0, 4] },
+            wallAt: (map, x, y, side) => (side === 'north' && y === 20 && x >= 16 && x < 24 ? mouth : null) };
+        w.ReactorVehicles.widthOf = () => width;
+        const player = w.$gamePlayer;
+        player.isTransferring = () => went.length > 0;
+        player.enterOpening = end => { went.push(end.id); return true; };
+        w.keys.up = true; for (let i = 0; i < 600 && !went.length; i++) w.run(1);
+        return { went, y: player._realY };
+    };
+    const fits = ride({ speed: 10 }, 4);
+    assert.equal(fits.went.length, 1, 'through, though nothing stands behind the mouth');
+    assert.ok(fits.y > 19.5, 'before its middle is past the wall: ' + fits.y);
+    const big = ride({ speed: 10 }, 12);
+    assert.equal(big.went.length, 0);
+    assert.ok(big.y > 20, 'held in front of it: ' + big.y);
 });

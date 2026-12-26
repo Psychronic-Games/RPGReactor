@@ -65,8 +65,8 @@
             material: o.material || spec.defMat || 'titanium',
             color: o.color || spec.defColor || '#5c728a',
             trim: o.trim || spec.defTrim || ((spec.defMat === 'wood' || spec.defMat === 'stone') ? '#4a3d33' : '#3a4654'),
-            roughness: o.roughness ?? (spec.defMat === 'glass' ? 0.12 : spec.defMat === 'chrome' ? 0.16 : spec.defMat === 'rubber' || spec.defMat === 'stone' ? 0.88 : spec.defMat === 'wood' ? 0.72 : 0.45),
-            metalness: o.metalness ?? (spec.defMat === 'chrome' ? 0.94 : spec.defMat === 'rubber' || spec.defMat === 'wood' || spec.defMat === 'stone' ? 0.04 : spec.defMat === 'glass' ? 0.2 : 0.52),
+            roughness: o.roughness ?? spec.defRough ?? (spec.defMat === 'glass' ? 0.12 : spec.defMat === 'chrome' ? 0.16 : spec.defMat === 'rubber' || spec.defMat === 'stone' ? 0.88 : spec.defMat === 'wood' ? 0.72 : 0.45),
+            metalness: o.metalness ?? spec.defMetal ?? (spec.defMat === 'chrome' ? 0.94 : spec.defMat === 'rubber' || spec.defMat === 'wood' || spec.defMat === 'stone' ? 0.04 : spec.defMat === 'glass' ? 0.2 : 0.52),
             opacity: o.opacity ?? (spec.defMat === 'glass' ? 0.48 : 1),
             emissive: o.emissive ?? (spec.defMat === 'glow' ? 1.8 : spec.defMat === 'screen' ? 1.35 : 0),
             wear: o.wear ?? 0.14,
@@ -1598,17 +1598,28 @@
                 const unit = Blocks.buildUnit(p.block);
                 glowTint = unit.glowColor || null;
                 slots = {
-                    main: unit.main.map(m => CM.copy(m)),
-                    trim: unit.trim.map(m => CM.copy(m)),
-                    glass: unit.glass.map(m => CM.copy(m)),
-                    glow: unit.glow.map(m => CM.copy(m))
+                    main: unit.main.map(m => CM.copy(m))
                 };
+                for (const slot of Blocks.SLOTS) if (slot !== 'main' && unit[slot]) slots[slot] = unit[slot].map(m => CM.copy(m));
+                for (const [name, group] of Object.entries(Blocks.FUSED)) {
+                    const own = group.of.filter(slot => slots[slot] && slots[slot].length);
+                    if (own.length < 2) continue;
+                    const whole = CM.merge([].concat(...own.map(slot => slots[slot])));
+                    whole.colors = new Float32Array(whole.positions.length);
+                    let at = 0;
+                    for (const slot of own) {
+                        const c = Glb.hexColor(Blocks.FINISHES[slot].color);
+                        for (const mesh of slots[slot]) for (let end = at + mesh.positions.length; at < end; at += 3) { whole.colors[at] = c[0]; whole.colors[at + 1] = c[1]; whole.colors[at + 2] = c[2]; }
+                        delete slots[slot];
+                    }
+                    slots[name] = [whole];
+                }
             }
 
             // First pass over slots: assign object-local UVs BEFORE world transform (so textures stay locked when moving/rotating!), then transform & compute bounds
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
             const preparedSlots = [];
-            for (const slot of ['main', 'trim', 'glass', 'glow']) {
+            for (const slot of [...Blocks.SLOTS, ...Object.keys(Blocks.FUSED)]) {
                 const list = slots[slot];
                 if (!list || !list.length) continue;
                 const merged = CM.merge(list);
@@ -1623,7 +1634,7 @@
                         } else if (Math.abs(uvMul - 1) > 1e-3 && merged.uvs) {
                             for (let i = 0; i < merged.uvs.length; i++) merged.uvs[i] *= uvMul;
                         }
-                    } else if (['titanium', 'hex', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(p.material)) {
+                    } else if (['titanium', 'hex', 'aircraft', 'camo', 'brick', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(p.material)) {
                         applyLocalUv(merged, p.scale, 0.72 * uvMul);
                     } else if (p.material === 'screen') {
                         let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
@@ -1675,7 +1686,7 @@
                         }
                     } else if (firstMesh.colors && (p.block === 'glb' || p.block === 'ai3d') && p.material === 'smooth') {
                         matProps = { roughness: p.roughness, metalness: p.metalness, opacity: p.opacity, doubleSided: p.opacity < 1 };
-                    } else if (['titanium', 'hex', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(p.material)) {
+                    } else if (['titanium', 'hex', 'aircraft', 'camo', 'brick', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(p.material)) {
                         const maps = getSurfaceMaps(p.material, p.color, p.trim, p.wear);
                         matProps = {
                             texture: maps.albedo.name, normalTexture: maps.normal.name, normalScale: p.material === 'rubber' || p.material === 'stone' ? 0.95 : 0.85,
@@ -1691,6 +1702,8 @@
                         matProps = { color: p.color, roughness: 0.10, metalness: 0.22, opacity: Math.min(0.88, p.opacity), doubleSided: true };
                     } else if (p.material === 'chrome') {
                         matProps = { color: p.color, roughness: 0.15, metalness: 0.94, opacity: p.opacity };
+                    } else if (p.material === 'gloss') {
+                        matProps = { color: p.color, roughness: p.roughness, metalness: p.metalness, clearcoat: 0.06, clearcoatRoughness: 0.06, opacity: p.opacity, doubleSided: p.opacity < 1 };
                     } else if (p.material === 'rubber') {
                         matProps = { color: p.color, roughness: 0.90, metalness: 0.04, opacity: p.opacity };
                     } else {
@@ -1707,6 +1720,10 @@
                         roughness: isOrganic ? clamp(0.58 + p.wear * 0.25, 0.35, 0.92) : clamp(0.36 + p.wear * 0.30, 0.20, 0.88),
                         metalness: isOrganic ? 0.14 : 0.44
                     };
+                } else if (Blocks.FUSED[slot]) {
+                    matProps = { roughness: Blocks.FUSED[slot].roughness, metalness: Blocks.FUSED[slot].metalness };
+                } else if (Blocks.FINISHES[slot]) {
+                    matProps = Object.assign({}, Blocks.FINISHES[slot]);
                 } else if (slot === 'glass') {
                     matProps = { color: p.color, roughness: 0.12, metalness: 0.18, opacity: Math.min(0.72, p.opacity), doubleSided: true };
                 } else {

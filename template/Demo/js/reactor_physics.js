@@ -222,6 +222,8 @@
      */
     ReactorPhysics.fellOff = function(character) {
         if (!character || character._reactorJumped || !this.isAirborne(character)) return false;
+        // Under a parachute it steers where it comes down.
+        if (character._reactorChute > 0) return false;
         const limit = typeof Reactor3D !== "undefined" && Reactor3D.TERRAIN_SLOPE_LIMIT || 0.75;
         return !(character._reactorVz > 0) && character._reactorAir > limit;
     };
@@ -836,7 +838,10 @@
             character._reactorClimb = false;
         } else if (height > ground + 1e-3 || vz > 0) {
             const settings = this.settings();
-            vz = Math.max(-this.TERMINAL_FALL, vz - this.gravityPerFrame(settings));
+            // (Under a parachute no faster than it lets it, and never a fall that hurts: Combat.eject.)
+            const chute = character._reactorChute > 0 ? character._reactorChute : 0;
+            vz = Math.max(-(chute || this.TERMINAL_FALL), vz - this.gravityPerFrame(settings));
+            if (chute) character._reactorPeak = undefined;
             if (vz <= 0) character._reactorLeap = false;
             // Rising under something built: the head stops at its underside.
             if (vz > 0) {

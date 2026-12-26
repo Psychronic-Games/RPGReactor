@@ -49,7 +49,7 @@
     //-------------------------------------------------------------------------
     // The format
 
-    R.DOOR_STYLES = ["plank", "panelled", "arched", "double", "gate"];
+    R.DOOR_STYLES = ["plank", "panelled", "arched", "double", "gate", "sliding"];
     R.DOOR_OPENS = ["auto", "action", "locked"];
     R.DOOR_MAX_WIDTH = 6;
     /** A leaf's height, in tiles (2.16 m under a 2.64 m doorway; the transom fills the rest). */
@@ -69,6 +69,11 @@
         open: { name: "gate-open-01", volume: 70, pitch: 100 },
         close: { name: "door-close-02", volume: 60, pitch: 110 },
         locked: { name: "door-locked-01", volume: 80, pitch: 100 }
+    };
+    R.SLIDING_SOUNDS = {
+        open: { name: "door-futuristic-01", volume: 80, pitch: 100 },
+        close: { name: "door-futuristic-02", volume: 72, pitch: 100 },
+        locked: { name: "door-locked-01", volume: 85, pitch: 100 }
     };
     R.DOOR_LOCKED_TEXT = "It's locked.";
     R.WINDOW_STYLES = ["cottage", "two", "arched", "plain"];
@@ -134,7 +139,7 @@
 
     /** A sound a door makes: its own over its style's default. Null when silent. */
     R.doorSound = function(piece, key) {
-        const base = (piece && piece.style === "gate" ? R.GATE_SOUNDS : R.DOOR_SOUNDS)[key];
+        const base = (piece && piece.style === "gate" ? R.GATE_SOUNDS : piece && piece.style === "sliding" ? R.SLIDING_SOUNDS : R.DOOR_SOUNDS)[key];
         const own = piece && piece.sound ? piece.sound[key] : null;
         const sound = Object.assign({}, base, own || {});
         return sound.name ? sound : null;
@@ -478,6 +483,25 @@
                 add([a, 0.08, half, b, H - 0.05, half + 0.04]);
             }
             add([length - 0.3, 0.95, -half - 0.05, length - 0.18, 1.05, half + 0.05], IRON_TINT);
+        } else if (style === "sliding") {
+            // Heavy armored sci-fi sliding bulkhead leaf: recessed steel core, outer armor frame,
+            // mid-height horizontal blast rib, dark steel interlock bumper & glowing status strip.
+            const sh = 0.085;
+            add([0, 0.02, -0.045, length, H, 0.045]);
+            // Perimeter armor border rails (bottom kickplate, top header, outer stile, meeting stile)
+            add([0, 0.02, -sh, length, 0.34, sh], [0.62, 0.68, 0.76]);
+            add([0, H - 0.30, -sh, length, H, sh], [0.62, 0.68, 0.76]);
+            add([0, 0.34, -sh, 0.16, H - 0.30, sh], [0.66, 0.72, 0.80]);
+            add([length - 0.16, 0.34, -sh, length, H - 0.30, sh], IRON_TINT);
+            // Mid-height heavy horizontal blast cross-beam
+            add([0.12, H * 0.44, -sh - 0.015, length - 0.10, H * 0.54, sh + 0.015], [0.56, 0.62, 0.70]);
+            // Recessed upper & lower armor sub-plates with vertical stiffener rib
+            if (length > 0.7) {
+                const mx = length * 0.5;
+                add([mx - 0.07, 0.34, -0.065, mx + 0.07, H - 0.30, 0.065], [0.72, 0.78, 0.86]);
+            }
+            // Bright cyan electronic lock indicator bar near meeting edge on both faces
+            add([length - 0.13, H * 0.36, -sh - 0.018, length - 0.05, H * 0.62, sh + 0.018], [0.30, 0.88, 1.0]);
         } else if (style === "panelled" || style === "double") {
             const k = 0.18;
             add([0, 0, -0.03, length, H, 0.03]);
@@ -499,8 +523,8 @@
             add([length - 0.34, 1.55, half, length - 0.22, 1.82, half + 0.07], IRON_TINT);
             add([length - 0.34, 1.62, -half - 0.06, length - 0.24, 1.74, -half], IRON_TINT);
         }
-        // The meeting strip of a pair, on the front face, over the joint.
-        if (meeting && style !== "gate") add([length - 0.04, 0.02, half - 0.005, length + 0.06, rise ? H : H - 0.02, half + 0.03]);
+        // The meeting strip of a pair, on the front face, over the joint (seals the hairline seam light-tight).
+        if (meeting && style !== "gate") add([length - 0.04, 0.02, half - 0.005, length + 0.06, rise ? H : H - 0.02, half + 0.03], style === "sliding" ? IRON_TINT : undefined);
         // Mirrored for a leaf hung on the far side: x runs back from its hinge.
         if (!mirror) return out;
         return out.map(entry => { const [x0, y0, z0, x1, y1, z1] = entry.box; return Object.assign({}, entry, { box: [-x1, y0, z0, -x0, y1, z1] }); });
@@ -509,7 +533,7 @@
 
     /** A door's leaves: each one's hinge in the door's frame, its length, and which side it hangs from. */
     R.doorLeaves = function(piece) {
-        const W = piece.width || 1, two = piece.style === "double" || W >= 3;
+        const W = piece.width || 1, two = piece.style === "double" || (piece.style === "sliding" && W >= 2) || W >= 3;
         // Two leaves meet a hair apart, the first carrying a strip over the joint, so nothing shows through when shut.
         if (two) return [{ hinge: 0.02, length: W / 2 - 0.022, offset: 0.02, mirror: false, meeting: true }, { hinge: W - 0.02, length: W / 2 - 0.022, offset: 0.02, mirror: true }];
         const right = piece.hinge === "right";
@@ -765,6 +789,21 @@
      * near side turns its free end toward `dir` one way about its hinge; one hung from the far side the other.
      */
     const swingTo = (door, t, dir) => {
+        if (door.piece && door.piece.style === "sliding") {
+            const slideT = t * t * (3 - 2 * t);
+            if (Math.abs(slideT - door.angle) < 1e-4) return;
+            const wasShut = Math.abs(door.angle) < 1e-4;
+            const nowShut = Math.abs(slideT) < 1e-4;
+            door.angle = slideT;
+            for (const leaf of door.leaves) {
+                const travel = leaf.length * 0.92 * slideT;
+                leaf.mesh.position.set(leaf.hinge[0] - leaf.along[0] * travel, door.base, leaf.hinge[1] - leaf.along[1] * travel);
+                leaf.mesh.rotation.y = leaf.yaw;
+                leaf.mesh.updateMatrix();
+            }
+            if (wasShut !== nowShut && door._scene) R.DoorBatch.rebuild(door._scene);
+            return;
+        }
         const angle = angleAt(t) * Math.PI / 180 * (dir || -1);
         if (Math.abs(angle - door.angle) < 1e-4) return;
         const wasShut = Math.abs(door.angle) < 1e-4;
@@ -787,6 +826,7 @@
      * are left out, and an open door stays open while anyone is there.
      */
     R.doorClearAngle = function(door, dir, characters) {
+        if (door && door.piece && door.piece.style === "sliding") return R.DOOR_OPEN_ANGLE;
         const { v: V } = R.doorAxes(door.piece.rot);
         let limit = R.DOOR_OPEN_ANGLE;
         for (const c of characters || []) {
@@ -844,7 +884,14 @@
      * Asked for every door and character each frame: the answer is one shared record, read
      * before the next call, and nothing is made on the way.
      */
-    const reach = { off: 0, away: 0 };
+    /** Hysteresis hold distance (tiles) while an automatic door is already open, so standing/turning near it never twitches. */
+    R.DOOR_HOLD_AWAY = 2.8;
+    R.DOOR_HOLD_OFF = 1.35;
+    /** Maximum distance (tiles) over which a split party (leader + trailing followers on opposite sides) keeps an open door held. */
+    R.DOOR_PARTY_HOLD = 10.0;
+    /** Calm dwell frames after everyone leaves the hold zone before an automatic door closes. */
+    R.DOOR_AUTO_CLOSE_FRAMES = 45;
+    const reach = { off: 0, away: 0, signed: 0 };
     const reachOf = (door, character) => {
         const piece = door.piece, r = ((piece.rot | 0) % 4 + 4) % 4, U = ACROSS[r], V = FRONT[r];
         // The middle of the doorway's near edge: doorPoint(piece, 0, 0.5).
@@ -854,6 +901,7 @@
         const W = piece.width || 1;
         reach.off = along < 0 ? -along : along > W ? along - W : 0;
         reach.away = Math.abs(away);
+        reach.signed = away;
         return reach;
     };
 
@@ -1156,8 +1204,8 @@
             // them and stays open while anyone is in the doorway. Someone merely standing beside it does not hold it.
             // A walker is noticed early enough that the leaf is clear of their way before they reach it:
             // the swing's frames at their own pace, plus a margin.
-            let near = null, inside = false;
-            const checkR = Math.max(noticeFrom, 2.2) + (piece.width || 1) * 0.5 + 1, checkRSq = checkR * checkR;
+            let near = null, inside = false, holdOpen = false;
+            const checkR = Math.max(noticeFrom, state.open ? R.DOOR_HOLD_AWAY + 0.6 : 2.2) + (piece.width || 1) * 0.5 + 1, checkRSq = checkR * checkR;
             const dx0 = door.x, dz0 = door.z;
             for (let ci = 0, cl = walkers.length; ci < cl; ci++) {
                 const c = walkers[ci];
@@ -1166,7 +1214,12 @@
                 if (cdx * cdx + cdz * cdz > checkRSq) continue;
                 if (!atDoorLevel(door, c)) continue;
                 const r = reachOf(door, c), off = r.off, away = r.away;
-                if (off < 0.45 && away < 0.75) { inside = true; if (!near) near = c; continue; }
+                if (off < 0.45 && away < 0.75) { inside = true; holdOpen = true; if (!near) near = c; continue; }
+                // Hysteresis: once an automatic door is open, anyone standing near it in sight holds it open
+                // regardless of facing direction or movement so turning/idling near the doorway never twitches.
+                if (state.open && off < R.DOOR_HOLD_OFF && away < R.DOOR_HOLD_AWAY && doorInSight(door, c)) {
+                    holdOpen = true;
+                }
                 if (near) continue;
                 // Nobody this far off is noticed at any pace a character walks or rides at.
                 if (!(off < 0.9)) continue;
@@ -1175,14 +1228,37 @@
                 if (!(away < 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3)) continue;
                 if (((moving && facesDoor(door, c)) || (c === player && away < 2.1 && facesDoor(door, c))) && doorInSight(door, c)) near = c;
             }
+            // Party straddle hold: if the leader and any visible follower are on opposite sides of an open
+            // automatic door (e.g. a large party filing into a room), hold it open until the last follower crosses!
+            if (state.open && !holdOpen && player && typeof player.followers === "function") {
+                const fl = player.followers();
+                const visible = fl && typeof fl.visibleFollowers === "function"
+                    ? fl.visibleFollowers()
+                    : (fl && Array.isArray(fl._data) ? fl._data.filter(f => f && (!f.isVisible || f.isVisible())) : null);
+                if (visible && visible.length && atDoorLevel(door, player)) {
+                    const pr = reachOf(door, player);
+                    if (pr.away < R.DOOR_PARTY_HOLD && pr.off < 5.0 && Math.abs(pr.signed) > 0.15) {
+                        const pSide = pr.signed > 0 ? 1 : -1;
+                        for (let fi = 0; fi < visible.length; fi++) {
+                            const f = visible[fi];
+                            if (!f || !atDoorLevel(door, f)) continue;
+                            const fr = reachOf(door, f);
+                            if (fr.away < R.DOOR_PARTY_HOLD && fr.off < 5.0 && (fr.away < R.DOOR_HOLD_AWAY || fr.signed * pSide <= 0)) {
+                                holdOpen = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
             if (piece.opens === "auto" || (piece.opens === "locked" && !R.doorLocked(piece, state))) {
                 if (near && !state.open && state.t === 0 && !R.doorLocked(piece, state)) state.dir = R.doorOpenSide(door, near, characters);
                 if (near && !R.doorLocked(piece, state)) setOpen(door, state, true, near);
-                else if (state.open && !inside && !near) { if (++state.idle > 24) setOpen(door, state, false); }
+                else if (state.open && !inside && !near && !holdOpen) { if (++state.idle > R.DOOR_AUTO_CLOSE_FRAMES) setOpen(door, state, false); }
                 else state.idle = 0;
             } else if (piece.opens === "action" && state.open) {
                 // An action door left open shuts itself once nobody is near, after a while.
-                if (!inside && !near) { if (++state.idle > 240) setOpen(door, state, false); } else state.idle = 0;
+                if (!inside && !near && !holdOpen) { if (++state.idle > 240) setOpen(door, state, false); } else state.idle = 0;
             }
             // Walking into a locked door rattles it.
             if (player && !player.isMoving() && atDoorLevel(door, player) && R.doorLocked(piece, state) && typeof Input !== "undefined" && Input.dir4 === player.direction()) {

@@ -288,7 +288,7 @@ test('the kill switch gives every part its draw back at the next update', () => 
     assert.equal(S._records.size, 0);
 });
 
-test('left alone: skinned models, see-through parts, and parts hidden by name', () => {
+test('left alone: skinned models, see-through parts; a small part FarParts knows by name is merged', () => {
     const v = vehicle({ rules: [TURRET_RULE], extra(object, part, mats) {
         part('glass', box(1, 1, 0.1), material({ transparent: true, opacity: 0.5, depthWrite: false }), [0, 2, 0]);
         part('glass2', box(1, 1, 0.1), material({ transparent: true, opacity: 0.5, depthWrite: false }), [0, 2, 1]);
@@ -297,7 +297,11 @@ test('left alone: skinned models, see-through parts, and parts hidden by name', 
     settle(v);
     const glass = v.binding.root.children.filter(c => /^glass/.test(c.name));
     assert.ok(glass.every(g => g.layers.mask & 1), 'see-through parts sort on their own');
-    assert.ok(v.binding.root.children.find(c => c.name === 'Controls panel').layers.mask & 1, 'FarParts switches it by name');
+    // A small part FarParts knows by name joins the others on a rigid model, and FarParts then passes over it.
+    const panel = v.binding.root.children.find(c => c.name === 'Controls panel');
+    assert.equal(panel.layers.mask & 1, 0, 'merged with the hull it is part of');
+    Reactor3D.FarParts.apply(v.holder, v.object, true); Reactor3D.FarParts.apply(v.holder, v.object, false);
+    assert.equal(panel.layers.mask & 1, 0, 'not shown a second time as the model comes near');
 
     const w = vehicle({ rules: [], extra(object) {
         const bone = new THREE.Bone(), skin = new THREE.SkinnedMesh(box(1, 1, 1), material());
@@ -624,10 +628,38 @@ test('by colour: made again only once the materials have stood unchanged for SET
     } finally { S.byColour = was; }
 });
 
-test('by colour: left to their own material are pictures, blends, a different flag, a different shine, an unlit material', () => {
-    const was = S.byColour;
+test('by look: paints that differ in shine and glow draw as one mesh, each vertex naming its part\'s row of the one table', () => {
+    const was = S.byColour, look = S.byLook;
     try {
-        S.byColour = true;
+        S.byColour = true; S.byLook = true;
+        const v0 = bike(), shine = (m, gloss) => { Reactor3D.setMaterialShine(m, { reflect: 0.8, gloss, metal: 1, tint: '#ffffff', texture: 0 }, true); return m; };
+        const glowing = v0.plain(0x222222); glowing.userData.rrEmissive = new THREE.Color(0.5, 0.25, 0.1);
+        const paints = { red: shine(v0.plain(0xffffff), 0.9), black: v0.plain(0x111111), chrome: shine(v0.plain(0x777777), 0.5) };
+        S.releaseAll();
+        const v = bike({ paints });
+        settleDrawn(v);
+        const groups = colourGroups(v);
+        assert.equal(groups.length, 1, 'two shines and a plain paint in one draw');
+        const group = groups[0], rows = group.mesh.geometry.attributes.rrLayer, table = group.mesh.material.userData.rrLayers.table.image.data;
+        let at = 0;
+        for (const part of group.parts) {
+            const n = part.geometry.attributes.position.count, from = part.material.userData.rrShine, row = rows.getX(at);
+            for (let i = 0; i < n; i++) assert.equal(rows.getX(at + i), row, 'one row to a part');
+            assert.ok(Math.abs(table[row * 20 + 9] - (from ? from.vector.y : 0)) < 1e-6 && Math.abs(table[row * 20 + 8] - (from ? from.vector.x : 0)) < 1e-6, 'its own shine in it');
+            at += n;
+        }
+        const row = S.lookRow(glowing);
+        assert.deepEqual(Array.from(S._looks.data.subarray(row * 20 + 16, row * 20 + 19)), [0.5, 0.25, Math.fround(0.1)], 'a glow in its row');
+        assert.equal(S.lookRow(glowing), row, 'the same look, the same row');
+        const tinted = v0.plain(0xffffff); Reactor3D.setMaterialShine(tinted, { reflect: 0.8, gloss: 0.9, metal: 1, tint: '#ff0000', texture: 0 }, true);
+        assert.equal(S.colourKey(tinted, true), null, 'a tinted shine is not one the table can say');
+    } finally { S.byColour = was; S.byLook = look; }
+});
+
+test('by colour: left to their own material are pictures, blends, a different flag, a different shine, an unlit material', () => {
+    const was = S.byColour, look = S.byLook;
+    try {
+        S.byColour = true; S.byLook = false;
         const v0 = bike();
         const key = S.colourKey(v0.mats.red);
         assert.ok(key, 'a plain lit paint has a key');
@@ -667,7 +699,7 @@ test('by colour: left to their own material are pictures, blends, a different fl
             if (from) { assert.ok(shine.vector.isVector4 && shine.vector.equals(from.vector)); assert.ok(shine.tint.isColor && shine.tint.equals(from.tint)); assert.ok(shine.vector !== from.vector); }
             else assert.ok(shine === undefined);
         }
-    } finally { S.byColour = was; }
+    } finally { S.byColour = was; S.byLook = look; }
 });
 
 test('by colour: a part\'s own vertex colours are multiplied in, and the switch gives the parts back their own groups', () => {

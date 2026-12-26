@@ -14,12 +14,11 @@ RR_ANIMATION_REGISTRY.push({
     defaultBlend: 'source-over',
     noRandomize:  ['centerX', 'centerY'],
     params: [
-        // All base 3D shape params (color, edgeWidth, scale, glow, tilt X/Y/Z,
-        // cycle X/Y/Z), then `sides` inserted before the texture param.
-        ...SHAPE3D_BASE_PARAMS.slice(0, 10),
+        // All base 3D shape params (color, edgeWidth, scale, center, glow, tilt X/Y/Z,
+        // cycle X/Y/Z), then `sides` inserted before the texture params.
+        ...SHAPE3D_BASE_PARAMS.slice(0, -2),
         { key: 'sides', label: 'Sides', type: 'slider', min: 3, max: 32, step: 1, default: 16 },
-        SHAPE3D_BASE_PARAMS[10], // texture
-        SHAPE3D_BASE_PARAMS[11]  // textureOpacity
+        ...SHAPE3D_BASE_PARAMS.slice(-2)
     ],
     render: renderCylinderFrame
 });

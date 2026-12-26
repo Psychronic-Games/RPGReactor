@@ -2,7 +2,7 @@
  * AssemblyBuilder - Forge › 3D Assembly Builder.
  *
  * GalCiv III-inspired modular 3D kitbashing & vehicle/ship/prop assembly studio:
- *  - 66+ sculptural modular blocks across 8 collapsible categories with live 3D thumbnails
+ *  - 214 modular parts in collapsible categories with live 3D thumbnails
  *  - Interactive 3D viewport: click parts to select, Move / Rotate / Scale / All gizmos
  *    (RRShapeGizmo3D), overlapping/embedded placement, grid snapping, and X-mirror symmetry
  *  - Per-part PBR materials (Titanium, Matte, Hex Armor, Industrial Steel, Concrete, Chrome,
@@ -41,7 +41,7 @@ class AssemblyBuilder {
         this._exporting = false;
         this._saving = false;
         this._lastExportDir = null;
-        this._partThumbs = new Map();
+        this._partThumbs = AssemblyBuilder.partThumbs || (AssemblyBuilder.partThumbs = new Map()); // kept while the editor runs
         this._tplThumbs = new Map();
         this._tplMenuOpen = false;
         this._matPreviews = new Map();
@@ -480,7 +480,7 @@ class AssemblyBuilder {
         const [cr, cg, cb] = parseHex(col);
         const c = document.createElement('canvas'); c.width = c.height = 64;
         const ctx = c.getContext('2d');
-        if (['titanium', 'hex', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(matId) && window.RRStructurePaint) {
+        if (['titanium', 'hex', 'aircraft', 'camo', 'brick', 'industrial', 'concrete', 'rubber', 'wood', 'stone'].includes(matId) && window.RRStructurePaint) {
             const tex = RRStructurePaint.surfaceMaps({ style: matId, color: col, trim: trm, wear, density: 1.0, seed: 42, size: 64 }).albedo;
             ctx.putImageData(new ImageData(new Uint8ClampedArray(tex.data.buffer.slice(tex.data.byteOffset, tex.data.byteOffset + tex.data.byteLength)), tex.width, tex.height), 0, 0);
         } else if (matId === 'screen' && window.RRStructurePaint) {
@@ -804,7 +804,7 @@ class AssemblyBuilder {
                             ${sel.customNormal ? `<button type="button" class="rr-btn-chip rr-asm-mini" data-act="clear-norm" title="${this._t('Remove custom normal map')}">✕</button>` : ''}
                         </div>
                     </div>` : ''}
-                    ${['titanium', 'hex', 'industrial', 'concrete', 'rubber', 'wood', 'stone', 'custom'].includes(sel.material) ? sliderRow('uvScale', 'Tile Scale', sel.uvScale ?? 1, 0.2, 5, 0.1, '×') : ''}
+                    ${['titanium', 'hex', 'aircraft', 'camo', 'brick', 'industrial', 'concrete', 'rubber', 'wood', 'stone', 'custom'].includes(sel.material) ? sliderRow('uvScale', 'Tile Scale', sel.uvScale ?? 1, 0.2, 5, 0.1, '×') : ''}
                     ${colorRow('color', 'Primary', sel.color)}
                     ${colorRow('trim', 'Trim', sel.trim)}
                     ${sliderRow('roughness', 'Roughness', sel.roughness, 0.05, 1, 0.02)}
@@ -1736,7 +1736,7 @@ class AssemblyBuilder {
         if (!view || !view.partMeshes) return false;
         const meshes = view.partMeshes.get(p.id);
         if (!meshes || !meshes.length) return false;
-        const isProcedural = ['titanium', 'hex', 'industrial', 'concrete', 'rubber', 'wood', 'stone', 'screen'].includes(p.material);
+        const isProcedural = ['titanium', 'hex', 'aircraft', 'camo', 'brick', 'industrial', 'concrete', 'rubber', 'wood', 'stone', 'screen'].includes(p.material);
         if (prop === 'color' && isProcedural) return false;
         if (prop === 'trim' && isProcedural) {
             // Update trim-slot meshes live right away, but let debounced rebuild refresh procedural main map
@@ -2045,7 +2045,7 @@ class AssemblyBuilder {
 
     _material(part, result) {
         const tex = part.texture && result.textures[part.texture];
-        const m = new THREE.MeshStandardMaterial({
+        const m = new (part.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({
             color: tex || part.colors ? 0xffffff : new THREE.Color(part.color || '#bbbbbb'),
             map: tex ? this._texture(part.texture, tex, true) : null,
             vertexColors: !!part.colors,
@@ -2057,6 +2057,7 @@ class AssemblyBuilder {
             depthWrite: (part.opacity ?? 1) >= 1 && !part.blend,
             side: part.doubleSided ? THREE.DoubleSide : THREE.FrontSide
         });
+        if (part.clearcoat) { m.clearcoat = part.clearcoat; m.clearcoatRoughness = part.clearcoatRoughness ?? 0; }
         const normal = part.normalTexture && result.textures[part.normalTexture];
         if (normal) {
             m.normalMap = this._texture(part.normalTexture, normal, false);
@@ -2275,8 +2276,10 @@ class AssemblyBuilder {
 
         const step = () => {
             if (!this._view || !this.root) { miniRenderer.dispose(); return; }
-            const batch = this._thumbQueue.splice(0, 6);
-            for (const id of batch) {
+            // A few milliseconds of pictures at a time, so the page answers while the list fills.
+            const until = performance.now() + 10;
+            do {
+                const id = this._thumbQueue.shift();
                 const spec = RRAssemblyBlocks.BLOCK_MAP.get(id);
                 if (!spec) continue;
                 const unit = RRAssemblyBlocks.buildUnit(id);
@@ -2290,7 +2293,8 @@ class AssemblyBuilder {
                     glow: unit.glowColor || '#4ff2ff'
                 };
                 const isOrganic = spec.defMat === 'wood' || spec.defMat === 'stone' || spec.defMat === 'smooth' || spec.defMat === 'concrete';
-                for (const slot of ['main', 'trim', 'glass', 'glow']) {
+                for (const slot of RRAssemblyBlocks.SLOTS) {
+                    const finish = RRAssemblyBlocks.FINISHES[slot];
                     for (const m of unit[slot] || []) {
                         const g = new THREE.BufferGeometry();
                         g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
@@ -2298,7 +2302,7 @@ class AssemblyBuilder {
                         g.setIndex(new THREE.BufferAttribute(Uint32Array.from(m.index), 1));
                         const isGlow = slot === 'glow' || spec.defMat === 'glow';
                         const isGlass = slot === 'glass' || spec.defMat === 'glass';
-                        const mat = new THREE.MeshStandardMaterial({
+                        const mat = finish ? new THREE.MeshStandardMaterial({ color: finish.color, roughness: finish.roughness, metalness: Math.min(0.5, finish.metalness), transparent: !!finish.opacity, opacity: finish.opacity || 1, emissive: finish.emissive || '#000000', emissiveIntensity: finish.emissiveIntensity || 0 }) : new THREE.MeshStandardMaterial({
                             color: new THREE.Color(slotColors[slot]),
                             roughness: isGlass ? 0.15 : isOrganic ? 0.62 : slot === 'trim' ? 0.42 : 0.36,
                             metalness: isGlass ? 0.18 : isOrganic ? 0.10 : 0.42,
@@ -2324,9 +2328,9 @@ class AssemblyBuilder {
                     const ico = btn.querySelector('.rr-asm-ptile-ico');
                     if (ico) ico.outerHTML = `<img class="rr-asm-ptile-img" src="${url}" alt="">`;
                 }
-            }
+            } while (this._thumbQueue.length && performance.now() < until);
             if (this._thumbQueue.length) {
-                this._thumbTimer = setTimeout(step, 16);
+                this._thumbTimer = setTimeout(step, 8);
             } else {
                 miniRenderer.dispose();
             }
@@ -3128,6 +3132,7 @@ class AssemblyBuilder {
             const own = RRAssemblyModel.sidecar(result);
             atomic(fs, sidecarFile, JSON.stringify(Object.assign({}, kept, own), null, 2) + '\n');
             if (!outside) window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { folder: destSub, name } }));
+            window.RRAchievements?.earn('FORGE_ASSEMBLY');
             const rigSuffix = result.bones.length > 1 ? ` · ${result.bones.length} ${this._t('bones')}` : '';
             this._status(outside
                 ? this._t('Exported {name} to {folder}.', { name, folder })

@@ -162,6 +162,7 @@ Window_Base.prototype.update = function() {
         if (key !== this._rrWindowSkinKey) { this.loadWindowskin(); this._refreshBack(); }
     }
     Window.prototype.update.call(this);
+    if (Window.SKIP_CLOSED_UPDATE && !this.visible && this._openness <= 0 && !this._opening && !this._closing) return;
     this.updateTone();
     this.updateOpen();
     this.updateClose();
@@ -196,7 +197,7 @@ Window_Base.prototype.update = function() {
  * before. Installing twice is a no-op.
  */
 Window_Base.REST_CLOSED = true;
-Window_Base.REST_CLOSED_EVERY = 15;
+Window_Base.REST_CLOSED_EVERY = 30;
 Window_Base.REST_CLOSED_STEPS = [
     "updateOpen", "updateClose", "updateTone", "updateBackgroundDimmer", "updateMove", "updateCoreEasing",
     "processWheelScroll", "processTouchScroll", "updateSmoothScroll", "updateScrollAccel", "updateArrows",
@@ -4701,6 +4702,7 @@ Window_ChoiceList.prototype.start = function() {
 };
 
 Window_ChoiceList.prototype.update = function() {
+    if (!this.visible && this._openness <= 0 && !this.active && !this._opening && !this._closing) return;
     Window_Selectable.prototype.update.call(this);
     this.updateCancelButton();
 };
@@ -4964,6 +4966,7 @@ Window_NumberInput.prototype.buttonY = function() {
 };
 
 Window_NumberInput.prototype.update = function() {
+    if (!this.visible && this._openness <= 0 && !this.active && !this._opening && !this._closing) return;
     Window_Selectable.prototype.update.call(this);
     this.processDigitChange();
 };
@@ -5078,6 +5081,7 @@ Window_EventItem.prototype.start = function() {
 };
 
 Window_EventItem.prototype.update = function() {
+    if (!this.visible && this._openness <= 0 && !this.active && !this._opening && !this._closing) return;
     Window_Selectable.prototype.update.call(this);
     this.updateCancelButton();
 };
@@ -5659,6 +5663,7 @@ Window_ScrollText.prototype.initialize = function(rect) {
 };
 
 Window_ScrollText.prototype.update = function() {
+    if (!this.visible && this._openness <= 0 && !this._text && !$gameMessage.scrollMode()) return;
     Window_Base.prototype.update.call(this);
     if ($gameMessage.scrollMode()) {
         if (this._text) {
@@ -5784,6 +5789,7 @@ Window_MapName.prototype.initialize = function(rect) {
 };
 
 Window_MapName.prototype.update = function() {
+    if (this._showCount <= 0 && this.contentsOpacity <= 0 && !this._opening && !this._closing) return;
     Window_Base.prototype.update.call(this);
     if (this._showCount > 0 && $gameMap.isNameDisplayEnabled()) {
         this.updateFadeIn();

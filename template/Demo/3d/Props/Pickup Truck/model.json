@@ -1,0 +1,72 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.028
+    ]
+  },
+  "lods": [
+    "Pickup Truck LOD1.glb",
+    "Pickup Truck LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.69,
+            1.24,
+            0.78
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "hardpoints": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          1.445,
+          0.74,
+          2.94
+        ],
+        "radius": 0.74,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          1.453,
+          0.74,
+          -2.72
+        ],
+        "radius": 0.74,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -1.445,
+          0.74,
+          2.94
+        ],
+        "radius": 0.74,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -1.453,
+          0.74,
+          -2.72
+        ],
+        "radius": 0.74,
+        "side": "right"
+      }
+    ]
+  }
+}

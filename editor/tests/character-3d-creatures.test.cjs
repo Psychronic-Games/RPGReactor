@@ -157,7 +157,8 @@ test('while a slider is dragged the coat picture is half size and quicker; the w
         assert.ok(draftMs < fullMs, kind + ' draft ' + Math.round(draftMs) + ' ms, full ' + Math.round(fullMs) + ' ms');
         assert.deepEqual(draft.bones.map(b => b.name), full.bones.map(b => b.name), 'the same skeleton');
     }
-    assert.equal(coat(Creature.build(Creature.kindRecipe('dog'), { quality: 'save', draft: true })), 1536, 'a save is never a draft');
+    assert.equal(coat(Creature.build(Creature.kindRecipe('dog'), { quality: 'save', draft: true })), 2048, 'a save is never a draft');
+    assert.equal(coat(Creature.build(Creature.kindRecipe('horse'), { quality: 'save', draft: true })), 1536, 'nor on a sleek coat');
 });
 
 test('anatomical detail: off by default, a sex of its own, kept by Randomize', () => {
@@ -287,7 +288,7 @@ test('a lion has a mane of strand cards and a tufted tail; the cards follow the 
     const lion = Creature.kindRecipe('lion');
     const full = Creature.build(lion, { quality: 'preview' }), weak = Creature.build(lion, { quality: 'preview', hairBudget: 0.45 }), none = Creature.build(lion, { quality: 'preview', hairBudget: 0 });
     const fur = b => b.parts.find(p => p.name === 'Fur');
-    assert.ok(fur(full) && fur(full).texture === 'creaturefur.png' && full.textures['creaturefur.png'].data.length === 128 * 256 * 4);
+    assert.ok(fur(full) && fur(full).texture === 'creaturefur.png' && full.textures['creaturefur.png'].data.length === 256 * 256 * 4);
     assert.ok(fur(weak).index.length < fur(full).index.length * 0.6, 'a weak budget grows fewer');
     assert.ok(!fur(none));
     for (const b of [full]) {

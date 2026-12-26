@@ -277,6 +277,41 @@
                     rough = clamp(0.84 + (1 - block) * 0.10 + (nFine - 0.5) * 0.08, 0.68, 0.99);
                     metal = 0.03;
                     h = 0.24 + block * 0.62 - sipe * block * 0.26 + (nFine - 0.5) * 0.10;
+                } else if (style === 'aircraft') {
+                    // Aircraft skin: big plates cut into odd shapes by fine lines, a row of rivets along each, tones that
+                    // differ a little, small access panels, stencil marks, and soot drawn back along the airflow.
+                    const X = u * 3, Y = v * 3, cx = Math.floor(X), cy = Math.floor(Y), r0 = hash2(cx % 3, cy % 3, seed + 3), split = 0.3 + 0.4 * hash2(cx % 3, cy % 3, seed + 9);
+                    let fx = X - cx, fy = Y - cy, w = 1, l = 1, id = 0;
+                    if (r0 > 0.66) { if (fx < split) { w = split; } else { fx -= split; w = 1 - split; id = 1; } } else if (r0 > 0.3) { if (fy < split) { l = split; } else { fy -= split; l = 1 - split; id = 2; } }
+                    const ex = Math.min(fx, w - fx), ey = Math.min(fy, l - fy), edge = Math.min(ex, ey), line = 1 - smooth(0.006, 0.017, edge);
+                    const run = ex < ey ? fy : fx, along = Math.abs(((run * 17) % 1) - 0.5) / 17, off = Math.abs(edge - 0.042), dot = 1 - smooth(0.0045, 0.0095, Math.hypot(along, off));
+                    const hx = Math.abs(fx - w * 0.5), hy = Math.abs(fy - l * 0.55), door = hash2(cx % 3 + 7, cy % 3 + id, seed + 31) > 0.45 ? Math.max(hx / 0.13, hy / 0.085) : 9;
+                    const lid = (1 - smooth(0.03, 0.09, Math.abs(door - 1))) * (door < 9 ? 1 : 0), mark = hash2(cx % 3 + id, cy % 3, seed + 71) > 0.5 && fy > l * 0.16 && fy < l * 0.16 + 0.022 && fx > w * 0.2 && fx < w * 0.2 + 0.14 && hash2(Math.floor(fx * 90), 3, seed) > 0.32 ? 1 : 0;
+                    const tone = (hash2(cx % 3 + id * 5, cy % 3, seed + 41) - 0.5) * 0.11, soot = clamp((streak(u, v * 0.2) - 0.46) * 2.1, 0, 1) * (0.1 + wear * 0.5), fade = (nMacro - 0.5) * 0.12;
+                    const shade = 1 + tone + fade - soot * 0.34 - Math.max(line, lid * 0.8) * 0.46 - dot * 0.17 + (nFine - 0.5) * 0.035;
+                    r = lerp(base[0], 228, mark * 0.45) * shade; g = lerp(base[1], 228, mark * 0.45) * shade; b = lerp(base[2], 226, mark * 0.45) * shade;
+                    rough = clamp(0.46 + soot * 0.3 + line * 0.22 + (nFine - 0.5) * 0.1, 0.25, 0.92);
+                    metal = clamp(0.3 - line * 0.16 - soot * 0.16, 0.05, 0.5);
+                    h = 0.6 - line * 0.42 - lid * 0.26 + dot * 0.1 + (nFine - 0.5) * 0.02;
+                } else if (style === 'camo') {
+                    // Field paint: two darker shapes over the base colour, edges a hand's breadth soft, dust, chips worn to metal, weld beads.
+                    const q = nMacro * 0.78 + streak(u, v) * 0.22, q2 = macro((u + 0.37) % 1, (v + 0.61) % 1) * 0.78 + streak((v + 0.2) % 1, u) * 0.22;
+                    const dark = smooth(0.505, 0.522, q), deep = smooth(0.56, 0.577, q2), chipAt = fine((u * 2) % 1, (v * 2) % 1) * 0.6 + hash2(Math.floor(px / 2), Math.floor(py / 2), seed + 5) * 0.4;
+                    const chip = smooth(0.8 - wear * 0.22, 0.84 - wear * 0.22, chipAt), dust = clamp((streak(v * 0.9 % 1, u) * 0.6 + nFine * 0.4 - 0.42) * 1.6, 0, 1) * (0.12 + wear * 0.5);
+                    const seamAt = Math.min(Math.abs(u - 0.5), Math.min(v, 1 - v)), bead = (1 - smooth(0.004, 0.011, seamAt)) * (0.7 + 0.3 * Math.sin((Math.abs(u - 0.5) < Math.min(v, 1 - v) ? v : u) * Math.PI * 120)), tone = 0.95 + (nFine - 0.5) * 0.12;
+                    let c0 = base[0], c1 = base[1], c2 = base[2];
+                    c0 = lerp(c0, base[0] * 0.66, dark); c1 = lerp(c1, base[1] * 0.72, dark); c2 = lerp(c2, base[2] * 0.68, dark);
+                    c0 = lerp(c0, trim[0], deep * 0.86); c1 = lerp(c1, trim[1], deep * 0.86); c2 = lerp(c2, trim[2], deep * 0.86);
+                    r = lerp(lerp(c0 * tone, 150, dust * 0.42), 128, chip * 0.75); g = lerp(lerp(c1 * tone, 136, dust * 0.42), 122, chip * 0.75); b = lerp(lerp(c2 * tone, 108, dust * 0.42), 114, chip * 0.75);
+                    rough = clamp(0.74 + dust * 0.2 - chip * 0.3 + (nFine - 0.5) * 0.12, 0.35, 0.97); metal = clamp(0.06 + chip * 0.5, 0.03, 0.6);
+                    h = 0.5 + (hash2(px, py, seed + 21) - 0.5) * 0.09 + (nFine - 0.5) * 0.1 - chip * 0.1 + bead * 0.2;
+                } else if (style === 'brick') {
+                    // Laid brick: courses half a brick over, each its own fired tone, pale mortar set back, soot under the weather.
+                    const rowsB = 24, colsB = 8, ry = Math.floor(v * rowsB), X = u * colsB + (ry & 1) * 0.5, cx = Math.floor(X) % colsB, fx = X - Math.floor(X), fy = v * rowsB - ry;
+                    const ex = Math.min(fx, 1 - fx) / colsB, ey = Math.min(fy, 1 - fy) / rowsB, joint = 1 - smooth(0.0022, 0.0052, Math.min(ex, ey));
+                    const fired = (hash2(cx, ry, seed + 3) - 0.5) * 0.3, burnt = hash2(cx, ry, seed + 17) > 0.9 ? 0.26 : 0, shade = 1 + fired - burnt + (nFine - 0.5) * 0.16 - grime * 0.4;
+                    r = lerp(base[0] * shade, 164, joint * 0.72); g = lerp(base[1] * shade, 154, joint * 0.72); b = lerp(base[2] * shade, 140, joint * 0.72);
+                    rough = clamp(0.86 + (nFine - 0.5) * 0.12, 0.6, 0.99); metal = 0.02; h = 0.62 - joint * 0.4 + (nFine - 0.5) * 0.12 + fired * 0.1;
                 } else if (style === 'mosaic') {
                     const fx = (u * tiles) % 1, fy = (v * tiles) % 1;
                     const cx = Math.floor(u * tiles), cy = Math.floor(v * tiles);

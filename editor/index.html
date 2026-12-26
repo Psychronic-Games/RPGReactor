@@ -667,13 +667,21 @@
                                 <span data-i18n="mapProps.map3D">3D Map</span>
                             </label>
                             <div id="map-3d-options" style="display: none; margin-top: 6px; padding: 6px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 3px;">
-                                <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 8px; align-items: end; margin-bottom: 6px;">
+                                <div style="display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; align-items: end; margin-bottom: 4px;">
                                     <div>
                                         <label class="map-props-label" style="display: block; margin-bottom: 3px;"><span data-i18n="mapProps.roomHeight">Height:</span> (Z)</label>
-                                        <div class="rr-number-stepper"><input class="rr-number-stepper-input" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; padding: 5px 6px; border: 0; background: transparent; color: var(--color-text); font-size: 12px;" type="number" id="map-3d-room-height" step="1" min="1" max="512" value="4"><div class="rr-number-stepper-buttons"><button type="button" tabindex="-1" data-map-props-step="1" data-target="map-3d-room-height" aria-label="+">&#9650;</button><button type="button" tabindex="-1" data-map-props-step="-1" data-target="map-3d-room-height" aria-label="-">&#9660;</button></div></div>
+                                        <div class="rr-number-stepper" style="height: 28px; box-sizing: border-box;"><input class="rr-number-stepper-input" style="flex: 1; min-width: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 4px 6px; border: 0; background: transparent; color: var(--color-text); font-size: 12px;" type="number" id="map-3d-room-height" step="1" min="1" max="512" value="4"><div class="rr-number-stepper-buttons"><button type="button" tabindex="-1" data-map-props-step="1" data-target="map-3d-room-height" aria-label="+">&#9650;</button><button type="button" tabindex="-1" data-map-props-step="-1" data-target="map-3d-room-height" aria-label="-">&#9660;</button></div></div>
                                     </div>
-                                    <div class="map-props-hint" data-i18n-text-source="The room and the sky are set on the map: Build, Terrain, Room and Sky.">The room and the sky are set on the map: Build, Terrain, Room and Sky.</div>
+                                    <div>
+                                        <label class="map-props-label" for="map-3d-room-shape" style="display: block; margin-bottom: 3px;" data-i18n-text-source="Room Shape">Room Shape</label>
+                                        <select id="map-3d-room-shape" style="width: 100%; height: 28px; box-sizing: border-box; padding: 4px 6px; background-color: var(--color-bg-input); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 12px;">
+                                            <option value="box" data-i18n-text-source="Rectangular">Rectangular</option>
+                                            <option value="dome" data-i18n-text-source="Round (Dome)">Round (Dome)</option>
+                                            <option value="cylinder" data-i18n-text-source="Round (Cylinder)">Round (Cylinder)</option>
+                                        </select>
+                                    </div>
                                 </div>
+                                <div class="map-props-hint" style="margin-bottom: 6px;" data-i18n-text-source="The room and the sky are set on the map: Build, Terrain, Room and Sky.">The room and the sky are set on the map: Build, Terrain, Room and Sky.</div>
                                 <div class="map-props-subhead is-first" data-i18n="mapProps.groupCamera">Camera</div>
                                 <div style="margin-bottom: 6px;">
                                     <label class="map-props-label" style="display: block; margin-bottom: 3px;" data-i18n="mapProps.defaultCamera">Default Camera:</label>
@@ -1207,6 +1215,7 @@
     <script src="src/forge/Character3D/CharacterBodyArt.js"></script>
     <script src="src/forge/Character3D/CharacterSkin.js"></script>
     <script src="src/forge/Character3D/CharacterBodyMods.js"></script>
+    <script src="src/forge/Character3D/CharacterGrowths.js"></script>
     <script src="src/forge/Character3D/CharacterSpecies.js"></script>
     <script src="src/forge/Character3D/CharacterHair.js"></script>
     <script src="src/forge/Character3D/CreatureGear.js"></script>
@@ -1299,6 +1308,16 @@
     <script src="src/forge/Props/StructureProp.js"></script>
     <script src="src/forge/Props/PropBuilder.js"></script>
     <script src="src/forge/Props/PropSpriteSheet.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyVehicleParts.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyCityParts.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyCarParts.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyPartKit.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerHulls.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerTech.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerHomes.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerMechs.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerProps.js"></script>
+    <script src="src/forge/Assembly3D/AssemblyFinerParts.js"></script>
     <script src="src/forge/Assembly3D/AssemblyBlocks.js"></script>
     <script src="src/forge/Assembly3D/AssemblyModel.js"></script>
     <script src="src/forge/Assembly3D/ImageTo3D.js"></script>
@@ -1535,6 +1554,7 @@
     <script src="src/database/AnimationFitField.js"></script>
     <script src="src/database/TacticsSection.js"></script>
     <script src="src/database/GrappleSection.js"></script>
+    <script src="src/database/ParachuteSection.js"></script>
     <script src="src/database/OpeningGunSection.js"></script>
     <script src="src/database/HitAnimationsSection.js"></script>
     <script src="src/database/HitFramesField.js"></script>

@@ -64,6 +64,8 @@ class PieceBuilderManager {
         this.heights = {};
         // A floor laid this many tiles square at a click, and a floor line this wide.
         this.floorBrush = 1;
+        this.floorShape = PieceBuilderManager.stored('rr-build-floor-shape', ['square', 'round'], 'square');
+        this.floorDiameter = 6;
         this.drawShape = PieceBuilderManager.stored('rr-build-draw', ['brush', 'line', 'rect'], 'brush');
         // The Eraser's own: how a drag takes pieces away, and which pieces only ('' for any).
         this.eraseShape = PieceBuilderManager.stored('rr-build-erase-draw', ['brush', 'line', 'rect'], 'brush');
@@ -349,6 +351,21 @@ class PieceBuilderManager {
         if (!['brush', 'line', 'rect'].includes(shape)) return;
         this.drawShape = shape;
         try { localStorage.setItem('rr-build-draw', shape); } catch (error) { /* a preference only */ }
+        this._syncPanel();
+    }
+
+    setFloorShape(shape) {
+        if (!['square', 'round'].includes(shape)) return;
+        this.floorShape = shape;
+        try { localStorage.setItem('rr-build-floor-shape', shape); } catch (error) { /* a preference only */ }
+        this._ghostChanged();
+        this._syncPanel();
+    }
+
+    setFloorDiameter(diameter) {
+        const d = Math.max(1, Math.min(60, Math.round((Number(diameter) || 6) * 4) / 4));
+        this.floorDiameter = d;
+        this._ghostChanged();
         this._syncPanel();
     }
 
@@ -1299,6 +1316,11 @@ class PieceBuilderManager {
             console.warn('The materials folder could not be read.', error);
             list = [];
         }
+        // Solid and never drawn in the game (Reactor3D.unseenPiece): in every project's list, with no image of its own needed.
+        if (projectPath && !list.some(entry => entry.name.toLowerCase() === 'invisible')) {
+            const tile = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#22303c"/><rect x="5" y="5" width="22" height="22" fill="none" stroke="#9fd4ff" stroke-width="2" stroke-dasharray="4 3"/><path d="M6 26 26 6" stroke="#9fd4ff" stroke-width="2"/></svg>';
+            list = list.concat({ name: 'Invisible', url: 'data:image/svg+xml,' + encodeURIComponent(tile) });
+        }
         this._materialsCache = list;
         this._materialsProject = projectPath;
         return list;
@@ -2180,6 +2202,20 @@ class PieceBuilderManager {
 
     pieceFor(target) {
         const piece = { kind: this.kind, x: target.x, y: target.y, z: target.z, rot: this.rot, material: this.material };
+        if (this.kind === 'floor' && this.floorShape === 'round') {
+            const R = typeof Reactor3D !== 'undefined' ? Reactor3D : null;
+            const thick = (R && Number.isFinite(R.PIECE_FLOOR_THICKNESS)) ? R.PIECE_FLOOR_THICKNESS : 0.1;
+            const dX = Math.max(1, Math.min(60, Math.round((Number(target.diameter ?? this.floorDiameter) || 6) * 4) / 4));
+            const dZ = Math.max(1, Math.min(60, Math.round((Number(target.diameterZ ?? dX) || dX) * 4) / 4));
+            piece.kind = 'cylinder';
+            piece.rot = 0;
+            piece.size = [dX, thick, dZ];
+            if (Array.isArray(target.offset) && (target.offset[0] || target.offset[1])) piece.offset = target.offset.slice(0, 2);
+            if (this.finish) piece.finish = this.finish;
+            if (this.surface) piece.surface = Object.assign({}, this.surface);
+            if (this.tints && this.tints.floor) piece.tint = this.tints.floor;
+            return piece;
+        }
         // A wall, a pane or a pillar as tall as the panel says (a storey when it says nothing else).
         const tall = this.heights[this.kind];
         if (PieceBuilderManager.HEIGHT_KINDS.includes(this.kind) && tall > 0 && tall !== PieceBuilderManager.defaultHeight(this.kind)) piece.height = tall;
@@ -2272,11 +2308,12 @@ class PieceBuilderManager {
         const carving = mode !== 'erase' && !!this.wallUnder(target);
         // The Eraser draws as its own panel says, whatever the slot before it was set to.
         const erasing = mode === 'erase';
+        const roundFloor = !erasing && !carving && this.kind === 'floor' && this.floorShape === 'round';
         const cellPiece = erasing || !this.isShape(this.kind) || this.kind === 'rock';
         const shape = erasing ? this.eraseShape : this.drawShape;
-        const rectangle = !carving && (!!options.rectangle || (cellPiece && shape === 'rect'));
+        const rectangle = !carving && (roundFloor || !!options.rectangle || (cellPiece && shape === 'rect'));
         const line = !carving && !rectangle && cellPiece && shape === 'line';
-        this._stroke = { mode, moved: false, last: null, anchor: { x: target.x, y: target.y, z: target.z }, snapshot: saved.pieces, entry: saved, rectangle, line, carving, seed: this.rockSeed };
+        this._stroke = { mode, moved: false, last: null, anchor: { x: target.x, y: target.y, z: target.z }, snapshot: saved.pieces, entry: saved, rectangle, line, roundFloor, carving, seed: this.rockSeed };
         return rectangle || line ? this.layRectangle(target) : this.dab(target);
     }
 
@@ -2335,6 +2372,32 @@ class PieceBuilderManager {
         this._stroke.last = { x: target.x, y: target.y, z: this._stroke.anchor.z };
         // From the stroke's start again, so a rectangle that shrinks leaves nothing behind.
         elevation.restorePieces(map, this._stroke.snapshot);
+        // Round floor: click lays a circle of `floorDiameter`, drag stretches a smooth circular/elliptical floor slab.
+        if (this._stroke.roundFloor) {
+            const a = this._stroke.anchor;
+            const dragged = a.x !== target.x || a.y !== target.y;
+            const mx = (a.x + target.x) / 2 + 0.5, my = (a.y + target.y) / 2 + 0.5;
+            const cx = Math.floor(mx), cy = Math.floor(my);
+            const offX = Math.round((mx - cx - 0.5) * 100) / 100, offY = Math.round((my - cy - 0.5) * 100) / 100;
+            const dX = dragged ? Math.max(1, Math.min(60, Math.abs(target.x - a.x) + 1)) : this.floorDiameter;
+            const dZ = dragged ? Math.max(1, Math.min(60, Math.abs(target.y - a.y) + 1)) : this.floorDiameter;
+            const group = elevation.pieceGroupAt(map, a.x, a.y);
+            const disc = this.pieceFor({ x: cx, y: cy, z: a.z, diameter: dX, diameterZ: dZ, offset: dragged ? [offX, offY] : null });
+            if (group) disc.group = group;
+            const changed = !!elevation.setPiece(map, disc);
+            if (changed && group && elevation.structureOf(map, group)) {
+                elevation.removeStructure(map, group);
+                this._flash('pieces.detached');
+                this._flashed = true;
+            }
+            this._lastList = map.reactor3d?.pieces;
+            this._stroke.moved = true;
+            const reach = Math.ceil(Math.max(dX, dZ) / 2) + 2;
+            const region = { x0: cx - reach, y0: cy - reach, x1: cx + reach, y1: cy + reach };
+            this.announce(false, PieceBuilderManager.unionRegion(region, this._stroke.drawn || region));
+            this._stroke.drawn = region;
+            return changed;
+        }
         const { cells, x0, y0, x1, y1 } = this.rectangleCells(target);
         const group = elevation.pieceGroupAt(map, this._stroke.anchor.x, this._stroke.anchor.y);
         let changed = false;

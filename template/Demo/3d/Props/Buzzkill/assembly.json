@@ -1,0 +1,749 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": true,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Armored Torso",
+        "block": "mech_torso",
+        "pos": [
+          0,
+          0.84,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.48,
+          0.86,
+          1.42
+        ],
+        "mirrorX": false,
+        "material": "hex",
+        "color": "#1d1f24",
+        "trim": "#2c3745",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Lower Drive Frame",
+        "block": "stepped_hull",
+        "pos": [
+          0,
+          0.46,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          0.36,
+          1.76
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Rear Drive Wheels",
+        "block": "wheel",
+        "pos": [
+          0.92,
+          0.44,
+          -0.45
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.38,
+          0.88,
+          0.88
+        ],
+        "mirrorX": true,
+        "material": "rubber",
+        "color": "#1d1f24",
+        "trim": "#3a4654",
+        "roughness": 0.88,
+        "metalness": 0.04,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_x",
+        "motionSpeed": 1.5,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Front Caster Wheels",
+        "block": "wheel",
+        "pos": [
+          0.85,
+          0.34,
+          0.56
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.32,
+          0.68,
+          0.68
+        ],
+        "mirrorX": true,
+        "material": "rubber",
+        "color": "#1d1f24",
+        "trim": "#3a4654",
+        "roughness": 0.88,
+        "metalness": 0.04,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_x",
+        "motionSpeed": 1.8,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p8",
+        "name": "Saw Arm",
+        "block": "mech_arm",
+        "pos": [
+          0.96,
+          0.9,
+          0.84
+        ],
+        "rot": [
+          0,
+          14,
+          0
+        ],
+        "scale": [
+          0.28,
+          0.34,
+          1.04
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#1d1f24",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p9",
+        "name": "Combat Buzzsaw",
+        "block": "saw_blade",
+        "pos": [
+          1.14,
+          0.9,
+          1.48
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.02,
+          0.14,
+          1.02
+        ],
+        "mirrorX": false,
+        "material": "chrome",
+        "color": "#e6e9ee",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p8",
+        "attachBone": "",
+        "motion": "spin_y",
+        "motionSpeed": 4,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p10",
+        "name": "Shoulder Pauldrons",
+        "block": "pauldron",
+        "pos": [
+          0.78,
+          1.18,
+          0.02
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.56,
+          0.48,
+          0.64
+        ],
+        "mirrorX": true,
+        "material": "hex",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p14",
+        "name": "Sensor Head",
+        "block": "mech_head",
+        "pos": [
+          0,
+          1.46,
+          0.08
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.68,
+          0.54,
+          0.7
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "sway",
+        "motionSpeed": 0.7,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p15",
+        "name": "Comms Mast",
+        "block": "radar_mast",
+        "pos": [
+          0,
+          1.8,
+          -0.22
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          0.36,
+          0.24
+        ],
+        "mirrorX": false,
+        "material": "chrome",
+        "color": "#9aa3ad",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_y",
+        "motionSpeed": 1.5,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p17",
+        "name": "Side Armor Plates",
+        "block": "armor",
+        "pos": [
+          0.8,
+          0.76,
+          -0.05
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          1.14,
+          0.44,
+          0.16
+        ],
+        "mirrorX": true,
+        "material": "hex",
+        "color": "#1d1f24",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p18",
+        "name": "Dorsal Gear Drive",
+        "block": "gear_cog",
+        "pos": [
+          0,
+          1.24,
+          -0.52
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.56,
+          0.14,
+          0.56
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "spin_y",
+        "motionSpeed": 1.8,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p19",
+        "name": "Rear Exhaust Stacks",
+        "block": "exhaust",
+        "pos": [
+          0.5,
+          1.2,
+          -0.68
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.18,
+          0.6,
+          0.3
+        ],
+        "mirrorX": true,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p20",
+        "name": "Rear Thruster Boost",
+        "block": "thruster",
+        "pos": [
+          0,
+          0.66,
+          -0.92
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p21",
+        "name": "Heavy Rear Bumper",
+        "block": "bumper",
+        "pos": [
+          0,
+          0.4,
+          -0.94
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1.44,
+          0.28,
+          0.28
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29m6",
+        "name": "Twin Buzzsaw",
+        "block": "saw_blade",
+        "pos": [
+          -1.14,
+          0.9,
+          1.48
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.02,
+          0.14,
+          1.02
+        ],
+        "mirrorX": false,
+        "material": "chrome",
+        "color": "#e6e9ee",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "pk29m7",
+        "attachBone": "",
+        "motion": "spin_y",
+        "motionSpeed": -4,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29m7",
+        "name": "Twin Saw Arm",
+        "block": "mech_arm",
+        "pos": [
+          -0.96,
+          0.9,
+          0.84
+        ],
+        "rot": [
+          0,
+          -14,
+          0
+        ],
+        "scale": [
+          0.28,
+          0.34,
+          1.04
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#1d1f24",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29m8",
+        "name": "Front Ram Wedge",
+        "block": "bot_flipper",
+        "pos": [
+          0,
+          0.28,
+          1.12
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.24,
+          0.32,
+          0.86
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#d3302a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29m9",
+        "name": "Ember Strip",
+        "block": "light_bar",
+        "pos": [
+          0,
+          1.32,
+          -0.2
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.16,
+          0.14,
+          1.1
+        ],
+        "mirrorX": false,
+        "material": "glow",
+        "color": "#ff6a2a",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 2.2,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

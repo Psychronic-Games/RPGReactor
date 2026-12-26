@@ -2,6 +2,16 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## RTX 3060 Laptop: Native WebGPU 3D renderer, texture/bundle architecture, and stall elimination (2026-12-26)
+
+MSI laptop (i5-10500H, RTX 3060 Laptop GPU, Dawn Direct3D 12, NW.js 0.120.0), measured live in `template/Demo` under `--rr-renderer=webgpu`. Full technical breakdown in [editor/changelog/0.99.8.7.md](../editor/changelog/0.99.8.7.md).
+
+- **Architecture:** Three.js r188 `WebGPURenderer` + TSL ubershaders with direct swapchain compositing (`LinearSRGBColorSpace` + `NoToneMapping` + `encodeSRGB`), Dawn `GPURenderBundle` replay for static world geometry and skinned characters (`__rrCharBundle`), off-thread `createImageBitmap` pre-decoding (`WGPU.predecodeImage`), single-call multi-layer `DataArrayTexture` `queue.writeTexture` uploads, and `36 ms` time-sliced concurrent `compileAsync` arrival warmup (up to 16 in-flight pipelines).
+- **Measured live results (`template/Demo`, WebGPU):**
+  - **New Game (`Map001` Reactor Room):** `Scene_Map.onMapLoaded` `726.3 → 162.9 ms` (-78%), first live `drawReactor3D` `1,672.9 → 316.8 ms` (-81%); multi-layer 28-blendshape `MorphNode` `DataArrayTexture` upload `294–412 ms → ~2 ms`; 2048×2048 / 2400×2400 texture uploads `40–105 ms → ~1–2 ms` (`41/49` `ImageBitmap` hits).
+  - **Reactor Room running + camera orbiting:** worst frame hitch `522.2 → 66.6 ms` (-87%, only 1 spike > 50 ms on initial `Openings.prepareViews`), `p50 9.2 ms`, `p95 17.9 ms`, `0` bundled texture invalidations (`bundledDisp: 0`), `0` console/WebGPU errors, smooth run → idle pose recovery verified visually and via bone checksums.
+  - **Psychronic Battle Room (`Map004`, Troop 1):** median `BattleRoomView.render` `8.6 ms` (~116 fps), Reactor Core Effekseer beams live and visible via WebGPU `Graphics.effekseer` overlay path with `[0, 1] → [-1, +1]` projection Z conversion, `0` console/WebGPU errors.
+
 ## Intel Iris Xe laptop: VSync pacing, Vulkan/DX11 startup stalls, and 3D visual/lifecycle fixes (2026-12-16, runtimes 20261216.1 to 20261216.11)
 
 HP EliteBook 840 G8 (i5-1145G7, Iris Xe 15 W TDP, 1920x1080, 60 Hz display, weak tier), measured live in NW.js across OpenGL, Vulkan, and Direct3D 11 on Reactor Room (`Map001`), Mirror Room (`Map002`), and North Haven (`Map012`). Full engineering breakdown in [editor/changelog/0.99.8.5.md](../editor/changelog/0.99.8.5.md).

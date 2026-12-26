@@ -22,11 +22,11 @@
     "roomSize": 1.2,
     "volume": 5
   },
-  "script": "Hey kids, do you want some candy? I got some candy for you. It's delicious and nutritious!",
+  "script": "Welcome, welcome, to the Psychronic Arena!\nOut on the road, I hand out candy.\nIn here, I hand out pain! Robot pain..",
   "speaker": "af_sarah",
-  "speakerSpeed": 1,
+  "speakerSpeed": 0.9,
   "language": "",
-  "engine": "itts",
+  "engine": "kokoro",
   "omni": {
     "character": "custom",
     "gender": "male",
@@ -39,20 +39,20 @@
   "itts": {
     "real": {
       "accent": "american",
-      "gender": "female",
+      "gender": "male",
       "speaker": 1
     },
     "language": "",
     "seed": 1
   },
   "source": "record",
-  "name": "Psychronic-NoChoiceButToRetaliate-01",
+  "name": "Psychronic-Robot-Pain",
   "folder": "se",
   "format": "ogg",
-  "quality": 6,
+  "quality": 8,
   "trim": true,
   "loop": false,
-  "activeRecordingId": "",
+  "activeRecordingId": "rec-my0w8qiq-paqc",
   "recordingFolder": "__all__",
   "presetId": "natural",
   "moments": [],
@@ -61,8 +61,8 @@
     "language": "",
     "delivery": 1,
     "real": {
-      "accent": "russian",
-      "gender": "female",
+      "accent": "british",
+      "gender": "male",
       "speaker": 1
     },
     "target": "real",

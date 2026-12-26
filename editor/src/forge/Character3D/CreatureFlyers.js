@@ -1,6 +1,7 @@
 /** Two-legged birds and finger-supported bat wings; no quadruped scaffold. */
 (function(root) {
     'use strict';
+    const Growths = root.RRCharacterGrowths || (typeof require === 'function' ? require('./CharacterGrowths.js') : null);
     const P = root.RRCharacterProps || (typeof require === 'function' ? require('./CharacterProps.js') : null);
     const { add, sub, mul, norm, lerp, cross } = P.vec, rigid = P.rigid;
     const TYPES = {
@@ -35,7 +36,7 @@
         return C.finish(m, name, { roughness: .72, ...surface });
     }
     function ellipsoid(C, name, center, scale, color, parent, material) {
-        return mesh(C, name, m => m.sphere(center, 1, color, rigid(parent), C.save ? 20 : 14, C.save ? 32 : 24, scale), material);
+        return mesh(C, name, m => m.sphere(center, 1, color, rigid(parent), ...Growths.roundness(Math.max(...scale) / C.L, C.save), scale), material);
     }
     function line(C, name, path, radii, color, parent) {
         return mesh(C, name, m => m.tube(path, radii, 8, color, rigid(parent)));
@@ -826,7 +827,7 @@
         for (let i = 0; i <= 18; i++) {
             const t = i / 18 * lowEnd, Bo = bot(t), z = Bo[0], yTop = Bo[1] + hh * (b.bill === 'raptor' ? .06 : .01), depth = hh * (S.flat ? .10 : b.bill === 'raptor' ? .17 : .15) * (1 - .55 * t / lowEnd) * (b.bill === 'needle' ? .5 : 1) + len * .004;
             // A raptor's lower mandible sits inside the upper's cutting edges (no lip showing past them).
-            const w = widthAt(t) * (b.bill === 'raptor' ? .78 : .92), row = [];
+            const w = widthAt(t) * (b.bill === 'raptor' ? .78 : .92) * (.42 + .58 * smooth(0, .24, t)), row = [];
             for (let k = 0; k < 16; k++) { const a = -Math.PI / 2 + k / 16 * Math.PI * 2, sn = Math.sin(a), cs = Math.cos(a); row.push(m.vertex(add(at(z - (i === 18 ? 0 : 0), yTop - depth * (1 - sn) * .5 - depth * .1), mul(X, cs * w * (sn > 0 ? 1 : .85))), [0, 1, 0], mix(yellow, tipCol, smooth(.5, 1, t) * .6), skin, [0, 0])); }
             lrow.push(row); lcen.push(at(z, yTop - depth * .5));
         }
@@ -835,7 +836,7 @@
         const dark = scale3(yellow, .3);
         for (const s of [-1, 1]) {
             // The gape: the mouth's corner as a fleshy line running back under the eye.
-            const reach = b.bill === 'raptor' ? .30 : b.bill === 'duck' ? .15 : .25;
+            const reach = b.bill === 'raptor' ? .02 : b.bill === 'duck' ? -.24 : -.12;
             const gape = Array.from({ length: 14 }, (_, i) => { const t = i / 13, z = -hh * reach + (len * .55 + hh * reach) * t, Bo = bot(clamp(z / len, 0, 1)); return add(at(z, (z < 0 ? hh * S.bot + hh * .02 : Bo[1]) - hh * .01), mul(X, s * (widthAt(clamp(z / len, 0, 1)) + hh * (z < 0 ? (b.bill === 'raptor' ? .035 : .10) * (-z / (hh * reach)) + .01 : .006)))); });
             tubeInto(m, gape, gape.map((_, i) => hh * (b.bill === 'raptor' ? .014 : .012) * (1 - i / 16)), 6, b.bill === 'raptor' ? mix(yellow, lin('#c98a1c'), .5) : dark, skin);
             // The nostril, set in the cere where there is one.
@@ -917,7 +918,7 @@
             C.finish(cornea, 'Cornea ' + e.side, { kind: 'glass', roughness: .02, opacity: .14, noSurfaceDetail: true });
             // The bare eyelid ring: skin colored by kind (a raptor's yellow-grey, an owl's black).
             const lid = new P.ExactMesh(), ringCol = b.skull === 'raptor' ? mix(lin(b.billColor), lin('#3a3428'), .55) : b.skull === 'owl' ? lin('#2a2420') : scale3(C.colors.main, .5);
-            lid.tube(Array.from({ length: 41 }, (_, k) => { const a = k / 40 * Math.PI * 2; return add(add(e.c, mul(F, rad * .80)), add(mul(U0, Math.cos(a) * rad * .64), mul(V0, Math.sin(a) * rad * .64))); }), rad * (b.skull === 'raptor' ? .09 : .07), 6, ringCol, skin);
+            lid.tube(Array.from({ length: 41 }, (_, k) => { const a = k / 40 * Math.PI * 2; return add(add(e.c, mul(F, rad * .80)), add(mul(U0, Math.cos(a) * rad * .64), mul(V0, Math.sin(a) * rad * .64))); }), rad * (b.skull === 'raptor' ? .09 : .1), 8, ringCol, skin);
             C.finish(lid, 'Eyelid ' + e.side, { kind: 'skin', roughness: .6, noSurfaceDetail: true });
         }
     }
@@ -1169,11 +1170,23 @@
     /** Comb and wattles for a rooster: serrated blade and pendant lobes, bare red skin. */
     function combAndWattles(C, B) {
         const { L, headBone: head } = C, m = new FMesh(), skin = rigid(head), red = lin('#b4161a'), H = B.head;
-        for (let j = 0; j < 6; j++) {
-            const t = j / 5, base = add(add(H.c, mul(H.U, B.headDims[2] * .42)), mul(H.F, B.headDims[0] * (.38 - t * .75)));
-            ellipsoidInto(m, add(base, mul(H.U, L * (.022 + .018 * Math.sin(Math.PI * t)))), [L * .006, L * (.03 + .02 * Math.sin(Math.PI * t)), L * .014], H.F, H.U, red, skin, 8, 12);
+        // The comb: one blade of flesh out of the crown, thick at its foot, its edge in five rounded points, the last
+        // lobe standing clear behind the head.
+        {
+            const rows = 64, sides = 14, ring = [], centers = [];
+            for (let i = 0; i <= rows; i++) {
+                const t = i / rows, f = .5 - t * 1.12, crown = Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(f) / .62) ** 2)), foot = B.headDims[2] * (.36 * crown - .06);
+                const envelope = Math.pow(Math.sin(Math.PI * Math.min(1, t * .93 + .035)), .6), points = Math.pow(Math.abs(Math.sin(t * Math.PI * 5)), .55), tall = L * (.01 + envelope * (.021 + .017 * points)), row = [];
+                const base = add(add(H.c, mul(H.F, B.headDims[0] * f)), mul(H.U, foot));
+                for (let k = 0; k < sides; k++) {
+                    const a = k / sides * Math.PI * 2, up = .5 + .5 * Math.sin(a), thick = L * (.0095 * (1 - up) + .0032) * (.35 + .65 * envelope);
+                    row.push(m.vertex(add(base, add([Math.cos(a) * thick, 0, 0], mul(H.U, up * tall))), [0, 1, 0], scale3(red, .82 + .3 * up), skin, [0, 0]));
+                }
+                ring.push(row); centers.push(add(base, mul(H.U, tall * .5)));
+            }
+            ringsOut(m, ring, centers);
         }
-        for (const s of [-1, 1]) ellipsoidInto(m, add(add(B.billRoot, mul(H.U, -L * .045)), [s * L * .012, 0, 0]), [L * .008, L * .03, L * .02], H.F, H.U, red, skin, 8, 12);
+        for (const s of [-1, 1]) ellipsoidInto(m, add(add(B.billRoot, add(mul(H.U, -L * .036), mul(H.F, -L * .004))), [s * L * .011, 0, 0]), [L * .008, L * .03, L * .017], H.F, H.U, red, skin, 8, 12);
         m.smoothNormals();
         C.finish(m, 'Comb and wattles', { kind: 'skin', roughness: .5, noSurfaceDetail: true });
     }
@@ -1185,7 +1198,7 @@
         // The snood: a fleshy finger rising off the brow, then hanging past the bill's side.
         const top = add(B.billRoot, mul(H.U, D[2] * .16));
         const path = [top, add(top, add(mul(H.F, L * .008), mul(H.U, L * .004))), add(top, add(add(mul(H.F, L * .016), mul(H.U, -L * .004)), [L * .003, 0, 0])), add(top, add(add(mul(H.F, L * .018), mul(H.U, -L * .022)), [L * .006, 0, 0]))];
-        for (let j = 0; j <= 16; j++) { const q = j / 16 * 3, i = Math.min(2, Math.floor(q)), at = lerp(path[i], path[i + 1], q - i); ellipsoidInto(m, at, [L * .0036, L * .0036, L * .0036].map(v => v * (1 - j * .012)), H.F, H.U, red, skin, 6, 8); }
+        { const line = Growths.evenly(t => Growths.through(path, t), 26, 10); tubeInto(m, line, line.map((_, j) => L * .0052 * (.75 + .3 * Math.sin(Math.min(1, j / 20) * Math.PI)) * (1 + .07 * Math.sin(j * 1.9)) * (j > 22 ? Math.sqrt(Math.max(.05, 1 - ((j - 22) / 4.2) ** 2)) : 1)), 10, red, skin); }
         // The wattle: a fold of skin under the chin and throat.
         ellipsoidInto(m, add(add(H.c, mul(H.U, -D[2] * .55)), mul(H.F, D[0] * .05)), [L * .012, L * .03, L * .022], H.F, H.U, red, skin, 8, 12);
         // Caruncles: knobs down the throat.
@@ -1255,7 +1268,7 @@
             let nrm = norm(cross(sub(at(add(uu, mul(e1, .03))), at(sub(uu, mul(e1, .03)))), sub(at(add(uu, mul(e2, .03))), at(sub(uu, mul(e2, .03))))));
             if (dot(nrm, sub(surface, hc)) < 0) nrm = mul(nrm, -1);
             if (b.skull !== 'owl') d = norm(add(mul(nrm, b.skull === 'raptor' ? .45 : .8), mul(d, b.skull === 'raptor' ? .55 : .2)));
-            return { side: s, c: sub(surface, mul(d, eyeR * (b.skull === 'owl' ? .25 : b.skull === 'raptor' ? .80 : .62))), d: norm(add(d, mul(Uh, .02))), r: eyeR };
+            return { side: s, c: sub(surface, mul(d, eyeR * (b.skull === 'owl' ? .25 : b.skull === 'raptor' ? .80 : .84))), d: norm(add(d, mul(Uh, .02))), r: eyeR };
         }) : [];
         birdEyes(C, B);
         birdBill(C, B);
@@ -1616,14 +1629,20 @@
             }
         },{noSurfaceDetail:true});
         mesh(C, 'Fur', m => {
-            const count=C.save?3000:2200;
+            const count=C.save?2600:2000, onHead = Math.round(count * .22);
             for (let j = 0; j < count; j++) {
                 const a = j * 2.399963, y = 1 - (j + .5) / count * 2, t = Math.sqrt(1 - y * y), n = [Math.cos(a) * t, y, Math.sin(a) * t];
                 // On the chest's surface in front, the rump's behind (the two shapes the trunk is built from).
                 const front = n[2] > -.15, cc = front ? chestC : rumpC, rr = front ? chestR : rumpR, p = add(cc, [n[0] * rr[0] * .985, n[1] * rr[1] * .985, n[2] * rr[2] * .985]);
                 // Fur lies back along the body, denser and softer, the tips frosted lighter.
                 const shade = .88 + .24 * hash(j, 7), color = scale3(fox && n[2] > .25 ? c.light : mix(c.main, c.light, .18 * Math.max(0, n[1])), shade);
-                m.tube([p, add(p, add(mul(n, L * .0065), [0, -L * .002, -L * .013]))], [L * .0012, L * .0001], 3, color, rigid(root));
+                m.tube([p, add(p, add(mul(n, L * .0055), [0, -L * .003, -L * .026]))], [L * .0024, L * .0003], 3, color, rigid(root));
+            }
+            for (let j = 0; j < onHead; j++) {
+                const a = j * 2.399963, y = 1 - (j + .5) / onHead * 2, t = Math.sqrt(1 - y * y), n = [Math.cos(a) * t, y, Math.sin(a) * t];
+                if (n[2] > .42) continue;
+                const rr = [L * .085 * r.headSize, L * .085 * r.headSize, L * .09 * r.headSize], p = add(headCenter, [n[0] * rr[0] * .985, n[1] * rr[1] * .985, n[2] * rr[2] * .985]);
+                m.tube([p, add(p, add(mul(n, L * .0042), [0, L * .001, -L * .017]))], [L * .002, L * .0003], 3, scale3(mix(c.main, c.light, .15 * Math.max(0, n[1])), .9 + .24 * hash(j, 17)), rigid(head));
             }
         }, { noSurfaceDetail: true });
         feet(C, { legs: .16 }, body[1] - L * .06, -L * .19, true);

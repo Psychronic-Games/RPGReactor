@@ -1006,6 +1006,22 @@
         return paint(pack, '#000000', {}, Object.assign({}, options, { fur: normalizeBodyHair(bodyHair), name: 'fur.png' }));
     }
 
+    /**
+     * A furred body's plush at a texel: [brightness about 1, height of the hair there, -1 to 1], short overlapping hairs
+     * lying the way the coat does (down the trunk and legs, out along the arms), gathered into small clumps with dark partings.
+     */
+    const FUR_LIES = [0, 1, -1].map(side => {
+        const f = side ? [side * 0.6, -0.8, 0] : [0, -1, 0], a = [f[1], -f[0], 0];
+        return { f, a };
+    });
+    function furGrain(p, length) {
+        const [x, y, z] = p.rest, L = FUR_LIES[p.fam === 1 || p.fam === 2 ? (x > 0 ? 1 : 2) : 0], n = (q, r, s) => noise3(q, r, s) * 2 - 1;
+        const across = (x * L.a[0] + y * L.a[1]) * 380, over = z * 380, along = (x * L.f[0] + y * L.f[1]) * 46 / Math.sqrt(Math.max(0.5, length));
+        const hair = n(across, along, over), stray = n(across * 0.45 + 31, along * 0.8, over * 0.45), sway = 1.4 * n(across * 0.03, along * 0.2, over * 0.03 + 7);
+        const clump = Math.abs(n(across * 0.15 + sway, along * 0.36 + 13, over * 0.15)), part = 1 - smooth(0, 0.30, clump);
+        return [1 + 0.20 * hair + 0.07 * stray - 0.13 * part, 0.42 * hair + 0.20 * stray - 0.20 * part];
+    }
+
     const rasterCache = new WeakMap();
 
     function rasterPlan(pack, size) {
@@ -1186,6 +1202,8 @@
             s.bodyHair = Object.assign({}, options.bodyHair, { rgb: Outfit.linear(options.bodyHair.color || '#2a1d15') });
             s.hairField = hairField(pack, s.bodyHair.regions);
         }
+        // Under fur the coat is painted hair by hair, and the hairs' heights kept for its relief and its plush layers.
+        const furHeight = s.bodyHair && s.bodyHair.fur > 0.05 && !fur && !layout && !relief && !detailProfile && size >= 512 && options?.relief !== false ? new Float32Array(size * size * 2) : null;
         // Anatomy: the areolas (sized by the bust) and a woman's crotch, at their places on the average body.
         const A = options && options.anatomy;
         if (A && A.detail) {
@@ -1310,6 +1328,10 @@
                         const mul = 0.75 + strand * 0.35;
                         rgb = [furRgb[0] * mul, furRgb[1] * mul, furRgb[2] * mul];
                     } else rgb = shadeSkin(s, base, p);
+                    if (furHeight) {
+                        const cover = Math.min(1, (p.hair || 0) * Math.max(s.bodyHair.amount, s.bodyHair.fur) * 1.4);
+                        if (cover > 0.03) { const g = furGrain(p, s.bodyHair.length || 1), m = 1 + (g[0] - 1) * cover; rgb = [rgb[0] * m, rgb[1] * m, rgb[2] * m]; furHeight[o * 2] = g[1] * cover; furHeight[o * 2 + 1] = cover; }
+                    }
                     if (art) {
                         p.texel = texel;
                         rgb = Art.shade(art, rgb, p, artOut);
@@ -1361,6 +1383,16 @@
                 pixels[at + 2] = Math.round((0.5 + 0.5 / length) * 255); pixels[at + 3] = 255;
             }
             picture.normal = { width: size, height: size, data: pixels, name: layout ? 'bodyart-relief.png' : scaleRelief?'skin-scales-normal.png':'genital_n.png' };
+        }
+        if (furHeight) {
+            // The relief at half the picture's size, how high the hair stands in its fourth channel.
+            const half = size >> 1, pixels = new Uint8Array(half * half * 4), h = (x, y) => { const i = (Math.max(0, Math.min(half - 1, y)) * 2 * size + Math.max(0, Math.min(half - 1, x)) * 2) * 2; return (furHeight[i] + furHeight[i + 2] + furHeight[i + size * 2] + furHeight[i + size * 2 + 2]) / 4; };
+            for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+                const dx = (h(x + 1, y) - h(x - 1, y)) * 0.9, dy = (h(x, y + 1) - h(x, y - 1)) * 0.9, l = 1 / Math.sqrt(dx * dx + dy * dy + 1), at = (y * half + x) * 4, i = (y * 2 * size + x * 2) * 2;
+                pixels[at] = Math.round((0.5 - dx * l * 0.5) * 255); pixels[at + 1] = Math.round((0.5 + dy * l * 0.5) * 255); pixels[at + 2] = Math.round((0.5 + l * 0.5) * 255);
+                pixels[at + 3] = Math.round(255 * Math.max(0, Math.min(1, 0.5 + 1.15 * h(x, y))) * Math.min(1, furHeight[i + 1] * 1.5));
+            }
+            picture.normal = { width: half, height: half, data: pixels, name: 'skin-fur-relief.png' };
         }
         if (glowMap) {
             const pixels = new Uint8Array(size * size * 4);

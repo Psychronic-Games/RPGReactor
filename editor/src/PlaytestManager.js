@@ -84,6 +84,12 @@ class PlaytestManager {
         if (choice === 'default' || choice === 'd3d11') return '';
         // (Vulkan only ever by choice: the game's own record never plans it.)
         if (choice === 'gl' || choice === 'd3d11on12' || choice === 'vulkan') return choice;
+        // When the editor uses WebGPU (default), keep browser-default ANGLE (D3D11) instead of auto-switching
+        // to --use-angle=gl, which disables Chromium's Dawn WebGPU adapter on Windows.
+        try {
+            const ed3d = typeof localStorage !== 'undefined' ? localStorage.getItem('rr.editorRenderer3d') : null;
+            if (ed3d !== 'webgl' && typeof navigator !== 'undefined' && navigator.gpu) return '';
+        } catch (e) { /* keep WebGL plan */ }
         return plan === 'gl' || plan === 'd3d11on12' ? plan : '';
     }
     /** The backend the launcher started this editor on from that note (its marker among the arguments), or null. */
@@ -423,13 +429,23 @@ class PlaytestManager {
         // A weak GPU on Windows: the faster WebGL backend for this machine (WEAK_ANGLE_ARGS), after the profile path.
         let packageData = null;
         try { packageData = JSON.parse(fs.readFileSync(path.join(projectPath, 'package.json'), 'utf8')); } catch (error) { packageData = null; }
-        // This machine's own backend where the game has learned one (backendPlan), else the weak-GPU guess.
-        const renderer = PlaytestManager.rendererDescription();
-        const ownHop = typeof nw !== 'undefined' && nw.App ? PlaytestManager.editorHop(nw.App.fullArgv) : null;
-        const angle = PlaytestManager.backendArgs(process.platform, renderer, packageData, PlaytestManager.backendPlan(renderer, fs, path), !!ownHop && ownHop !== 'default');
-        if (angle.length) {
-            launchArgs.splice(userDataDir ? 1 : 0, 0, ...angle);
-            console.log('Playtest WebGL backend:', angle.join(' '));
+        // Project 3D Renderer choice (Database > System 2 > 3D Renderer): WebGPU by default with automatic WebGL2 fallback.
+        const projectRenderer3d = (this.projectManager && typeof this.projectManager.projectRenderer3D === 'function')
+            ? this.projectManager.projectRenderer3D(projectPath)
+            : (packageData && packageData.reactorRenderer3d === 'webgl' ? 'webgl' : 'webgpu');
+        const insertIdx = userDataDir ? 1 : 0;
+        if (projectRenderer3d === 'webgpu') {
+            // Do NOT inject --use-angle=gl when launching in WebGPU mode, because Chromium disables
+            // Dawn/D3D12 WebGPU adapters whenever --use-angle=gl is passed.
+            launchArgs.splice(insertIdx, 0, '--rr-renderer=webgpu');
+            console.log('Playtest 3D renderer: WebGPU (with automatic WebGL2 fallback)');
+        } else {
+            // Classic WebGL2 mode: pass explicit WebGL flag and honor the machine's learned/guessed ANGLE backend.
+            const renderer = PlaytestManager.rendererDescription();
+            const ownHop = typeof nw !== 'undefined' && nw.App ? PlaytestManager.editorHop(nw.App.fullArgv) : null;
+            const angle = PlaytestManager.backendArgs(process.platform, renderer, packageData, PlaytestManager.backendPlan(renderer, fs, path), !!ownHop && ownHop !== 'default');
+            launchArgs.splice(insertIdx, 0, '--rr-renderer=webgl', ...angle);
+            console.log('Playtest 3D renderer: WebGL2', angle.join(' '));
         }
 
         const child = spawn(nwPath, launchArgs, {

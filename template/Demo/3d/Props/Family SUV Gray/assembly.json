@@ -1,0 +1,52 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": true,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Family SUV Gray",
+        "block": "city_suv",
+        "pos": [
+          0,
+          0.14750000000000002,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.38,
+          0.29500000000000004,
+          0.79
+        ],
+        "mirrorX": false,
+        "material": "gloss",
+        "color": "#3d464d",
+        "trim": "#2a2f33",
+        "roughness": 0.36,
+        "metalness": 0.8,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.1,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

@@ -79,10 +79,8 @@ RR_ANIMATION_REGISTRY.push({
     defaultBlend: 'source-over',
     noRandomize:  ['centerX', 'centerY'],
     params: [
-        // Base shape params, then helix-specific params before texture (texture
-        // ignored on this shape since faces aren\'t generated — it\'s a pure
-        // wireframe).
-        ...SHAPE3D_BASE_PARAMS.slice(0, 10),
+        // Base shape params, then helix-specific params before texture params.
+        ...SHAPE3D_BASE_PARAMS.slice(0, -2),
         { key: 'turns', label: 'Turns',
             description: 'Number of full rotations from bottom to top of the helix.',
             type: 'slider', min: 1, max: 8, step: 1, default: 3 },
@@ -95,8 +93,7 @@ RR_ANIMATION_REGISTRY.push({
         { key: 'heightStretch', label: 'Height Stretch',
             description: 'Vertical scale of the helix. 1 = unit cube (default), 0.3 = squat, 2-3 = tall and stretched.',
             type: 'slider', min: 0.3, max: 3, step: 0.05, default: 1.0 },
-        SHAPE3D_BASE_PARAMS[10], // texture
-        SHAPE3D_BASE_PARAMS[11]  // textureOpacity
+        ...SHAPE3D_BASE_PARAMS.slice(-2)
     ],
     render: renderDoubleHelixFrame
 });

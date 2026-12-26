@@ -388,11 +388,12 @@ test('what the dialogs decide, without a page: the rows a mode shows, the modes 
     const c = northHaven(), F = FightCommandEditor;
     const form = (name, stored, changes) => Object.assign(F.formOf(name, stored, c), changes);
     // Rows: a goal's own fields, nothing of the map's in a Classic battle, the Tactical rows in Tactical only.
-    assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, {}), c), { onmap: true, survive: false, unit: false, goalswitch: false, goalvariable: false, goaltext: false, tactical: false, wait: true, troop: false });
+    assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, {}), c), { onmap: true, survive: false, unit: false, goalswitch: false, goalvariable: false, goaltext: false, tactical: false, partystart: false, partyspots: false, wait: true, troop: false });
     assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, { mode: 'tactical', objective: 'variable', wait: false, troopId: 1 }), c),
-        { onmap: true, survive: false, unit: false, goalswitch: false, goalvariable: true, goaltext: true, tactical: true, wait: false, troop: true });
+        { onmap: true, survive: false, unit: false, goalswitch: false, goalvariable: true, goaltext: true, tactical: true, partystart: true, partyspots: false, wait: false, troop: true });
+    assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, { mode: 'tactical', partyStart: 'custom' }), c).partyspots, true);
     const classic = northHaven({ map: { note: '', events: [] } });
-    assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, { objective: 'survive' }), classic), { onmap: false, survive: false, unit: false, goalswitch: false, goalvariable: false, goaltext: false, tactical: false, wait: true, troop: false });
+    assert.deepEqual(F.shown('StartMapBattle', form('StartMapBattle', null, { objective: 'survive' }), classic), { onmap: false, survive: false, unit: false, goalswitch: false, goalvariable: false, goaltext: false, tactical: false, partystart: false, partyspots: false, wait: true, troop: false });
     assert.equal(F.shown('StartMapBattle', form('StartMapBattle', null, { mode: 'action', objective: 'survive' }), classic).survive, true, 'a mode the command names is fought on the map');
     assert.deepEqual(F.shown('ChangeBattleGoal', form('ChangeBattleGoal', null, { objective: 'defeatUnit' }), c), { onmap: true, survive: false, unit: true, goalswitch: false, goalvariable: false, goaltext: false });
     assert.deepEqual(F.shown('SpawnUnit', form('SpawnUnit', null, {}), c), {});

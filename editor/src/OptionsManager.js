@@ -310,6 +310,23 @@ class OptionsManager {
      */
     static EDITOR_BACKEND_KEY = 'rr.editorBackend';
     static EDITOR_BACKENDS = Object.freeze(['d3d11', 'd3d11on12', 'gl', 'vulkan']);
+    static EDITOR_RENDERER_3D_KEY = 'rr.editorRenderer3d';
+    static EDITOR_RENDERERS_3D = Object.freeze(['webgpu', 'webgl']);
+    getEditorRenderer3D() {
+        let value = 'webgpu';
+        try { value = localStorage.getItem(OptionsManager.EDITOR_RENDERER_3D_KEY) || 'webgpu'; } catch (error) { value = 'webgpu'; }
+        return value === 'webgl' ? 'webgl' : 'webgpu';
+    }
+    setEditorRenderer3D(value) {
+        const next = value === 'webgl' ? 'webgl' : 'webgpu';
+        try {
+            if (next === 'webgl') localStorage.setItem(OptionsManager.EDITOR_RENDERER_3D_KEY, 'webgl');
+            else localStorage.removeItem(OptionsManager.EDITOR_RENDERER_3D_KEY);
+        } catch (error) { /* no storage */ }
+        try { if (window.reactor && typeof window.reactor.relaunchOnMachineBackend === 'function') window.reactor.relaunchOnMachineBackend(); }
+        catch (error) { /* written at the next start */ }
+        return next;
+    }
     /** Whether this editor can choose its backend at all: the desktop editor under Windows. */
     editorBackendOffered() {
         return typeof process !== 'undefined' && process.platform === 'win32' && typeof nw !== 'undefined';
@@ -336,6 +353,7 @@ class OptionsManager {
     _renderContent() {
         const tt = text => (window.I18n && typeof window.I18n.tText === 'function' ? window.I18n.tText(text) : text);
         const editorBackend = this.getEditorBackend();
+        const editorRenderer3d = this.getEditorRenderer3D();
         const { palette: currentPalette, mode: currentMode } = this._parseTheme(this.settings.theme);
         const animateAutotiles = this.getAnimateAutotiles();
         const databaseListLabels = this.getDatabaseListLabels();
@@ -372,13 +390,19 @@ class OptionsManager {
         const moonIcon = icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>');
         const sunIcon = icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
         const infoIcon = icon('<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/>');
-        const editorBackendBlock = !this.editorBackendOffered() ? '' : `
+        const editorBackendBlock = (!this.editorBackendOffered() ? '' : `
                             <label class="rr-opt-label" for="rr-opt-editor-backend">${tt('Graphics Backend')}</label>
                             <select id="rr-opt-editor-backend" class="rr-opt-editor-backend database-field-value">
                                 ${[['', 'Auto (best for this machine)'], ['d3d11', 'Direct3D 11'], ['d3d11on12', 'Direct3D 11 on 12'], ['gl', 'OpenGL'], ['vulkan', 'Vulkan']]
                                     .map(([value, label]) => `<option value="${value}"${value === editorBackend ? ' selected' : ''}>${tt(label)}</option>`).join('')}
                             </select>
-                            <div class="rr-opt-note">${tt('How the editor reaches the graphics card. Auto uses what the game found fastest on this machine. A change is used from the next time the editor starts.')}</div>`;
+                            <div class="rr-opt-note">${tt('How the editor reaches the graphics card. Auto uses what the game found fastest on this machine. A change is used from the next time the editor starts.')}</div>`) + `
+                            <label class="rr-opt-label" for="rr-opt-editor-renderer3d">${tt('3D Renderer')}</label>
+                            <select id="rr-opt-editor-renderer3d" class="rr-opt-editor-renderer3d database-field-value">
+                                ${[['webgpu', 'WebGPU (Default, WebGL2 fallback)'], ['webgl', 'WebGL2']]
+                                    .map(([value, label]) => `<option value="${value}"${value === editorRenderer3d ? ' selected' : ''}>${tt(label)}</option>`).join('')}
+                            </select>
+                            <div class="rr-opt-note">${tt('WebGPU renders the 3D map editor directly on modern graphics hardware with automatic WebGL2 fallback. Takes effect on the next editor restart.')}</div>`;
 
         this.modal.innerHTML = `
             <div class="rr-modal rr-options">
@@ -581,6 +605,8 @@ ${editorBackendBlock}
 
         const editorBackendSelect = this.modal.querySelector('.rr-opt-editor-backend');
         if (editorBackendSelect) editorBackendSelect.addEventListener('change', () => { editorBackendSelect.value = this.setEditorBackend(editorBackendSelect.value); });
+        const editorRenderer3dSelect = this.modal.querySelector('.rr-opt-editor-renderer3d');
+        if (editorRenderer3dSelect) editorRenderer3dSelect.addEventListener('change', () => { editorRenderer3dSelect.value = this.setEditorRenderer3D(editorRenderer3dSelect.value); });
 
         databaseListLabelButtons.forEach(btn => {
             btn.addEventListener('click', () => {

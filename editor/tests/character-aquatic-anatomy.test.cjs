@@ -104,7 +104,7 @@ function bodySupport(body,x,z) {
 
 test('predator sharks have visible anterior teeth in both jaws and closed shared lip boundaries', () => {
     for(const type of ['greatWhite','tiger','bull','hammerhead','mako','thresher'])for(const quality of ['preview','save']){
-        const r=variant('shark','sharkType',type),b=Q.Model.build(null,r,{}, {quality}),L=r.size*2.4,teeth=b.parts.find(p=>p.name==='Teeth');
+        const r=variant('shark','sharkType',type),b=Q.Model.build(null,r,{}, {quality,whole:true}),L=r.size*2.4,teeth=b.parts.find(p=>p.name==='Teeth');
         const head=b.bones.findIndex(b=>b.name==='Head'),jaw=b.bones.findIndex(b=>b.name==='Jaw'),front={upper:0,lower:0};
         for(let i=0;i<teeth.positions.length/3;i++)if(Math.abs(teeth.positions[i*3])<L*.012&&teeth.positions[i*3+2]>L*.43){
             let h=0,j=0;for(let k=0;k<4;k++){if(teeth.joints[i*4+k]===head)h+=teeth.weights[i*4+k];if(teeth.joints[i*4+k]===jaw)j+=teeth.weights[i*4+k];}if(h>.9)front.upper++;if(j>.9)front.lower++;

@@ -1,0 +1,298 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": false,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "glass tower 1",
+        "block": "glass_tower",
+        "pos": [
+          0,
+          5,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.7560000000000002,
+          10,
+          2.226
+        ],
+        "mirrorX": false,
+        "material": "concrete",
+        "color": "#b9c1c6",
+        "trim": "#3b4449",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "street mast 2",
+        "block": "street_mast",
+        "pos": [
+          -1.08,
+          0.675,
+          1.3800000000000001
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.45999999999999996,
+          1.35,
+          0.1
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "street mast 3",
+        "block": "street_mast",
+        "pos": [
+          0.9,
+          0.675,
+          1.3800000000000001
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.45999999999999996,
+          1.35,
+          0.1
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "street mast 4",
+        "block": "street_mast",
+        "pos": [
+          -0.4,
+          0.675,
+          -1.3800000000000001
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          0.45999999999999996,
+          1.35,
+          0.1
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "signal mast 5",
+        "block": "signal_mast",
+        "pos": [
+          1.54,
+          0.52,
+          1.3900000000000001
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.74,
+          1.04,
+          0.12
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "pavement set 6",
+        "block": "pavement_set",
+        "pos": [
+          0.33999999999999997,
+          0.11000000000000001,
+          1.35
+        ],
+        "rot": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.22000000000000003,
+          0.16
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "pavement set 7",
+        "block": "pavement_set",
+        "pos": [
+          -0.7,
+          0.11000000000000001,
+          -1.35
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.22000000000000003,
+          0.16
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#4a5157",
+        "trim": "#2a2f33",
+        "roughness": 0.5,
+        "metalness": 0.2,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.2,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

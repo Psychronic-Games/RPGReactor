@@ -390,6 +390,7 @@ class TerrainManager {
         // Poured as the liquid in hand: tar pours as tar.
         const poured = elevation.waterAt(map, cell.x, cell.y);
         if (poured) elevation.styleWaterRegion(map, poured, this.waterLook);
+        if (typeof window !== 'undefined') window.RRAchievements?.earn('ADD_WATER');
         this.undoStack.push({ water: saved }); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this.announce(null, true); this.refreshStatus();
         return true;
@@ -548,6 +549,7 @@ class TerrainManager {
         if (!laid) { this._flash('terrain.riverNone'); return false; }
         this.undoStack.push(saved); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this._seal(saved);
+        if (typeof window !== 'undefined') window.RRAchievements?.earn('ADD_WATER');
         this.cancelRiver();
         this.announce(); this.announce(null, true);
         this._relayPieces(laid.region);
@@ -696,6 +698,7 @@ class TerrainManager {
         const stroke = this._foliageStroke;
         this._foliageStroke = null;
         if (!stroke || !stroke.region) return;
+        if (typeof window !== 'undefined' && this.mode !== TerrainManager.FOLIAGE_ERASER && this.foliageAction === 'paint' && !this.foliageErase) window.RRAchievements?.earn('GROW_FOLIAGE');
         this.undoStack.push({ foliage: stroke.saved, foliageSet: true }); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this.syncHistoryButtons();
     }
@@ -1494,7 +1497,7 @@ class TerrainManager {
     roomLook() {
         const map = this.currentMap(), elevation = this.elevation();
         const room = elevation && map ? elevation.room(map) : null;
-        return room ? { height: room.height, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY,
+        return room ? { height: room.height, shape: room.shape || 'box', floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY,
             floorTint: room.floorTint || '', floorScale: room.floorScale || 1 } : null;
     }
 
@@ -1528,7 +1531,7 @@ class TerrainManager {
     /** The room changed: a sky's drift alone moves at once in the view; a picture or the height builds the view again. */
     announceRoom(before) {
         this.syncHistoryButtons();
-        const after = this.roomLook(), only = before && after && ['height', 'floor', 'walls', 'ceiling', 'sky', 'floorTint', 'floorScale'].every(key => before[key] === after[key]);
+        const after = this.roomLook(), only = before && after && ['height', 'shape', 'floor', 'walls', 'ceiling', 'sky', 'floorTint', 'floorScale'].every(key => before[key] === after[key]);
         const mapEditor = window.reactor?.mapEditor;
         if (typeof mapEditor?.onElevationChanged === 'function') mapEditor.onElevationChanged(this.currentMap());
         if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;

@@ -573,7 +573,8 @@
     function hairPart(pack, P, normals, strands, color, options) {
         const o = options || {};
         const n = strands.length;
-        const SEG = 3, perStrand = SEG * 2;
+        // `rows` 2: a short tuft lies flat in one piece, half the triangles of a bent one and no different to see.
+        const SEG = o.rows || 3, perStrand = SEG * 2;
         const positions = new Float32Array(n * perStrand * 3), nrm = new Float32Array(n * perStrand * 3), uvs = new Float32Array(n * perStrand * 2), colors = new Float32Array(n * perStrand * 3);
         const joints = new Uint8Array(n * perStrand * 4), weights = new Float32Array(n * perStrand * 4), index = new Uint32Array(n * (SEG - 1) * 6), source = new Int32Array(n * perStrand);
         const rgb = Outfit.linear(color || '#2a1d15'), skin = Outfit.linear(o.skin || '#c69c7f');
@@ -613,7 +614,7 @@
                 const t = g / (SEG - 1);
                 if (g > 0) {
                     // Out of the skin at first, lying down along the flow further out; curl turns it sideways.
-                    const lift = s.lean * (1 - t * 0.6), turn = Math.sin(t * Math.PI * s.curl) * s.curl * 0.8;
+                    const lift = s.lean * (1 - (SEG === 2 ? 0.45 : t * 0.6)), turn = Math.sin((SEG === 2 ? 0.75 : t) * Math.PI * s.curl) * s.curl * 0.8;
                     let dx = fx + nx * lift + sx * turn, dy = fy + ny * lift + sy * turn, dz = fz + nz * lift + sz * turn;
                     const dl = Math.hypot(dx, dy, dz) || 1;
                     px += dx / dl * step; py += dy / dl * step; pz += dz / dl * step;
@@ -639,7 +640,7 @@
             }
         }
         return { name: o.name || 'Body hair', positions, normals: nrm, uvs, colors, index, joints, weights, texture: single ? 'strand.png' : 'bodyhair.png', cutout: true, alphaCutoff: clump ? 0.15 : single ? 0.3 : 0.35,
-            keepColors: true, doubleSided: true, roughness: 0.75, kind: 'hair', onSkin: true, source, noShade: true };
+            keepColors: true, doubleSided: true, roughness: 0.75, kind: 'hair', onSkin: true, source, noShade: true, rows: SEG };
     }
 
     /**
@@ -651,7 +652,7 @@
      * root, its tips catching the light, as the body's do. Returns a part.
      */
     function furCards(roots, options) {
-        const o = options || {}, n = roots.length, SEG = 3, per = SEG * 2;
+        const o = options || {}, n = roots.length, SEG = o.rows || 3, per = SEG * 2;
         const positions = new Float32Array(n * per * 3), nrm = new Float32Array(n * per * 3), uvs = new Float32Array(n * per * 2), colors = new Float32Array(n * per * 3);
         const joints = new Uint8Array(n * per * 4), weights = new Float32Array(n * per * 4), index = new Uint32Array(n * (SEG - 1) * 6);
         const rand = rng(o.seed || 77);
@@ -675,8 +676,8 @@
             for (let g = 0; g < SEG; g++) {
                 const t = g / (SEG - 1);
                 if (g > 0) {
-                    const up = lift * (1 - t * 0.6);
-                    let dx = fx + N[0] * up, dy = fy + N[1] * up - droop * t, dz = fz + N[2] * up;
+                    const up = lift * (1 - (SEG === 2 ? 0.45 : t * 0.6));
+                    let dx = fx + N[0] * up, dy = fy + N[1] * up - droop * (SEG === 2 ? 0.75 : t), dz = fz + N[2] * up;
                     const dl = Math.hypot(dx, dy, dz) || 1;
                     px += dx / dl * step; py += dy / dl * step; pz += dz / dl * step;
                 }

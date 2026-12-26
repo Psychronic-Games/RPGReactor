@@ -1,0 +1,366 @@
+{
+  "builder": "character3d",
+  "version": 2,
+  "recipe": {
+    "species": "human",
+    "gender": 0,
+    "age": 36,
+    "muscle": 0.794080201815814,
+    "weight": 0.7421488118823618,
+    "height": 0.37528165348339826,
+    "cup": 0.47974023818969724,
+    "firmness": 0.75,
+    "bustBounce": 0.15,
+    "buttBounce": 0.15,
+    "fatBounce": 0.15,
+    "proportions": 0.8353175941854716,
+    "ancestry": {
+      "african": 0.08343041183045594,
+      "asian": 0.6151131577318225,
+      "caucasian": 0.30145643043772147,
+      "people": "nativeAmerican"
+    },
+    "shapes": {
+      "torsoLength": 0.3956647535786032,
+      "legLength": -0.5814132557250559,
+      "armLength": 0.34542631376534694,
+      "neckLength": 0,
+      "handSize": 0,
+      "fingerLength": -0.1928394863381982,
+      "footSize": 0.09157097926363345,
+      "footLength": -0.5946031719446182,
+      "footWidth": 0,
+      "shoulders": -0.2699648877605796,
+      "chest": 0.3536712792702019,
+      "pecs": -0.09747357359156017,
+      "vshape": 0,
+      "lats": 0,
+      "waist": -0.27143328599631783,
+      "belly": 0.37495829340325176,
+      "abs": 0,
+      "hips": -0.5319323795847595,
+      "butt": 0.5055492128245532,
+      "breastSpacing": 0,
+      "breastHeight": 0,
+      "breastPoint": 0.5541550842113793,
+      "breastFullness": 0,
+      "upperArmFat": 0,
+      "upperArmMuscle": 0.4723520848900079,
+      "shoulderMuscle": 0,
+      "forearmFat": 0,
+      "forearmMuscle": 0.3897564117796719,
+      "thighFat": 0.1380153078585863,
+      "thighMuscle": 0.5768783460371195,
+      "calfFat": -0.2921673651784658,
+      "calfMuscle": -0.4645511730574071,
+      "bowLegs": 0,
+      "neck": 0,
+      "doubleChin": 0,
+      "headFat": 0.5037612291052936,
+      "headWidth": -0.0839688383772334,
+      "headHeight": 0,
+      "headDepth": 0,
+      "headAge": 0,
+      "headBack": 0.34153954222019484,
+      "foreheadHeight": 0,
+      "browRidge": -0.0008174297853462707,
+      "temples": -0.00005555352824562539,
+      "browHeight": 0.0012497123380550237,
+      "browAngle": -0.06434477891538938,
+      "eyeSize": 0.29989983663476594,
+      "eyeHeight": 0,
+      "eyeSpacing": -0.04047783683898577,
+      "eyeSlant": 0,
+      "eyeOpen": -0.08274837007230977,
+      "eyeBags": 0,
+      "eyeFold": 0,
+      "noseWidth": -0.002858226875033232,
+      "noseLength": 0.04407952447248497,
+      "noseHump": 0.2670009882889494,
+      "noseDepth": 0,
+      "noseTip": -0.5511729630921504,
+      "noseCurve": -0.517634075867093,
+      "nostrils": 0,
+      "noseVolume": 0,
+      "mouthWidth": -0.08881854928464243,
+      "mouthHeight": 0,
+      "upperLip": -0.3105561930946292,
+      "lowerLip": 0.38919092384807885,
+      "mouthCorners": 0,
+      "cheekBones": 0.3161181511755596,
+      "cheeks": 0,
+      "jaw": 0.37564963363234166,
+      "chin": 0,
+      "chinWidth": 0,
+      "chinHeight": 0,
+      "underbite": 0,
+      "chinCleft": -0.36731173766682923,
+      "earSize": -0.022449164869856004,
+      "earOut": 0,
+      "earLobe": 0,
+      "earHeight": 0,
+      "earAngle": 0,
+      "earsPointed": 0,
+      "earsRound": 0,
+      "headRound": 0.1425536405760795,
+      "headOval": 0.1260132808238268,
+      "headSquare": 0,
+      "headTriangle": 0,
+      "headPear": 0,
+      "headDiamond": 0.18385484428144988,
+      "chinPointed": 0
+    },
+    "headSize": 1,
+    "anatomy": {
+      "detail": false,
+      "areola": 1,
+      "nipple": 1,
+      "fold": 1,
+      "nippleProjection": 1,
+      "mons": 1,
+      "labia": 1,
+      "innerLabia": 1,
+      "clitoris": 1,
+      "paired": false,
+      "foreskin": "circumcised",
+      "areolaColor": "",
+      "sex": "auto",
+      "length": 0,
+      "girth": 0,
+      "testicles": 0
+    },
+    "morph": {
+      "snout": 0,
+      "muzzle": 0,
+      "flat": 0,
+      "earsAway": 0,
+      "earHoles": 0.6,
+      "toes": 1,
+      "eyeWide": 1,
+      "eyeTall": 1,
+      "eyeSocket": 0,
+      "cranialRidges": 0,
+      "cranialLobes": 0,
+      "earBowls": 0,
+      "foreheadSpoon": 0,
+      "facialRidges": 0,
+      "neckWebbing": 0,
+      "noseFolds": 0
+    },
+    "skin": "#ab7a50",
+    "seed": 23,
+    "plan": "human",
+    "features": {
+      "horns": {
+        "type": "none",
+        "size": 1,
+        "color": "#3a2a22",
+        "color2": "#d8c8a8"
+      },
+      "ears": {
+        "type": "none",
+        "size": 1,
+        "color": "#8a6a4a",
+        "color2": "#e8b8a8"
+      },
+      "tail": {
+        "type": "none",
+        "size": 1,
+        "length": 1,
+        "color": "#6a7a4a",
+        "color2": "#d8d0b0"
+      },
+      "wings": {
+        "type": "none",
+        "size": 1,
+        "color": "#f2efe8",
+        "color2": "#c8c0b0"
+      },
+      "antennae": {
+        "type": "none",
+        "size": 1,
+        "color": "#503c30",
+        "color2": "#bdae88"
+      },
+      "fangs": {
+        "type": "none",
+        "size": 1,
+        "color": "#ece2cc",
+        "color2": "#808080"
+      },
+      "beak": {
+        "type": "none",
+        "size": 1,
+        "color": "#e0a830",
+        "color2": "#3a2a1a"
+      },
+      "tusks": {
+        "type": "none",
+        "size": 1,
+        "color": "#ece2c8",
+        "color2": "#808080"
+      },
+      "spines": {
+        "type": "none",
+        "size": 1,
+        "color": "#4a3a2a",
+        "color2": "#808080"
+      },
+      "whiskers": {
+        "type": "none",
+        "size": 1,
+        "color": "#f0ece4",
+        "color2": "#808080"
+      },
+      "insectHead": {
+        "type": "none",
+        "size": 1,
+        "color": "#718755",
+        "color2": "#a3b85a"
+      },
+      "alienEyes": {
+        "type": "none",
+        "size": 1,
+        "color": "#050507",
+        "color2": "#808080"
+      },
+      "arms": {
+        "type": "none",
+        "size": 1,
+        "color": "#718755",
+        "color2": "#3e4e35"
+      },
+      "machinery": {
+        "type": "none",
+        "size": 1,
+        "color": "#343e4d",
+        "color2": "#39d9e8"
+      }
+    },
+    "skinPattern": {
+      "type": "none",
+      "color": "#5a4030",
+      "belly": "",
+      "amount": 1,
+      "scale": 1,
+      "lips": "",
+      "nose": "",
+      "blush": 0,
+      "eyeshadow": "",
+      "shadowAmount": 0.7
+    },
+    "skinSurface": {
+      "finish": "natural",
+      "texture": "natural",
+      "strength": 1,
+      "detail": 1,
+      "scale": 1
+    },
+    "eyes": {
+      "color": "#4a2e1a",
+      "innerColor": "",
+      "pupil": "round",
+      "sclera": "",
+      "size": 1.2,
+      "pupilSize": 1,
+      "limbal": 0.72,
+      "catchlight": false
+    },
+    "bodyHair": {
+      "amount": 0,
+      "pattern": "natural",
+      "regions": {
+        "face": 0,
+        "neck": 0,
+        "chest": 0.7,
+        "belly": 0.65,
+        "back": 0.05,
+        "shoulders": 0.05,
+        "upperArms": 0.3,
+        "forearms": 0.8,
+        "hands": 0.35,
+        "armpits": 1,
+        "pubic": 1,
+        "buttocks": 0.25,
+        "thighs": 0.55,
+        "shins": 0.85,
+        "feet": 0.45
+      },
+      "color": "",
+      "fur": 0,
+      "length": 1
+    },
+    "hair": {
+      "style": "slickBack",
+      "color": "#22170f",
+      "rootColor": "",
+      "tipColor": "",
+      "gloss": 0.45,
+      "highlights": 0,
+      "length": 1.1734644309151918,
+      "volume": 0.39776727091521025,
+      "curl": 0.5853182296268642,
+      "density": 1,
+      "frizz": 0,
+      "strandWidth": 1,
+      "part": "left",
+      "fringe": 0,
+      "hairline": 0,
+      "facial": {
+        "style": "none",
+        "color": "",
+        "length": 1.176640499010682,
+        "volume": 0.4484048008453101
+      },
+      "brows": {
+        "style": "bushy",
+        "thickness": 0.2375575093086809,
+        "height": 0,
+        "color": ""
+      },
+      "lashes": true
+    },
+    "outfit": [
+      {
+        "id": "mh_skirtsuit",
+        "material": "cloth"
+      },
+      {
+        "id": "mh_loafers",
+        "material": "leather",
+        "color": "#1b1612"
+      }
+    ],
+    "props": [
+      {
+        "id": "studs",
+        "color": "#e8e8f0",
+        "size": 1
+      }
+    ],
+    "head": null,
+    "bodyArt": {
+      "layers": [],
+      "piercings": [],
+      "limbs": [],
+      "eye": {
+        "side": "none",
+        "style": "lens",
+        "cyber": "sleek",
+        "glow": ""
+      },
+      "face": {
+        "studs": "none",
+        "plate": "none",
+        "side": "left",
+        "style": "sleek",
+        "glow": ""
+      }
+    },
+    "emotion": {
+      "strength": 1,
+      "blush": 1,
+      "blushColor": "#ee8a8a"
+    }
+  }
+}

@@ -5136,7 +5136,12 @@ class Database3DEditor {
     async saveRigFromBar() {
         if (!this._rigMode || this._rigFaceMode) return;
         // The bind runs on a short timer of its own; this waits for it, and counts the rig as saved only when it was written.
-        if (await this.bindRig()) this._markSaved('rig');
+        if (await this.bindRig()) {
+            this._markSaved('rig');
+            // A held thing's markers and a vehicle's rider are saved here too: only bones make it a rig.
+            const kind = ModelRigger.TEMPLATES[this._rigTemplate];
+            if (kind && !kind.vehicle && !kind.markersOnly && typeof window !== 'undefined') window.RRAchievements?.earn('RIG_MODEL');
+        }
         this.renderRigBar();
     }
 

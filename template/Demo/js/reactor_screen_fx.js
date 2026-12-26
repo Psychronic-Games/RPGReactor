@@ -422,8 +422,10 @@
     Spriteset_Map.prototype._rrPlaceLayeredPictures = function() {
         if (!this._pictureContainer || !this._tilemap) return;
         const container = this._pictureContainer, tilemap = this._tilemap;
+        if (container.__rrUpdatesChildren === false && !this._rrHasLayeredPics) return;
         const all = (this._rrPictureSprites || (this._rrPictureSprites = container.children.filter(c => c instanceof Sprite_Picture || c instanceof Sprite_PictureSlot)));
         let moved = null;
+        let anyLayered = false;
         // Indexed: runs every frame, and allocates nothing while no picture moves.
         for (let i = 0; i < all.length; i++) {
             const sprite = all[i];
@@ -431,6 +433,7 @@
             if (!p || !p.name()) continue;
             const layer = mapLayerOf(p);
             if (layer === null || layer === 0) continue;
+            anyLayered = true;
             const slot = layerZ(layer);
             const want = slot === "panorama" ? this._rrUnderParallaxLayer() : slot === "top" ? this._rrTopLayer() : typeof slot === "number" ? tilemap : container;
             // a picture is ordered by id x 10, a sprite by its own z (a lower z in front), both within their layer
@@ -439,6 +442,7 @@
             if (sprite.parent !== want) { if (sprite.parent) sprite.parent.removeChild(sprite); want.addChild(sprite); (moved || (moved = new Set())).add(want); }
             if (sprite.z !== wantZ) { sprite.z = wantZ; (moved || (moved = new Set())).add(want); }
         }
+        this._rrHasLayeredPics = anyLayered;
         if (!moved) return;
         for (const holder of moved) {
             if (holder === tilemap) { if (typeof tilemap._sortChildren === "function") tilemap._sortChildren(); }

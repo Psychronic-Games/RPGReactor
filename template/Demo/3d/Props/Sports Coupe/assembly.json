@@ -1,0 +1,52 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": true,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Sports Coupe",
+        "block": "sports_coupe",
+        "pos": [
+          0,
+          0.11200000000000002,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.37,
+          0.22400000000000003,
+          0.75
+        ],
+        "mirrorX": false,
+        "material": "gloss",
+        "color": "#c23408",
+        "trim": "#2a2f33",
+        "roughness": 0.36,
+        "metalness": 0.8,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.1,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,667 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": false,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Fuselage",
+        "block": "fighter_body",
+        "pos": [
+          0,
+          0.98,
+          -0.1
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.34,
+          0.72,
+          4.7
+        ],
+        "mirrorX": false,
+        "material": "aircraft",
+        "color": "#a9b6c4",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Cockpit",
+        "block": "fighter_cockpit",
+        "pos": [
+          0,
+          1.04,
+          0.67
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.31079999999999997,
+          0.48360000000000003,
+          1.16
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#454c55",
+        "trim": "#23282e",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Canopy",
+        "block": "fighter_canopy",
+        "pos": [
+          0,
+          1.32,
+          0.5
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.54,
+          0.42,
+          1.72
+        ],
+        "mirrorX": false,
+        "material": "glass",
+        "color": "#9bd8f5",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 0.34,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Intakes",
+        "block": "fighter_intake",
+        "pos": [
+          0.47,
+          0.94,
+          -0.25
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.5,
+          2.1
+        ],
+        "mirrorX": true,
+        "material": "aircraft",
+        "color": "#5f82ad",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "Nozzles",
+        "block": "petal_nozzle",
+        "pos": [
+          0.255,
+          0.965,
+          -2.68
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.54,
+          0.54,
+          0.74
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#5b5d62",
+        "trim": "#1f2125",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "Wings",
+        "block": "swept_wing",
+        "pos": [
+          1.4,
+          1,
+          -0.75
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          0.16,
+          2.05
+        ],
+        "mirrorX": true,
+        "material": "aircraft",
+        "color": "#a9b6c4",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "Tailplanes",
+        "block": "airfoil_tailplane",
+        "pos": [
+          0.97,
+          0.97,
+          -2.2
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.95,
+          0.09,
+          1
+        ],
+        "mirrorX": true,
+        "material": "aircraft",
+        "color": "#5f82ad",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p8",
+        "name": "Tail Fins",
+        "block": "airfoil_fin",
+        "pos": [
+          0.47,
+          1.68,
+          -1.78
+        ],
+        "rot": [
+          0,
+          0,
+          -13
+        ],
+        "scale": [
+          0.14,
+          1.12,
+          1.3
+        ],
+        "mirrorX": true,
+        "material": "aircraft",
+        "color": "#5f82ad",
+        "trim": "#2c3a4c",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p9",
+        "name": "Pylon Missiles",
+        "block": "guided_missile",
+        "pos": [
+          1.57,
+          0.835,
+          -0.9
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          0.3,
+          1.5
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#dfe3e6",
+        "trim": "#6b7278",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p10",
+        "name": "Tip Missiles",
+        "block": "guided_missile",
+        "pos": [
+          2.24,
+          1,
+          -1.32
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.24599999999999997,
+          0.24599999999999997,
+          1.23
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#dfe3e6",
+        "trim": "#2f63a8",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p11",
+        "name": "Nose gear Strut",
+        "block": "gear_strut",
+        "pos": [
+          0,
+          0.49,
+          1.05
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.24,
+          0.62,
+          0.36
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#cfd5da",
+        "trim": "#8c949b",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p12",
+        "name": "Nose wheel",
+        "block": "aircraft_wheel",
+        "pos": [
+          0,
+          0.2,
+          1.05
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.17,
+          0.396,
+          0.396
+        ],
+        "mirrorX": false,
+        "material": "smooth",
+        "color": "#1d1f22",
+        "trim": "#b4bbc1",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p13",
+        "name": "Main gear Struts",
+        "block": "gear_strut",
+        "pos": [
+          0.5,
+          0.49,
+          -0.95
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.24,
+          0.62,
+          0.36
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#cfd5da",
+        "trim": "#8c949b",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p14",
+        "name": "Main wheel",
+        "block": "aircraft_wheel",
+        "pos": [
+          0.62,
+          0.22,
+          -0.95
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.17,
+          0.44,
+          0.44
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#1d1f22",
+        "trim": "#b4bbc1",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p15",
+        "name": "Wing Badge Ring",
+        "block": "cylinder",
+        "pos": [
+          1.42,
+          1.052,
+          -0.98
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.36,
+          0.05,
+          0.36
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#22426e",
+        "trim": "#2a2f36",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p16",
+        "name": "Wing Badge Core",
+        "block": "cylinder",
+        "pos": [
+          1.42,
+          1.057,
+          -0.98
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.22319999999999998,
+          0.05,
+          0.22319999999999998
+        ],
+        "mirrorX": true,
+        "material": "smooth",
+        "color": "#eef2f5",
+        "trim": "#2a2f36",
+        "roughness": 0.5,
+        "metalness": 0.3,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.25,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

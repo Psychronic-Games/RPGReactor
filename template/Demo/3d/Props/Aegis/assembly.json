@@ -1,0 +1,954 @@
+{
+  "builder": "assembly3d",
+  "version": 1,
+  "recipe": {
+    "kind": "assembly",
+    "version": 1,
+    "groundOnExport": true,
+    "parts": [
+      {
+        "id": "p1",
+        "name": "Armored Waist Skirt",
+        "block": "mech_skirt",
+        "pos": [
+          0,
+          1.98,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.32,
+          0.68,
+          0.94
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2e3c52",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p2",
+        "name": "Hip Ball Joints",
+        "block": "ball_joint",
+        "pos": [
+          0.48,
+          1.82,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.34,
+          0.34,
+          0.34
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#9aa8b8",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "stride",
+        "motionSpeed": 1,
+        "motionAmp": 0.9,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p3",
+        "name": "Armored Thighs",
+        "block": "upper_limb",
+        "pos": [
+          0.54,
+          1.38,
+          0.04
+        ],
+        "rot": [
+          -6,
+          0,
+          0
+        ],
+        "scale": [
+          0.44,
+          0.92,
+          0.48
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#38465a",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p2",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p4",
+        "name": "Knee Joints",
+        "block": "ball_joint",
+        "pos": [
+          0.56,
+          0.96,
+          0.08
+        ],
+        "rot": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.34,
+          0.34,
+          0.34
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#9aa8b8",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p2",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p5",
+        "name": "Flared Mecha Greaves",
+        "block": "mech_shin_greave",
+        "pos": [
+          0.56,
+          0.58,
+          0.06
+        ],
+        "rot": [
+          4,
+          0,
+          0
+        ],
+        "scale": [
+          0.54,
+          0.96,
+          0.66
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2c4f8c",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p2",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p6",
+        "name": "Armored Mecha Feet",
+        "block": "mech_foot",
+        "pos": [
+          0.56,
+          0.16,
+          0.1
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.58,
+          0.32,
+          0.98
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#ffd23a",
+        "trim": "#333c48",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p2",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p7",
+        "name": "Waist Pivot Core",
+        "block": "ring",
+        "pos": [
+          0,
+          2.34,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.76,
+          0.24,
+          0.72
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#58f0ff",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "",
+        "attachBone": "",
+        "motion": "sway",
+        "motionSpeed": 0.45,
+        "motionAmp": 0.32,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p8",
+        "name": "Mecha Cockpit Chest",
+        "block": "mech_chest_vent",
+        "pos": [
+          0,
+          2.94,
+          0.02
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.44,
+          1.08,
+          1
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#2f6fdc",
+        "trim": "#e0ad38",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p9",
+        "name": "V-Fin Mecha Helmet",
+        "block": "gundam_head",
+        "pos": [
+          0,
+          3.66,
+          0.04
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.68,
+          0.62,
+          0.7
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#e6b83c",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "sway",
+        "motionSpeed": 0.75,
+        "motionAmp": 0.4,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p10",
+        "name": "Shoulder Armor Pauldrons",
+        "block": "pauldron",
+        "pos": [
+          0.98,
+          3.32,
+          0.02
+        ],
+        "rot": [
+          0,
+          0,
+          -14
+        ],
+        "scale": [
+          0.76,
+          0.66,
+          0.78
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2b58a3",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p11",
+        "name": "Shoulder Ball Joints",
+        "block": "ball_joint",
+        "pos": [
+          0.86,
+          3.04,
+          0.02
+        ],
+        "rot": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.36,
+          0.36,
+          0.36
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#9aa8b8",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "stride_opp",
+        "motionSpeed": 1,
+        "motionAmp": 0.42,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p12",
+        "name": "Upper Arms",
+        "block": "upper_limb",
+        "pos": [
+          0.98,
+          2.6,
+          0.04
+        ],
+        "rot": [
+          6,
+          0,
+          8
+        ],
+        "scale": [
+          0.36,
+          0.84,
+          0.36
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#38465a",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p11",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p13",
+        "name": "Elbow Ball Joints",
+        "block": "ball_joint",
+        "pos": [
+          1.04,
+          2.18,
+          0.12
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.32,
+          0.32,
+          0.32
+        ],
+        "mirrorX": true,
+        "material": "chrome",
+        "color": "#9aa8b8",
+        "trim": "#3a4654",
+        "roughness": 0.16,
+        "metalness": 0.94,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p11",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p14",
+        "name": "Left Forearm Gauntlet",
+        "block": "forearm_gauntlet",
+        "pos": [
+          -1.04,
+          2.18,
+          0.5
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.38,
+          0.38,
+          0.86
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2b58a3",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p11",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p15",
+        "name": "Left Manipulator Hand",
+        "block": "robot_hand",
+        "pos": [
+          -1.04,
+          2.18,
+          1
+        ],
+        "rot": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.34,
+          0.28,
+          0.42
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#3a4452",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p14",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p17",
+        "name": "Energy Beam Saber",
+        "block": "beam_saber",
+        "pos": [
+          -1.04,
+          2.74,
+          1.12
+        ],
+        "rot": [
+          24,
+          0,
+          8
+        ],
+        "scale": [
+          0.16,
+          1.72,
+          0.16
+        ],
+        "mirrorX": false,
+        "material": "glow",
+        "color": "#58f0ff",
+        "trim": "#465264",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 1.9,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p14",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p18",
+        "name": "Right Forearm Gauntlet",
+        "block": "forearm_gauntlet",
+        "pos": [
+          1.04,
+          2.18,
+          0.5
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.38,
+          0.38,
+          0.86
+        ],
+        "mirrorX": false,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2b58a3",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p11",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p19",
+        "name": "Right Manipulator Hand",
+        "block": "robot_hand",
+        "pos": [
+          1.04,
+          2.18,
+          1
+        ],
+        "rot": [
+          0,
+          0,
+          -90
+        ],
+        "scale": [
+          0.34,
+          0.28,
+          0.42
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#3a4452",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p18",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p21",
+        "name": "Mecha Thruster Pack",
+        "block": "mech_backpack",
+        "pos": [
+          0,
+          2.98,
+          -0.66
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.14,
+          1.04,
+          0.68
+        ],
+        "mirrorX": false,
+        "material": "industrial",
+        "color": "#eef3f8",
+        "trim": "#e0ad38",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p22",
+        "name": "Swept Wing Binders",
+        "block": "wing_binder",
+        "pos": [
+          1.46,
+          3.4,
+          -0.84
+        ],
+        "rot": [
+          0,
+          -18,
+          22
+        ],
+        "scale": [
+          2.25,
+          1.36,
+          0.28
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#eef3f8",
+        "trim": "#2b58a3",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "p23",
+        "name": "Lower Wing Binders",
+        "block": "wing_binder",
+        "pos": [
+          1.12,
+          2.6,
+          -0.9
+        ],
+        "rot": [
+          0,
+          -24,
+          -18
+        ],
+        "scale": [
+          1.48,
+          0.88,
+          0.24
+        ],
+        "mirrorX": true,
+        "material": "titanium",
+        "color": "#2f6fdc",
+        "trim": "#e0ad38",
+        "roughness": 0.45,
+        "metalness": 0.5,
+        "opacity": 1,
+        "emissive": 0,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p7",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29i2",
+        "name": "Aegis Barrier",
+        "block": "shield_emitter",
+        "pos": [
+          1.32,
+          2.2,
+          0.66
+        ],
+        "rot": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          1.18,
+          1.48,
+          0.24
+        ],
+        "mirrorX": false,
+        "material": "glass",
+        "color": "#6cf0ff",
+        "trim": "#3a4654",
+        "roughness": 0.12,
+        "metalness": 0.2,
+        "opacity": 0.48,
+        "emissive": 0.6,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p18",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      },
+      {
+        "id": "pk29i3",
+        "name": "Chest Core",
+        "block": "core",
+        "pos": [
+          0,
+          2.94,
+          0.48
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.44,
+          0.18
+        ],
+        "mirrorX": false,
+        "material": "glow",
+        "color": "#58f0ff",
+        "trim": "#3a4654",
+        "roughness": 0.45,
+        "metalness": 0.52,
+        "opacity": 1,
+        "emissive": 2,
+        "wear": 0.14,
+        "visible": true,
+        "locked": false,
+        "parentId": "p8",
+        "attachBone": "",
+        "motion": "none",
+        "motionSpeed": 1,
+        "motionAmp": 1,
+        "uvScale": 1,
+        "customTex": null,
+        "customNormal": null,
+        "sourcePath": "",
+        "meshData": null
+      }
+    ]
+  }
+}

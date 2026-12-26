@@ -1,0 +1,72 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0.003
+    ]
+  },
+  "lods": [
+    "City Sedan Silver LOD1.glb",
+    "City Sedan Silver LOD2.glb"
+  ],
+  "vehicle": {
+    "forward": "+z",
+    "seats": [
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.612,
+            0.87,
+            0.35
+          ]
+        }
+      }
+    ],
+    "controls": [],
+    "hardpoints": [],
+    "wheels": [
+      {
+        "part": "Front wheel L",
+        "at": [
+          1.274,
+          0.55,
+          2.36
+        ],
+        "radius": 0.55,
+        "side": "left"
+      },
+      {
+        "part": "Rear wheel L",
+        "at": [
+          1.293,
+          0.55,
+          -2.28
+        ],
+        "radius": 0.55,
+        "side": "left"
+      },
+      {
+        "part": "Front wheel R",
+        "at": [
+          -1.274,
+          0.55,
+          2.36
+        ],
+        "radius": 0.55,
+        "side": "right"
+      },
+      {
+        "part": "Rear wheel R",
+        "at": [
+          -1.293,
+          0.55,
+          -2.28
+        ],
+        "radius": 0.55,
+        "side": "right"
+      }
+    ]
+  }
+}

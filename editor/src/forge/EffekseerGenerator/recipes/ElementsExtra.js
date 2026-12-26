@@ -321,7 +321,7 @@
         id: 'phys-slash',
         name: 'Slash',
         category: 'Physical',
-        textures: ['slash', 'streak', 'spark', 'glow_soft', 'particle_hard'],
+        textures: ['slash', 'streak', 'spark', 'glow_soft', 'particle_hard', 'ring_soft', 'rays'],
         params: [
             { key: 'color',      label: 'Primary Color', type: 'color', default: '#eaf6ff' },
             { key: 'sparkColor', label: 'Spark Color',  type: 'color', default: '#ffd27f' },
@@ -336,56 +336,85 @@
             const B = RR_EfkBuilder;
             const U = RR_EfkRecipeUtil;
             const L = RR_EfkLayers;
-            const { rf, rv3, v3 } = B;
+            const { rf, rv3, v3, v2 } = B;
             const bindAlways = { translationBindType: 2, rotationBindType: 2, scalingBindType: 2 };
             const c = U.hexToRgba(p.color);
             const cs = U.hexToRgba(p.sparkColor);
+            const DARK = { r: 16, g: 22, b: 36 };
             const WHITE = { r: 255, g: 255, b: 255 };
             const D = p.life;
             const kids = [];
 
-            // Curve: 100 = deep crescent, 0 = a flat straight cut (the
-            // crescent texture squashed until the arc vanishes)
-            const arcH = 0.22 + (p.curve / 100) * 1.15;
+            // Curve: 100 = deep crescent, 0 = a flat straight cut
+            const arcH = 0.28 + (p.curve / 100) * 1.15;
             for (let i = 0; i < p.slashes; i++) {
-                // alternate the cut direction so a flurry reads as an X
                 const aDeg = p.angle + (i % 2 ? 96 : 0) + (i > 1 ? (i % 2 ? -14 : 14) : 0);
                 const a = aDeg * Math.PI / 180;
                 const dir = [Math.cos(a), Math.sin(a)];
                 const start = i * 7;
-                const T = 12;
-                // the crescent (plus a dimmer ghost trailing it — motion
-                // blur), sweeping fast along the cut
-                const sweep = (alpha2, scaleM, lag) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                const T = 11;
+                const yawTilt = (i % 2 === 0 ? 0.42 : -0.42);
+                // 3D tilted sweeping crescent ring-arc (reads as real 3D blade volume from any camera angle!)
+                const ringArc = (col, alphaR, width, blend, lag, scaleR) => B.makeNode(RR_EfkFormat.NODE_TYPE.RING, {
+                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 7), generationTimeOffset: rf(start + lag) },
+                    rotation: {
+                        type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                        rotation: rv3(v3(0.55 + (i % 2) * 0.25, yawTilt, a - 1.15)),
+                        velocity: rv3(v3(0, 0, (i % 2 ? -1 : 1) * 0.16)),
+                        acceleration: rv3(0),
+                    },
+                    scaling: { type: 4, start: rf(2.0 * scaleR), end: rf(3.3 * scaleR), params: [0, 0, 1] },
+                    rendererCommon: {
+                        colorTextureIndex: 0, alphaBlend: blend,
+                        fadeInType: 1, fadeIn: { frame: 2, params: [0, 0, 0] },
+                        fadeOutType: 1, fadeOut: { frame: 8, params: [0, 0, 0] },
+                    },
+                    rendererParams: {
+                        billboard: 2, vertexCount: 40,
+                        outerLocation: { type: 0, location: v2(1 + width, 0) },
+                        innerLocation: { type: 0, location: v2(1 - width, 0) },
+                        outerColor: L.fixed(col, 0),
+                        centerColor: L.fixed(col, alphaR),
+                        innerColor: L.fixed(col, 0),
+                    },
+                });
+                kids.push(ringArc(DARK, 170, 0.36, 1, 0, 1.06));
+                kids.push(ringArc(c, 245, 0.28, 2, 0, 1.0));
+                kids.push(ringArc(WHITE, 255, 0.12, 2, 1, 0.96));
+
+                // Sweeping crescent + dark contrast backing + crossed plane for multi-angle 3D punch
+                const sweep = (col, alpha2, scaleM, lag, blend, rotY) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                     commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 6),
                                     generationTimeOffset: rf(start + lag) },
                     translation: {
                         type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
-                        location: rv3(v3(-dir[0] * 2.4, -dir[1] * 2.4, 0)),
-                        velocity: rv3(v3(dir[0] * 4.8 / T, dir[1] * 4.8 / T, 0)),
+                        location: rv3(v3(-dir[0] * 2.5, -dir[1] * 2.5, (i % 2 ? 0.18 : -0.18))),
+                        velocity: rv3(v3(dir[0] * 5.0 / T, dir[1] * 5.0 / T, 0)),
                         acceleration: rv3(0),
                     },
-                    rotation: { type: 0, refEq: -1, rotation: v3(0, 0, a) },
+                    rotation: { type: 0, refEq: -1, rotation: v3(0, rotY, a) },
                     scaling: { type: 2, refEqS: rf(-1), refEqE: rf(-1),
-                               start: rv3(v3(3.4 * scaleM, arcH * 1.15 * scaleM, 1)),
-                               end: rv3(v3(4.4 * scaleM, arcH * 0.85 * scaleM, 1)),
+                               start: rv3(v3(3.6 * scaleM, arcH * 1.15 * scaleM, 1)),
+                               end: rv3(v3(4.8 * scaleM, arcH * 0.85 * scaleM, 1)),
                                params: [0, 0, 1] },
                     rendererCommon: {
-                        colorTextureIndex: 0, alphaBlend: 2,
+                        colorTextureIndex: 0, alphaBlend: blend,
                         fadeInType: 1, fadeIn: { frame: 2, params: [0, 0, 0] },
                         fadeOutType: 1, fadeOut: { frame: 7, params: [0, 0, 0] },
                     },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...c, a: alpha2 } } },
+                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...col, a: alpha2 } } },
                 });
-                kids.push(sweep(245, 1, 0));
-                kids.push(sweep(100, 1.18, 2));
-                // white-hot cut line lingering where the blade passed
+                kids.push(sweep(DARK, 150, 1.14, 0, 1, 0));
+                kids.push(sweep(c, 250, 1.0, 0, 2, 0));
+                kids.push(sweep(c, 190, 1.0, 0, 2, Math.PI * 0.38));
+                kids.push(sweep(cs, 125, 1.2, 2, 2, -Math.PI * 0.22));
+                // White-hot cut line lingering where the blade passed
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                     commonValues: { ...bindAlways, maxGeneration: 1, life: rf(16),
-                                    generationTimeOffset: rf(start + 4) },
+                                    generationTimeOffset: rf(start + 3) },
                     rotation: { type: 0, refEq: -1, rotation: v3(0, 0, a) },
                     scaling: { type: 2, refEqS: rf(-1), refEqE: rf(-1),
-                               start: rv3(v3(3.6, 0.14, 1)), end: rv3(v3(3.9, 0.03, 1)),
+                               start: rv3(v3(3.9, 0.18, 1)), end: rv3(v3(4.4, 0.03, 1)),
                                params: [0, 0, 1] },
                     rendererCommon: {
                         colorTextureIndex: 1, alphaBlend: 2,
@@ -393,32 +422,34 @@
                     },
                     rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...WHITE, a: 255 } } },
                 }));
+                // Impact flare & shock ring per slash
+                kids.push(L.flash({ tex: 6, color: WHITE, from: 1.0, to: 3.8, size: 3.4, start: start + 2, duration: 8, alpha: 240 }));
+                kids.push(L.shockRing({ tex: 5, color: cs, from: 0.7, size: 4.8, width: 0.12, start: start + 2, duration: 12, alpha: 185 }));
             }
-            kids.push(L.flash({ tex: 3, color: c, from: 1.5, to: 4, size: 4, duration: 10, alpha: 150 }));
+            kids.push(L.flash({ tex: 3, color: c, from: 1.6, to: 4.6, size: 4.4, duration: 11, alpha: 175 }));
             if (p.sparks > 0) {
-                // sparks thrown from ALONG the cut line, not just the center
                 const a0 = p.angle * Math.PI / 180;
                 const d0 = [Math.cos(a0), Math.sin(a0)];
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                    commonValues: { ...bindAlways, maxGeneration: p.sparks, life: rf(12, 26),
-                                    generationTime: rf(0.3) },
+                    commonValues: { ...bindAlways, maxGeneration: Math.round(p.sparks * 1.3), life: rf(12, 26),
+                                    generationTime: rf(0.25) },
                     generationLocation: { type: 0, location: rv3(
-                        v3(-Math.abs(d0[0]) * 1.6 - 0.12, -Math.abs(d0[1]) * 1.6 - 0.12, 0),
-                        v3(Math.abs(d0[0]) * 1.6 + 0.12, Math.abs(d0[1]) * 1.6 + 0.12, 0)) },
+                        v3(-Math.abs(d0[0]) * 1.6 - 0.16, -Math.abs(d0[1]) * 1.6 - 0.16, -0.35),
+                        v3(Math.abs(d0[0]) * 1.6 + 0.16, Math.abs(d0[1]) * 1.6 + 0.16, 0.35)) },
                     translation: {
                         type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
                         location: rv3(0),
-                        velocity: rv3(v3(-0.1, -0.02, -0.02), v3(0.1, 0.16, 0.02)),
+                        velocity: rv3(v3(-0.14, -0.02, -0.10), v3(0.14, 0.19, 0.10)),
                         acceleration: rv3(v3(0, -0.005, 0)),
                     },
-                    scaling: { type: 4, start: rf(0.35, 0.6), end: rf(0), params: [0, 0, 1] },
+                    scaling: { type: 4, start: rf(0.38, 0.68), end: rf(0), params: [0, 0, 1] },
                     rendererCommon: { colorTextureIndex: 2, alphaBlend: 2 },
-                    rendererParams: { allColor: { type: 0, fixed: { ...cs, a: 255 } } },
+                    rendererParams: { allColor: L.ease(WHITE, 255, cs, 0) },
                 }));
-                // dark chips knocked loose, tumbling down
-                kids.push(L.burst({ tex: 4, color: U.dim(cs, 0.5), color2: { r: 50, g: 40, b: 34 },
-                                    count: Math.round(p.sparks * 0.4), size: 0.34, speed: 0.08,
-                                    gravity: 0.007, duration: Math.round(D * 0.6), cadence: 0.4 }));
+                kids.push(L.burst({ tex: 4, color: U.dim(cs, 0.55), color2: { r: 42, g: 34, b: 28 },
+                                    count: Math.round(p.sparks * 0.5), size: 0.36, speed: 0.1,
+                                    gravity: 0.007, duration: Math.round(D * 0.6), cadence: 0.35,
+                                    dust: { tex: 2, color: cs, size: 0.18 } }));
             }
             return [L.act({ duration: D + 20, scale: p.size / 2.2 }, kids)];
         },
@@ -699,34 +730,50 @@
                     acceleration: rv3(v3(-dir[0] * v0 / T + perp[0] * aPerp,
                                          -dir[1] * v0 / T + perp[1] * aPerp, 0)),
                 });
-                kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                // Crossed 3D lance planes + dark backing + white-hot core so the piercing thrust reads solidly in 3D
+                const DARK = { r: 22, g: 26, b: 38 };
+                const lancePlane = (w, h, col, alphaL, blend, rotY) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                     commonValues: { ...bindAlways, maxGeneration: 1, life: rf(Math.round(D * 0.7)),
                                     generationTimeOffset: rf(start) },
                     translation: spikeMove(0),
-                    rotation: { type: 0, refEq: -1, rotation: v3(0, 0, a + Math.PI / 2) },
-                    scaling: { type: 0, refEq: -1, scale: v3(0.34, 3.1, 1) },
+                    rotation: { type: 0, refEq: -1, rotation: v3(0, rotY, a + Math.PI / 2) },
+                    scaling: { type: 0, refEq: -1, scale: v3(w, h, 1) },
                     rendererCommon: {
-                        colorTextureIndex: 0, alphaBlend: 2,
+                        colorTextureIndex: 0, alphaBlend: blend,
                         fadeInType: 1, fadeIn: { frame: 1, params: [0, 0, 0] },
                         fadeOutType: 1, fadeOut: { frame: 14, params: [0, 0, 0] },
                     },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...c, a: 255 } } },
-                }));
-                // white-hot glint riding the spike TIP
+                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...col, a: alphaL } } },
+                });
+                kids.push(lancePlane(0.46, 3.3, DARK, 170, 1, 0));
+                kids.push(lancePlane(0.38, 3.3, c, 255, 2, 0));
+                kids.push(lancePlane(0.38, 3.3, c, 235, 2, Math.PI / 2));
+                kids.push(lancePlane(0.16, 3.0, WHITE, 255, 2, Math.PI / 4));
+                // White-hot glint riding the spike TIP
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                     commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 10),
                                     generationTimeOffset: rf(start) },
                     translation: spikeMove(1.5),
-                    scaling: { type: 4, start: rf(0.8), end: rf(0.3), params: [0, 0, 1] },
+                    scaling: { type: 4, start: rf(1.0), end: rf(0.3), params: [0, 0, 1] },
                     rendererCommon: { colorTextureIndex: 4, alphaBlend: 2,
                         fadeOutType: 1, fadeOut: { frame: 8, params: [0, 0, 0] } },
                     rendererParams: { allColor: { type: 0, fixed: { ...WHITE, a: 255 } } },
                 }));
-                // impact: flash + perpendicular ring as it hits center
-                kids.push(L.flash({ tex: 1, color: WHITE, from: 0.8, to: 3, size: 3, duration: 8,
-                                    alpha: 230, start: start + T - 1 }));
-                kids.push(L.shockRing({ tex: 3, color: cw, size: 5.5, from: 0.8, width: 0.25,
-                                        duration: 12, alpha: 220, start: start + T - 1 }));
+                // Impact: flash + triple staggered 3D compression rings along the thrust axis
+                kids.push(L.flash({ tex: 1, color: WHITE, from: 0.9, to: 3.4, size: 3.2, duration: 9,
+                                    alpha: 245, start: start + T - 1 }));
+                for (let r = 0; r < 3; r++) {
+                    const dist = (r - 0.5) * 0.85;
+                    kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.NONE, {
+                        commonValues: { ...bindAlways, maxGeneration: 1, life: rf(16), generationTimeOffset: rf(start + T - 2 + r * 2) },
+                        translation: { type: 0, refEq: -1, position: v3(dir[0] * dist, dir[1] * dist, 0) },
+                        rotation: { type: 0, refEq: -1, rotation: v3(0, Math.PI / 2, a) },
+                        children: [L.shockRing({ tex: 3, color: r === 0 ? WHITE : cw, size: 4.2 + r * 1.4, from: 0.6, width: 0.2,
+                                                 duration: 13, alpha: 240 - r * 35, billboard: 2 })],
+                    }));
+                }
+                kids.push(L.shockRing({ tex: 3, color: cw, size: 5.8, from: 0.8, width: 0.22,
+                                        duration: 14, alpha: 210, start: start + T - 1 }));
                 // exit spray: droplets thrown FORWARD out the far side
                 if (p.droplets > 0) {
                     kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
@@ -794,51 +841,59 @@
             const T = 11;
             const kids = [];
 
+            const DARK = { r: 22, g: 14, b: 18 };
+            const WHITE = { r: 255, g: 255, b: 255 };
             for (let i = 0; i < p.claws; i++) {
-                // all claws move TOGETHER (one paw), spread across the stroke
+                // all claws move TOGETHER (one paw), spread across the stroke + curved in Z depth
                 const off = (i - (p.claws - 1) / 2) * 0.62;
                 const ox = perp[0] * off, oy = perp[1] * off;
-                const claw = (alpha2, scaleM, lag) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 5),
+                const oz = (0.35 - Math.abs(off) * 0.28);
+                const claw = (col, alpha2, scaleM, lag, blend, rotY) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 6),
                                     generationTimeOffset: rf(lag + i) },
                     translation: {
                         type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
-                        location: rv3(v3(ox - dir[0] * 2.2, oy - dir[1] * 2.2, 0)),
-                        velocity: rv3(v3(dir[0] * 4.4 / T, dir[1] * 4.4 / T, 0)),
+                        location: rv3(v3(ox - dir[0] * 2.3, oy - dir[1] * 2.3, oz)),
+                        velocity: rv3(v3(dir[0] * 4.6 / T, dir[1] * 4.6 / T, 0)),
                         acceleration: rv3(0),
                     },
-                    rotation: { type: 0, refEq: -1, rotation: v3(0, 0, a) },
+                    rotation: { type: 0, refEq: -1, rotation: v3(0, rotY, a) },
                     scaling: { type: 2, refEqS: rf(-1), refEqE: rf(-1),
-                               start: rv3(v3(2.4 * scaleM, arcH * 1.1 * scaleM, 1)),
-                               end: rv3(v3(3.1 * scaleM, arcH * 0.8 * scaleM, 1)),
+                               start: rv3(v3(2.6 * scaleM, arcH * 1.15 * scaleM, 1)),
+                               end: rv3(v3(3.4 * scaleM, arcH * 0.85 * scaleM, 1)),
                                params: [0, 0, 1] },
                     rendererCommon: {
-                        colorTextureIndex: 0, alphaBlend: 2,
+                        colorTextureIndex: 0, alphaBlend: blend,
                         fadeInType: 1, fadeIn: { frame: 2, params: [0, 0, 0] },
                         fadeOutType: 1, fadeOut: { frame: 6, params: [0, 0, 0] },
                     },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...c, a: alpha2 } } },
+                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...col, a: alpha2 } } },
                 });
-                kids.push(claw(245, 1, 0));
-                kids.push(claw(95, 1.15, 2));
-                // lingering cut line per claw
+                kids.push(claw(DARK, 165, 1.16, 0, 1, 0));
+                kids.push(claw(c, 250, 1.0, 0, 2, 0));
+                kids.push(claw(cs, 185, 1.0, 0, 2, Math.PI * 0.35));
+                kids.push(claw(cs, 115, 1.18, 2, 2, -Math.PI * 0.2));
+                // lingering white-hot + accent cut line per claw
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                     commonValues: { ...bindAlways, maxGeneration: 1, life: rf(18),
                                     generationTimeOffset: rf(4 + i) },
-                    translation: { type: 0, refEq: -1, position: v3(ox, oy, 0.01) },
+                    translation: { type: 0, refEq: -1, position: v3(ox, oy, oz + 0.02) },
                     rotation: { type: 0, refEq: -1, rotation: v3(0, 0, a) },
                     scaling: { type: 2, refEqS: rf(-1), refEqE: rf(-1),
-                               start: rv3(v3(2.6, 0.12, 1)), end: rv3(v3(2.9, 0.03, 1)),
+                               start: rv3(v3(2.8, 0.14, 1)), end: rv3(v3(3.2, 0.03, 1)),
                                params: [0, 0, 1] },
                     rendererCommon: { colorTextureIndex: 1, alphaBlend: 2,
                         fadeOutType: 1, fadeOut: { frame: 12, params: [0, 0, 0] } },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...cs, a: 235 } } },
+                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...WHITE, a: 245 } } },
                 }));
             }
-            kids.push(L.flash({ tex: 3, color: c, from: 1.4, to: 3.6, size: 4, duration: 9, alpha: 130 }));
+            kids.push(L.flash({ tex: 3, color: c, from: 1.5, to: 4.0, size: 4.2, duration: 10, alpha: 175 }));
+            kids.push(L.tendrils({ tex: 3, color: cs, count: 5, speed: 0.09, curl: 0.035, tail: 16, width: 0.14,
+                                   start: 2, duration: Math.round(D * 0.5), alpha: 215 }));
             if (p.sparks > 0) {
-                kids.push(L.burst({ tex: 2, color: cs, count: p.sparks, size: 0.45, speed: 0.11,
-                                    gravity: 0.005, duration: Math.round(D * 0.55), cadence: 0.3 }));
+                kids.push(L.burst({ tex: 2, color: WHITE, color2: cs, count: Math.round(p.sparks * 1.25), size: 0.5, speed: 0.13,
+                                    gravity: 0.005, duration: Math.round(D * 0.55), cadence: 0.25,
+                                    dust: { tex: 2, color: cs, size: 0.2 } }));
             }
             return [L.act({ duration: D + 20, scale: p.size / 2.2 }, kids)];
         },
@@ -878,39 +933,53 @@
             for (let b = 0; b < p.bounces; b++) {
                 const start = b * 14;
                 const m = 1 - b * 0.3;   // each bounce smaller
-                // descending blur: a vertical streak slamming down to center
+                // Crossed 3D descending kinetic slam planes (visible from all 3D angles)
+                for (const ry of [0, Math.PI / 2]) {
+                    kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
+                        commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 2),
+                                        generationTimeOffset: rf(start) },
+                        translation: {
+                            type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
+                            location: rv3(v3(0, 4.8 * m, 0)),
+                            velocity: rv3(v3(0, -4.6 * m / T, 0)),
+                            acceleration: rv3(0),
+                        },
+                        rotation: { type: 0, refEq: -1, rotation: v3(0, ry, 0) },
+                        scaling: { type: 0, refEq: -1, scale: v3(1.25 * m, 3.6 * m, 1) },
+                        rendererCommon: {
+                            colorTextureIndex: 2, alphaBlend: 2,
+                            fadeInType: 1, fadeIn: { frame: 1, params: [0, 0, 0] },
+                            fadeOutType: 1, fadeOut: { frame: 4, params: [0, 0, 0] },
+                        },
+                        rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...c, a: 235 } } },
+                    }));
+                }
+                // Flattened SMACK + starburst + triple 3D ground shockwave rings (flat on XZ arena floor!)
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(T + 2),
-                                    generationTimeOffset: rf(start) },
-                    translation: {
-                        type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
-                        location: rv3(v3(0, 4.6 * m, 0)),
-                        velocity: rv3(v3(0, -4.4 * m / T, 0)),
-                        acceleration: rv3(0),
-                    },
-                    scaling: { type: 0, refEq: -1, scale: v3(1.1 * m, 3.4 * m, 1) },
-                    rendererCommon: {
-                        colorTextureIndex: 2, alphaBlend: 2,
-                        fadeInType: 1, fadeIn: { frame: 1, params: [0, 0, 0] },
-                        fadeOutType: 1, fadeOut: { frame: 4, params: [0, 0, 0] },
-                    },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...c, a: 235 } } },
-                }));
-                // the flattened SMACK + ray star + ground ring
-                kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(8),
+                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(9),
                                     generationTimeOffset: rf(start + T) },
                     scaling: { type: 2, refEqS: rf(-1), refEqE: rf(-1),
-                               start: rv3(v3(2.6 * m, 1 * m, 1)), end: rv3(v3(6.4 * m, 1.7 * m, 1)),
+                               start: rv3(v3(2.8 * m, 1.1 * m, 1)), end: rv3(v3(6.8 * m, 1.9 * m, 1)),
                                params: [0, 0, 1] },
                     rendererCommon: { colorTextureIndex: 0, alphaBlend: 2,
                         fadeOutType: 1, fadeOut: { frame: 6, params: [0, 0, 0] } },
-                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...WHITE, a: 200 } } },
+                    rendererParams: { billboard: 2, allColor: { type: 0, fixed: { ...WHITE, a: 225 } } },
                 }));
-                kids.push(L.flash({ tex: 5, color: c, from: 2 * m, to: 5 * m, size: 5, duration: 9,
-                                    alpha: 170, start: start + T }));
-                kids.push(L.shockRing({ tex: 1, color: earth, size: 16 * m, from: 2, width: 0.22,
-                                        duration: 16, alpha: 220, start: start + T, billboard: 2 }));
+                kids.push(L.flash({ tex: 5, color: c, from: 2.2 * m, to: 5.8 * m, size: 5.5, duration: 10,
+                                    alpha: 200, start: start + T }));
+                // Horizontal XZ ground shockwave rings (inner white snap, mid bright kinetic ring, outer dark dust ring)
+                kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.NONE, {
+                    commonValues: { ...bindAlways, maxGeneration: 1, life: rf(24), generationTimeOffset: rf(start + T) },
+                    rotation: { type: 0, refEq: -1, rotation: v3(Math.PI / 2, 0, 0) },
+                    children: [
+                        L.shockRing({ tex: 1, color: WHITE, size: 12 * m, from: 1.4, width: 0.14, duration: 12, alpha: 245, billboard: 2 }),
+                        L.shockRing({ tex: 1, color: c, size: 17 * m, from: 2.0, width: 0.22, start: 2, duration: 18, alpha: 220, billboard: 2 }),
+                        L.shockRing({ tex: 3, color: { r: 68, g: 56, b: 44 }, size: 19 * m, from: 2.4, width: 0.34, start: 3, duration: 22, alpha: 145, blend: 1, billboard: 2 }),
+                    ],
+                }));
+                // Camera-facing reverberation ring so 2D / high-angle views also read huge impact
+                kids.push(L.shockRing({ tex: 1, color: c, size: 11 * m, from: 1.8, width: 0.14,
+                                        duration: 14, alpha: 170, start: start + T }));
             }
             // chunks thrown up, arcing back down
             if (p.debris > 0) {

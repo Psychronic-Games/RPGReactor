@@ -103,7 +103,10 @@
         capVideoUploads(texture);
         pullVideoFrames(texture);
         if (!texture || !texture.isVideoTexture || !renderer || typeof renderer.getContext !== "function") return texture;
-        const gl = renderer.getContext(), invalid = gl.INVALID_VALUE;
+        const gl = renderer.getContext();
+        // WebGPURenderer.getContext() returns GPUCanvasContext, which has no WebGL getError().
+        if (!gl || typeof gl.getError !== "function") return texture;
+        const invalid = gl.INVALID_VALUE;
         let checks = 0, strikes = 0;
         const earlier = texture.onUpdate;
         texture.onUpdate = function() {
@@ -1986,8 +1989,9 @@ function normalizeShowArgs(raw, interpreter) {
                 // leaves out the second look after the spriteset's own update: a screen on a still prop stands where it
                 // stood, and its video keeps playing and uploading meanwhile.
                 const Q = typeof Reactor3D !== "undefined" ? Reactor3D.Quality : null, every = Q && Q.mediaEvery ? Q.mediaEvery() : 1;
-                if (every > 1 && manager._spriteset === this && manager._owners.size && manager.allStandStill()) {
-                    this._rrMediaSkip = ((this._rrMediaSkip || 0) + 1) % every;
+                if (manager._spriteset === this && manager._owners.size && manager.allStandStill()) {
+                    const pace = Math.max(every, 4);
+                    this._rrMediaSkip = ((this._rrMediaSkip || 0) + 1) % pace;
                     if (this._rrMediaSkip === 1) manager.updateSpriteset(this);
                     return baseUpdate.apply(this, arguments);
                 }

@@ -358,6 +358,70 @@
     "277": {
       "mode": "sequence",
       "sequenceId": 23
+    },
+    "278": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "279": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "280": {
+      "mode": "sequence",
+      "sequenceId": 53
+    },
+    "281": {
+      "mode": "sequence",
+      "sequenceId": 53
+    },
+    "282": {
+      "mode": "sequence",
+      "sequenceId": 52
+    },
+    "283": {
+      "mode": "sequence",
+      "sequenceId": 52
+    },
+    "284": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "285": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "286": {
+      "mode": "sequence",
+      "sequenceId": 54
+    },
+    "287": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "288": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "289": {
+      "mode": "sequence",
+      "sequenceId": 54
+    },
+    "290": {
+      "mode": "sequence",
+      "sequenceId": 52
+    },
+    "291": {
+      "mode": "sequence",
+      "sequenceId": 52
+    },
+    "292": {
+      "mode": "sequence",
+      "sequenceId": 54
+    },
+    "293": {
+      "mode": "sequence",
+      "sequenceId": 53
     }
   },
   "items": {
@@ -591,12 +655,98 @@
           "mode": "inherit"
         }
       }
+    },
+    "11": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "12": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "13": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "14": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "15": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "16": {
+      "mode": "sequence",
+      "sequenceId": 51,
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     }
   },
   "enemies": {
     "2": {
       "mode": "sequence",
       "sequenceId": 31
+    },
+    "18": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "19": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "20": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "21": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "22": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "23": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "24": {
+      "mode": "sequence",
+      "sequenceId": 51
+    },
+    "25": {
+      "mode": "sequence",
+      "sequenceId": 51
     }
   },
   "commandWindow": "battler",

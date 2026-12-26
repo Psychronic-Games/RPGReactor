@@ -304,6 +304,8 @@ Sprite_Character.throttleModelSprites = function() {
         const crowd = this._rrDrawnByModel && Q && Reactor3D.CrowdTiers ? Reactor3D.CrowdTiers.spriteEvery(this._character) : 1;
         const offView = crowd > 1;
         if (crowd > every) every = crowd;
+        // A map's prop, drawn by its model: its sprite is never shown and the prop does not move.
+        if (every < 12 && this._rrDrawnByModel && this._character && this._character._eventId >= (Reactor3D.PROP_EVENT_BASE || 10000)) every = 12;
         // A frame that carries several updates (a machine catching up) shows only the last: a sprite its model draws
         // mirrors a place nobody reads before then. A crowd of 120 at 17 frames a second ran 3.5 updates a frame and
         // every sprite's plugins in each (2026-11-10: 4.5 ms a frame).
@@ -332,10 +334,7 @@ Sprite_Character.throttleModelSprites = function() {
                 if (last !== undefined && now >= last && now - last < Math.max(every, 8)) return;
             }
         }
-        const emptyHidden = Sprite_Character.FAST_3D_SKIP && !this.visible && this._character
-            && !this._character.characterName() && !this._character.tileId()
-            && !this._characterName && !this._tileId && this.catchUpSkips();
-        if (every > 1 && !this._rrThrottlePassed && (this._rrDrawnByModel || elsewhere || emptyHidden || (Sprite_Character.FAST_3D_SKIP && this._rrCulled && this.catchUpSkips())) && (!this._rrCulled || offView || Sprite_Character.FAST_3D_SKIP) && typeof Graphics !== "undefined") {
+        if (every > 1 && !this._rrThrottlePassed && (this._rrDrawnByModel || elsewhere || (Sprite_Character.FAST_3D_SKIP && this._rrCulled && this.catchUpSkips())) && (!this._rrCulled || offView || Sprite_Character.FAST_3D_SKIP) && typeof Graphics !== "undefined") {
             // Due `every` updates after its last (not on a beat of the update count, which the skipped updates above
             // would miss); each sprite's first is put back by its own share so a crowd's are spread.
             const now = Graphics.frameCount, last = this._rrThrottledAt;
@@ -768,6 +767,21 @@ Sprite_Character.prototype.destroy = function(options) {
 
 Sprite_Character.prototype._reactor3dBaseUpdate = Sprite_Character.prototype.update;
 Sprite_Character.prototype.update = function() {
+    // Fast-skip hidden 2D placeholder sprites for 3D-modeled characters between staggered 8-tick checks
+    // whenever no balloon, 2D animation, or page change is active (eliminates 18-127 wasted 2D updates/tick!).
+    const cFast = this._character;
+    if (this._rrDrawnByModel && !this._rrCulled && cFast && !this._reactor3dStand
+        && !cFast._balloonId && !cFast._animationId && !(this._animationSprites && this._animationSprites.length)
+        && cFast._pageIndex === this._rrFastPage && cFast._characterName === this._rrFastName
+        && cFast._characterIndex === this._rrFastIdx) {
+        const tf = typeof Graphics !== "undefined" ? (Graphics.frameCount | 0) : 0;
+        if (((tf + (cFast._eventId | 0) + (cFast._memberIndex | 0)) & 7) !== 0) return;
+    }
+    if (cFast) {
+        this._rrFastPage = cFast._pageIndex;
+        this._rrFastName = cFast._characterName;
+        this._rrFastIdx = cFast._characterIndex;
+    }
     const was = this._reactor3dStand;
     if (was) {
         this.scale.x /= was.x;
@@ -4413,8 +4427,25 @@ Sprite_Battleback.prototype.battleback2Bitmap = function() {
     return ImageManager.loadBattleback2(this.battleback2Name());
 };
 
+Sprite_Battleback.prototype.isBattleRoom = function() {
+    if (typeof ReactorBattlePresentation === "undefined" || !ReactorBattlePresentation) return false;
+    if (ReactorBattlePresentation._creatingBattleRoom) return true;
+    if (typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._reactorUsesBattleRoom) return true;
+    const troops = ReactorBattlePresentation.settings && ReactorBattlePresentation.settings.troops;
+    const troopId = typeof $gameTroop !== "undefined" && $gameTroop
+        ? (typeof $gameTroop.troopId === "function" ? $gameTroop.troopId() : ($gameTroop._troopId || 0))
+        : 0;
+    const cfg = troops && troopId > 0 ? troops[troopId] : null;
+    if (!cfg || cfg.type !== "room") return false;
+    const mapId = Number(cfg.mapId);
+    if (mapId > 0) return true;
+    return mapId === -1 && typeof $gameMap !== "undefined" && !!$gameMap && $gameMap.mapId() > 0;
+};
+
 Sprite_Battleback.prototype.battleback1Name = function() {
-    if (BattleManager.isBattleTest()) {
+    if (this.isBattleRoom()) {
+        return "";
+    } else if (BattleManager.isBattleTest()) {
         return $dataSystem.battleback1Name;
     } else if ($gameMap.battleback1Name() !== null) {
         return $gameMap.battleback1Name();
@@ -4426,7 +4457,9 @@ Sprite_Battleback.prototype.battleback1Name = function() {
 };
 
 Sprite_Battleback.prototype.battleback2Name = function() {
-    if (BattleManager.isBattleTest()) {
+    if (this.isBattleRoom()) {
+        return "";
+    } else if (BattleManager.isBattleTest()) {
         return $dataSystem.battleback2Name;
     } else if ($gameMap.battleback2Name() !== null) {
         return $gameMap.battleback2Name();
@@ -5974,12 +6007,16 @@ Spriteset_Base.prototype.update = function() {
         if (any) {
             this._pictureContainer.visible = true;
             this._pictureContainer.renderable = true;
+            this._pictureContainer.__rrUpdatesChildren = true;
             this._rrPicsIdle = 0;
         } else if (this._pictureContainer.visible) {
             if ((this._rrPicsIdle = (this._rrPicsIdle || 0) + 1) >= 2) {
                 this._pictureContainer.visible = false;
                 this._pictureContainer.renderable = false;
+                this._pictureContainer.__rrUpdatesChildren = false;
             }
+        } else {
+            this._pictureContainer.__rrUpdatesChildren = false;
         }
     }
     Sprite.prototype.update.call(this);
@@ -6407,8 +6444,8 @@ Spriteset_Map.prototype.update = function() {
     this.updateReactor3D();
     this.updateReactorLighting2D();
     this.updateTileset();
-    this.updateParallax();
-    this.updateShadow();
+    if (!this._reactor3d || this._reactor3d.arrival || (this._parallax && this._parallax.visible)) this.updateParallax();
+    if (!this._reactor3d || this._reactor3d.arrival || (this._shadowSprite && this._shadowSprite.visible)) this.updateShadow();
     this.updateWeather();
     this.updateAnimations();
     this.updateBalloons();
@@ -6475,7 +6512,7 @@ Spriteset_Map.prototype.updateReactor2DCamera = function() {
 // oversized sprites and fast scrolls safe. Set
 // `window.$reactorDisableCulling` to true to turn this off for debugging.
 Spriteset_Map.CULL_ONCE_A_FRAME = true;
-Spriteset_Map.CULL_STILL_STRIDE = 6;
+Spriteset_Map.CULL_STILL_STRIDE = 15;
 /** On a 3D map, the 384 px (8-tile) culling margin safely allows running offscreen culling every N frames while walking (1: every frame). */
 Spriteset_Map.CULL_WALK_STRIDE = 4;
 Spriteset_Map.prototype.updateOffscreenCulling = function() {
@@ -6531,23 +6568,31 @@ Spriteset_Map.prototype.updateOffscreenCulling = function() {
         if (!disabled && sprite._rrDrawnByModel && sprite.z !== undefined && ((tick + (sprite._rrCullSeed || (sprite._rrCullSeed = 1 + (this._rrCullSeeds = (this._rrCullSeeds || 0) + 1)))) & 3) !== 0) continue;
         let culled = false;
         if (!disabled && character && character !== $gamePlayer) {
-            const sx = character.screenX();
-            const sy = character.screenY();
-            // Cull on the drawn extent, not the anchor point: large event
-            // graphics (parallax-mapping roof pieces spanning many tiles)
-            // stay visible long after their anchor (bottom-center) leaves
-            // the margin. Width/height are 0 until the bitmap loads, which
-            // degrades to the old point test.
-            const halfW = (sprite.width || 0) / 2;
-            const spriteH = sprite.height || 0;
-            culled =
-                sx + halfW < minX || sx - halfW > maxX ||
-                sy < minY || sy - spriteH > maxY;
-            if (sprite._reactorMapModel) {
-                const y = sy - Reactor3D.flatModelLift(character) * $gameMap.tileHeight();
-                const anchor = sprite.anchor ? sprite.anchor.y : 0.5;
-                culled = sx + halfW < minX || sx - halfW > maxX
-                    || y + spriteH * (1 - anchor) < minY || y - spriteH * anchor > maxY;
+            if (this._reactor3d && sprite._rrDrawnByModel && !sprite.visible
+                && !(sprite.children && sprite.children.length)
+                && !(sprite._animationSprites && sprite._animationSprites.length)) {
+                // Invisible 3D-rendered character sprites contribute zero 2D pixels; detach them from PIXI's
+                // live display tree so PIXI v8 composite does not walk them every refresh.
+                culled = true;
+            } else {
+                const sx = character.screenX();
+                const sy = character.screenY();
+                // Cull on the drawn extent, not the anchor point: large event
+                // graphics (parallax-mapping roof pieces spanning many tiles)
+                // stay visible long after their anchor (bottom-center) leaves
+                // the margin. Width/height are 0 until the bitmap loads, which
+                // degrades to the old point test.
+                const halfW = (sprite.width || 0) / 2;
+                const spriteH = sprite.height || 0;
+                culled =
+                    sx + halfW < minX || sx - halfW > maxX ||
+                    sy < minY || sy - spriteH > maxY;
+                if (sprite._reactorMapModel) {
+                    const y = sy - Reactor3D.flatModelLift(character) * $gameMap.tileHeight();
+                    const anchor = sprite.anchor ? sprite.anchor.y : 0.5;
+                    culled = sx + halfW < minX || sx - halfW > maxX
+                        || y + spriteH * (1 - anchor) < minY || y - spriteH * anchor > maxY;
+                }
             }
         }
         // Never park a sprite that hasn't completed a first update: its z
@@ -6914,10 +6959,27 @@ Spriteset_Map.prototype.createReactor3D = function() {
 Spriteset_Map.prototype.createReactor3DSprite = function(viewport, scene) {
     this.destroyReactor3DSprite();
     const shared = !!(viewport.isShared && viewport.isShared());
+    const webgpu = !!(viewport.isWebGPU && viewport.isWebGPU());
     const canvas = viewport.canvas ? viewport.canvas() : null;
     if ((!canvas && !shared) || typeof PIXI === "undefined") return;
 
-    viewport.detachFromPage();
+    const modelsInWorld = typeof Reactor3D !== "undefined" && Reactor3D.hasEventModels
+        && typeof $dataMap !== "undefined" && Reactor3D.hasEventModels($dataMap);
+    const wantsAbove = !!(scene && ((scene.hasAbove && scene.hasAbove())
+        || (typeof Reactor3D !== "undefined" && Reactor3D.mapHasAboveEvents
+            && Reactor3D.mapHasAboveEvents(typeof $dataMap !== "undefined" ? $dataMap : null))));
+    const wantsLights = !!(Reactor3D.wantsLights3D($dataMap) && Reactor3D.lightModeFor($dataMap) === "flat");
+    // Zero-copy WebGPU direct compositing on full 3D maps: #reactor3dCanvas sits at z-index 0
+    // behind transparent #gameCanvas (z-index 1), avoiding per-frame full-screen canvas copies.
+    const directWebGPU = webgpu && modelsInWorld && !wantsLights;
+    if (directWebGPU && Reactor3D.WebGPU) {
+        if (this._blackScreen) this._blackScreen.visible = false;
+        Reactor3D.WebGPU.setDirectComposite(viewport, true, this);
+    } else {
+        if (this._blackScreen) this._blackScreen.visible = true;
+        if (webgpu && Reactor3D.WebGPU) Reactor3D.WebGPU.setDirectComposite(viewport, false, this);
+        viewport.detachFromPage();
+    }
 
     // Two sprites, sandwiching the characters, mirroring what the 2D tilemap
     // does with its lower and upper layers: the ground goes below them and the
@@ -6926,6 +6988,12 @@ Spriteset_Map.prototype.createReactor3DSprite = function(viewport, scene) {
     // render target its pass draws into; on the canvas path each takes its
     // own copy of the canvas, because both are read from it in the same frame.
     const make = (holder, index, slot) => {
+        if (directWebGPU) {
+            const sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+            sprite.visible = false;
+            holder.addChildAt(sprite, Math.min(index, holder.children.length));
+            return { sprite, texture: PIXI.Texture.EMPTY, shared: true, directWebGPU: true, viewport, generation: viewport.generation() };
+        }
         if (shared) {
             // The pass's target, or its small target enlarged as PIXI draws it (Viewport.passSprite).
             const sprite = viewport.passSprite ? viewport.passSprite(slot) : new PIXI.Sprite(viewport.passTexture(slot));
@@ -7008,15 +7076,21 @@ Spriteset_Map.prototype.createReactor3DSprite = function(viewport, scene) {
 };
 
 Spriteset_Map.prototype.destroyReactor3DSprite = function() {
+    let hadDirect = false, directViewport = null;
     for (const key of ["_reactor3dBelow", "_reactor3dAbove", "_reactor3dLights"]) {
         const pass = this[key];
         if (!pass) continue;
+        if (pass.directWebGPU) { hadDirect = true; directViewport = pass.viewport; }
         if (pass.sprite.parent) pass.sprite.parent.removeChild(pass.sprite);
         pass.sprite.destroy({ texture: false, baseTexture: false });
         // A shared pass texture belongs to the viewport, which reuses it for
         // the next map; only the canvas path owns its copies.
         if (!pass.shared) pass.texture.destroy(false);
         this[key] = null;
+    }
+    if (hadDirect && typeof Reactor3D !== "undefined" && Reactor3D.WebGPU) {
+        if (this._blackScreen) this._blackScreen.visible = true;
+        Reactor3D.WebGPU.setDirectComposite(directViewport, false, this);
     }
 };
 
@@ -7027,8 +7101,8 @@ Spriteset_Map.prototype.destroyReactor3DSprite = function() {
  * v8 keeps that on `source`, v5-v7 on `baseTexture`.
  */
 Spriteset_Map.prototype.updateReactor3DTexture = function(pass, from) {
-    // A shared pass is already where PIXI reads it.
-    if (!pass || pass.shared) return;
+    // A shared or direct-WebGPU pass is already composited on the GPU.
+    if (!pass || pass.shared || pass.directWebGPU) return;
     // Copied off the three canvas rather than pointed at it: the second pass
     // overwrites the first on that canvas within the same frame, so each needs
     // its own surface to hold.
@@ -7125,6 +7199,73 @@ Spriteset_Map.prototype.finishReactor3DArrival = function() {
 Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     const state = this._reactor3d, A = Reactor3D.Arrival;
     if (!A.WARM_MS) return true;
+    // WebGPU smooth arrival: run 1 unseen updateReactor3D pass FIRST (so lights, sky, water, foliage, & models are
+    // mounted), then finish DrawBatches, StillParts, StillInstances, texture uploads, geometry buffers, async ubershader
+    // compilation, shadow pre-bake, and <0.5 ms sky EnvProbe behind the dark fade screen BEFORE opening the map!
+    const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU() && Reactor3D.WebGPU && Reactor3D.WebGPU.Warmup);
+    if (isWebGPU && state && state.viewport && state.viewport._renderer && state.scene && state.scene.scene) {
+        const nowW = performance.now();
+        if (!job.wgpuStart) job.wgpuStart = nowW;
+        if (Reactor3D.ShaderWarmup) Reactor3D.ShaderWarmup.unseenUntil = nowW + 300;
+        const joins = Reactor3D.ModelJoins;
+        if (joins && joins.queue && joins.queue.length > 0 && (nowW - job.wgpuStart) < 1200) {
+            A.pacing = true;
+            try { joins.drain(); } finally { A.pacing = false; }
+            if (joins.queue.length > 0 && (nowW - job.wgpuStart) < 500) return false;
+        }
+        // Sync lights, sky, water, foliage, & character models once before batching/warming so warmArrival sees 100% of visible meshes!
+        if (!job.wgpuSynced) {
+            job.wgpuSynced = true;
+            state.warming = true;
+            try {
+                if (job.models) { try { job.models(); } catch (_) {} }
+                if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
+                if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
+                this.updateReactor3DLights(state);
+                if (state.scene.syncCharacterModels && typeof $gameMap !== "undefined" && $gameMap) {
+                    state.scene.syncCharacterModels(this.reactor3DModelCharacters());
+                }
+            } finally {
+                state.warming = false;
+            }
+        }
+        // Finish batching pieces/LayeredPieces behind the dark fade screen so 14k-piece towns never stall 60 ms live!
+        if (Reactor3D.DrawBatches && Reactor3D.DrawBatches.flush) {
+            try { Reactor3D.DrawBatches.flush(state.viewport._renderer); } catch (_) {}
+            if (Reactor3D.DrawBatches.hasMore && Reactor3D.DrawBatches.hasMore() && (nowW - job.wgpuStart) < 2400) {
+                return false;
+            }
+        }
+        // Settle initial static props/vehicles into StillParts + StillInstances behind the dark fade screen
+        // so parked vehicles, trees, and props are already hardware-instanced & pipeline-warmed before frame 1!
+        const SPw = Reactor3D.StillParts;
+        if (SPw && SPw.enabled && SPw.update) {
+            const spT0 = performance.now();
+            for (let pass = 0; pass < 4 && (performance.now() - spT0) < 35; pass++) {
+                try { SPw.update(state.scene); } catch (_) { break; }
+            }
+            if ((nowW - job.wgpuStart) < 400 && SPw._records && SPw._records.size > 0) {
+                let plannedProps = 0;
+                for (const rec of SPw._records) {
+                    if (!rec.skip && rec.prop && !rec.groups.length && rec.planned.length > 0) {
+                        plannedProps++;
+                        break;
+                    }
+                }
+                if (plannedProps > 0) return false;
+            }
+        }
+        if (Reactor3D.StillInstances && Reactor3D.StillInstances.enabled && Reactor3D.StillInstances.update) {
+            try { Reactor3D.StillInstances.update(Reactor3D.StillParts, true); } catch (_) {}
+        }
+        const wScene = state.scene.scene();
+        const wCam = state.viewport.camera ? state.viewport.camera() : null;
+        if (wScene && wCam && !job.wgpuPreDone) {
+            const donePre = Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene, wCam, 24.0);
+            if (!donePre && (nowW - job.wgpuStart) < 5500) return false;
+            job.wgpuPreDone = true;
+        }
+    }
     // Nothing is seen yet: more programs are started a draw than a frame of play allows (a map opened again,
     // its programs built already, has hundreds of new materials to ask about and nothing to build).
     const warmup = Reactor3D.ShaderWarmup, pace = warmup ? warmup.COMPILES_PER_FRAME : 0, serial = warmup ? warmup.SERIAL_COMPILES_PER_FRAME : 0;
@@ -7137,6 +7278,7 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     }
     state.warming = true;
     try { this.updateReactor3D(); } finally { state.warming = false; if (warmup) { warmup.COMPILES_PER_FRAME = pace; warmup.SERIAL_COMPILES_PER_FRAME = serial; } }
+    if (warmup && warmup.drainUnseenReads) warmup.drainUnseenReads();
     if (!job.drawn && Reactor3D.LightVolume && Reactor3D.LightVolume.warmAhead && state && state.viewport && state.viewport._renderer) {
         try { Reactor3D.LightVolume.warmAhead(state.viewport._renderer); } catch (_) {}
     }
@@ -7146,14 +7288,39 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     // (The wait is counted from the end of the first draw, which builds what cannot be built in the background.)
     const now = performance.now();
     if (!job.drawn++) job.warmFrom = now;
+    // On WebGPU, warmArrival already pre-batched, uploaded, compiled, and rendered shadows/EnvProbe behind the fade;
+    // open the map immediately after 1 clean unseen render pass instead of spinning through WebGL2's ShaderWarmup wait!
+    if (isWebGPU && job.wgpuPreDone) return true;
     if (job.drawn <= 1) return false;
+    const joins = Reactor3D.ModelJoins;
+    if (joins && joins.queue && joins.queue.length > 0 && now - job.warmFrom < A.WARM_MS) {
+        A.pacing = true;
+        try { joins.drain(); } finally { A.pacing = false; }
+        return false;
+    }
+    // Let StillParts finish merging initial static props & parked vehicles behind the loading screen rather than hitching frames 1-10.
+    const SP = Reactor3D.StillParts;
+    if (job.drawn < 8 && SP && SP.enabled && SP._records && SP._records.size > 0 && now - job.warmFrom < A.WARM_MS) {
+        let pendingProps = 0;
+        for (const rec of SP._records) {
+            if (!rec.skip && rec.prop && !rec.groups.length && (rec.planned.length || SP._tick >= rec.buildAt)) { pendingProps++; break; }
+        }
+        if (pendingProps > 0) return false;
+    }
     const hidden = warmup ? warmup.lastHidden : 0;
-    if (!hidden) return true;
+    const compilingNow = warmup ? (warmup._inFlight || 0) + (warmup._toRead ? warmup._toRead.length : 0) : 0;
+    if (!hidden && (!compilingNow || now - job.warmFrom >= A.WARM_MS)) return true;
     const spent = now - job.warmFrom;
     if (spent < A.WARM_MS) return false;
     // Still getting fewer: held on (WARM_HOLD_MS), unless it has stood still a while.
+    // While shaders are actively compiling or queued to read (or textures actively uploading), use WARM_STALL_ACTIVE_MS
+    // instead of aborting after 3 s mid-batch with 1,000+ meshes invisible.
     if (!(job.fewest <= hidden)) { job.fewest = hidden; job.fellAt = now; }
-    return !A.WARM_HOLD_MS || spent >= A.WARM_HOLD_MS || now - job.fellAt >= (A.WARM_STALL_MS || 0);
+    const renderer = state && state.viewport ? state.viewport._renderer : null;
+    const q = warmup && renderer && warmup._queues ? warmup._queues.get(renderer) : null;
+    const activeWork = !!(warmup && (warmup._inFlight > 0 || (warmup._toRead && warmup._toRead.length > 0) || (q && ((q.list && q.list.length > 0) || (q.bands && q.bands.length > 0)))));
+    const stallMs = activeWork ? (A.WARM_STALL_ACTIVE_MS || 12000) : (A.WARM_STALL_MS || 0);
+    return !A.WARM_HOLD_MS || spent >= A.WARM_HOLD_MS || now - job.fellAt >= stallMs;
 };
 
 /**
@@ -7203,16 +7370,18 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     // The map over or under this one, seen through the openings between them.
     if (Reactor3D.Levels) Reactor3D.Levels.update(state);
     // The custom openings of this map, and the Stargate Gun's ends on it.
-    if (Reactor3D.Openings && Reactor3D.Openings.update) Reactor3D.Openings.update(state);
+    // Skipped during unseen arrival warmup (matching SKIP_NEIGHBORS_WARM) so loading a tunnel doesn't block on building a 512x512 target map!
+    if (Reactor3D.Openings && Reactor3D.Openings.update && !(state.warming && Reactor3D.Arrival && Reactor3D.Arrival.SKIP_NEIGHBORS_WARM)) Reactor3D.Openings.update(state);
     if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
     if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
-    if (state.scene.updateRipples) {
-        // One list kept and refilled: the ripples only walk it, this frame.
+    if (state.scene.updateRipples && state.scene._waterMeshes && state.scene._waterMeshes.length) {
+        // One list kept and refilled: the ripples only walk it, this frame (skip synthetic static 3D props).
         const walkers = this._reactor3dRippleWalkers || (this._reactor3dRippleWalkers = []);
         walkers.length = 0;
         walkers.push($gamePlayer);
         for (const follower of $gamePlayer.followers().visibleFollowers()) walkers.push(follower);
-        for (const event of $gameMap.events()) walkers.push(event);
+        const rippleEvents = typeof $gameMap._authoredEventsList === "function" ? $gameMap._authoredEventsList() : $gameMap.events();
+        for (let i = 0, n = rippleEvents.length; i < n; i++) walkers.push(rippleEvents[i]);
         state.scene.updateRipples(Graphics.frameCount, walkers);
     }
     // Inside a built house the roof and any wall in the way are cut around the player.
@@ -7269,6 +7438,9 @@ Spriteset_Map.prototype.drawReactor3D = function(state) {
     // parallax plugin rebuilds its layers on its own schedule.
     this.suppressReactor3DGroundParallaxes(true);
     const canvas = state.viewport.canvas ? state.viewport.canvas() : null;
+    if (this._reactor3dBelow && this._reactor3dBelow.directWebGPU && Reactor3D.WebGPU) {
+        Reactor3D.WebGPU.ensureDirectComposite(state.viewport, this);
+    }
 
     // Ground first, then — if the map has anything the 2D tilemap would have
     // drawn over the characters — the upper pass. Both come off the same
@@ -7287,24 +7459,37 @@ Spriteset_Map.prototype.drawReactor3D = function(state) {
     const split = this._reactor3dAbove || this._reactor3dLights;
     // One depth buffer for everything on a map with models (see setPass).
     state.scene.modelsInWorld = !!modelsInWorld;
-    // Anchored Effekseer effects are drawn from this frame's camera and
-    // handed to their in-scene quads before the passes render.
-    if (typeof Reactor3D !== "undefined" && Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.render(state.viewport);
-    state.viewport.renderPass(state.scene,
-        modelsInWorld ? "world" : (split ? "below" : "all"), "below");
-    this.updateReactor3DTexture(this._reactor3dBelow, canvas);
-    if (this._reactor3dAbove) {
-        const aboveEmpty = state.viewport.renderPass(state.scene, modelsInWorld ? "overlay" : "above", "above");
-        this.updateReactor3DTexture(this._reactor3dAbove, canvas);
-        // A pass that drew nothing is a full-screen transparent picture:
-        // not composited, rather than blended over the frame for nothing.
-        const sprite = this._reactor3dAbove.sprite;
-        if (sprite && Reactor3D.EmptyPass.hideEmpty) sprite.renderable = !aboveEmpty;
-    }
-    if (this._reactor3dLights) {
-        state.viewport.renderPass(state.scene, "lights", "lights");
-        this.updateReactor3DTexture(this._reactor3dLights, canvas);
-        this.keepReactor3DLightsOnTop();
+    // Anchored Effekseer effects are drawn from this frame's camera and handed to their in-scene quads before
+    // the passes render. Skip during hidden WebGPU warming draws so Effekseer's WebGL1 gl.getParameter() never
+    // blocks synchronously against Dawn's concurrent DXC shader compilation on the GPU process thread!
+    if (!state.warming && typeof Reactor3D !== "undefined" && Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.render(state.viewport);
+    const drawPasses = () => {
+        state.viewport.renderPass(state.scene,
+            modelsInWorld ? "world" : (split ? "below" : "all"), "below");
+        this.updateReactor3DTexture(this._reactor3dBelow, canvas);
+        if (this._reactor3dAbove) {
+            if (modelsInWorld) {
+                // With modelsInWorld, setPass("overlay") hides every group, so the pass is guaranteed empty.
+                const sprite = this._reactor3dAbove.sprite;
+                if (sprite && Reactor3D.EmptyPass.hideEmpty) sprite.renderable = false;
+            } else {
+                const aboveEmpty = state.viewport.renderPass(state.scene, "above", "above");
+                this.updateReactor3DTexture(this._reactor3dAbove, canvas);
+                const sprite = this._reactor3dAbove.sprite;
+                if (sprite && Reactor3D.EmptyPass.hideEmpty) sprite.renderable = !aboveEmpty;
+            }
+        }
+        if (this._reactor3dLights) {
+            state.viewport.renderPass(state.scene, "lights", "lights");
+            this.updateReactor3DTexture(this._reactor3dLights, canvas);
+            this.keepReactor3DLightsOnTop();
+        }
+    };
+    const ubo = typeof Reactor3D !== "undefined" && Reactor3D.SceneUniformBlock;
+    if (ubo && ubo.enabled && typeof ubo.batch === "function" && state.viewport._renderer) {
+        ubo.batch(state.viewport._renderer, drawPasses);
+    } else {
+        drawPasses();
     }
 
     if (!state.warming) {
@@ -7337,7 +7522,14 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
     // A Quality level may gather and place the lights every few updates (Quality.lightsEvery): what was placed last
     // stands meanwhile, a carried torch a step behind.
     // Counted in its own calls (one a drawn frame), not in updates: at 1.4 updates a frame those were mostly two apart.
-    const Q = Reactor3D.Quality, every = Q && Q.lightsEvery ? Q.lightsEvery() : 1;
+    const Q = Reactor3D.Quality, qEvery = Q && Q.lightsEvery ? Q.lightsEvery() : 1;
+    const pMoving = !!(typeof $gamePlayer !== "undefined" && $gamePlayer
+        && ($gamePlayer._realX !== this._rrLightLastPx || $gamePlayer._realY !== this._rrLightLastPy || $gamePlayer._rrFree));
+    if (typeof $gamePlayer !== "undefined" && $gamePlayer) {
+        this._rrLightLastPx = $gamePlayer._realX;
+        this._rrLightLastPy = $gamePlayer._realY;
+    }
+    const every = pMoving ? qEvery : Math.max(qEvery, 4);
     this._rrLightsSkip = every > 1 && wants === this._reactor3dLit ? ((this._rrLightsSkip || 0) + 1) % every : 0;
     if (this._rrLightsSkip !== 0) return;
     // The lighting is this spriteset's until another takes it: one left behind gives back only its own.
@@ -7371,9 +7563,12 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
     // Around the player, because that is what the camera is looking at: the
     // scene can only carry so many lights before the shader that samples them
     // stops compiling, so the budget goes to the ones that can be seen.
-    const focus = $gamePlayer
-        ? { x: $gamePlayer._realX, y: $gamePlayer._realY }
-        : null;
+    let focus = null;
+    if ($gamePlayer) {
+        focus = this._rrLightFocus || (this._rrLightFocus = { x: 0, y: 0 });
+        focus.x = $gamePlayer._realX;
+        focus.y = $gamePlayer._realY;
+    }
     if (state.scene.syncLights) state.scene.syncLights(focus);
 };
 
@@ -7839,9 +8034,16 @@ Spriteset_Map.prototype.loadTileset = function() {
     }
 };
 
+Spriteset_Map.SKIP_3D_PROP_SPRITES = true;
 Spriteset_Map.prototype.createCharacters = function() {
     this._characterSprites = [];
-    for (const event of $gameMap.events()) {
+    const is3D = Spriteset_Map.SKIP_3D_PROP_SPRITES && typeof Reactor3D !== "undefined"
+        && typeof $dataMap !== "undefined" && Reactor3D.isMap3D && Reactor3D.isMap3D($dataMap);
+    const propBase = typeof Reactor3D !== "undefined" && Reactor3D.PROP_EVENT_BASE || 10000;
+    const events = is3D && typeof $gameMap._authoredEventsList === "function" ? $gameMap._authoredEventsList() : $gameMap.events();
+    for (let i = 0; i < events.length; i++) {
+        const event = events[i];
+        if (is3D && event._eventId >= propBase) continue;
         this._characterSprites.push(new Sprite_Character(event));
     }
     for (const vehicle of $gameMap.vehicles()) {

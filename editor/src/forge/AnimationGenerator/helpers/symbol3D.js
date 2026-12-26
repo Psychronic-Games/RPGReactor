@@ -101,11 +101,44 @@ const SYMBOL3D_ROTATION_PARAMS = [
 
 // SYMBOLIC_ROTATION_PARAMS — variant used by the Symbolic category that
 // defaults to one yaw cycle per loop, so sigils gently spin the moment a
-// user picks one (showing off the 3D form). Elements / Energy / Interface
-// stick with the static SYMBOL3D_ROTATION_PARAMS defaults.
-const SYMBOLIC_ROTATION_PARAMS = SYMBOL3D_ROTATION_PARAMS.map(p =>
-    p.key === 'cycY' ? { ...p, default: 1 } : p
-);
+// user picks one (showing off the 3D form), and includes optional custom
+// texture mapping applied cleanly across the rendered 3D glyph silhouette.
+const SYMBOLIC_ROTATION_PARAMS = [
+    ...SYMBOL3D_ROTATION_PARAMS.map(p =>
+        p.key === 'cycY' ? { ...p, default: 1 } : p
+    ),
+    { key: 'texture',         label: 'Texture',         type: 'texture', default: '' },
+    { key: 'textureOpacity',  label: 'Texture Opacity', type: 'slider', min: 0, max: 1, step: 0.05, default: 1.0 }
+];
+
+/**
+ * Overlay a custom texture onto an already-rendered Symbolic animation frame,
+ * following the exact 3D tilt/spin quad via `source-atop` so the texture maps
+ * onto the glyph silhouette and rotates with it in 3D.
+ */
+function applySymbol3DTexture(ctx, w, h, frameIdx, totalFrames, params) {
+    if (!params || !params.texture || typeof getTextureImage !== 'function' || typeof drawTexturedTriangle !== 'function') return;
+    const tex = getTextureImage(params.texture);
+    const texOp = params.textureOpacity !== undefined ? params.textureOpacity : 1.0;
+    if (!tex || !tex.complete || tex.naturalWidth <= 0 || texOp <= 0.01) return;
+    const t = totalFrames > 0 ? frameIdx / totalFrames : 0;
+    const cx = w * (params.centerX !== undefined ? params.centerX : 0.5);
+    const cy = h * (params.centerY !== undefined ? params.centerY : 0.5);
+    const scale = params.scale !== undefined ? params.scale : 0.7;
+    const baseR = Math.min(w, h) * 0.5 * scale;
+    const { transform, project } = makeSymbol3DTransform(params, t, cx, cy, baseR);
+    const tl = project(transform([-1,  1, 0]));
+    const tr = project(transform([ 1,  1, 0]));
+    const br = project(transform([ 1, -1, 0]));
+    const bl = project(transform([-1, -1, 0]));
+    const tw = tex.naturalWidth, th = tex.naturalHeight;
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = texOp;
+    drawTexturedTriangle(ctx, tex, [0, 0, tw, 0, tw, th], [tl.x, tl.y, tr.x, tr.y, br.x, br.y]);
+    drawTexturedTriangle(ctx, tex, [0, 0, tw, th, 0, th], [tl.x, tl.y, br.x, br.y, bl.x, bl.y]);
+    ctx.restore();
+}
 
 // Shared center/position params for symbol-style animations (symbolic,
 // elements, energy). 0.5 = center; allow overshoot so users can position

@@ -1900,6 +1900,14 @@ class Character3DBuilder {
     }
 
     /** NW's Node workers use a different JS realm; WebGL needs views from the page's realm. */
+    /** A part's colors for the view, with its points' own cutout strength (`alphas`) in the fourth place where it has them. */
+    static colorAttribute(part) {
+        if (!part.alphas) return new THREE.BufferAttribute(new Float32Array(part.colors), 3);
+        const n = part.alphas.length, all = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) { all[i * 4] = part.colors[i * 3]; all[i * 4 + 1] = part.colors[i * 3 + 1]; all[i * 4 + 2] = part.colors[i * 3 + 2]; all[i * 4 + 3] = part.alphas[i]; }
+        return new THREE.BufferAttribute(all, 4);
+    }
+
     _previewArray(value) {
         const types = { Float32Array, Float64Array, Uint32Array, Uint16Array, Uint8Array, Uint8ClampedArray, Int32Array, Int16Array, Int8Array };
         const Type = types[value.constructor.name] || Uint8Array;
@@ -2009,7 +2017,7 @@ class Character3DBuilder {
             g.setAttribute('normal', new THREE.BufferAttribute(this._previewArray(part.normals), 3));
             if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(this._previewArray(part.uvs), 2));
             if (part.uvs1) g.setAttribute('uv1', new THREE.BufferAttribute(this._previewArray(part.uvs1), 2));
-            if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(this._previewArray(part.colors), 3));
+            if (part.colors) g.setAttribute('color', Character3DBuilder.colorAttribute(part));
             g.setIndex(new THREE.BufferAttribute(this._previewArray(part.index), 1));
             const mesh = new THREE.Mesh(g, this._thumbnailMaterial(part, result, textureFor, tv.reflections));
             group.add(mesh);
@@ -3548,8 +3556,8 @@ class Character3DBuilder {
             }
             const c = g.getAttribute('color');
             // Shading worked out for the last shape stays until this one's comes: it hardly differs.
-            if (c && part.colors && part.colors.length === c.array.length && (!part.texture || part.keepColors)) {
-                if (!prev || prev.colors !== part.colors) { c.array.set(part.colors); c.needsUpdate = true; }
+            if (c && part.colors && part.colors.length / 3 === c.count && (!part.texture || part.keepColors)) {
+                if (!prev || prev.colors !== part.colors || part.alphas) { c.array.set(part.alphas ? Character3DBuilder.colorAttribute(part).array : part.colors); c.needsUpdate = true; }
             }
             // A reused topology can change from a small fish to a whale. Both
             // BufferGeometry and SkinnedMesh cache bounds independently.
@@ -3624,7 +3632,7 @@ class Character3DBuilder {
                     else {
                         const ca = prev.g.getAttribute('color');
                         if (ca && ca.array.length === part.colors.length) { ca.array.set(part.colors); ca.needsUpdate = true; }
-                        else prev.g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.colors), 3));
+                        else prev.g.setAttribute('color', Character3DBuilder.colorAttribute(part));
                     }
                     prev.g.userData.aoAdded = false;
                 }
@@ -3656,7 +3664,7 @@ class Character3DBuilder {
                 if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(part.uvs), 2));
                 // A cloth's tiles (RRCharacterFabric) on their own coordinates, as the saved file's TEXCOORD_1.
                 if (part.uvs1) g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(part.uvs1), 2));
-                if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.colors), 3));
+                if (part.colors) g.setAttribute('color', Character3DBuilder.colorAttribute(part));
                 // The strand's direction, for highlights that run along the hair.
                 if (part.tangents && part.tangents.length === part.positions.length) {
                     const t4 = new Float32Array(part.positions.length / 3 * 4);
@@ -3739,15 +3747,16 @@ class Character3DBuilder {
             if (!result || !view || result.shaded) return;
             const apply = ao => {
                 if (this._result !== result || !this._view) return;
-                RRCharacterShading.chestFromBody(result.parts, ao, this.pack);
-                RRCharacterShading.headFromBody(result.parts, ao, this.pack);
+                const person = this.recipe?.plan === 'quadruped' ? null : this.pack;
+                RRCharacterShading.chestFromBody(result.parts, ao, person);
+                RRCharacterShading.headFromBody(result.parts, ao, person);
                 result.parts.forEach((p, k) => { if (p.kind === 'eye' || p.name === 'Eyes') delete ao[k]; });
                 const shaded = RRCharacterShading.applyOcclusion(result.parts, ao);
                 shaded.forEach((part, k) => {
                     result.parts[k] = part;
                     const mesh = view.meshes[k];
                     if (!mesh || !part.colors) return;
-                    mesh.geometry.setAttribute('color', new THREE.BufferAttribute(part.colors, 3));
+                    mesh.geometry.setAttribute('color', part.alphas ? Character3DBuilder.colorAttribute(part) : new THREE.BufferAttribute(part.colors, 3));
                     if (mesh.geometry.userData) mesh.geometry.userData.aoAdded = true;
                     if (!mesh.material.vertexColors) { mesh.material.vertexColors = true; mesh.material.needsUpdate = true; }
                 });

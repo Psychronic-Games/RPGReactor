@@ -291,7 +291,7 @@ The 3D map view shows the other side through the opening, as the game does: the 
 
 Each card also has:
 
-- **Bottom at (tiles)** (**Height** for a floor or ceiling): **Automatic** is the ground of the tile; a ceiling's is the room's height. Type a number to raise a wall opening off the floor.
+- **Bottom at (tiles)** (**Height** for a floor or ceiling): **Automatic** is the ground of the tile (a wide wall opening's, the lowest along it); a ceiling's is the room's height. Type a number to raise a wall opening off the floor.
 - **Width (tiles)** and **Tall (tiles)** (**Length** for a floor or ceiling). A wall opening is 3.5 tiles tall by default, room for a character.
 - **Shape**: **Round**, **Square** or **Triangle**.
 - **Glow**: the colour of the opening's surface and sparks.
@@ -395,6 +395,10 @@ The vehicle shows in both editor views without an event: an orange marker coveri
 
 Vehicles work on 2D and 3D maps; give a vehicle a character sprite for 2D.
 
+**Crash damage.** Under **Movement**, **Damaged above** is the speed (tiles a second) a hit has to be over to hurt the vehicle, and **Damage at top speed** the share of its HP that a hit at its top speed takes; slower hits take less. Another vehicle that is hit is hurt by its own two numbers. 0% is never hurt. A ground vehicle whose HP runs out blows up, is left as a wreck, and the party is put out beside it; Recover All mends it. Glancing off a wall does no damage, and a vehicle with no class has no HP to lose.
+
+**Riding together.** In a car, as many party members as it has Seats ride with the leader; only the rest take a vehicle of their own nearby. Those past the last seat placed on the model ride unseen.
+
 **Several of one vehicle.** **+ Add Another** under Starting Position adds a copy with its own start and facing; **Delete** removes a row (deleting the first row moves the next row's vehicle up; with no other row the vehicle is left unplaced). Each copy is its own vehicle in the game (place, condition, equipment), named in commands as "Motorcycle 2".
 
 **Where the rider sits.** In **Database › 3D Models**, choose **Vehicle rider** in the **Rig** tool. The model shows see-through. Click a dot (Seat, Left and Right grip, Left and Right footrest) and drag its arrows, or type its **X**, **Y** and **Z**; **Mirror sides** moves the other side's dot with it. **+** adds a passenger seat and the seat list switches between seats; followers sit in the passenger seats in party order, and those past the last seat ride unseen. Click **Save rider**. Without seats a rider is seated by the model's shape and kind.
@@ -420,6 +424,26 @@ The mouse moves an aim cursor on screen and the craft turns toward it: the furth
 
 **Ceiling** is the highest it flies over the ground, **Climb** how fast Space and Ctrl raise and lower it, **Pitch rate** and **Roll rate** how fast it turns in flight, and **Invert pitch** turns the right stick round. The shuttle kind flies freely by default; the airship keeps its height. In a web build, prefer **C**: browsers close the tab on Ctrl+W.
 
+**Airplanes.** The **Airplane** type (or any flying vehicle with **Needs speed to fly** ticked) does not hover. Its **Steering** is on the keys, and the mouse only aims its guns:
+
+| | Keyboard | Controller |
+| --- | --- | --- |
+| Nose down, nose up (**Invert pitch** swaps them) | **W**, **S** | Left stick |
+| Bank into a turn | **A**, **D** | Left stick |
+| Throttle up, throttle down | **Shift**, **Ctrl** | RB, LB |
+| Aim the guns | Mouse | Right stick |
+| Eject | **Escape**, twice | The cancel button, twice |
+
+Set **Steering** to **Mouse** for the keys of the other flying vehicles. Any flying type can use either.
+
+- **Taking off:** it rolls on its wheels, where **W** is the throttle and **S** the brake. Pull back on **S** once it passes its **Takeoff speed**. Leave it room: the sample jets need about 40 tiles of runway.
+- **Stalling:** a steep climb and hard turns cost speed. Under its **Stall speed** the wings no longer carry it: a warning sounds, the Flight HUD's speed turns red, the nose drops and it falls until a dive gives it its speed back.
+- **Landing:** come in level and gently, a little above the stall speed, then hold **S** to brake. **Escape** gets out once it stands still. A hard or steep touch damages it by how fast it hit.
+- **Crashing:** what it flies into in the air destroys it, however slow it was, and so does a hard enough crash on the ground. **A deadly crash kills** says who dies: the pilot (the rest of the party goes on from where it was boarded, or the game is over when nobody is left) or the whole party. The craft is back, whole, when the map is entered again.
+- **Ejecting:** with **Ejection seat** ticked, pressing **Escape** twice in the air throws the pilot out under a parachute, steered with the walking keys. The empty craft flies on and crashes. In a battle in the air, that battle is lost. A craft shot down can still be left, with one press, before it blows up.
+- **Buildings:** the pilots of other airplanes fly round what is built higher than they fly, or over it where its roof is near.
+- **Landing gear:** a model with the animations `Gear up` and `Gear down` folds and lowers it by itself.
+
 **Space and open sky.** A map marked as space (`"space": true` in its 3D settings) has no gravity, no ground to meet and no ceiling. A map with no ground (`"noGround": true`) keeps gravity but has nothing to land on: a sky between a landscape and space. Nobody gets off on either. Between two maps set over each other in **Beyond the Border › Above and Below**, a level marked as open sky (`"sky": true`) has nothing between them: the other map is drawn whole, and the craft flies into it without a fade. On a map with no ground a placed model's **Lift** can go below 0, so a planet can hang under an orbit; seen from a map below, models under the floor of the map above are not drawn.
 
 In the sample project, fly the Shuttle up from Open Road: Lake: through **Sky**, a map of clouds, and on into **Orbit**, over a planet among asteroids, where the Raider waits. Flying back down brings it home. The planet, asteroids and clouds are props from the Prop Builder's **Space** section.
@@ -430,9 +454,12 @@ When an enemy craft takes off, a battle on the map begins, fought in the air as 
 
 - **Weapons:** equip them on the vehicle in **Database › Vehicles** like any equipment. A weapon's **Action and First Person Battles** card sets its fire rate, spread, magazine, reload and projectile (bolts, bullets, arrows or rockets, each its own speed), its **Range** how far its shots reach, and its attack **Animation** the sound of each shot.
 - **Hardpoints:** where each weapon is mounted and fires from. In **Database › 3D Models › Rig › Vehicle rider**, switch to **Hardpoints**, add one with **+**, move it with the arrows and choose its **Slot**: the equipment slot of the vehicle's class whose weapon goes there. The weapon's 3D model is drawn at its hardpoint. Without hardpoints, the vehicle's weapons fire from either side of the nose. Vehicles from the Prop Builder come with their hardpoints.
-- **Enemy craft:** place a flying vehicle as an event and set its **In battle** row to **Enemy**, choosing the enemy that pilots it. It takes off when the player flies within 120 tiles and dogfights. Its HP, EXP, gold and drops are its pilot's.
+- **Enemy craft:** place a flying vehicle as an event and set its **In battle** row to **Enemy**, choosing the enemy that pilots it. It takes off when the player flies within 120 tiles and dogfights. Its HP, EXP, gold and drops are its pilot's. On a map whose battles only an event starts, it waits for that event.
+- **Wingmen:** set the row to **Ally** instead. It takes off when a battle in the air begins and fights for the player. Every pilot picks its own target, and shots pass through their own side. **Change Unit Side** swaps sides in play, so one airfield can serve either team.
 
 The sample project's Shuttle and Raider use the **Shuttle** class (two weapon slots and an engine) and carry **Railgun Cannons**; the Raider waits in Orbit.
+
+**Ironwing Airfield** is reached by the tunnel at the south end of Open Road: Forest. Climb into the lead jet of either hangar for a match of ten against ten; the event commands of the two lead jets run it. The jets, the MRAPs and the tanks were made in the Assembly Builder.
 
 **An event as a vehicle.** In the Event Editor's top band, **Vehicle** makes the event a vehicle of the Vehicles page (**None** removes it) and **Heading** sets its facing. A page with no picture wears the vehicle's own. OK boards it; an event with commands of its own is boarded by **Get On Reactor Vehicle**, so its commands still run. A Starting Position and a vehicle event are the two ways to put a vehicle on a map; use one, not both, for one vehicle.
 
@@ -545,6 +572,7 @@ A class without `rrEquipSlots` has one slot per type, with Dual Wield turning th
 | Vehicles | `data/ReactorVehicles.json` (optional); `traits`; `model.json` › `vehicle`, `parts`; an event's `rrVehicle` | Database › Vehicles; Event Editor › Vehicle |
 | Class equipment slots | `data/Classes.json` › `rrEquipSlots` | Database › Classes › Equipment Slots |
 | Battle settings of a record | `rrBattle` on skills, items, weapons, armors, states, actors, classes, enemies ([Battle modes](BATTLE-MODES.md#a-records-battle-settings)) | The record's **Combat** section |
+| An armor that is a parachute | `data/Armors.json` › `rrParachute: true` | Database › Armors › Parachute |
 | An armor's grapple | `data/Armors.json` › `rrGrapple`: `{ range, height, uses, cooldown, cost: "move" \| "action", moveCost }` | Database › Armors › Grapple |
 | An opening gun | `rrOpeningGun` on a weapon or armor: `{ range, fire, through, fireAnimation, throughAnimation }` (sounds as `{ name, volume, pitch, pan }`), or `<Opening Gun>` in its note; its two ends in the save (`$gameSystem._rrGunOpenings`) | Database › Weapons or Armors › Opening Gun |
 

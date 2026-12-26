@@ -382,6 +382,7 @@ class IconGenerator {
         this._undo.push({ index: this.cell, pixels: before });
         this._drawSheet();
         this._status(this._t('Icon {n} saved to IconSet.png.', { n: this.cell }));
+        window.RRAchievements?.earn('FORGE_ICON');
     }
     _undoPut() {
         const last = this._undo.pop(); if (!last || !this._sheet) return;
