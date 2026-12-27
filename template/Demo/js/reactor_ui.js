@@ -5642,6 +5642,7 @@
         this.setFocus(this._nodeWindows.indexOf(selection.source));
         if (selection.use) {
             this.setContext(selection.action.contextName, selection.previous);
+            if (this._layoutDirty) this.refreshNodeLayouts();
             this.updateConditions();
             return;
         }
@@ -6239,6 +6240,7 @@
                 else if (scene && scene.addWindow) scene.addWindow(window);
             },
             measureText: Scene_ReactorUI.prototype.measureText,
+            prepareActorContexts: mapLayer ? Scene_ReactorUI.prototype.prepareActorContexts : undefined,
             refreshNodeLayouts: Scene_ReactorUI.prototype.refreshNodeLayouts,
             updateConditions: Scene_ReactorUI.prototype.updateConditions,
             context: Scene_ReactorUI.prototype.context,
@@ -6247,11 +6249,20 @@
             refreshAllLists: Scene_ReactorUI.prototype.refreshAllLists,
             focusedWindow() { return this._interactive && this._focusIndex >= 0 ? (this._nodeWindows[this._focusIndex] || null) : null; },
             canFocus(window) { return this._interactive ? Scene_ReactorUI.prototype.canFocus.call(this, window) : false; },
+            acceptsInput() {
+                if (!this._interactive || this._dismissed || this._hiddenWhole || this._visibilityAlpha <= 0) return false;
+                if (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy && $gameMessage.isBusy()) return false;
+                return !(scene && scene._menuCalling);
+            },
             setFocus(index) { if (this._interactive) Scene_ReactorUI.prototype.setFocus.call(this, index); },
             focusInitial() {},
             activateFocused() { if (this._interactive) Scene_ReactorUI.prototype.activateFocused.call(this); },
             activateWindow(window) { if (this._interactive) Scene_ReactorUI.prototype.activateWindow.call(this, window); },
             beginInput(window, auto) { if (this._interactive && Scene_ReactorUI.prototype.beginInput) Scene_ReactorUI.prototype.beginInput.call(this, window, auto); },
+            commitInput() { if (this._interactive && Scene_ReactorUI.prototype.commitInput) Scene_ReactorUI.prototype.commitInput.call(this); },
+            cancelInput() { if (this._interactive && Scene_ReactorUI.prototype.cancelInput) Scene_ReactorUI.prototype.cancelInput.call(this); },
+            previousActor() { if (this._interactive && Scene_ReactorUI.prototype.previousActor) Scene_ReactorUI.prototype.previousActor.call(this); },
+            nextActor() { if (this._interactive && Scene_ReactorUI.prototype.nextActor) Scene_ReactorUI.prototype.nextActor.call(this); },
             pushScene(sceneClass, args = []) {
                 if (typeof SceneManager === "undefined" || typeof sceneClass !== "function") return;
                 try {
@@ -6336,6 +6347,7 @@
                 const leave = shown ? -1 : 1 - this._visibilityAlpha;
                 for (const window of this._motionWindows) ReactorUI.motionLeave(window, leave);
             }
+            if (this._layoutDirty) this.refreshNodeLayouts();
             this.updateConditions();
             // Slides move the whole overlay in over its fade.
             const slide = 1 - this._visibilityAlpha;

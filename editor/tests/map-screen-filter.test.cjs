@@ -651,3 +651,68 @@ test('MapImageLayersManager renders live User Interface preview canvas on 2D and
         global.ReactorImageLayers = prevR; global.RRMapImageLayers = prevRR; global.reactor = prevReactor; global.document = prevDoc;
     }
 });
+
+test('DatabaseUserInterfaceEditor.drawRecordInto renders buttons, inputs, boxes, text, gauges, lists, images and HUD nodes across real project interfaces', () => {
+    const makeCtx = () => ({
+        canvas: { width: 816, height: 624, ownerDocument: null },
+        globalAlpha: 1, fillStyle: '', strokeStyle: '', font: '', textAlign: '', textBaseline: '', lineWidth: 1,
+        shadowColor: '', shadowBlur: 0, imageSmoothingEnabled: true, globalCompositeOperation: 'source-over',
+        save() {}, restore() {}, scale() {}, translate() {}, rotate() {}, transform() {},
+        clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
+        moveTo() {}, lineTo() {}, arc() {}, arcTo() {}, ellipse() {}, quadraticCurveTo() {},
+        rect() {}, clip() {}, setTransform() {}, setLineDash() {}, stroke() {}, fill() {},
+        fillText() {}, strokeText() {}, drawImage() {},
+        createLinearGradient() { return { addColorStop() {} }; },
+        createRadialGradient() { return { addColorStop() {} }; },
+        measureText: t => ({ width: String(t || '').length * 8 })
+    });
+    const ctxObj = {
+        window: {}, globalThis: {}, console, Math, JSON, Object, Array, Number, String, Boolean, Set, Map, WeakMap, RegExp, Date, Error,
+        document: { createElement: () => ({ width: 816, height: 624, getContext: () => makeCtx() }) },
+        performance: { now: () => 0 }, Image: class { set src(_v) {} }, require
+    };
+    ctxObj.window = ctxObj; ctxObj.globalThis = ctxObj;
+    vm.createContext(ctxObj);
+    for (const file of [
+        'editor/src/utils/AssetFiles.js',
+        'editor/src/utils/InterfaceFit.js',
+        'editor/src/utils/FightLook.js',
+        'editor/src/utils/FightHud.js',
+        'editor/src/utils/ActionHud.js',
+        'editor/src/utils/VictoryHud.js',
+        'editor/src/database/DatabaseUserInterfaceEditor.js'
+    ]) {
+        vm.runInContext(read(file), ctxObj);
+    }
+    const Editor = vm.runInContext('DatabaseUserInterfaceEditor', ctxObj);
+    const demoDir = path.join(root, 'template/Demo');
+    const data = {
+        system: JSON.parse(read('template/Demo/data/System.json')),
+        actors: JSON.parse(read('template/Demo/data/Actors.json')),
+        classes: JSON.parse(read('template/Demo/data/Classes.json')),
+        skills: JSON.parse(read('template/Demo/data/Skills.json')),
+        items: JSON.parse(read('template/Demo/data/Items.json')),
+        weapons: JSON.parse(read('template/Demo/data/Weapons.json')),
+        armors: JSON.parse(read('template/Demo/data/Armors.json')),
+        enemies: JSON.parse(read('template/Demo/data/Enemies.json')),
+        troops: JSON.parse(read('template/Demo/data/Troops.json')),
+        userInterfaces: JSON.parse(read('template/Demo/data/UserInterfaces.json'))
+    };
+    const uiEd = new Editor({ data, getSystem: () => data.system }, { getCurrentProject: () => ({ path: demoDir }) }, null, null);
+    const drawnTypes = new Set();
+    for (const fn of ['drawSurface', 'drawText', 'drawImageNode', 'drawGaugeNode', 'drawListNode', 'drawBattleWindowNode', 'drawFightNode', 'drawVictoryNode', 'drawActionNode']) {
+        const orig = uiEd[fn].bind(uiEd);
+        uiEd[fn] = function(node, rect) { drawnTypes.add(node.type); return orig(node, rect); };
+    }
+    for (const raw of data.userInterfaces) {
+        if (!raw || !(raw.nodes && raw.nodes.length)) continue;
+        const rec = uiEd.normalizeInterface(JSON.parse(JSON.stringify(raw)));
+        uiEd.drawRecordInto(makeCtx(), rec);
+    }
+    // Also verify input node type renders through drawRecordInto
+    const inputRec = uiEd.normalizeInterface({ id: 99, name: 'Input Test', mode: 'scene', nodes: [{ id: 1, type: 'input', x: 20, y: 20, width: 200, height: 48, placeholder: 'Name' }] });
+    uiEd.drawRecordInto(makeCtx(), inputRec);
+    for (const required of ['box', 'button', 'text', 'image', 'gauge', 'list', 'input', 'battleWindow', 'actionVitals', 'flightReticle']) {
+        assert.ok(drawnTypes.has(required), `drawRecordInto renders ${required} nodes`);
+    }
+});

@@ -1340,7 +1340,8 @@ void main() {
             const body = card.body;
             body.classList.add('rr-image-layer-settings');
 
-            const uis = this.userInterfaces().filter(Boolean);
+            const allUis = this.userInterfaces().filter(Boolean);
+            const uis = allUis.filter(u => (u.name && String(u.name).trim()) || (Array.isArray(u.nodes) && u.nodes.length > 0) || Number(u.id) === r.interfaceId);
             const options = [[0, tt('(None)')]].concat(uis.map(u => [Number(u.id), names.uiLabel(Number(u.id))]));
             if (r.interfaceId > 0 && !uis.some(u => Number(u.id) === r.interfaceId)) {
                 options.push([r.interfaceId, `${names.uiLabel(r.interfaceId)} (${tt('Missing')})`]);
@@ -1734,12 +1735,14 @@ void main() {
                 return;
             }
             if (key === 'ui') {
-                const uis = this.userInterfaces().filter(Boolean);
-                if (!uis.length) {
+                const allUis = this.userInterfaces().filter(Boolean);
+                const nonEmpty = allUis.filter(u => (u.name && String(u.name).trim()) || (Array.isArray(u.nodes) && u.nodes.length > 0));
+                const list = nonEmpty.length ? nonEmpty : allUis;
+                if (!list.length) {
                     this._alert(tt('Create a User Interface in Database › User Interfaces first.'));
                     return;
                 }
-                this.addUILayer(Number(uis[0].id) || 0);
+                this.addUILayer(Number(list[0].id) || 0);
                 return;
             }
             const made = root.ReactorImageLayers.normalize(RRMapImageLayers.make(key, ''));

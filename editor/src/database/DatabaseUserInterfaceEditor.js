@@ -195,7 +195,10 @@ class DatabaseUserInterfaceEditor {
     }
 
     project() {
-        return this.projectManager && this.projectManager.getCurrentProject ? this.projectManager.getCurrentProject() : null;
+        const direct = this.projectManager && this.projectManager.getCurrentProject ? this.projectManager.getCurrentProject() : null;
+        if (direct && direct.path) return direct;
+        const pc = typeof window !== 'undefined' ? window.reactor?.projectController : null;
+        return (pc && (pc.getCurrentProject ? pc.getCurrentProject() : pc.currentProject)) || direct || null;
     }
 
     // ==========================================
@@ -4649,8 +4652,9 @@ class DatabaseUserInterfaceEditor {
         if (!project || !project.path || !name) return null;
         try {
             const path = require('path');
-            if (folder === 'pictures' && typeof RRAssetFiles !== 'undefined') {
-                return RRAssetFiles.imageUrlFor(path.join(project.path, 'img', folder), name) || null;
+            if (typeof RRAssetFiles !== 'undefined' && typeof RRAssetFiles.imageUrlFor === 'function') {
+                const resolved = RRAssetFiles.imageUrlFor(path.join(project.path, 'img', folder), name);
+                if (resolved) return resolved;
             }
             const filePath = path.join(project.path, 'img', folder, name + '.png');
             return window.RPGReactorAssetUrl ? window.RPGReactorAssetUrl(filePath) : 'file://' + filePath.replace(/\\/g, '/');
@@ -4661,9 +4665,13 @@ class DatabaseUserInterfaceEditor {
 
     image(folder, name) {
         const key = folder + '/' + name;
-        if (this.images.has(key)) return this.images.get(key);
+        const project = this.project();
+        if (this.images.has(key)) {
+            const existing = this.images.get(key);
+            if (!existing._noProject || !project || !project.path) return existing;
+        }
         const url = this.assetUrl(folder, name);
-        const entry = { image: null, failed: !url };
+        const entry = { image: null, failed: !url, _noProject: !project || !project.path };
         this.images.set(key, entry);
         if (url) {
             const image = new Image();
@@ -4725,7 +4733,7 @@ class DatabaseUserInterfaceEditor {
     projectFontFamily(file) {
         const project = this.project();
         if (!project || !project.path || !file || typeof FontFace !== 'function') return null;
-        const doc = (this.canvas && this.canvas.ownerDocument) || document;
+        const doc = (this.ctx && this.ctx.canvas && this.ctx.canvas.ownerDocument) || (this.canvas && this.canvas.ownerDocument) || document;
         const loads = DatabaseUserInterfaceEditor._fontLoads || (DatabaseUserInterfaceEditor._fontLoads = new WeakMap());
         let here = loads.get(doc);
         if (!here) { here = new Map(); loads.set(doc, here); }
@@ -4749,6 +4757,9 @@ class DatabaseUserInterfaceEditor {
             doc.fonts.add(loaded);
             entry.family = name;
             this.scheduleRender();
+            if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+                try { window.dispatchEvent(new CustomEvent('rr-ui-preview-asset')); } catch (_) {}
+            }
         }).catch(() => {
             // The fallback font stays; measurements will be approximate.
         });
@@ -5482,13 +5493,24 @@ class DatabaseUserInterfaceEditor {
      * The User Interfaces canvas itself is untouched.
      */
     drawRecordInto(ctx, record, options = {}) {
-        const saved = { ctx: this.ctx, current: this.current, scale: this.scale, party: this._previewParty, gameView: this._gameView, actorTop: this._previewActorTop, vehicles: this._previewVehicles, renderFit: this._renderFit };
+        const saved = {
+            ctx: this.ctx, current: this.current, scale: this.scale,
+            party: this._previewParty, gameView: this._gameView,
+            actorTop: this._previewActorTop, vehicles: this._previewVehicles,
+            renderFit: this._renderFit, lastRects: this._lastRects,
+            victoryPreview: this._victoryPreview
+        };
         this.ctx = ctx;
         this.current = record;
         this.scale = options.scale || 1;
         this._previewParty = options.party || null;
         this._previewVehicles = Array.isArray(options.vehicles) ? options.vehicles : null;
         this._gameView = true;
+        this._renderFit = null;
+        this._victoryPreview = null;
+        if (this._victoryPage === undefined) this._victoryPage = 0;
+        if (!this.skin || this.skin._noProject) this.loadSkin();
+        this.loadGameFont();
         // Fit the record to the target canvas when its design resolution differs from the project screen, matching ReactorUI.fitRecord.
         const design = this.designSize();
         const targetW = ctx.canvas ? ctx.canvas.width : design.width;
@@ -5502,31 +5524,79 @@ class DatabaseUserInterfaceEditor {
             ctx.save();
             if (needsFit) ctx.scale(scaleX, scaleY);
             const rects = this.rects();
+            this._lastRects = rects;
+            const opacities = new Map();
+            const opacityOf = (node, trail) => {
+                if (opacities.has(node.id)) return opacities.get(node.id);
+                const parent = this.node(node.parent);
+                let factor = (node.opacity ?? 255) / 255;
+                if (parent && parent !== node && !trail.has(node.id)) {
+                    trail.add(node.id);
+                    factor *= opacityOf(parent, trail);
+                }
+                opacities.set(node.id, factor);
+                return factor;
+            };
             for (const node of DatabaseUserInterfaceEditor.orderNodes(record.nodes)) {
                 const rect = rects.get(node.id);
                 if (!rect || rect.width <= 0 || rect.height <= 0 || node.type === 'battleCursor') continue;
                 if (node.visible && node.visible.type === 'never') continue;
                 if (!this.onVictoryPage(node)) continue;
+                let drawn = node;
+                let stateOpacity = 255;
+                let drawnRect = rect;
+                if (DatabaseUserInterfaceEditor.isControl(node.type)) {
+                    const preview = this.previewControl(node);
+                    drawn = preview.node;
+                    stateOpacity = preview.opacity;
+                    drawnRect = Object.assign({}, rect, { x: rect.x + preview.offsetX, y: rect.y + preview.offsetY });
+                }
                 ctx.save();
-                ctx.globalAlpha *= (node.opacity ?? 255) / 255;
-                this.turnContext(node, rect);
-                const drawn = DatabaseUserInterfaceEditor.isControl(node.type) ? this.previewControl(node).node : node;
+                ctx.globalAlpha *= opacityOf(node, new Set()) * (stateOpacity / 255);
+                this.carryContext(node, true);
+                this.poseContext(drawn, drawnRect);
+                this.turnContext(node, drawnRect);
                 switch (drawn.type) {
-                    case 'box': this.drawSurface(drawn, rect); break;
-                    case 'image': this.drawImageNode(drawn, rect); break;
-                    case 'text': this.drawText(drawn, rect); break;
-                    case 'gauge': this.drawGaugeNode(drawn, rect); break;
-                    case 'list': this.drawListNode(drawn, rect); break;
-                    case 'battleWindow': this.drawBattleWindowNode(drawn, rect); break;
-                    case 'fightUnit': case 'fightTurnOrder': case 'fightInfo': case 'fightWindow': this.drawFightNode(drawn, rect); break;
-                    case 'victoryParty': case 'victoryLevels': case 'victoryRewards': case 'victoryText': this.drawVictoryNode(drawn, rect); break;
-                    default: if (DatabaseUserInterfaceEditor.isActionNode(drawn.type)) this.drawActionNode(drawn, rect); break;
+                    case 'box': this.drawSurface(drawn, drawnRect); break;
+                    case 'image': this.drawImageNode(drawn, drawnRect); break;
+                    case 'text': this.drawText(drawn, drawnRect); break;
+                    case 'button':
+                        this.drawSurface(drawn, drawnRect);
+                        this.drawSelection(drawn, drawnRect);
+                        this.drawText(drawn, this.contentRect(drawn, drawnRect));
+                        break;
+                    case 'input': {
+                        this.drawSurface(drawn, drawnRect);
+                        this.drawSelection(drawn, drawnRect);
+                        const inner = this.contentRect(drawn, drawnRect);
+                        const field = this.inputPreviewNode(drawn);
+                        ctx.save();
+                        if (field._placeholder) ctx.globalAlpha *= 160 / 255;
+                        this.drawText(field, { x: inner.x + 4, y: inner.y, width: Math.max(0, inner.width - 8), height: inner.height });
+                        ctx.restore();
+                        break;
+                    }
+                    case 'gauge': this.drawGaugeNode(drawn, drawnRect); break;
+                    case 'list': this.drawListNode(drawn, drawnRect); break;
+                    case 'battleWindow': this.drawBattleWindowNode(drawn, drawnRect); break;
+                    case 'fightUnit': case 'fightTurnOrder': case 'fightInfo': case 'fightWindow': this.drawFightNode(drawn, drawnRect); break;
+                    case 'victoryParty': case 'victoryLevels': case 'victoryRewards': case 'victoryText': this.drawVictoryNode(drawn, drawnRect); break;
+                    case 'actionCrosshair': case 'actionVitals': case 'actionWeapon': case 'actionHotbar': case 'actionTarget': case 'actionBars': case 'actionDamage': case 'actionInfo':
+                    case 'flightReticle': case 'flightHull': case 'flightTargets': case 'flightRadar': case 'flightWeapons':
+                        this.drawActionNode(drawn, drawnRect); break;
+                    default: if (DatabaseUserInterfaceEditor.isActionNode(drawn.type)) this.drawActionNode(drawn, drawnRect); break;
                 }
                 ctx.restore();
             }
             ctx.restore();
         } finally {
-            Object.assign(this, { ctx: saved.ctx, current: saved.current, scale: saved.scale, _previewParty: saved.party, _gameView: saved.gameView, _previewActorTop: saved.actorTop, _previewVehicles: saved.vehicles, _renderFit: saved.renderFit });
+            Object.assign(this, {
+                ctx: saved.ctx, current: saved.current, scale: saved.scale,
+                _previewParty: saved.party, _gameView: saved.gameView,
+                _previewActorTop: saved.actorTop, _previewVehicles: saved.vehicles,
+                _renderFit: saved.renderFit, _lastRects: saved.lastRects,
+                _victoryPreview: saved.victoryPreview
+            });
         }
     }
 
