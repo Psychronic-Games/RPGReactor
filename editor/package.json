@@ -83,12 +83,6 @@
     "png-to-ico": "^3.0.2"
   },
   "overrides": {
-    "nw-builder": {
-      "glob": "^14.0.7"
-    },
-    "readdir-glob": {
-      "minimatch": "^11.0.10"
-    },
     "tar": "^8.0.5"
   }
 }
