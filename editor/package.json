@@ -52,7 +52,7 @@
     "gif.js": "^0.2.0",
     "gifuct-js": "^2.1.2",
     "lamejs": "^1.2.1",
-    "pixi.js": "8.22.0",
+    "pixi.js": "8.24.0",
     "pngjs": "^7.0.0",
     "steamworks.js": "0.4.0",
     "three": "0.188.0"
@@ -79,16 +79,10 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "nw-builder": "^4.17.13",
-    "png-to-ico": "^3.0.1"
+    "nw-builder": "^4.28.2",
+    "png-to-ico": "^3.0.2"
   },
   "overrides": {
-    "nw-builder": {
-      "glob": "^14.0.7"
-    },
-    "readdir-glob": {
-      "minimatch": "^11.0.10"
-    },
     "tar": "^8.0.5"
   }
 }

@@ -105,7 +105,9 @@ test('pinned codec provenance is immutable and included in notices', () => {
     const current = codec.provenance('0.120.0');
     assert.equal(current.buildCommit, 'b73b2a97a3eafeaffd5207590784c325504c469b');
     assert.equal(current.ffmpegCommit, '5c85ff666b3434d9323b83437f910ad8431ab7c9');
-    assert.ok(codec.provenance(require('../build-scripts/release-config.cjs').NW_VERSION || '0.120.0'), 'the pinned NW.js version has a codec record');
+    // NW.js 0.122.0 (2026-12-27): the same tag commit, and the ffmpeg_revision in Chromium 159.0.8154.59's DEPS.
+    assert.equal(codec.provenance('0.122.0').ffmpegCommit, '50888952b9399d6f95316f19916d1a8ba31765d5');
+    assert.ok(codec.provenance(require('../build-scripts/release-config.cjs').NW_VERSION), 'the pinned NW.js version has a codec record');
 });
 
 test('corrupt cached and downloaded codec archives are rejected', async () => {

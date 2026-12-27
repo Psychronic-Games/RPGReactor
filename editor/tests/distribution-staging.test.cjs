@@ -41,7 +41,7 @@ async function stageEditor(appRoot, outputDir) {
 // load the already-vendored libraries and never regenerate them with esbuild.
 const PACKAGING_ONLY = new Set([
     'build-scripts/build.js', 'build-scripts/convert-icon.js',
-    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs'
+    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs', 'build-scripts/vendor-onnx.cjs'
 ]);
 
 function unresolvedPackages(stageRoot) {
@@ -214,7 +214,7 @@ test('a package without the Demo, and a Minimal one without NW.js: what the arch
         const result = await new Promise((resolve, reject) => {
             const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
                 appRoot: editorRoot, platforms: [], packageType: 'minimal', edition: 'normal',
-                nwVersion: '0.120.0', nwVersionPolicy: 'exact', editorNwVersion: '0.120.0', outputDir,
+                nwVersion: '0.122.0', nwVersionPolicy: 'exact', editorNwVersion: '0.122.0', outputDir,
                 unusedFiles: 'off', includeDemo: false, downloadNwOnLaunch: false,
             } });
             worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
@@ -235,7 +235,7 @@ test('a package without the Demo, and a Minimal one without NW.js: what the arch
         // No NW.js and nothing that downloads it: the launchers start the NW.js put beside them, and say what to get.
         assert.equal(fs.readdirSync(app).some(name => name.startsWith('nwjs')), false);
         const note = fs.readFileSync(path.join(app, 'NWJS.txt'), 'utf8');
-        assert.match(note, /https:\/\/dl\.nwjs\.io\/v0\.120\.0\/nwjs-v0\.120\.0-win-x64\.zip/);
+        assert.match(note, /https:\/\/dl\.nwjs\.io\/v0\.122\.0\/nwjs-v0\.122\.0-win-x64\.zip/);
         assert.match(note, /nwjs-linux/);
         for (const launcher of ['RPGReactor.sh', 'RPGReactor.bat', 'RPGReactor.command']) {
             const text = fs.readFileSync(path.join(app, launcher), 'utf8');
@@ -244,7 +244,7 @@ test('a package without the Demo, and a Minimal one without NW.js: what the arch
         }
         const run = require('node:child_process').spawnSync('bash', [path.join(app, 'RPGReactor.sh')], { encoding: 'utf8' });
         assert.equal(run.status, 1);
-        assert.match(run.stdout, /NW\.js was not found in nwjs-linux\.\nDownload NW\.js 0\.120\.0 from https:\/\/dl\.nwjs\.io\/v0\.120\.0\/nwjs-v0\.120\.0-linux-x64\.tar\.gz/);
+        assert.match(run.stdout, /NW\.js was not found in nwjs-linux\.\nDownload NW\.js 0\.122\.0 from https:\/\/dl\.nwjs\.io\/v0\.122\.0\/nwjs-v0\.122\.0-linux-x64\.tar\.gz/);
     } finally {
         fs.rmSync(outputDir, { recursive: true, force: true });
         fs.rmSync(unpacked, { recursive: true, force: true });
@@ -257,7 +257,7 @@ test('the Web package plays the Demo and refuses to leave it out', async () => {
         const logs = [];
         const result = await new Promise((resolve, reject) => {
             const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
-                appRoot: editorRoot, platforms: [], packageType: 'web', edition: 'normal', nwVersion: '0.120.0', outputDir, includeDemo: false,
+                appRoot: editorRoot, platforms: [], packageType: 'web', edition: 'normal', nwVersion: '0.122.0', outputDir, includeDemo: false,
             } });
             worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
             worker.on('error', reject);

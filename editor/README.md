@@ -250,7 +250,7 @@ Package the RPG Reactor editor itself for desktop or web distribution.
 Maintainers can produce the same release worker configuration non-interactively
 with `node build-scripts/release-editor.cjs --target <linux|windows|macos|web>
 --mode <candidate|publish> --version <package-version> --output-root <directory>`.
-The CLI pins NW.js 0.120.0, creates a fresh versioned output directory, and
+The CLI pins NW.js 0.122.0, creates a fresh versioned output directory, and
 writes a hashed artifact manifest. Publish mode additionally requires a clean
 checkout and verified native signing/notarization. See
 [`../docs/RELEASE-CHECKLIST.md`](../docs/RELEASE-CHECKLIST.md).
@@ -494,7 +494,7 @@ Database shortcuts are scoped to the active database section. The Types workspac
 ## Technical Details
 
 - **Runtime**: NW.js; deployment defaults to the editor's runtime version and also supports pinning a specific release
-- **Rendering**: PixiJS 8.22.0 for 2D and Three.js 0.188.0 for 3D maps and models, with compatibility shims and bundled PIXI 7-era library support for imported RPG Maker projects/plugins
+- **Rendering**: PixiJS 8.24.0 for 2D and Three.js 0.188.0 for 3D maps and models, with compatibility shims and bundled PIXI 7-era library support for imported RPG Maker projects/plugins
 - **Animation Effects**: Effekseer
 - **Data Format**: RPG Maker MZ-compatible JSON plus stock MV-compatible LZString saves. The MV compatibility layer supports synchronous YEP-style local/browser save APIs, including custom directory, filename, and web-storage key contracts
 - **Tile Size**: 64, 48, 32, 24, 16, or 8 pixels. Sheet layouts stay fixed; image dimensions scale with the tile size. B–G sheets are each 16×16 tiles.

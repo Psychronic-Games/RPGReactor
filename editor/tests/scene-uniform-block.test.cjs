@@ -9,6 +9,7 @@
  * bound before its first draw, and nothing at all while it is off.
  */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -417,8 +418,17 @@ test('PIXI is told to bind its own buffer on the block\'s point again', () => is
     B.enabled = true;
     const renderer = mockRenderer(mockGl());
     compileLit({}, renderer, false);
-    const pixi = { buffer: { _boundBufferBases: { 23: { mine: true }, 0: { theirs: true } } } };
-    B.releaseTo(pixi, renderer);
-    assert.equal(pixi.buffer._boundBufferBases[23], null);
-    assert.deepEqual(pixi.buffer._boundBufferBases[0], { theirs: true });
+    // The list's name since PIXI 8.23, then the one before it (a project may still carry an older pixi.js).
+    for (const name of ['_boundBuffers', '_boundBufferBases']) {
+        const pixi = { buffer: { [name]: { 23: { mine: true }, 0: { theirs: true } } } };
+        B.releaseTo(pixi, renderer);
+        assert.equal(pixi.buffer[name][23], null);
+        assert.deepEqual(pixi.buffer[name][0], { theirs: true });
+    }
 }));
+
+test('the bundled PIXI keeps its bound buffers under the name the release reads', () => {
+    const pixi = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime', 'libs', 'pixi.js'), 'utf8');
+    const system = pixi.slice(pixi.indexOf('class GlBufferSystem {'), pixi.indexOf('GlBufferSystem.extension'));
+    assert.match(system, /this\._boundBuffers\[index\] === glBuffer/);
+});

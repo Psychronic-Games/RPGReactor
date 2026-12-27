@@ -2,7 +2,7 @@
 
 This checklist is ordered. Do not publish artifacts from a dirty checkout,
 from a different commit than the release tag, or from an unsigned candidate
-run. Public editor releases use NW.js 0.120.0 exactly.
+run. Public editor releases use NW.js 0.122.0 exactly.
 
 **Never upload a locally built (unsigned) Windows or macOS editor package to
 itch or GitHub.** Unsigned or unrecognized downloads can trigger native OS
@@ -20,10 +20,10 @@ migrates its user profile forward only; a downgrade dies on a fatal
 profile-schema CHECK with exit code 0 and no window — on every machine that
 ran the newer build, and on none of your clean test machines. Shipped
 editor manifests are profile-scoped per release and runtime
-(`rpg-reactor-<version>-nw0120`, a fresh profile every release; games are
+(`rpg-reactor-<version>-nw0122`, a fresh profile every release; games are
 scoped per runtime) so builds never share a profile, and the build refuses a downgrade below
 `editor/build-scripts/shipped-runtime.json` (raise that version in the same
-commit that upgrades NW.js 0.120.0 to anything newer).
+commit that upgrades NW.js 0.122.0 to anything newer).
 
 ## Owner-directed source publication
 
@@ -85,28 +85,28 @@ on `PATH` unless `WINDOWS_SIGNTOOL` names its full path.
 
 ## 2. NW.js Hash Verification
 
-The release CLI hard-codes NW.js `0.120.0`, passes `nwVersionPolicy=exact` and
+The release CLI hard-codes NW.js `0.122.0`, passes `nwVersionPolicy=exact` and
 `releaseBuild=true`, and reads `editor/build-scripts/release-hashes.json`.
 It disables bundled-runtime reuse, so release jobs can use only an archive
 cache entry or upstream download that matches the trusted manifest digest.
 The six populated SHA-256 values were copied from the upstream
-<https://dl.nwjs.io/v0.120.0/SHASUMS256.txt>, not calculated from downloads
+<https://dl.nwjs.io/v0.122.0/SHASUMS256.txt>, not calculated from downloads
 made by the release build:
 
 ```text
-a7502c2489da5731d020f32e0f8cdc4f96b92012de53aa20da05ad82ab8fdbf5  nwjs-v0.120.0-linux-x64.tar.gz
-13d9ce81f9de4bfc49df5abb3a947a5d3e275b17f0a43cd1a8271575f3266da5  nwjs-v0.120.0-osx-x64.zip
-6778d4e32d099a8760fe2c3e07a2bbdf2ff79f2c0d28bcda62e1329b0965a282  nwjs-v0.120.0-win-x64.zip
-97baefb1795dc17a3b8e45ebc0361767ddd52aa339a015c627a4381d6945fe9f  nwjs-sdk-v0.120.0-linux-x64.tar.gz
-fb7301462dd33c5be28405cc51c1d79174c4f099ca4102709196156c067ff8e3  nwjs-sdk-v0.120.0-osx-x64.zip
-fbf6b6267445fcd634335ccbdf7cd21723bf5c83a744f0fcd8bdaeca33ccde66  nwjs-sdk-v0.120.0-win-x64.zip
+2cd394c4051cbaaa56b94f5e53a692bbd5aeaa9f757888332ec2113a0b97e959  nwjs-v0.122.0-linux-x64.tar.gz
+968b1ffb311d996acc8984cf7346dc887bb514bf16289004b44f0070e5af4e1a  nwjs-v0.122.0-osx-x64.zip
+3a1d61bb0a3db77aabf193772c2622a763866e0d6caf313293482a201531411c  nwjs-v0.122.0-win-x64.zip
+f2810977fb6a7c230078c6cc01ef4d9a2fa95a11bbbd03318f3a18bfb384a72e  nwjs-sdk-v0.122.0-linux-x64.tar.gz
+1c0a6bbe1482e9aafcb3f854a6fd8476e844d5ffd67e6a407e814e4afdd7489b  nwjs-sdk-v0.122.0-osx-x64.zip
+455ab0359cae335aad5ba365266f960731f36c423edb723cc2bd253b61772933  nwjs-sdk-v0.122.0-win-x64.zip
 ```
 
 Compare the file without modifying it:
 
 ```bash
 git diff -- editor/build-scripts/release-hashes.json
-curl --fail --location https://dl.nwjs.io/v0.120.0/SHASUMS256.txt
+curl --fail --location https://dl.nwjs.io/v0.122.0/SHASUMS256.txt
 ```
 
 ## 3. Clean-Checkout Validation
@@ -157,9 +157,9 @@ the UI-layout smoke remains a local release gate:
 ```bash
 cd editor
 npm run smoke:web
-npm run smoke:nw -- --nw-root="/path/to/nwjs-sdk-v0.120.0"
-npm run smoke:nw-interactions -- --nw-root="/path/to/nwjs-sdk-v0.120.0"
-npm run smoke:nw-ui -- --nw-root="/path/to/nwjs-sdk-v0.120.0"
+npm run smoke:nw -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
+npm run smoke:nw-interactions -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
+npm run smoke:nw-ui -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
 ```
 
 The Web smoke proves Save waits for IndexedDB and survives reload. The NW.js
@@ -298,7 +298,7 @@ sha256sum /tmp/rpg-reactor-candidate/*/*
 
 Inspect every `artifact-manifest-*.json` and confirm:
 
-- `version` is `0.99.7`, `nwjsVersion` is `0.120.0`, and `sourceCommit` is the tag commit.
+- `version` is `0.99.7`, `nwjsVersion` is `0.122.0`, and `sourceCommit` is the tag commit.
 - `mode` is `publish`; Windows/macOS have `signed: true`.
 - `releaseBuild` is true and `starter` is `bundled-demo`.
 - Every listed size and SHA-256 matches the adjacent file.

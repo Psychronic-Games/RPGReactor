@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "nwjs": {
-    "nwjs-v0.120.0-linux-x64.tar.gz": "a7502c2489da5731d020f32e0f8cdc4f96b92012de53aa20da05ad82ab8fdbf5",
-    "nwjs-v0.120.0-osx-x64.zip": "13d9ce81f9de4bfc49df5abb3a947a5d3e275b17f0a43cd1a8271575f3266da5",
-    "nwjs-v0.120.0-win-x64.zip": "6778d4e32d099a8760fe2c3e07a2bbdf2ff79f2c0d28bcda62e1329b0965a282",
-    "nwjs-sdk-v0.120.0-linux-x64.tar.gz": "97baefb1795dc17a3b8e45ebc0361767ddd52aa339a015c627a4381d6945fe9f",
-    "nwjs-sdk-v0.120.0-osx-x64.zip": "fb7301462dd33c5be28405cc51c1d79174c4f099ca4102709196156c067ff8e3",
-    "nwjs-sdk-v0.120.0-win-x64.zip": "fbf6b6267445fcd634335ccbdf7cd21723bf5c83a744f0fcd8bdaeca33ccde66"
+    "nwjs-v0.122.0-linux-x64.tar.gz": "2cd394c4051cbaaa56b94f5e53a692bbd5aeaa9f757888332ec2113a0b97e959",
+    "nwjs-v0.122.0-osx-x64.zip": "968b1ffb311d996acc8984cf7346dc887bb514bf16289004b44f0070e5af4e1a",
+    "nwjs-v0.122.0-win-x64.zip": "3a1d61bb0a3db77aabf193772c2622a763866e0d6caf313293482a201531411c",
+    "nwjs-sdk-v0.122.0-linux-x64.tar.gz": "f2810977fb6a7c230078c6cc01ef4d9a2fa95a11bbbd03318f3a18bfb384a72e",
+    "nwjs-sdk-v0.122.0-osx-x64.zip": "1c0a6bbe1482e9aafcb3f854a6fd8476e844d5ffd67e6a407e814e4afdd7489b",
+    "nwjs-sdk-v0.122.0-win-x64.zip": "455ab0359cae335aad5ba365266f960731f36c423edb723cc2bd253b61772933"
   },
   "codecs": {
-    "0.120.0-linux-x64.zip": "58e16d3c4f7d43c87b62e1a139bb40382cba47c8cd09983a1c7a6d0917309141",
-    "0.120.0-osx-x64.zip": "16d87bcfa88b771ff27d561ff42542b9c491b64ffc312be04965dbf568162b0b",
-    "0.120.0-win-x64.zip": "89797750bae178d384606006640b530c3eb51ccc8e95c817a3daa6817c97c140"
+    "0.122.0-linux-x64.zip": "8b3b079a6e89b9cc24d1116c248fc275a01c03ea1f83ea76d7771f265fca515f",
+    "0.122.0-osx-x64.zip": "68521f9200e70ceecc383fe1b6c43b6f89cbcd0593ab7b3975c571bbb99198cf",
+    "0.122.0-win-x64.zip": "5478437a255cc70edd83073db3b73d50f556dc7ff5b3954b89c7512b9d4bc559"
   },
-  "policy": "Public release builds require the exact archive names they acquire to be pinned here with trusted SHA-256 values. NW.js 0.120.0 hashes are copied from https://dl.nwjs.io/v0.120.0/SHASUMS256.txt. Codec hashes are copied from the GitHub asset digests for https://github.com/nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt/releases/tag/0.120.0; corresponding immutable build and FFmpeg source revisions are recorded in nw-codec-utils.js. Do not populate this file from an archive downloaded during the same build."
+  "policy": "Public release builds require the exact archive names they acquire to be pinned here with trusted SHA-256 values. NW.js 0.122.0 hashes are copied from https://dl.nwjs.io/v0.122.0/SHASUMS256.txt. Codec hashes are copied from the GitHub asset digests for https://github.com/nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt/releases/tag/0.122.0; corresponding immutable build and FFmpeg source revisions are recorded in nw-codec-utils.js. Do not populate this file from an archive downloaded during the same build."
 }
