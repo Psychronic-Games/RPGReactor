@@ -10856,6 +10856,11 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
     border-color: var(--color-accent); background: var(--color-bg-hover, #2b3545);
 }
 
+/* Forge > MV/MZ Generator: what is picked, and the previews. */
+.rr-mvmz-root button[aria-pressed="true"] { border-color: var(--color-accent-bright); background: var(--color-bg-list-item); font-weight: 600; }
+.rr-mvmz-root .rr-mvmz-color-reset[hidden] { display: none; }
+.rr-mvmz-preview { image-rendering: pixelated; border: 1px solid var(--color-border); box-sizing: content-box; }
+
 /* ── RRFolderPicker (included in styles.css so popped-out Forge/Database windows always style Export To Folder…) ── */
 .rr-folder-picker { width: 820px; height: min(640px, 86vh); min-width: 520px; min-height: 380px; resize: both; overflow: hidden; }
 .rr-folder-picker .rr-modal-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; padding: 10px 14px; }
