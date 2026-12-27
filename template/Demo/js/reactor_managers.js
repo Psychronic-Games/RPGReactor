@@ -5128,6 +5128,7 @@ SceneManager.updateFrameCount = function() {
 };
 
 SceneManager.updateInputData = function() {
+    if (typeof ReactorTouchControls !== "undefined") ReactorTouchControls.refresh();
     Input.update();
     TouchInput.update();
 };

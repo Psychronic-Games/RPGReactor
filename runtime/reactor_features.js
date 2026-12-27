@@ -27,6 +27,7 @@
         commonEventHooks: ["rrFeatures.commonEventHooks", true],
         customResourcePools: ["rrFeatures.customResourcePools", true],
         subgridTiles: ["rrFeatures.subgridTiles", true],
+        mobileTouchControls: ["rrFeatures.mobileTouchControls", true],
         mapBattles: ["rrFeatures.mapBattles", true],
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],

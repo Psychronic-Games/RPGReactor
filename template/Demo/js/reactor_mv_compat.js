@@ -1934,6 +1934,8 @@
                 set: function(value) { /* MV parity: never enable */ },
                 configurable: true
             });
+            // Not the player's choice, so it does not take the on-screen controls away (ReactorTouchControls).
+            ConfigManager._rrTouchUiFixed = true;
         }
     }
 

@@ -4032,11 +4032,11 @@
                 grid-template-columns: minmax(0, 1fr) !important;
             }
 
-            html.rr-web .database-content {
+            :is(html.rr-web, body.rr-touch-ui) .database-content {
                 flex-direction: column;
             }
 
-            html.rr-web .database-navigation {
+            :is(html.rr-web, body.rr-touch-ui) .database-navigation {
                 width: 100%;
                 max-width: none;
                 max-height: 82px;
@@ -4048,7 +4048,7 @@
                 border-bottom: 1px solid var(--color-border);
             }
 
-            html.rr-web .database-nav-item {
+            :is(html.rr-web, body.rr-touch-ui) .database-nav-item {
                 flex: 0 0 auto;
                 padding: 8px 10px;
                 border-right: 1px solid var(--color-bg-menubar);
@@ -4056,7 +4056,7 @@
                 white-space: nowrap;
             }
 
-            html.rr-web .database-nav-item.active {
+            :is(html.rr-web, body.rr-touch-ui) .database-nav-item.active {
                 border-left: none;
                 border-bottom: 3px solid var(--color-accent-border-strong);
                 padding-left: 10px;
@@ -4138,11 +4138,11 @@
                 display: none !important;
             }
 
-            html.rr-web .database-entries-content {
+            :is(html.rr-web, body.rr-touch-ui) .database-entries-content {
                 flex-direction: column;
             }
 
-            html.rr-web #database-list-panel {
+            :is(html.rr-web, body.rr-touch-ui) #database-list-panel {
                 width: 100%;
                 min-width: 0;
                 max-width: none;
@@ -4180,12 +4180,12 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
 
-            html.rr-web .database-footer {
+            :is(html.rr-web, body.rr-touch-ui) .database-footer {
                 padding: 7px;
                 gap: 5px;
             }
 
-            html.rr-web .database-footer-btn {
+            :is(html.rr-web, body.rr-touch-ui) .database-footer-btn {
                 flex: 1;
                 padding: 6px 8px;
             }
@@ -10960,3 +10960,54 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-folder-picker .rr-modal-footer { justify-content: space-between; align-items: center; }
 .rr-folder-picker-footer-left, .rr-folder-picker-footer-right { display: flex; gap: 12px; align-items: center; }
 .rr-folder-picker-footer-left label { display: flex; gap: 6px; align-items: center; color: var(--color-text-muted); font-size: 12px; }
+
+/* Mobile & touch screen alternate UI (TouchUIManager.js, active when body.rr-touch-ui).
+   The drawer and the quick bar stand under every window (1000 and up). */
+body.rr-touch-ui .tool-button,
+body.rr-touch-ui .rr-btn-primary,
+body.rr-touch-ui .rr-btn-secondary,
+body.rr-touch-ui .rr-btn-chip,
+body.rr-touch-ui .database-footer-btn { min-height: 40px; min-width: 40px; padding: 6px 10px; font-size: 13px; }
+body.rr-touch-ui #toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 4px; padding: 4px 6px; }
+body.rr-touch-ui .tree-item,
+body.rr-touch-ui .database-list-item,
+body.rr-touch-ui .database-nav-item,
+body.rr-touch-ui .html-menu-option { min-height: 40px; padding: 8px 10px; font-size: 14px; }
+body.rr-touch-ui #editor-ui { padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
+/* The map's scrollbars and panels stay under the drawer; two fingers there are the map's, not the page's. */
+body.rr-touch-ui #workspace { isolation: isolate; }
+body.rr-touch-ui #canvas-container { touch-action: none; }
+body.rr-touch-ui #sidebar {
+    position: fixed; top: 0; left: 0; bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+    width: min(320px, 84vw); max-width: 84vw; height: auto; z-index: 910;
+    padding: env(safe-area-inset-top, 0px) 0 0 env(safe-area-inset-left, 0px);
+    transform: translateX(-105%); visibility: hidden; transition: transform 0.18s ease, visibility 0.18s;
+    box-shadow: 4px 0 18px rgba(0, 0, 0, 0.45);
+}
+body.rr-touch-ui.rr-touch-drawer-open #sidebar { transform: translateX(0); visibility: visible; }
+.rr-touch-drawer-backdrop {
+    position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, 0.48);
+}
+.rr-touch-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 920;
+    display: none; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none;
+    padding: 6px calc(8px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
+    background: var(--color-bg-menubar); border-top: 1px solid var(--color-border);
+    -webkit-overflow-scrolling: touch;
+}
+body.rr-touch-ui .rr-touch-bar { display: flex; }
+.rr-touch-bar-btn {
+    flex: 1 0 auto; min-height: 40px; min-width: 58px; padding: 6px 10px;
+    border-radius: 6px; border: 1px solid var(--color-border);
+    background: var(--color-bg-panel); color: var(--color-text);
+    font-size: 12px; font-weight: 600; cursor: pointer; touch-action: manipulation;
+}
+.rr-touch-bar-btn:active { background: var(--color-accent-tint-15); border-color: var(--color-accent); }
+body.rr-touch-ui .rr-modal { max-width: 96vw; max-height: 92vh; }
+/* A narrow screen: the Database fills it in place of floating at its desktop size (its narrow layout is the browser build's, above). */
+@media (max-width: 900px) {
+    body.rr-touch-ui #database-viewer > .database-window {
+        position: static; width: 100% !important; height: 100% !important;
+        min-width: 0; min-height: 0; resize: none;
+    }
+}

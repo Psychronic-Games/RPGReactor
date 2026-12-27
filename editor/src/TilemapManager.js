@@ -1704,13 +1704,29 @@ class TilemapManager {
             setTimeout(() => this.resumeLazyLoading(), 150);
             return;
         }
-        if (newScale === oldScale) return;
+        this.zoomAt(newScale, pending.clientX, pending.clientY);
+    }
+
+    /** A pinch (TouchUIManager): the wheel's limits and whole-pixel tiles, at the scale the fingers ask for. */
+    pinchZoomTo(scale, clientX, clientY) {
+        const viewport = this.viewportSize();
+        if (!this.currentMap || !this.container || !viewport) return;
+        const least = this.minimumZoomScale(viewport.width, viewport.height);
+        const most = Math.max(5, this.fitZoomScale(viewport.width, viewport.height));
+        this.zoomAt(Math.min(most, Math.max(least, this._quantizeScale(scale))), clientX, clientY);
+    }
+
+    /** Zoom to a scale, holding the point of the map under (clientX, clientY) where it is. */
+    zoomAt(newScale, clientX, clientY) {
+        const oldScale = this.container.scale.x;
+        const canvasContainer = document.getElementById('canvas-container');
+        if (newScale === oldScale || !canvasContainer) return;
         this.pauseLazyLoading();
 
         // Get mouse position in viewport
         const containerRect = canvasContainer.getBoundingClientRect();
-        const mouseX = pending.clientX - containerRect.left;
-        const mouseY = pending.clientY - containerRect.top;
+        const mouseX = clientX - containerRect.left;
+        const mouseY = clientY - containerRect.top;
 
         // Get world position under mouse (accounting for container offset)
         const worldX = (mouseX - this.container.x) / oldScale;

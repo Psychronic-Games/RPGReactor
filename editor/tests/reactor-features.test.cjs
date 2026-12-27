@@ -64,7 +64,7 @@ test('missing project flags use the registered defaults', () => {
             assert.equal(ReactorFeatures.on(f.id, system), f.default, f.id);
         }
     }
-    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'commonEventHooks', 'customResourcePools', 'subgridTiles', 'equipSlotLayouts']) {
+    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'commonEventHooks', 'customResourcePools', 'subgridTiles', 'mobileTouchControls', 'equipSlotLayouts']) {
         assert.equal(Features.on(id, {}), true, id);
     }
     // Higher Limits was an opt-in box (System 2 › Limits) before it was a feature: the same flag, still off unless ticked.
@@ -317,6 +317,9 @@ test('the five later additions turned off leave the game as MZ: selling, enemies
     // Sub-Grid Tile Placement: off ignores $dataMap.rrTileDecals in Tilemap.setTileDecals.
     const coreDisplay = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_core_display.js'), 'utf8');
     assert.match(coreDisplay, /ReactorFeatures\.on\("subgridTiles"\)/);
+    // Mobile Touch Controls: off suppresses the runtime virtual touch overlay.
+    const coreIo = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_core_io.js'), 'utf8');
+    assert.match(coreIo, /ReactorFeatures\.on\("mobileTouchControls"\)/);
 });
 
 test('multi-frame defaults apply to new and opened projects and both settings pages preserve explicit off', () => {

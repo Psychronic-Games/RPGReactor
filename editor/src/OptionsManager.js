@@ -173,6 +173,20 @@ class OptionsManager {
         window.dispatchEvent(new CustomEvent('rr-major-grid-changed', { detail: { value: next } }));
     }
 
+    /** The touch layout: 'auto' (touch devices), 'on' or 'off'. TouchUIManager reads the same setting as it starts. */
+    getTouchUIMode() {
+        const stored = this.settings.touchUI;
+        return ['auto', 'on', 'off'].includes(stored) ? stored : 'auto';
+    }
+
+    setTouchUIMode(mode) {
+        const next = ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
+        this.settings.touchUI = next;
+        this._saveSettings();
+        window.RRTouchUI?.instance?.setMode(next);
+        return next;
+    }
+
     /** How many map edits Undo can take back: 10 to 500. */
     getUndoSteps() {
         const value = Math.round(Number(this.settings.undoSteps));
@@ -365,6 +379,7 @@ class OptionsManager {
         const databaseListLabels = this.getDatabaseListLabels();
         const majorGrid = this.getMajorGrid();
         const undoSteps = this.getUndoSteps();
+        const touchUIMode = this.getTouchUIMode();
         const t = (key) => window.I18n ? window.I18n.t(key) : key;
         const majorGridLabel = value => value === 'off' ? tt('Off') : value === 'screen' ? tt('Game screen') : tt('Every {n} tiles').replace('{n}', value);
 
@@ -490,6 +505,14 @@ class OptionsManager {
                             <label class="rr-opt-label" for="rr-opt-undo-steps">${tt('Undo Steps')}</label>
                             <input id="rr-opt-undo-steps" class="rr-opt-undo-steps database-field-value" type="number" min="10" max="500" step="10" value="${undoSteps}">
                             <div class="rr-opt-note">${tt('How many map edits Undo can take back. A very large map keeps fewer, so the history stays within 64 MB.')}</div>
+
+                            <label class="rr-opt-label" for="rr-opt-touch-ui">${tt('Touch / Mobile UI')}</label>
+                            <select id="rr-opt-touch-ui" class="rr-opt-touch-ui database-field-value">
+                                <option value="auto"${touchUIMode === 'auto' ? ' selected' : ''}>${tt('Auto')}</option>
+                                <option value="on"${touchUIMode === 'on' ? ' selected' : ''}>${tt('On')}</option>
+                                <option value="off"${touchUIMode === 'off' ? ' selected' : ''}>${tt('Off')}</option>
+                            </select>
+                            <div class="rr-opt-note">${tt('Larger touch targets, slide-out sidebar drawer, and bottom quick bar for phones and tablets.')}</div>
 ${editorBackendBlock}
                         </div>
                     </section>
@@ -612,6 +635,8 @@ ${editorBackendBlock}
         if (majorGridSelect) majorGridSelect.addEventListener('change', () => this.setMajorGrid(majorGridSelect.value));
         const undoStepsInput = this.modal.querySelector('.rr-opt-undo-steps');
         if (undoStepsInput) undoStepsInput.addEventListener('change', () => { undoStepsInput.value = String(this.setUndoSteps(undoStepsInput.value)); });
+        const touchUISelect = this.modal.querySelector('.rr-opt-touch-ui');
+        if (touchUISelect) touchUISelect.addEventListener('change', () => { touchUISelect.value = this.setTouchUIMode(touchUISelect.value); });
 
         const syncEditorGraphicsWarning = () => {
             const warnEl = this.modal.querySelector('.rr-opt-graphics-warning');
