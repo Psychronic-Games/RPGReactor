@@ -234,6 +234,7 @@ void main() {
             if (typeof window !== 'undefined') {
                 window.addEventListener('rr-language-changed', () => { if (this.panel) this.render(); });
                 window.addEventListener('resize', () => { if (this._screen.length) this._placeScreen(); if (this._sf2d || this._sf3d) this.syncScreenFilter(); });
+                window.addEventListener('rr-ui-preview-asset', () => this._scheduleUIPreviewRepaint());
                 document.addEventListener('visibilitychange', () => this._syncClock());
             }
         }
@@ -1918,10 +1919,10 @@ void main() {
 
         /** Draw both views again from the map's data. */
         refreshMap() {
-            if (this.view3DSurface()) { this.syncScreen(); this._syncClock(); }
+            this.syncScreen();
+            this._syncClock();
             const tm = this.tilemap();
             if (tm) this.drawFlat(tm);
-            else if (!this.view3DSurface()) { this.syncScreen(); this._syncClock(); }
             this.syncScreenFilter();
         }
 
@@ -2288,6 +2289,7 @@ void main() {
         // Over the 3D view
 
         _clearScreen() {
+            if (this._uiRepaintTimer) { clearTimeout(this._uiRepaintTimer); this._uiRepaintTimer = 0; }
             for (const entry of this._screen) {
                 if (entry.kind === 'video' && entry.element) {
                     try { entry.element.pause?.(); entry.element.removeAttribute?.('src'); entry.element.src = ''; entry.element.load?.(); } catch (_) {}
@@ -2297,10 +2299,49 @@ void main() {
             this._screen = [];
         }
 
+        _scheduleUIPreviewRepaint() {
+            if (this._uiRepaintTimer || !this._screen.some(e => e.kind === 'ui')) return;
+            this._uiRepaintTimer = setTimeout(() => {
+                this._uiRepaintTimer = 0;
+                for (const entry of this._screen) {
+                    if (entry.kind === 'ui') this._paintUIPreview(entry.element, entry.record.interfaceId);
+                }
+            }, 0);
+        }
+
+        /** Render a Database User Interface record onto an overlay preview canvas using DatabaseUserInterfaceEditor.drawRecordInto. */
+        _paintUIPreview(canvas, interfaceId) {
+            if (!canvas || !(interfaceId > 0)) return false;
+            const uiEd = root.reactor?.databaseEditorUI?.userInterfaceEditor || null;
+            const raw = this.userInterfaces().find(u => u && Number(u.id) === Number(interfaceId)) || null;
+            const screen = this.gameScreen();
+            const w = Math.max(1, Math.round(screen.width || 816));
+            const h = Math.max(1, Math.round(screen.height || 624));
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            const ctx = canvas.getContext?.('2d');
+            if (!ctx) return false;
+            ctx.clearRect(0, 0, w, h);
+            if (!raw || !uiEd || typeof uiEd.drawRecordInto !== 'function') return false;
+            try {
+                if (!uiEd.skin && typeof uiEd.loadSkin === 'function') uiEd.loadSkin();
+                if (typeof uiEd.loadGameFont === 'function') uiEd.loadGameFont();
+                const copy = JSON.parse(JSON.stringify(raw));
+                const normalized = typeof uiEd.normalizeInterface === 'function' ? uiEd.normalizeInterface(copy) : copy;
+                uiEd.drawRecordInto(ctx, normalized);
+                return true;
+            } catch (error) {
+                console.warn('Screen Layers: UI preview failed:', error);
+                return false;
+            }
+        }
+
         /**
          * The layers drawn over the screen in the editor:
-         * - In 3D view: screen image layers + video overlays above the 3D canvas and under #map-3d-input.
-         * - In 2D view: video overlays above the 2D canvas (image layers are drawn in PIXI via drawFlat).
+         * - In 3D view: screen image layers + video overlays + User Interface previews above the 3D canvas and under #map-3d-input.
+         * - In 2D view: video overlays + User Interface previews above the 2D canvas (image layers are drawn in PIXI via drawFlat).
          */
         syncScreen() {
             const input = this.view3DSurface();
@@ -2319,6 +2360,11 @@ void main() {
                     if (vr.movie && url) plan.push({ kind: 'video', record: vr, depth: R.depth({ layer: 'over' }, index), name: vr.movie, url, index });
                     return;
                 }
+                if (RRMapImageLayers.isUI(layer)) {
+                    const ur = RRMapImageLayers.normalizeUILayer(layer);
+                    if (ur.interfaceId > 0) plan.push({ kind: 'ui', record: ur, depth: R.depth({ layer: 'over' }, index), name: String(ur.interfaceId), url: `ui:${ur.interfaceId}`, index });
+                    return;
+                }
                 if (!is3D || !layer.name) return;
                 const record = R.normalize(layer);
                 if (!R.drawnOn3D(record)) return;
@@ -2327,7 +2373,7 @@ void main() {
             });
             if (!plan.length) { this._clearScreen(); return; }
             plan.sort((a, b) => a.depth - b.depth);
-            // The same pictures/videos in the same order keep their elements: a setting being dragged must not blink.
+            // The same pictures/videos/UIs in the same order keep their elements: a setting being dragged must not blink.
             const same = plan.length === this._screen.length && plan.every((entry, i) =>
                 this._screen[i].kind === entry.kind && this._screen[i].url === entry.url && this._screen[i].element.parentElement === host);
             if (!same) this._clearScreen();
@@ -2352,6 +2398,20 @@ void main() {
                     } else {
                         this._screen[i].record = record;
                         this._screen[i].index = index;
+                    }
+                    return;
+                }
+                if (kind === 'ui') {
+                    const element = same ? this._screen[i].element : this._el('canvas', 'rr-image-layer-screen is-ui');
+                    element.style.opacity = String(record.opacity / 255);
+                    if (!same) {
+                        if (anchor) host.insertBefore(element, anchor); else host.appendChild(element);
+                        this._screen.push({ kind: 'ui', element, record, name, url, size: null, index });
+                        this._paintUIPreview(element, record.interfaceId);
+                    } else {
+                        this._screen[i].record = record;
+                        this._screen[i].index = index;
+                        if (!this.session._gesture) this._paintUIPreview(element, record.interfaceId);
                     }
                     return;
                 }
@@ -2383,7 +2443,7 @@ void main() {
             if (!host || !R) return;
             let scale = 0;
             for (const entry of this._screen) {
-                if (entry.kind === 'video' || entry.record.fit !== 'repeat') continue;
+                if (entry.kind === 'video' || entry.kind === 'ui' || entry.record.fit !== 'repeat') continue;
                 // Read once; until the picture has been read the layer keeps the size the stylesheet gives it.
                 const size = entry.size || (entry.size = this._sizes.get(entry.url) || null);
                 if (!size) continue;
@@ -2982,7 +3042,7 @@ void main() {
                 }
             }
             if (this._sf3d) this._paintScreenFilter3D(this.clock);
-            const has3DScreen = this._screen.some(e => e.kind !== 'video');
+            const has3DScreen = this._screen.some(e => e.kind === 'image');
             if (has3DScreen) this._placeScreen();
             if (!has3DScreen && !this._sf3d) this.tilemap()?.requestRender?.();
             this._frame = requestAnimationFrame(this._tick);

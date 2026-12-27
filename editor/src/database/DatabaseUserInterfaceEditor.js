@@ -4667,7 +4667,13 @@ class DatabaseUserInterfaceEditor {
         this.images.set(key, entry);
         if (url) {
             const image = new Image();
-            image.onload = () => { entry.image = image; this.scheduleRender(); };
+            image.onload = () => {
+                entry.image = image;
+                this.scheduleRender();
+                if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+                    try { window.dispatchEvent(new CustomEvent('rr-ui-preview-asset')); } catch (_) {}
+                }
+            };
             image.onerror = () => { entry.failed = true; };
             image.src = url;
         }
@@ -6413,7 +6419,13 @@ class DatabaseUserInterfaceEditor {
             entry.pending = false;
             if (!result || !result.url) { setTimeout(() => this.scheduleRender(), 800); return; }
             const image = new Image();
-            image.onload = () => { entry.image = image; this.scheduleRender(); };
+            image.onload = () => {
+                entry.image = image;
+                this.scheduleRender();
+                if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+                    try { window.dispatchEvent(new CustomEvent('rr-ui-preview-asset')); } catch (_) {}
+                }
+            };
             image.src = result.url;
         }).catch(() => { entry.pending = false; });
         return null;

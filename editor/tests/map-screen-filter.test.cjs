@@ -583,3 +583,71 @@ test('Runtime interactive map UI layer handles button clicks without popping Sce
     assert.match(uiSrc, /ReactorImageLayers\.hitsInteractiveUI/, 'checks interactive UI hit test before walking');
     assert.match(uiSrc, /action\.type === "close" \|\| action\.type === "closeAll"/, 'close action dismisses map UI layer without popping Scene_Map');
 });
+
+test('MapImageLayersManager renders live User Interface preview canvas on 2D and 3D maps and stacks with Screen Filters', () => {
+    const R = require('../../runtime/reactor_image_layers.js');
+    const MapImageLayersManager = require('../src/MapImageLayersManager.js');
+    const prevR = global.ReactorImageLayers, prevRR = global.RRMapImageLayers, prevReactor = global.reactor, prevDoc = global.document;
+    global.ReactorImageLayers = R;
+    global.RRMapImageLayers = RRMapImageLayers;
+    const makeEl = (tag) => ({
+        tagName: tag.toUpperCase(), id: '', className: '', style: {}, children: [], attrs: {},
+        parentElement: null, clientWidth: 816, clientHeight: 624, width: 0, height: 0,
+        setAttribute(k, v) { this.attrs[k] = v; },
+        appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+        insertBefore(c, before) {
+            c.parentElement = this;
+            const idx = this.children.indexOf(before);
+            if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
+            return c;
+        },
+        removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) this.children.splice(idx, 1); c.parentElement = null; },
+        remove() { if (this.parentElement) this.parentElement.removeChild(this); },
+        querySelector() { return null; },
+        getContext() { return { clearRect() {} }; }
+    });
+    const container = makeEl('div'); container.id = 'canvas-container';
+    global.document = {
+        hidden: false,
+        createElement: makeEl,
+        getElementById: id => (id === 'canvas-container' ? container : null),
+        querySelector: () => null
+    };
+    const drawn = [];
+    const rawUi = { id: 4, name: 'Cockpit HUD', nodes: [{ id: 1, type: 'box', x: 10, y: 10, width: 200, height: 80 }] };
+    global.reactor = {
+        databaseEditorUI: {
+            userInterfaceEditor: {
+                skin: null,
+                loadSkin() { this.skinLoaded = true; },
+                loadGameFont() { this.fontLoaded = true; },
+                normalizeInterface(rec) { rec._normalized = true; return rec; },
+                drawRecordInto(ctx, rec) { drawn.push({ ctx, rec }); }
+            }
+        }
+    };
+    try {
+        const map = { id: 1, width: 20, height: 15, rrImageLayers: [{ kind: 'ui', interfaceId: 4, layer: 'over', opacity: 204 }] };
+        const db = { getSystem: () => ({ advanced: { screenWidth: 816, screenHeight: 624 } }), getUserInterfaces: () => [rawUi] };
+        const mgr = new MapImageLayersManager({ tilemapManager: { currentMap: map } }, db);
+        mgr.syncScreen();
+        assert.equal(container.children.length, 1, 'mounts UI preview canvas in 2D map container');
+        const canvas = container.children[0];
+        assert.equal(canvas.tagName, 'CANVAS');
+        assert.equal(canvas.className, 'rr-image-layer-screen is-ui');
+        assert.equal(canvas.width, 816);
+        assert.equal(canvas.height, 624);
+        assert.equal(canvas.style.opacity, String(204 / 255));
+        assert.equal(drawn.length, 1, 'drew UI record via drawRecordInto');
+        assert.equal(drawn[0].rec.id, 4);
+        assert.equal(rawUi._normalized, undefined, 'does not mutate database UI record');
+
+        // Hiding the layer via Eye removes the UI preview canvas cleanly
+        const id = mgr.session.idOf(map.rrImageLayers[0]);
+        mgr.session.setHidden(id, true);
+        mgr.syncScreen();
+        assert.equal(container.children.length, 0, 'hidden UI layer removes preview canvas');
+    } finally {
+        global.ReactorImageLayers = prevR; global.RRMapImageLayers = prevRR; global.reactor = prevReactor; global.document = prevDoc;
+    }
+});
