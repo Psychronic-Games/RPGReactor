@@ -79,3 +79,30 @@ test('the engine\'s three.js load is the one the global THREE takes, and its rel
     assert.match(r3d, /script\.src = this\.LIB_URL;[\s\S]{0,200}script\._rrThree = true;/);
     assert.match(managers, /script\.src = this\.ownThree\.scriptUrl\(url\) \|\| url;/);
 });
+
+test('on the desktop the plugins are searched on disk, without a request; one that is not there is asked for', () => {
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'own-three-'));
+    try {
+        fs.mkdirSync(path.join(dir, 'js', 'plugins'), { recursive: true });
+        const put = (name, text) => fs.writeFileSync(path.join(dir, 'js', 'plugins', name), text);
+        put('Plain.js', 'const three = 3;');
+        put('Uses.js', 'Reactor3D.something(THREE);');
+        put('A B é.js', HENDRIX_LIKE + '// é');
+        const { c, blobs, own } = game({ 'js/plugins/Packed.js': HENDRIX_LIKE });
+        const asked = [], request = own.readSource;
+        own.readSource = url => { asked.push(url); return request.call(own, url); };
+        Object.assign(c, { Utils: { isNwjs: () => true }, process: { mainModule: { filename: path.join(dir, 'index.html') } }, require, decodeURIComponent });
+        assert.equal(own.scriptUrl('js/plugins/Plain.js'), null);
+        assert.equal(own.scriptUrl('js/plugins/Uses.js'), null);
+        const url = own.scriptUrl('js/plugins/' + encodeURIComponent('A B é') + '.js');
+        assert.ok(blobs.get(url).includes(HENDRIX_LIKE + '// é'), 'wrapped with its text whole');
+        assert.deepEqual(asked, []);
+        assert.match(own.scriptUrl('js/plugins/Packed.js'), /^blob:/);
+        assert.deepEqual(asked, ['js/plugins/Packed.js']);
+        own.READ_FROM_DISK = false;
+        assert.equal(own.scriptUrl('js/plugins/Plain.js'), null);
+        assert.equal(asked.length, 2);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

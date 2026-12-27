@@ -3452,6 +3452,7 @@ Scene_Battle.prototype.start = function() {
     BattleManager.playBattleBgm();
     BattleManager.startBattle();
     this._statusWindow.refresh();
+    Sprite_Enemy.warmParticleCollapse(this._spriteset);
     this.startFadeIn(this.fadeSpeed(), false);
 };
 

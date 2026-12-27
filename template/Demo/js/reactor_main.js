@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.7
-// RPG Reactor runtime revision: 20261224.3
+// RPG Reactor runtime revision: 20261226.1
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261224.3";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261226.1";
 //=============================================================================
 
 const scriptUrls = [
@@ -968,6 +968,7 @@ class Main {
         window.ReactorBattlePresentation?.install();
         window.ReactorHitAnimations?.install();
         window.ReactorHitFrames?.install();
+        window.ReactorFight?.installStrike?.();
         SceneManager.run(Scene_Boot);
     }
 
