@@ -2593,17 +2593,37 @@
 
     // The Database formula decides the damage; where the blow comes from scales it, and cover its chance.
     // Outside a tactical blow F._strike is null and both read exactly as the stock action does.
-    const makeDamageValue = Game_Action.prototype.makeDamageValue;
-    Game_Action.prototype.makeDamageValue = function(target, critical) {
-        const value = makeDamageValue.call(this, target, critical);
-        const from = F._strike;
-        return from && value > 0 && from.damageRate !== 1 ? Math.round(value * from.damageRate) : value;
+    // A plugin that puts a damage or hit calculation of its own in place of the stock one (VisuStella's Battle Core
+    // and Core Engine) takes these wrappers out with it, so `F.installStrike` wraps the final methods once more when
+    // every plugin is loaded (reactor_main.js). `struck` says whether a wrapper further in has already counted the
+    // blow: with plugins that keep the stock calculation, or none, the second one changes nothing.
+    const struck = { makeDamageValue: false, itemHit: false };
+    const countStrike = (name, count) => {
+        const inner = Game_Action.prototype[name];
+        const wrapped = function() {
+            const outside = struck[name];
+            struck[name] = false;
+            let counted = false;
+            try {
+                const value = inner.apply(this, arguments);
+                counted = struck[name];
+                const from = F._strike;
+                if (!from || counted) return value;
+                counted = true;
+                return count(value, from);
+            } finally {
+                struck[name] = outside || counted;
+            }
+        };
+        wrapped.rrStrike = true;
+        Game_Action.prototype[name] = wrapped;
     };
-    const itemHit = Game_Action.prototype.itemHit;
-    Game_Action.prototype.itemHit = function(target) {
-        const rate = itemHit.call(this, target);
-        return F._strike ? rate * F._strike.hitRate : rate;
+    F.installStrike = function() {
+        if (!Game_Action.prototype.makeDamageValue.rrStrike) countStrike("makeDamageValue", (value, from) => value > 0 && from.damageRate !== 1 ? Math.round(value * from.damageRate) : value);
+        // A chance over 100% (a plugin's hit less evasion) is a sure hit: cover takes its share of 100%.
+        if (!Game_Action.prototype.itemHit.rrStrike) countStrike("itemHit", (rate, from) => from.hitRate !== 1 ? Math.min(rate, 1) * from.hitRate : rate);
     };
+    F.installStrike();
     F._strike = null;
 
     const lowVariance = (damage, variance) => { const amp = Math.floor(Math.max(Math.abs(damage) * variance / 100, 0)); return damage >= 0 ? damage - amp : damage + amp; };

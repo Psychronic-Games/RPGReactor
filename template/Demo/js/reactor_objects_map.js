@@ -245,6 +245,9 @@ Game_Map.prototype.events = function() {
  */
 Game_Map.prototype.refreshEventList = function() {
     if (this._events) reactorEventLists.delete(this._events);
+    // VisuStella's Events and Movement Core keeps a list of its own over this one, made once per map: an enemy
+    // spawned for a battle was never in it, so it was not updated and its first step held the battle for ever.
+    if (typeof this.clearEventCache === "function") this.clearEventCache();
 };
 
 Game_Map.prototype.event = function(eventId) {
