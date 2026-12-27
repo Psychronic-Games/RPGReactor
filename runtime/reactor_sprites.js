@@ -7087,9 +7087,15 @@ Spriteset_Map.prototype.createReactor3DSprite = function(viewport, scene) {
         || (typeof Reactor3D !== "undefined" && Reactor3D.mapHasAboveEvents
             && Reactor3D.mapHasAboveEvents(typeof $dataMap !== "undefined" ? $dataMap : null))));
     const wantsLights = !!(Reactor3D.wantsLights3D($dataMap) && Reactor3D.lightModeFor($dataMap) === "flat");
+    const wantsScreenFilter = !!(typeof ReactorScreenFilter !== "undefined"
+        && ReactorScreenFilter.normalize
+        && typeof $dataMap !== "undefined" && $dataMap
+        && ReactorScreenFilter.normalize($dataMap.screenFilter)?.strength > 0);
     // Zero-copy WebGPU direct compositing on full 3D maps: #reactor3dCanvas sits at z-index 0
     // behind transparent #gameCanvas (z-index 1), avoiding per-frame full-screen canvas copies.
-    const directWebGPU = webgpu && modelsInWorld && !wantsLights;
+    // Maps with an active Screen Filter route through the PIXI sprite so the filter curves and
+    // styles the 3D scene together with 2D sprites/pictures instead of covering #reactor3dCanvas.
+    const directWebGPU = webgpu && modelsInWorld && !wantsLights && !wantsScreenFilter;
     if (directWebGPU && Reactor3D.WebGPU) {
         if (this._blackScreen) this._blackScreen.visible = false;
         Reactor3D.WebGPU.setDirectComposite(viewport, true, this);

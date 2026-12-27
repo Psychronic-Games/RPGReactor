@@ -148,7 +148,7 @@
                     <div class="html-menu-option" data-action="models-tool" data-i18n="build.group.models" style="padding: 8px 16px 8px 28px; cursor: pointer;">Objects</div>
                     <div class="html-menu-option" data-action="media-surfaces" data-i18n="menu.mediaSurfaces" style="padding: 8px 16px 8px 28px; cursor: pointer;">Media Surfaces</div>
                     <div class="html-menu-option" data-action="lighting-tool" data-i18n="toolbar.title.lighting" style="padding: 8px 16px 8px 28px; cursor: pointer;">Lighting Tool</div>
-                    <div class="html-menu-option" data-action="image-layers" data-i18n="menu.imageLayers" style="padding: 8px 16px; cursor: pointer;">Image Layers</div>
+                    <div class="html-menu-option" data-action="image-layers" data-i18n="menu.imageLayers" style="padding: 8px 16px; cursor: pointer;">Screen Layers</div>
                     <div class="html-menu-option" data-action="resource-manager" data-i18n="menu.resourceManager" style="padding: 8px 16px; cursor: pointer;">Resource Manager</div>
                     <div class="html-menu-option" data-action="audio-player" data-i18n="menu.audioPlayer" style="padding: 8px 16px; cursor: pointer;">♪ Audio Player</div>
                     <div class="html-menu-option" data-action="import-report" data-i18n="menu.importReport" style="padding: 8px 16px; cursor: pointer;">Import Report…</div>
@@ -237,7 +237,7 @@
             </button>
             <button class="tool-button" data-action="audio-player" title="Audio Player" data-i18n-title="toolbar.title.audioPlayer"><img src="images/icon-speaker.svg" alt="" onerror="this.style.display='none'; this.parentElement.innerHTML='♪';"></button>
             <button class="tool-button" data-action="build-tool" title="Build in the world: pieces, shapes, screens and lights" data-i18n-title="toolbar.title.build"><img src="images/icon-build.svg" alt="" onerror="this.style.display='none'; this.parentElement.innerHTML='BD';"></button>
-            <button class="tool-button" data-action="image-layers" title="Image Layers" aria-label="Image Layers" data-i18n-title="menu.imageLayers" data-i18n-aria="menu.imageLayers"><img src="images/icon-image-layers.svg" alt=""></button>
+            <button class="tool-button" data-action="image-layers" title="Screen Layers" aria-label="Screen Layers" data-i18n-title="menu.imageLayers" data-i18n-aria="menu.imageLayers"><img src="images/icon-image-layers.svg" alt=""></button>
 
             <!-- Forge Section -->
             <div class="toolbar-separator"></div>
@@ -658,34 +658,6 @@
                                     <span data-i18n="mapProps.showInEditor">Show in Editor</span>
                                 </label>
                             </div>
-                        </div>
-                        <!-- Screen Filter: one look over the map's picture in the game, 2D or 3D (runtime/reactor_screen_fx.js) -->
-                        <div class="map-props-card">
-                            <div class="lit-section-header map-props-card-header" data-i18n-text-source="Screen Filter">Screen Filter</div>
-                            <select id="map-screen-filter-select" aria-label="Screen Filter" class="database-field-value" style="width: 100%;">
-                                <option value="" data-i18n="common.none">(None)</option>
-                                <option value="crt" data-i18n-text-source="CRT TV">CRT TV</option>
-                                <option value="cctv" data-i18n-text-source="CCTV camera">CCTV camera</option>
-                                <option value="vhs" data-i18n-text-source="VHS tape">VHS tape</option>
-                                <option value="film" data-i18n-text-source="Old film">Old film</option>
-                                <option value="nightVision" data-i18n-text-source="Night vision">Night vision</option>
-                                <option value="mono" data-i18n-text-source="Black and white">Black and white</option>
-                                <option value="sepia" data-i18n-text-source="Sepia">Sepia</option>
-                                <option value="glitch" data-i18n-text-source="Glitch">Glitch</option>
-                                <option value="pixel" data-i18n-text-source="Pixelated">Pixelated</option>
-                            </select>
-                            <div id="map-screen-filter-options" style="display: none; margin-top: 8px;">
-                                <div style="display: flex; gap: 8px; align-items: center;">
-                                    <label class="map-props-label" for="map-screen-filter-strength" data-i18n-text-source="Strength">Strength</label>
-                                    <input type="range" id="map-screen-filter-strength" min="5" max="100" step="5" value="100" style="flex: 1; min-width: 0;">
-                                    <span id="map-screen-filter-strength-value" style="width: 40px; text-align: right; font-size: 12px; color: var(--color-text);">100%</span>
-                                </div>
-                                <label class="map-props-label" style="display: flex; align-items: center; cursor: pointer; margin-top: 6px;">
-                                    <input type="checkbox" id="map-screen-filter-camera" style="margin-right: 6px;">
-                                    <span data-i18n-text-source="Show REC, camera number and clock">Show REC, camera number and clock</span>
-                                </label>
-                            </div>
-                            <div class="map-props-hint" style="margin-top: 6px;" data-i18n-text-source="Covers the whole map picture, 2D or 3D. Windows and messages stay clear.">Covers the whole map picture, 2D or 3D. Windows and messages stay clear.</div>
                         </div>
                         <!-- 3D Section: the in-game switch and the room a 3D map is built in -->
                         <div class="map-props-card">

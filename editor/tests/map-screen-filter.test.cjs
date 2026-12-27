@@ -1,6 +1,7 @@
 'use strict';
-// Map Properties > Screen Filter: the setting on the map (MapNNN.json > screenFilter), the form that writes it and
-// the filter the game lays over the map's picture (runtime/reactor_screen_fx.js).
+// Screen Layers > Screen Filter: the setting on the map (MapNNN.json > screenFilter),
+// the Screen Layers session/panel controls that write it, the filter the game lays over
+// the map's picture (runtime/reactor_screen_fx.js), and Direct WebGPU compositing fallback.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,9 +11,11 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const runtime = read('runtime/reactor_screen_fx.js');
-const section = runtime.slice(runtime.indexOf('// Map screen filters (Map Properties > Screen Filter)'));
+const section = runtime.slice(runtime.indexOf('// Map screen filters (Screen Layers > Screen Filter)'));
 const html = read('editor/index.html');
-const controller = read('editor/src/ProjectController.js');
+const spritesSrc = read('runtime/reactor_sprites.js');
+const i18nSrc = read('editor/src/I18nManager.js');
+const RRMapImageLayers = require('../src/MapImageLayersEditor.js');
 
 function game() {
     class Filter { constructor(options) { this.resources = { rrScreen: { uniforms: {} } }; this.options = options; } destroy() { this.destroyed = true; } }
@@ -73,51 +76,70 @@ test('strength runs from an unchanged picture to the full look', () => {
     assert.equal(F.normalize({ type: 'crt', strength: 'x' }).strength, 100);
 });
 
-test('Map Properties offers every look the game has', () => {
-    const select = html.slice(html.indexOf('id="map-screen-filter-select"'), html.indexOf('</select>', html.indexOf('id="map-screen-filter-select"')));
-    const offered = [...select.matchAll(/<option value="(\w+)"/g)].map(m => m[1]);
+test('Screen Layers offers every look the game has, and Map Properties no longer carries the form', () => {
+    const offered = RRMapImageLayers.SCREEN_FILTERS.map(f => f.value);
     assert.deepEqual(offered, Object.keys(game().ReactorScreenFilter.TYPES));
+    assert.equal(html.includes('id="map-screen-filter-select"'), false, 'Screen Filter moved out of Map Properties');
+    assert.match(i18nSrc, /RR_I18N_STRINGS\["en"\], \{"menu\.imageLayers": "Screen Layers"/, 'tool renamed to Screen Layers');
 });
 
-/** The two form methods, run on stand-in fields. */
-function form() {
-    const from = controller.indexOf('    populateScreenFilterForm(mapData) {');
-    const to = controller.indexOf('    /** This map\'s own gravity', from);
-    const fields = {}, offered = Object.keys(game().ReactorScreenFilter.TYPES);
-    const field = id => fields[id] || (fields[id] = { style: {} });
-    let value = '';
-    Object.defineProperties(field('map-screen-filter-select'), {
-        value: { get: () => value, set: v => { value = v; } },
-        selectedIndex: { get: () => (value === '' ? 0 : offered.indexOf(value) < 0 ? -1 : offered.indexOf(value) + 1) }
-    });
-    const Form = vm.runInNewContext(`(class { ${controller.slice(from, to)} })`, { document: { getElementById: field }, Number, String });
-    return { form: new Form(), field };
-}
-const plain = value => JSON.parse(JSON.stringify(value));
+test('Screen Layers session writes, drags, undoes, redoes and clears screenFilter', () => {
+    const session = new RRMapImageLayers.Session();
+    const map = {};
+    session.bind(map);
 
-test('the form writes, changes and clears the setting', () => {
-    const { form: f, field } = form(), map = {};
-    f.populateScreenFilterForm(map);
-    assert.equal(field('map-screen-filter-options').style.display, 'none');
-    f.applyScreenFilterForm(map);
-    assert.deepEqual(map, {}, 'OK on an untouched form adds nothing');
-    const select = field('map-screen-filter-select');
-    select.value = 'cctv'; select.onchange();
-    assert.equal(field('map-screen-filter-options').style.display, 'block');
-    f.applyScreenFilterForm(map);
-    assert.deepEqual(plain(map), { screenFilter: { type: 'cctv', strength: 100, camera: true } }, 'CCTV starts with its writing on');
-    f.populateScreenFilterForm(map);
-    field('map-screen-filter-strength').value = '40'; field('map-screen-filter-strength').oninput();
-    f.applyScreenFilterForm(map);
-    assert.deepEqual(plain(map), { screenFilter: { type: 'cctv', strength: 40, camera: true } });
-    select.value = ''; select.onchange();
-    f.applyScreenFilterForm(map);
+    assert.equal(session.setScreenFilter(null), false, 'clearing when empty is a no-op');
     assert.deepEqual(map, {});
+
+    assert.equal(session.setScreenFilter({ type: 'cctv', strength: 100, camera: true }), true);
+    assert.deepEqual(map.screenFilter, { type: 'cctv', strength: 100, camera: true });
+    assert.equal(session.undoStack.length, 1);
+
+    // Dragging strength coalesces into one undo step
+    assert.equal(session.setScreenFilter({ type: 'cctv', strength: 75, camera: true }, 'screenFilter-strength'), true);
+    assert.equal(session.setScreenFilter({ type: 'cctv', strength: 40, camera: true }, 'screenFilter-strength'), true);
+    session.endGesture('screenFilter-strength');
+    assert.deepEqual(map.screenFilter, { type: 'cctv', strength: 40, camera: true });
+    assert.equal(session.undoStack.length, 2, 'drag is one step');
+
+    // Undo and redo restore prior filter cleanly
+    session.undo();
+    assert.deepEqual(map.screenFilter, { type: 'cctv', strength: 100, camera: true });
+    session.undo();
+    assert.equal('screenFilter' in map, false);
+    session.redo();
+    assert.deepEqual(map.screenFilter, { type: 'cctv', strength: 100, camera: true });
+
+    // Clearing removes screenFilter from map
+    assert.equal(session.setScreenFilter(null), true);
+    assert.equal('screenFilter' in map, false);
 });
 
-test('a look this editor does not know survives OK', () => {
-    const { form: f } = form(), map = { screenFilter: { type: 'hologram', depth: 3 } };
-    f.populateScreenFilterForm(map);
-    f.applyScreenFilterForm(map);
+test('a look this editor does not know survives binding untouched', () => {
+    const session = new RRMapImageLayers.Session();
+    const map = { screenFilter: { type: 'hologram', depth: 3 } };
+    session.bind(map);
+    assert.equal(RRMapImageLayers.isKnownScreenFilter(session.screenFilter().type), false);
     assert.deepEqual(map, { screenFilter: { type: 'hologram', depth: 3 } });
+});
+
+test('WebGPU 3D maps disable Direct WebGPU while a screenFilter is active and re-sync on seamless crossing', () => {
+    assert.match(spritesSrc, /const directWebGPU = webgpu && modelsInWorld && !wantsLights && !wantsScreenFilter;/);
+    const g = game(), set = new g.Spriteset_Map();
+    let rebuilt = 0;
+    const viewport = { isWebGPU: () => true };
+    set._reactor3d = { viewport, scene: {} };
+    set._reactor3dBelow = { directWebGPU: true };
+    set.createReactor3DSprite = () => {
+        rebuilt++;
+        set._reactor3dBelow.directWebGPU = !(g.$dataMap && g.$dataMap.screenFilter && g.$dataMap.screenFilter.type);
+    };
+    g.$dataMap = { screenFilter: { type: 'crt', strength: 80 } };
+    set.update();
+    assert.equal(rebuilt, 1, 'switches off directWebGPU when crossing into filtered map');
+    assert.equal(set._reactor3dBelow.directWebGPU, false);
+    g.$dataMap = {};
+    set.update();
+    assert.equal(rebuilt, 2, 'restores directWebGPU when crossing into unfiltered map');
+    assert.equal(set._reactor3dBelow.directWebGPU, true);
 });

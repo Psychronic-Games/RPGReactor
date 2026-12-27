@@ -176,7 +176,7 @@
             let ready = false;
             try { ready = await this.ensureRuntime(); } finally { this._opening = false; }
             if (!ready || this.map() !== map) {
-                if (!ready) this._alert(tt('Image Layers needs the runtime file reactor_image_layers.js.'));
+                if (!ready) this._alert(tt('Screen Layers needs the runtime file reactor_image_layers.js.'));
                 return false;
             }
             root.reactor?.claimMapTool?.(TOOL);
@@ -247,7 +247,7 @@
         /** The map's one undo history takes this tool's steps in the order they were made. */
         _joinHistory() {
             const history = root.reactor?.mapHistory;
-            if (history?.register) history.register(TOOL, { object: this.session, label: () => 'Image Layer', settle: () => this.session.endGesture() });
+            if (history?.register) history.register(TOOL, { object: this.session, label: () => 'Screen Layer', settle: () => this.session.endGesture() });
         }
 
         syncHistoryButtons() {
@@ -332,6 +332,14 @@
             this.refreshMap();
         }
 
+        setScreenFilter(next, gesture = null, redraw = true) {
+            if (!gesture) this.session.endGesture();
+            if (!this.session.setScreenFilter(next, gesture)) return false;
+            this.syncHistoryButtons();
+            if (redraw) this.render();
+            return true;
+        }
+
         _listedIds() {
             const layers = this.session.layers();
             return RRMapImageLayers.order(layers).map(index => this.session.idOf(layers[index]));
@@ -397,6 +405,7 @@
             panel.append(this._listCard(map, is3D, files));
             const selected = this.session.layer(this.selectedId);
             if (selected) panel.append(this._settingsCard(selected, map, is3D, files));
+            panel.append(this._screenFilterCard(map));
 
             // The themed steppers wrap the number fields now, so the focus given back below is not lost to the wrapping.
             root.RRNumberSteppers?.enhanceAll?.(panel);
@@ -825,6 +834,77 @@
 
             body.append(this._shownGroup(layer, record, names, has('fade')));
             body.append(this._versionsGroup(layer, record, names, files));
+            return card.section;
+        }
+
+        /** Map-wide Screen Filter card: CRT, CCTV, VHS, Old film, Night vision, B&W, Sepia, Glitch, Pixelated. */
+        _screenFilterCard() {
+            const M = RRMapImageLayers;
+            const current = this.session.screenFilter();
+            const known = current && M.isKnownScreenFilter(current.type);
+            const activeType = known ? current.type : '';
+            const activeStrength = known ? Math.max(5, Math.min(100, Number(current.strength ?? 100))) : 100;
+            const activeCamera = known ? current.camera === true : false;
+            const meta = activeType ? M.screenFilterLabel(activeType) : keyed('common.none');
+            const card = this._section(tt('Screen Filter'), meta);
+            card.section.classList.add('rr-screen-filter-card');
+            const body = card.body;
+            body.classList.add('rr-image-layer-settings');
+
+            const options = [['', keyed('common.none')]].concat(M.screenFilterChoices().map(c => [c.value, c.label]));
+            const select = this._select(options, activeType, tt('Screen Filter'), (value) => {
+                if (!value) { this.setScreenFilter(null); return; }
+                const strength = known ? activeStrength : 100;
+                const next = { type: value, strength };
+                if (value === 'cctv') next.camera = true;
+                this.setScreenFilter(next);
+            });
+            select.id = 'screen-layers-filter-select';
+            select.setAttribute('data-focus', 'screen-filter-type');
+            const filterRow = this._row(tt('Filter'), select);
+            filterRow.classList.add('is-list');
+            body.append(filterRow);
+
+            if (activeType) {
+                const slider = this._el('div', 'lit-ambient-slider');
+                const range = this._el('input', '');
+                range.type = 'range';
+                range.id = 'screen-layers-filter-strength';
+                range.min = '5'; range.max = '100'; range.step = '5'; range.value = String(activeStrength);
+                range.setAttribute('aria-label', tt('Strength'));
+                range.setAttribute('data-focus', 'screen-filter-strength');
+                const paint = () => range.style.setProperty('--rr-fill', ((Number(range.value) - 5) / 95 * 100) + '%');
+                paint();
+                const readout = this._unit(activeStrength + '%');
+                readout.id = 'screen-layers-filter-strength-value';
+                range.addEventListener('input', () => {
+                    paint();
+                    readout.textContent = range.value + '%';
+                    const latest = this.session.screenFilter() || {};
+                    const next = { type: activeType, strength: Number(range.value) };
+                    if (latest.camera === true) next.camera = true;
+                    this.setScreenFilter(next, 'screenFilter-strength', false);
+                });
+                range.addEventListener('change', () => this.session.endGesture('screenFilter-strength'));
+                slider.append(range, readout);
+                body.append(this._row(tt('Strength'), slider));
+
+                const camLabel = this._el('label', 'rr-image-layer-toggle');
+                const camBox = this._el('input', '');
+                camBox.type = 'checkbox';
+                camBox.id = 'screen-layers-filter-camera';
+                camBox.checked = activeCamera;
+                camBox.setAttribute('data-focus', 'screen-filter-camera');
+                camBox.addEventListener('change', () => {
+                    const latest = this.session.screenFilter() || {};
+                    const next = { type: activeType, strength: Number(latest.strength ?? activeStrength) };
+                    if (camBox.checked) next.camera = true;
+                    this.setScreenFilter(next);
+                });
+                camLabel.append(camBox, this._el('span', '', tt('Show REC, camera number and clock')));
+                body.append(this._conditionRow(false, camLabel));
+            }
+            body.append(this._el('div', 'lit-note', tt('Covers the whole map picture, 2D or 3D. Windows and messages stay clear.')));
             return card.section;
         }
 

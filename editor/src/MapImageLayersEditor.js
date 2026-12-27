@@ -85,6 +85,34 @@
     const BLEND_LABELS = { normal: 'Normal', add: 'Add: light', multiply: 'Multiply: shadow', screen: 'Screen: soft light' };
     const OP_LABELS = { '=': 'is exactly', '>=': 'is at least', '<=': 'is at most' };
     const WHEN_WORDS = { '=': 'While {name} is {value}', '>=': 'While {name} is at least {value}', '<=': 'While {name} is at most {value}' };
+    // Map-wide Screen Filter looks (MapNNN.json > screenFilter, rendered by runtime/reactor_screen_fx.js).
+    const SCREEN_FILTERS = [
+        { value: 'crt', label: 'CRT TV' },
+        { value: 'cctv', label: 'CCTV camera' },
+        { value: 'vhs', label: 'VHS tape' },
+        { value: 'film', label: 'Old film' },
+        { value: 'nightVision', label: 'Night vision' },
+        { value: 'mono', label: 'Black and white' },
+        { value: 'sepia', label: 'Sepia' },
+        { value: 'glitch', label: 'Glitch' },
+        { value: 'pixel', label: 'Pixelated' }
+    ];
+    const SCREEN_FILTER_KEYS = new Set(SCREEN_FILTERS.map(f => f.value));
+    const screenFilterChoices = () => SCREEN_FILTERS.map(f => ({ value: f.value, label: tt(f.label) }));
+    const screenFilterLabel = (type) => {
+        const entry = SCREEN_FILTERS.find(f => f.value === type);
+        return entry ? tt(entry.label) : '';
+    };
+    const isKnownScreenFilter = (type) => typeof type === 'string' && SCREEN_FILTER_KEYS.has(type);
+    const normalizeScreenFilter = (setting) => {
+        if (!setting || typeof setting !== 'object' || !setting.type) return undefined;
+        const type = String(setting.type);
+        const raw = setting.strength === undefined || setting.strength === null || setting.strength === '' ? 100 : Number(setting.strength);
+        const strength = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
+        const out = { type, strength };
+        if (setting.camera === true) out.camera = true;
+        return out;
+    };
 
     /** The Add menu: on a 3D map, only what a 3D map draws. */
     function choices(is3D = false) {
@@ -509,6 +537,15 @@
             else delete this.map.rrImageLayers;
         }
 
+        _writeScreenFilter(filter) {
+            if (filter && filter.type) this.map.screenFilter = filter;
+            else delete this.map.screenFilter;
+        }
+
+        screenFilter() {
+            return this.map && this.map.screenFilter && typeof this.map.screenFilter === 'object' ? this.map.screenFilter : null;
+        }
+
         /**
          * Put a new list on the map as one step; a drag (`gesture`) is one step from its first change to its
          * last. A list that would save as the one already there is no step, and the map keeps the objects it
@@ -526,11 +563,34 @@
                 return true;
             }
             if (sameStored(list, stored)) return false;
-            this.undoStack.push({ layers: stored });
+            this.undoStack.push({ layers: stored, screenFilter: this.map.screenFilter });
             if (this.undoStack.length > 100) this.undoStack.shift();
             this.redoStack.length = 0;
             this._gesture = gesture;
             this._write(list);
+            return true;
+        }
+
+        /** Put a new screenFilter on the map as one undo step (with optional drag gesture coalescing). */
+        setScreenFilter(next, gesture = null) {
+            if (!this.map) return false;
+            const stored = this.map.screenFilter;
+            const value = normalizeScreenFilter(next);
+            const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+            if (gesture && this._gesture === gesture && this.undoStack.length) {
+                const began = this.undoStack[this.undoStack.length - 1].screenFilter;
+                if (!same(value, began)) { this._writeScreenFilter(value); return true; }
+                this.undoStack.pop();
+                this._gesture = null;
+                if (began === undefined) delete this.map.screenFilter; else this.map.screenFilter = began;
+                return true;
+            }
+            if (same(value, stored)) return false;
+            this.undoStack.push({ layers: this.map.rrImageLayers, screenFilter: stored });
+            if (this.undoStack.length > 100) this.undoStack.shift();
+            this.redoStack.length = 0;
+            this._gesture = gesture;
+            this._writeScreenFilter(value);
             return true;
         }
 
@@ -570,10 +630,14 @@
         _step(from, to) {
             if (!this.map || !from.length) return false;
             this._gesture = null;
-            to.push({ layers: this.map.rrImageLayers });
+            to.push({ layers: this.map.rrImageLayers, screenFilter: this.map.screenFilter });
             const entry = from.pop();
             if (entry.layers === undefined) delete this.map.rrImageLayers;
             else this.map.rrImageLayers = entry.layers;
+            if ('screenFilter' in entry) {
+                if (entry.screenFilter === undefined) delete this.map.screenFilter;
+                else this.map.screenFilter = entry.screenFilter;
+            }
             if (this.onStep) this.onStep();
             return true;
         }
@@ -587,6 +651,7 @@
     const api = {
         CHOICES, choices, make, rows, fitAllowed, describe, depthNote, depthLabel, fitLabel, fitHint, fitWords, fitBlocked, blendLabel, opLabel,
         repeatsLabel, repeatLabel, repeatHint, scrollHint,
+        SCREEN_FILTERS, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,

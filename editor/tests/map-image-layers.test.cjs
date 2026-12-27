@@ -1751,7 +1751,7 @@ test('Repeats in the panel: the list under Placement, and only the speed of a di
     // A row with one list is marked as such: the list stands beside its label while the entry it shows fits, and
     // under the label at the card's width when a language's words are longer, so no entry is cut.
     const listRows = () => panel().querySelectorAll('.rr-image-layer-row').filter(row => row.classList.contains('is-list')).map(row => [row.querySelector('.rr-image-layer-label').textContent, row.querySelector('select').getAttribute('data-focus')]);
-    assert.deepEqual(listRows(), [['Depth', 'depth'], ['Placement', 'placement'], ['Repeats', 'repeats'], ['Blend Mode', 'blend']]);
+    assert.deepEqual(listRows(), [['Depth', 'depth'], ['Placement', 'placement'], ['Repeats', 'repeats'], ['Blend Mode', 'blend'], ['Filter', 'screen-filter-type']]);
     const sheet = read('css/styles.css');
     assert.match(sheet, /\.rr-image-layers-panel \.rr-image-layer-row\.is-list \{ display: flex; flex-wrap: wrap;/);
     assert.match(sheet, /\.rr-image-layer-row\.is-list > \.rr-image-layer-label \{ flex: 0 0 108px;/, 'the label keeps the width of the label column');
@@ -1829,7 +1829,7 @@ test('what stops the tool is said in the editor\'s own dialog: no runtime file, 
     const ensure = manager.ensureRuntime;
     manager.ensureRuntime = async () => false;
     assert.equal(await manager.open(), false);
-    assert.deepEqual(said, [['menu.imageLayers', 'Image Layers needs the runtime file reactor_image_layers.js.']]);
+    assert.deepEqual(said, [['menu.imageLayers', 'Screen Layers needs the runtime file reactor_image_layers.js.']]);
     assert.deepEqual([manager.panel, claimed], [null, []], 'the map stays with the tool that had it');
     manager.ensureRuntime = ensure;
     await manager.open();

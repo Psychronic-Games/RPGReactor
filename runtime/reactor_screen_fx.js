@@ -1174,7 +1174,7 @@ void main() {
 })();
 
 //-----------------------------------------------------------------------------
-// Map screen filters (Map Properties > Screen Filter)
+// Map screen filters (Screen Layers > Screen Filter)
 //
 // MapNNN.json > screenFilter: { type, strength, camera }. `type` is a key of
 // ReactorScreenFilter.TYPES, `strength` 0 to 100 (100 when left out), and
@@ -1371,6 +1371,17 @@ void main() {
             if (wanted && wanted.strength > 0) {
                 this._rrScreenFilter = create(wanted.type, wanted.strength);
                 if (this._rrScreenFilter) this.filters = [this._rrScreenFilter].concat(this.filters || []);
+            }
+            // Seamless neighbor crossing into/out of a filtered WebGPU 3D map switches between
+            // Direct WebGPU (#reactor3dCanvas behind #gameCanvas) and PIXI-composited 3D sprites.
+            if (this._reactor3d && this._reactor3dBelow && typeof this.createReactor3DSprite === "function") {
+                const wantsFilter = !!(wanted && wanted.strength > 0);
+                if (wantsFilter && this._reactor3dBelow.directWebGPU) {
+                    this.createReactor3DSprite(this._reactor3d.viewport, this._reactor3d.scene);
+                } else if (!wantsFilter && !this._reactor3dBelow.directWebGPU
+                    && this._reactor3d.viewport && this._reactor3d.viewport.isWebGPU && this._reactor3d.viewport.isWebGPU()) {
+                    this.createReactor3DSprite(this._reactor3d.viewport, this._reactor3d.scene);
+                }
             }
             if (wanted && wanted.camera) {
                 const bitmap = new Bitmap(Graphics.width, Graphics.height);

@@ -336,7 +336,7 @@ A sun is directional: its position and radius set how far its light reaches, and
 
 ## Screen filter
 
-**Map Properties › Screen Filter** lays one look over the map's whole picture while the game is played: CRT TV, CCTV camera, VHS tape, Old film, Night vision, Black and white, Sepia, Glitch or Pixelated. It works on 2D and 3D maps alike. **Strength** runs from a hint of the look to all of it, and **Show REC, camera number and clock** writes a security camera's text on the picture; the number is the map's own and the clock is the computer's.
+**Screen Layers › Screen Filter** lays one look over the map's whole picture while the game is played: CRT TV, CCTV camera, VHS tape, Old film, Night vision, Black and white, Sepia, Glitch or Pixelated. It works on 2D and 3D maps alike. **Strength** runs from a hint of the look to all of it, and **Show REC, camera number and clock** writes a security camera's text on the picture; the number is the map's own and the clock is the computer's.
 
 Pictures and the timer are under the filter. Windows, messages and menus are not. The editor's map view does not show the filter: playtest to see it. A battle on its own screen is drawn without it, and a battle fought on the map keeps it.
 
@@ -558,7 +558,7 @@ A class without `rrEquipSlots` has one slot per type, with Dual Wield turning th
 | Part | File | Editor |
 | --- | --- | --- |
 | 3D switch | `<3d>` in the map note | Map Properties › 3D |
-| Screen filter (2D and 3D maps) | `MapNNN.json` › `screenFilter`: `{ type, strength, camera }`; `type` is `crt`, `cctv`, `vhs`, `film`, `nightVision`, `mono`, `sepia`, `glitch` or `pixel`, `strength` 0 to 100, `camera: true` writes REC, the camera number and the clock | Map Properties › Screen Filter |
+| Screen filter (2D and 3D maps) | `MapNNN.json` › `screenFilter`: `{ type, strength, camera }`; `type` is `crt`, `cctv`, `vhs`, `film`, `nightVision`, `mono`, `sepia`, `glitch` or `pixel`, `strength` 0 to 100, `camera: true` writes REC, the camera number and the clock | Screen Layers › Screen Filter |
 | Terrain, elevation | `MapNNN.r3d.json` › `terrain`, `terrainWidth`, `elevation` | Build bar › Terrain (elevation: file only) |
 | Room, sky, steep ground | `MapNNN.r3d.json` › `room` | Build bar › Terrain › Room and Sky; Ground › Whole map |
 | Ground types | `MapNNN.r3d.json` › `ground.types` | Build bar › Terrain › Ground, Path |
