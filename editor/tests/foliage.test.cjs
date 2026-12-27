@@ -222,7 +222,7 @@ test('the blades are built in the shader from their clump, lit like everything e
     const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader };
     material.onBeforeCompile.call(material, shader, null);
     assert.match(shader.vertexShader, /attribute vec4 aFolBase;/);
-    assert.match(shader.vertexShader, /vec3 transformed = rrP;/, 'the clump replaces the plain vertex');
+    assert.match(shader.vertexShader, /\btransformed = rrP;/, 'the clump replaces the plain vertex');
     assert.match(shader.vertexShader, /vRRWorldPos = /, 'the light reads where the blade is');
     assert.match(shader.fragmentShader, /rrLight\(vRRWorldPos\)/);
     assert.match(shader.fragmentShader, /diffuseColor\.rgb \*= vRRFoliage/);

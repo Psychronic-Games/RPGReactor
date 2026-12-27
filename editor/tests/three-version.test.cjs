@@ -5,9 +5,9 @@ const pkg=JSON.parse(fs.readFileSync(path.join(root,'editor/package.json'))),ups
 const source=fs.readFileSync(bundlePath,'utf8');
 function browserThree(clock=performance){const context=vm.createContext({console,performance:clock});vm.runInContext(source,context,{filename:'three.js'});return context.THREE;}
 test('editor dependency, lockfile, offline browser bundle and Demo use the pinned stable Three.js release',()=>{
- assert.equal(pkg.dependencies.three,'0.187.0');assert.equal(upstream.version,pkg.dependencies.three);
+ assert.equal(pkg.dependencies.three,'0.188.0');assert.equal(upstream.version,pkg.dependencies.three);
  const lock=JSON.parse(fs.readFileSync(path.join(root,'editor/package-lock.json')));assert.equal(lock.packages['node_modules/three'].version,pkg.dependencies.three);assert.equal(lock.packages[''].dependencies.three,pkg.dependencies.three);
- const T=browserThree();assert.equal(T.REVISION,'187');assert.ok(fs.readFileSync(path.join(root,'template/Demo/js/libs/three.js')).equals(Buffer.from(source)),'Demo uses the identical browser library');
+ const T=browserThree();assert.equal(T.REVISION,'188');assert.ok(fs.readFileSync(path.join(root,'template/Demo/js/libs/three.js')).equals(Buffer.from(source)),'Demo uses the identical browser library');
 });
 test('classic script boots without Node, require, imports or a network and preserves public constructors',async()=>{
  const T=browserThree(),npm=await import('three');assert.equal(Object.getOwnPropertyDescriptor(T,'Mesh').writable,true,'classic-script globals retain the writable namespace used by plugins');for(const name of ['WebGLRenderer','Mesh','SkinnedMesh','CubeCamera','PMREMGenerator','Timer','TextureSource'])assert.equal(typeof T[name],'function',name);

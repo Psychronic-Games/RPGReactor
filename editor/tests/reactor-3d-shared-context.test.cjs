@@ -240,7 +240,7 @@ test('map scenes and battle rooms release their model copies, and a rebuilt map 
         delete Reactor3D._glbCache['Test/Model.glb:Model'];
     }
     const room = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_room.js'), 'utf8');
-    assert.match(room, /const object = R\.cloneModelTemplate\(template\);\n\s+record\.template = template;/);
+    assert.match(room, /const object = (?:shareKey \? R\.cloneModelTemplate\(template, \{ shareKey \}\) : )?R\.cloneModelTemplate\(template\);\n\s+record\.template = template;/);
     assert.match(room, /if\(r\.object&&r\.template\)root\.Reactor3D\.releaseModelInstance\?\.\(r\.object,r\.template\);/);
 });
 

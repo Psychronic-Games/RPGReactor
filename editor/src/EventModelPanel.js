@@ -102,18 +102,20 @@ class EventModelPanel {
         panel.className = 'event-model-panel';
         panel.style.cssText = (workspace ? 'position:absolute;top:' + top + 'px;right:8px;z-index:900;' : 'position:fixed;top:84px;right:12px;z-index:9000;') + 'width:272px;';
         panel.innerHTML = `
-            <div class="emp-header">
+            <div class="rr-modal-header emp-header">
                 <div class="emp-titles">
-                    <div class="emp-title">${escape(this._tx('Event Model'))}</div>
+                    <div class="rr-modal-title emp-title">${escape(this._tx('Event Model'))}</div>
                     <div class="emp-subtitle" id="event-model-panel-event"></div>
                 </div>
-                <button type="button" class="rr-btn-secondary emp-close" aria-label="${escape(this._tx('Close'))}" title="${escape(this._tx('Close'))}">×</button>
+                <button type="button" class="rr-modal-close emp-close" aria-label="${escape(this._tx('Close'))}" title="${escape(this._tx('Close'))}">×</button>
             </div>
-            <div class="emp-tabs" id="event-model-panel-tabs"></div>
-            <div id="event-model-panel-rows"></div>
-            <div class="emp-footer">
+            <div class="emp-body">
+                <div class="emp-tabs" id="event-model-panel-tabs"></div>
+                <div id="event-model-panel-rows"></div>
+            </div>
+            <div class="rr-modal-footer emp-footer">
                 <span class="emp-hint">${escape(this._tx('Moves the model only; the event keeps its tile'))}</span>
-                <button type="button" class="map-props-btn emp-reset">${escape(this._tx('Reset'))}</button>
+                <button type="button" class="rr-btn-secondary emp-reset">${escape(this._tx('Reset'))}</button>
             </div>`;
         panel.querySelector('.emp-close').addEventListener('click', () => this.hide());
         panel.querySelector('.emp-reset').addEventListener('click', () => this._reset());

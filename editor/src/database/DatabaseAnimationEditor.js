@@ -499,6 +499,50 @@ class DatabaseAnimationEditor {
         this._detailCleanups.push(fn);
     }
 
+    /**
+     * The Effekseer preview's canvas, WebGL context and Effekseer context, kept
+     * from the last animation shown. Making the three compiles every shader of
+     * Effekseer, which was two thirds of the wait at each step through the
+     * animation list. Null where there is none, or it cannot be used here.
+     */
+    _takeEffekseerStage(doc) {
+        const stage = this._parkedEffekseerStage;
+        if (!stage) return null;
+        clearTimeout(stage.timer);
+        this._parkedEffekseerStage = null;
+        // A lost context cannot draw again; a canvas of another window belongs to its page.
+        if (stage.canvas.ownerDocument === doc && !stage.gl.isContextLost() && stage.context.nativeptr !== null) return stage;
+        this._releaseEffekseerStage(stage);
+        return null;
+    }
+
+    /** Keeps the preview's contexts for the next animation, and frees them when none came. */
+    _parkEffekseerStage(stage) {
+        if (this._parkedEffekseerStage) this._releaseEffekseerStage(this._parkedEffekseerStage);
+        this._parkedEffekseerStage = null;
+        if (!DatabaseAnimationEditor.KEEP_EFFEKSEER_STAGE || stage.gl.isContextLost()) {
+            this._releaseEffekseerStage(stage);
+            return;
+        }
+        try { stage.context.stopAll(); } catch (e) {}
+        // The HDR light buffers are large and the next effect may need none.
+        RRHdrPreview.release(stage.gl);
+        this._parkedEffekseerStage = stage;
+        stage.timer = setTimeout(() => {
+            if (this._parkedEffekseerStage !== stage) return;
+            this._parkedEffekseerStage = null;
+            this._releaseEffekseerStage(stage);
+        }, DatabaseAnimationEditor.EFFEKSEER_STAGE_MS);
+    }
+
+    _releaseEffekseerStage({ gl, context: effekseerContext }) {
+        try { effekseer.releaseContext(effekseerContext); } catch (e) {}
+        if (!gl.getExtension) return;
+        RRHdrPreview.release(gl);
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) { try { lose.loseContext(); } catch (e) {} }
+    }
+
     _runDetailCleanups() {
         const fns = this._detailCleanups || [];
         this._detailCleanups = [];
@@ -1169,12 +1213,22 @@ class DatabaseAnimationEditor {
             }
         }
 
+        // Fit to Target (Database › Reactor Features): the preview shows its target's size.
+        this.animationFitField = window.RRAnimationFit?.mount(container, {
+            animation, databaseManager: this.databaseManager, onChange: () => this._effekseerFieldsChanged?.({})
+        });
+
         // Set up preview background & target controls
         this.setupPreviewControls(animation);
         this._loadPreviewImages();
 
         // Set up SE & Flash Timing modal
         this.setupTimingModal(animation, container);
+        // Hit Frames (Database › Reactor Features): the frames the hits land on, counted as the timings below it.
+        this.hitFramesField = window.RRHitFrames?.mount(container.querySelector('#timings-list'), {
+            animation, databaseManager: this.databaseManager, base: DatabaseAnimationEditor.timingFrameBase(animation),
+            beside: container.querySelector('#animation-pause-btn') || container.querySelector('#animation-stop-btn')
+        });
 
         // Populate timings list
         this.populateTimingsList(animation);
@@ -1833,8 +1887,18 @@ class DatabaseAnimationEditor {
         }
     }
 
+    /** The size Fit to Target gives the previewed effect on the target shown, 1 with none; 0 for an effect that is not fitted. */
+    _previewFitScale(animation) {
+        const system = this.databaseManager?.getSystem?.();
+        if (typeof window === 'undefined' || !window.RRAnimationFit?.fits(animation, system)) return 0;
+        return window.RRAnimationFit.scaleFor(animation, system, this._previewTargetRect({ width: 0, height: 0 })?.height);
+    }
+
     _onPreviewImagesLoaded() {
         this._repaintPreview();
+        if (!this.animationFitField) return;
+        this.animationFitField.show(this._previewTargetRect({ width: 0, height: 0 })?.height);
+        this._effekseerFieldsChanged?.({});
     }
 
     populateTimingsList(animation) {
@@ -3328,6 +3392,7 @@ class DatabaseAnimationEditor {
 
         // Reference to this for closures
         const editorSelf = this;
+        const hitFrames = this.hitFramesField;
 
         const ctx = canvas.getContext('2d');
         ctx.imageSmoothingEnabled = false;
@@ -3484,6 +3549,7 @@ class DatabaseAnimationEditor {
 
             editorSelf._drawPreviewScreenFlash(ctx, canvas);
             frameCounter.textContent = `${tt('Frame:')} ${frameIndex + 1} / ${animation.frames.length}`;
+            hitFrames?.show(frameIndex);
         };
         const renderStaticFrame = (frameIndex) => {
             editorSelf._seedSpritePreviewFlash(animation, frameIndex);
@@ -3938,6 +4004,7 @@ class DatabaseAnimationEditor {
             editorSelf._resetPreviewFlash();
             editorSelf._drawPreviewBackground(ctx, canvas);
             frameCounter.textContent = `${tt('Frame:')} 0 / ${animation.frames.length}`;
+            hitFrames?.show(null);
 
             playBtn.disabled = false;
             playBtn.style.opacity = '1';
@@ -4465,6 +4532,7 @@ class DatabaseAnimationEditor {
         const scrubber = document.getElementById('animation-scrub');
         const stepBackBtn = document.getElementById('animation-step-back-btn');
         const stepFwdBtn = document.getElementById('animation-step-fwd-btn');
+        const hitFrames = this.hitFramesField;
 
         const currentProject = this.projectManager.getCurrentProject();
         if (!canvasContainer || !playBtn || !stopBtn || !currentProject) return;
@@ -4557,9 +4625,12 @@ class DatabaseAnimationEditor {
         bgCanvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; image-rendering: pixelated;';
         wrapper.appendChild(bgCanvas);
 
-        // WebGL canvas on top (transparent so background shows through)
-        const canvas = document.createElement('canvas');
+        // WebGL canvas on top (transparent so background shows through): the
+        // last Effekseer animation's, with its context, where it still stands.
+        const kept = this._takeEffekseerStage(document);
+        const canvas = kept?.canvas || document.createElement('canvas');
         canvas.id = 'effekseer-preview-canvas';
+        // Also clears what a kept canvas last showed.
         canvas.width = 960;
         canvas.height = 540;
         canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%;';
@@ -4623,6 +4694,12 @@ class DatabaseAnimationEditor {
 
         // Initialize WebGL context
         const initWebGL = () => {
+            if (kept) {
+                gl = kept.gl;
+                effekseerContext = kept.context;
+                effekseerContext._makeContextCurrent?.();
+                return true;
+            }
             try {
                 gl = canvas.getContext('webgl', { premultipliedAlpha: false, alpha: true }) ||
                      canvas.getContext('experimental-webgl', { premultipliedAlpha: false, alpha: true });
@@ -4797,12 +4874,14 @@ class DatabaseAnimationEditor {
             const place = editorSelf._effekseerPreviewPoint(animation, canvas, screenHeight);
             const view = editorSelf._effekseerPreviewViewport(place, canvas);
             const placeEffect = () => gl.viewport(view.x, view.y, view.side, view.side);
+            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
+            // Fit to Target moves the viewport too, so it comes before anything is drawn or copied through it.
+            ReactorBattleData.effekseerFit(projection, view, editorSelf._previewFitScale(animation), { x: 0, y: 0, w: canvas.width, h: canvas.height });
             // Distortion maps the backdrop across the effect's viewport, so it is captured there.
             if (composited && effekseerContext.captureBackground) {
                 editorSelf._capturePreviewBackdrop(gl, effekseerContext, view, canvas);
             }
 
-            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
             effekseerContext.setProjectionMatrix(projection);
 
             // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)
@@ -5051,20 +5130,25 @@ class DatabaseAnimationEditor {
                 scrubber.max = String(last);
                 scrubber.value = String(currentFrame);
             }
-            // The timings' frames, as marks along the scrubber.
+            hitFrames?.show(isPlaying ? currentFrame : null);
+            // The timings' frames, as marks along the scrubber, and the hits', taller and red.
             const marks = document.getElementById('animation-scrub-marks');
             const span = Number(scrubber?.max) || 0;
-            const key = span + ':' + [...new Set(timingFrames())].sort((a, b) => a - b).join(',');
+            const hits = hitFrames ? window.RRHitFrames.read(animation) : [];
+            const key = [span, [...new Set(timingFrames())].sort((a, b) => a - b), hits].join(':');
             if (marks && span > 0 && marks.dataset.frames !== key) {
                 marks.dataset.frames = key;
-                marks.replaceChildren(...[...new Set(timingFrames())].filter(frame => frame <= span).map(frame => {
-                    const mark = document.createElement('div');
-                    mark.title = `${tt('Frame:')} ${frame}`;
-                    mark.style.cssText = `position:absolute;left:${frame / span * 100}%;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--color-accent);opacity:0.8;border-radius:1px;`;
-                    return mark;
-                }));
+                const mark = (frame, hit) => {
+                    const line = document.createElement('div');
+                    line.title = `${tt('Frame:')} ${frame}`;
+                    line.style.cssText = `position:absolute;left:${frame / span * 100}%;top:${hit ? -2 : 2}px;bottom:${hit ? -2 : 2}px;width:2px;margin-left:-1px;background:var(${hit ? '--color-danger-bright' : '--color-accent'});opacity:${hit ? 1 : 0.8};border-radius:1px;`;
+                    return line;
+                };
+                marks.replaceChildren(...[...new Set(timingFrames())].filter(frame => frame <= span).map(frame => mark(frame, false)),
+                    ...hits.filter(frame => frame <= span).map(frame => mark(frame, true)));
             }
         };
+        if (hitFrames) hitFrames.onChange = updateCounter;
 
         const setEnabled = (button, enabled) => {
             if (!button) return;
@@ -5239,9 +5323,10 @@ class DatabaseAnimationEditor {
 
         // Initialize and load effect
         if (initWebGL()) {
-            // Release the context pair on animation switch — WebGL contexts
+            // Give the context pair back on animation switch — WebGL contexts
             // are capped per page (~16 in Chromium) and are not reclaimed
-            // just because their canvas left the DOM.
+            // just because their canvas left the DOM. The next Effekseer
+            // animation takes the same pair (_parkEffekseerStage).
             this._registerDetailCleanup(() => {
                 effekseerContext?._makeContextCurrent?.();
                 try { if (handle) handle.stop(); } catch (e) {}
@@ -5258,15 +5343,10 @@ class DatabaseAnimationEditor {
                 editorSelf._resetPreviewFlash();
                 if (effekseerContext) {
                     try { if (effect) effekseerContext.releaseEffect(effect); } catch (e) {}
-                    try { effekseer.releaseContext(effekseerContext); } catch (e) {}
+                    editorSelf._parkEffekseerStage({ canvas, gl, context: effekseerContext });
                     effekseerContext = null;
                     effect = null;
                     handle = null;
-                }
-                if (gl && gl.getExtension) {
-                    RRHdrPreview.release(gl);
-                    const lose = gl.getExtension('WEBGL_lose_context');
-                    if (lose) { try { lose.loseContext(); } catch (e) {} }
                     gl = null;
                 }
             });
@@ -6232,6 +6312,12 @@ class DatabaseAnimationEditor {
         });
     }
 }
+
+/** False makes the Effekseer preview's contexts anew for every animation. */
+DatabaseAnimationEditor.KEEP_EFFEKSEER_STAGE = true;
+
+/** How long the contexts wait for the next Effekseer animation before they are freed, ms. */
+DatabaseAnimationEditor.EFFEKSEER_STAGE_MS = 15000;
 
 // Export
 if (typeof module !== 'undefined' && module.exports) {

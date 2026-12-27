@@ -322,3 +322,43 @@ test('opening the battle test dialog persists the troop first', () => {
     const body = source.slice(source.indexOf('openBattleTestConfig() {'), source.indexOf('persistTroop() {'));
     assert.match(body, /this\.persistTroop\(\);[\s\S]*new BattleTestConfigModal\(/);
 });
+
+test('troop battle UI preview follows project battle mode, external HUD plugins, and 3D Battle Room actor placement', () => {
+    const DatabaseTroopEditor = loadClass(['src', 'database', 'DatabaseTroopEditor.js'], 'DatabaseTroopEditor');
+    const actors = [{ id: 1, name: 'Hero', classId: 1 }];
+    const editor = troopEditor(DatabaseTroopEditor, actors);
+
+    // Detects external battle HUD plugins (e.g. MOG_BattleHud) and project battle modes.
+    const mogSetup = editor.detectBattleUISetup(
+        { optSideView: true, battleSystem: 0, testBattlers: [{ actorId: 1, level: 1 }], reactorBattle: { mode: 'classic' } },
+        manifest([['MOG_BattleHud', true, {}]])
+    );
+    assert.equal(mogSetup.battleMode, 'classic');
+    assert.equal(mogSetup.externalHudPlugin, 'MOG_BattleHud');
+    assert.match(editor.battleSetupLabel(mogSetup), /MOG_BattleHud/);
+
+    const actionSetup = editor.detectBattleUISetup(
+        { optSideView: true, battleSystem: 0, testBattlers: [{ actorId: 1, level: 1 }], reactorBattle: { mode: 'action' } },
+        manifest([])
+    );
+    assert.equal(actionSetup.battleMode, 'action');
+
+    // In a 3D Battle Room, drawBattleUIOverlay skips 2D sideview sprites and forwards projected actorTop to drawRecordInto.
+    let drew2DParty = false;
+    let passedOptions = null;
+    editor.drawSideviewParty = () => { drew2DParty = true; };
+    editor.drawBattleSetupTag = () => {};
+    editor.battleHudRecord = () => ({ id: 8, name: 'Battle', mode: 'battle', hideStatusWindow: true, nodes: [] });
+    editor.battleHudRenderer = () => ({
+        drawRecordInto(_ctx, _record, options) { passedOptions = options; }
+    });
+    const fakeCtx = { save() {}, restore() {} };
+    editor.drawBattleUIOverlay(fakeCtx, mogSetup, { inRoom: true, actorTop: { x: 640, y: 420 } });
+    assert.equal(drew2DParty, false, '3D Battle Room does not draw 2D sideview party sprites over 3D actors');
+    assert.deepEqual(passedOptions.actorTop, { x: 640, y: 420 });
+
+    // In live gameView (troop preview), UI editor skips the dashed stick-figure mannequin and empty vehicle panels.
+    const uiSource = fs.readFileSync(path.join(editorRoot, 'src', 'database', 'DatabaseUserInterfaceEditor.js'), 'utf8');
+    assert.match(uiSource, /if \(!this\._gameView\) this\.drawPreviewActor\(top\);/);
+    assert.match(uiSource, /if \(this\._gameView && node\.dataSource === 'vehicles' && !rows\.length\) return;/);
+});

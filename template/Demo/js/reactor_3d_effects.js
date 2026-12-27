@@ -913,7 +913,7 @@ Reactor3D.spawnAnchoredAnimation = function(effect, character, holder) {
             const base = sprite.updateEffectGeometry;
             sprite.updateEffectGeometry = function() {
                 base.call(this);
-                if (!this._handle) return;
+                if (this._reactorInScene || !this._handle) return;
                 const uniform = (this._animation.scale / 100) * (this.reactor3DScale ? this.reactor3DScale() : 1);
                 this._handle.setScale(uniform * axes[0], uniform * axes[1], uniform * axes[2]);
             };
@@ -1011,10 +1011,50 @@ Reactor3D.GpuEffects = {
         let entry = this._runtime.get(renderer);
         if (entry) return entry.disposed ? null : entry;
         const gl = Graphics._effekseerGL;
-        entry = this.create(renderer, gl.getParameter(gl.SAMPLES));
-        if (entry) { entry.viewport = viewport; this._runtime.set(renderer, entry); }
+        // Skip 4x MSAA effect FBOs + blitFramebuffer on weak integrated GPUs (the 3D scene itself runs 0x MSAA).
+        const samples = (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) ? 0 : gl.getParameter(gl.SAMPLES);
+        entry = this.create(renderer, samples);
+        if (entry) {
+            entry.viewport = viewport;
+            this._runtime.set(renderer, entry);
+            this.warmColourPass(entry);
+        }
         viewport._resetPixi();
         return entry;
+    },
+    ensureColourPass(entry) {
+        if (entry.colourMaterial) return;
+        entry.colourMaterial = new THREE.ShaderMaterial({
+            uniforms: { map: { value: null }, premultiplied: { value: 0 }, uvMax: { value: new THREE.Vector2(1, 1) } },
+            vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+            // A linear native attachment keeps Effekseer's encoded bytes unchanged.
+            // Decode once at its own resolution, then let the sRGB attachment encode
+            // for storage. The quad can use the original hardware sRGB filtering.
+            fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;uniform vec2 uvMax;void main(){if(tc.x>uvMax.x||tc.y>uvMax.y){gl_FragColor=vec4(0.0);return;}vec4 c=texture2D(map,tc);' +
+                'if(premultiplied>0.5)c.rgb=c.a>0.0?clamp(floor(c.rgb/c.a*255.0+0.5)/255.0,0.0,1.0):vec3(0.0);' +
+                'c.rgb=mix(pow(c.rgb*0.9478672986+0.0521327014,vec3(2.4)),c.rgb*0.0773993808,lessThanEqual(c.rgb,vec3(0.04045)));gl_FragColor=c;}',
+            depthTest: false, depthWrite: false, blending: THREE.NoBlending
+        });
+        entry.colourMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), entry.colourMaterial);
+        entry.colourMesh.frustumCulled = false;
+        entry.colourScene = new THREE.Scene(); entry.colourScene.add(entry.colourMesh);
+        entry.colourCamera = new THREE.Camera();
+    },
+    warmColourPass(entry) {
+        if (!entry || entry.disposed) return;
+        const W = Reactor3D.ShaderWarmup;
+        if (!W || !W.enabled || !W.supported(entry.renderer)) return;
+        this.ensureColourPass(entry);
+        const before = entry.renderer.getRenderTarget();
+        try {
+            if (!entry._warmTarget) {
+                entry._warmTarget = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
+                if (THREE.SRGBColorSpace) entry._warmTarget.texture.colorSpace = THREE.SRGBColorSpace;
+            }
+            entry.renderer.setRenderTarget(entry._warmTarget);
+            W.compileGuarded(entry.renderer, entry.colourScene, entry.colourCamera, entry.colourScene);
+        } catch (error) { /* compiled on first convert */ }
+        finally { entry.renderer.setRenderTarget(before); }
     },
     load(entry, name) {
         if (!name || entry.disposed) return null;
@@ -1057,7 +1097,7 @@ Reactor3D.GpuEffects = {
         for (const read of Array.from(this._reads)) if (read.entry === entry) read.cancel();
         for (const target of entry.targets) target.dispose();
         entry.targets.clear();
-        entry.colourMaterial?.dispose(); entry.colourMesh?.geometry.dispose();
+        entry.colourMaterial?.dispose(); entry.colourMesh?.geometry.dispose(); entry._warmTarget?.dispose();
         entry.cache.clear();
         // Native image callbacks finish their reload before invoking loaded(); keep
         // the native context alive until then rather than reloading a freed pointer.
@@ -1102,8 +1142,11 @@ Reactor3D.GpuEffects = {
             target._rrNeedsClear = true;
             entry.targets.add(target);
             target.addEventListener('dispose', () => entry.targets.delete(target));
-        } else if (target.width < width || target.height < height || target.width > W * 2 || target.height > H * 2) {
-            target.setSize(W, H);
+        } else if (target.width < width || target.height < height || (target.width > W * 2 && target.height > H * 2)) {
+            // Preserve the larger axis when growing so walking past an effect never thrashes FBOs back and forth.
+            const newW = (target.width > W * 2 && target.height > H * 2) ? W : Math.max(target.width, W);
+            const newH = (target.width > W * 2 && target.height > H * 2) ? H : Math.max(target.height, H);
+            target.setSize(newW, newH);
             target._rrNeedsClear = true;
             entry.targets.add(target);
         }
@@ -1158,23 +1201,7 @@ Reactor3D.GpuEffects = {
         const usedW = used ? used[0] : source.width, usedH = used ? used[1] : source.height;
         if (target._rrUsed) { target._rrUsed[0] = usedW; target._rrUsed[1] = usedH; }
         else target._rrUsed = [usedW, usedH];
-        if (!entry.colourMaterial) {
-            entry.colourMaterial = new THREE.ShaderMaterial({
-                uniforms: { map: { value: null }, premultiplied: { value: 0 }, uvMax: { value: new THREE.Vector2(1, 1) } },
-                vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
-                // A linear native attachment keeps Effekseer's encoded bytes unchanged.
-                // Decode once at its own resolution, then let the sRGB attachment encode
-                // for storage. The quad can use the original hardware sRGB filtering.
-                fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;uniform vec2 uvMax;void main(){if(tc.x>uvMax.x||tc.y>uvMax.y){gl_FragColor=vec4(0.0);return;}vec4 c=texture2D(map,tc);' +
-                    'if(premultiplied>0.5)c.rgb=c.a>0.0?clamp(floor(c.rgb/c.a*255.0+0.5)/255.0,0.0,1.0):vec3(0.0);' +
-                    'c.rgb=mix(pow(c.rgb*0.9478672986+0.0521327014,vec3(2.4)),c.rgb*0.0773993808,lessThanEqual(c.rgb,vec3(0.04045)));gl_FragColor=c;}',
-                depthTest: false, depthWrite: false, blending: THREE.NoBlending
-            });
-            entry.colourMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), entry.colourMaterial);
-            entry.colourMesh.frustumCulled = false;
-            entry.colourScene = new THREE.Scene(); entry.colourScene.add(entry.colourMesh);
-            entry.colourCamera = new THREE.Camera();
-        }
+        this.ensureColourPass(entry);
         entry.colourMaterial.uniforms.map.value = source.texture;
         entry.colourMaterial.uniforms.premultiplied.value = premultiplied ? 1 : 0;
         entry.colourMaterial.uniforms.uvMax.value.set(
@@ -1450,7 +1477,7 @@ Reactor3D.EffekseerScene = {
     followPassSize: true,
     EARLY_LOOK_SETTLED: false,
     reuseQuads: true,
-    reuseTargets: false,
+    reuseTargets: true,
     _quadPools: new WeakMap(),
     _targetPools: new WeakMap(),
 
@@ -2040,13 +2067,15 @@ Reactor3D.EffekseerScene = {
                 const entry = play.sprite._effectContext;
                 if (entry) {
                     const camEl = camera.matrixWorldInverse.elements, projEl = camera.projectionMatrix.elements;
-                    const lp = play._lastPose || (play._lastPose = new Float64Array(15));
+                    const lp = play._lastPose || (play._lastPose = new Float64Array(19));
                     const samePose = simFrame > 0 && simFrame === play._lastSimFrame && !measureDue && play._gpuColourTarget
                         && lp[0] === simFrame && lp[1] === drawX && lp[2] === drawY && lp[3] === drawW && lp[4] === drawH
                         && Math.abs(lp[5] - play.world.x) < 1e-3 && Math.abs(lp[6] - play.world.y) < 1e-3 && Math.abs(lp[7] - play.world.z) < 1e-3
                         && Math.abs(lp[8] - camEl[12]) < 1e-3 && Math.abs(lp[9] - camEl[13]) < 1e-3 && Math.abs(lp[10] - camEl[14]) < 1e-3
                         && Math.abs(lp[11] - camEl[0]) < 1e-4 && Math.abs(lp[12] - camEl[5]) < 1e-4
-                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4;
+                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4
+                        && Math.abs(lp[15] - camEl[2]) < 1e-4 && Math.abs(lp[16] - camEl[8]) < 1e-4
+                        && Math.abs(lp[17] - camEl[9]) < 1e-4 && Math.abs(lp[18] - camEl[10]) < 1e-4;
                     let target = samePose ? play._gpuColourTarget : null;
                     if (!target) {
                         target = Reactor3D.GpuEffects.draw(entry, play, drawW, drawH,
@@ -2056,6 +2085,7 @@ Reactor3D.EffekseerScene = {
                         lp[5] = play.world.x; lp[6] = play.world.y; lp[7] = play.world.z;
                         lp[8] = camEl[12]; lp[9] = camEl[13]; lp[10] = camEl[14];
                         lp[11] = camEl[0]; lp[12] = camEl[5]; lp[13] = projEl[0]; lp[14] = projEl[5];
+                        lp[15] = camEl[2]; lp[16] = camEl[8]; lp[17] = camEl[9]; lp[18] = camEl[10];
                     }
                     if (!target) { play.ready = false; play.quad.mesh.visible = false; continue; }
                     Reactor3D.GpuEffects.bindQuad(play.quad, target);

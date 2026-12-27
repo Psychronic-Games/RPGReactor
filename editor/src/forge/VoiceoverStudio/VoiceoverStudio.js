@@ -1230,17 +1230,20 @@ class VoiceoverStudio {
         const esc = rrEscapeHtml, t = s => esc(this._t(s)), mb = b => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB');
         const on = this._engine(), current = VO_ENGINES.find(e => e.id === on), now = this._engineState(on);
         const badge = e => (e.recommended || e.id === VO_RECOMMENDED) ? ` <span class="rr-mg-recommended" title="${t(e.recommended || 'Our pick: the most natural voices, in any language')}">${t('Recommended')}</span>` : '';
+        const dl = this._gettingModel && typeof this._gettingModel === 'object' ? this._gettingModel : null;
         const option = e => {
             const st = this._engineState(e.id);
+            const active = dl && dl.id === e.id;
+            const dlBar = `<div class="rr-mg-mini-wrap" data-vo-dl-bar="${e.id}"${active ? '' : ' hidden'}><div class="rr-mg-mini-bar"><span style="width:${active ? dl.pct.toFixed(1) : 0}%"></span></div><span class="rr-mg-mini-text">${active ? `${dl.doneMb} / ${dl.totalMb} MB · ${Math.round(dl.pct)}%` : ''}</span></div>`;
             const right = !st.runs ? `<span class="rr-mg-ready">${t('Not on this computer yet')}</span>`
                 : !st.built ? `<span class="rr-mg-ready">${t('Needs a newer audio engine')}</span>`
-                : st.missing ? `<button class="rr-btn-chip rr-mg-get" data-vo-get="${e.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>`
+                : st.missing ? `<div class="rr-mg-dl-stack"><button class="rr-btn-chip rr-mg-get" data-vo-get="${e.id}"${active ? ' disabled' : ''} title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>${dlBar}</div>`
                 : `<span class="rr-mg-ready">${st.onDisk ? mb(st.onDisk) : ''}</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-vo-delete="${e.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
             return `<div class="rr-mg-option${e.id === on ? ' is-on' : ''}" role="option" aria-selected="${e.id === on}" data-vo-engine="${e.id}" tabindex="-1">
                 <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(e.title)}${badge(e)}</span><span class="rr-mg-model-note">${t(e.note)}</span></div>
                 <div class="rr-mg-option-state">${right}</div></div>`;
         };
-        const label = !now.runs ? t('Not on this computer yet') : !now.built ? t('Needs a newer audio engine') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
+        const label = dl && dl.id === on ? esc(this._t('Downloading… {p}%', { p: Math.round(dl.pct) })) : !now.runs ? t('Not on this computer yet') : !now.built ? t('Needs a newer audio engine') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
         return `<div class="rr-mg-pick-wrap"><button class="rr-input rr-mg-pick" aria-haspopup="listbox" aria-expanded="false"><span class="rr-mg-model-name">${esc(current.title)}${badge(current)}</span>${label ? `<span class="rr-mg-pick-state">${label}</span>` : ''}<span class="rr-mg-pick-arrow">▾</span></button>
             <div class="rr-mg-menu" role="listbox" aria-label="${t('Voice model')}" hidden>${VO_ENGINES.map(option).join('')}</div></div>`;
     }
@@ -1325,13 +1328,31 @@ class VoiceoverStudio {
                 ? this._t('IndexTTS 2.5 needs its models ({mb} MB), downloaded once.', { mb: Math.round(status.missingBytes / 1048576) })
                 : this._t('Text to speech needs its speech model ({mb} MB), downloaded once.', { mb: Math.round(status.missingBytes / 1048576) });
     }
+    _syncMiniBar(selector, pickerSel, done, total) {
+        const pct = Math.min(100, Math.max(0, 100 * done / Math.max(1, total)));
+        const doneMb = Math.round(done / 1048576), totalMb = Math.max(1, Math.round(total / 1048576));
+        const mini = this.root?.querySelector(selector);
+        if (mini) {
+            mini.hidden = false;
+            const fill = mini.querySelector('.rr-mg-mini-bar > span'), txt = mini.querySelector('.rr-mg-mini-text');
+            if (fill) fill.style.width = pct.toFixed(1) + '%';
+            if (txt) txt.textContent = `${doneMb} / ${totalMb} MB · ${Math.round(pct)}%`;
+        }
+        const state = this.root?.querySelector(`${pickerSel} .rr-mg-pick-state`);
+        if (state) state.textContent = this._t('Downloading… {p}%', { p: Math.round(pct) });
+        return { pct, doneMb, totalMb };
+    }
     async _getModel() {
         if (this._gettingModel) return;
+        const engineId = this._engine();
         const box = this.root.querySelector('[data-pane="speech"] .rr-vo-model'), bar = box.querySelector('.rr-vo-model-bar'), button = box.querySelector('.rr-vo-model-get'), text = box.querySelector('.rr-vo-model-text');
-        this._gettingModel = true; button.disabled = true; bar.hidden = false;
+        const packs = this._engine() === 'kokoro' ? [RRForgeModels.pack('speech')] : this._modelStatus().packs;
+        const total = packs.reduce((s, pack) => s + RRForgeModels.status(pack).missingBytes, 0);
+        this._gettingModel = { id: engineId, pct: 0, doneMb: 0, totalMb: Math.max(1, Math.round(total / 1048576)) };
+        button.disabled = true; bar.hidden = false;
+        this._refreshEngines();
+        this._syncMiniBar(`[data-vo-dl-bar="${engineId}"]`, '.rr-vo-engine-picker', 0, total);
         try {
-            const packs = this._engine() === 'kokoro' ? [RRForgeModels.pack('speech')] : this._modelStatus().packs;
-            const total = packs.reduce((s, pack) => s + RRForgeModels.status(pack).missingBytes, 0);
             let before = 0;
             for (const pack of packs) {
                 const size = RRForgeModels.status(pack).missingBytes;
@@ -1340,6 +1361,7 @@ class VoiceoverStudio {
                         const done = before + p.done;
                         bar.querySelector('span').style.width = (100 * done / Math.max(1, total)).toFixed(1) + '%';
                         text.textContent = this._t('Downloading the speech model: {a} of {b} MB', { a: Math.round(done / 1048576), b: Math.round(total / 1048576) });
+                        Object.assign(this._gettingModel, this._syncMiniBar(`[data-vo-dl-bar="${engineId}"]`, '.rr-vo-engine-picker', done, total));
                     }
                 });
                 before += size;
@@ -1354,6 +1376,7 @@ class VoiceoverStudio {
             this._warmSpeech();
         } catch (error) {
             this._gettingModel = false; button.disabled = false; bar.hidden = true;
+            this._refreshEngines();
             text.textContent = this._t('The speech model could not be downloaded: {error}', { error: error.message });
         }
     }
@@ -2844,17 +2867,20 @@ class VoiceoverStudio {
         const esc = rrEscapeHtml, t = s => esc(this._t(s)), mb = b => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB');
         const current = VO_CHANGERS.find(c => c.id === this.revoice.changer) || VO_CHANGERS[0], now = this._changerState(current.id);
         const badgeOf = c => c.recommended ? ` <span class="rr-mg-recommended" title="${t(c.recommended)}">${t('Recommended')}</span>` : '';
+        const dl = this._gettingRevoice && typeof this._gettingRevoice === 'object' ? this._gettingRevoice : null;
         const option = c => {
             const st = this._changerState(c.id);
+            const active = dl && dl.id === c.id;
+            const dlBar = `<div class="rr-mg-mini-wrap" data-vo-changer-dl-bar="${c.id}"${active ? '' : ' hidden'}><div class="rr-mg-mini-bar"><span style="width:${active ? dl.pct.toFixed(1) : 0}%"></span></div><span class="rr-mg-mini-text">${active ? `${dl.doneMb} / ${dl.totalMb} MB · ${Math.round(dl.pct)}%` : ''}</span></div>`;
             const right = !st.runs ? `<span class="rr-mg-ready">${t('Desktop editor only')}</span>`
                 : !st.built ? `<span class="rr-mg-ready">${t('Needs a newer audio engine')}</span>`
-                : st.missing ? `<button class="rr-btn-chip rr-mg-get" data-vo-changer-get="${c.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>`
+                : st.missing ? `<div class="rr-mg-dl-stack"><button class="rr-btn-chip rr-mg-get" data-vo-changer-get="${c.id}"${active ? ' disabled' : ''} title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>${dlBar}</div>`
                 : `<span class="rr-mg-ready">${st.onDisk ? mb(st.onDisk) : ''}</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-vo-changer-delete="${c.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
             return `<div class="rr-mg-option${c === current ? ' is-on' : ''}" role="option" aria-selected="${c === current}" data-vo-changer="${c.id}" tabindex="-1">
                 <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(c.title)}${badgeOf(c)}</span><span class="rr-mg-model-note">${t(c.note)}</span></div>
                 <div class="rr-mg-option-state">${right}</div></div>`;
         };
-        const label = this._gettingRevoice ? esc(this._t('Downloading… {p}%', { p: this._gettingRevoice.pct || 0 })) : !now.runs ? t('Desktop editor only') : !now.built ? t('Needs a newer audio engine') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
+        const label = dl && dl.id === current.id ? esc(this._t('Downloading… {p}%', { p: Math.round(dl.pct) })) : !now.runs ? t('Desktop editor only') : !now.built ? t('Needs a newer audio engine') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
         return `<div class="rr-mg-pick-wrap"><button class="rr-input rr-mg-pick" aria-haspopup="listbox" aria-expanded="false"><span class="rr-mg-model-name">${esc(current.title)}${badgeOf(current)}</span>${label ? `<span class="rr-mg-pick-state">${label}</span>` : ''}<span class="rr-mg-pick-arrow">▾</span></button>
             <div class="rr-mg-menu" role="listbox" aria-label="${t('Voice changer')}" hidden>${VO_CHANGERS.map(option).join('')}</div></div>`;
     }
@@ -3311,10 +3337,13 @@ class VoiceoverStudio {
     }
     async _getRevoiceModel() {
         if (this._gettingRevoice) return;
+        const changerId = this.revoice.changer;
         const box = this.root.querySelector('.rr-vo-revoice-model'), bar = box.querySelector('.rr-vo-revoice-bar'), button = box.querySelector('.rr-vo-revoice-get'), text = box.querySelector('.rr-vo-revoice-model-text');
-        this._gettingRevoice = { pct: 0 }; button.disabled = true; bar.hidden = false; this._refreshChanger();
+        const packs = this._changerMissing(changerId), total = packs.reduce((n, pack) => n + RRForgeModels.status(pack).missingBytes, 0);
+        this._gettingRevoice = { id: changerId, pct: 0, doneMb: 0, totalMb: Math.max(1, Math.round(total / 1048576)) };
+        button.disabled = true; bar.hidden = false; this._refreshChanger();
+        this._syncMiniBar(`[data-vo-changer-dl-bar="${changerId}"]`, '.rr-vo-changer-picker', 0, total);
         try {
-            const packs = this._changerMissing(this.revoice.changer), total = packs.reduce((n, pack) => n + RRForgeModels.status(pack).missingBytes, 0);
             let before = 0;
             for (const pack of packs) {
                 const size = RRForgeModels.status(pack).missingBytes;
@@ -3322,7 +3351,7 @@ class VoiceoverStudio {
                     const done = before + p.done;
                     bar.querySelector('span').style.width = (100 * done / Math.max(1, total)).toFixed(1) + '%';
                     text.textContent = this._t('Downloading the voice changer: {a} of {b} MB', { a: Math.round(done / 1048576), b: Math.round(total / 1048576) });
-                    const pct = Math.floor(100 * done / Math.max(1, total)); if (pct !== this._gettingRevoice.pct) { this._gettingRevoice.pct = pct; this._refreshChanger(); }
+                    Object.assign(this._gettingRevoice, this._syncMiniBar(`[data-vo-changer-dl-bar="${changerId}"]`, '.rr-vo-changer-picker', done, total));
                 } });
                 before += size;
             }

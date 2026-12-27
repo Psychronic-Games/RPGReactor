@@ -293,7 +293,7 @@ test('a Battle HUD previews as the battle shows it: the whole party, no focus, t
     assert.deepStrictEqual(commandNames([{ kind: 'commonEvent', id: 1 }, { kind: 'commonEvent', id: 4 }, { kind: 'commonEvent', id: 1, label: 'Analyze' }]), ['Scan', 'Analyze'],
         'a common event command is named after the event unless labelled; a missing one is not listed');
     const troop = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'DatabaseTroopEditor.js'), 'utf8');
-    assert.match(troop, /drawRecordInto\(ctx, hud, \{ party: setup\.party\.map\(entry => entry\.actor\) \}\)/, 'Show Battle UI draws the bound HUD with the battle-test party');
+    assert.match(troop, /drawRecordInto\(ctx, hud, \{ party: setup\.party\.map\(entry => entry\.actor\)/, 'Show Battle UI draws the bound HUD with the battle-test party');
 });
 
 test('Escape closes an open Add Node or Stock Layout menu instead of the database', () => {

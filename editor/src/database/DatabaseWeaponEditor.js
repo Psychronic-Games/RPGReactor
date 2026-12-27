@@ -208,6 +208,10 @@ class DatabaseWeaponEditor {
         const tacticsSection = window.RRTactics?.createSection({ kind: 'weapon', record: weapon, databaseManager: this.databaseManager });
         if (tacticsSection) gridWrapper.appendChild(tacticsSection);
 
+        // Hit Animations (Database › Reactor Features): what plays on the target, by how the hit went.
+        const hitAnimationsSection = window.RRHitAnimations?.createSection({ kind: 'weapon', record: weapon, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) gridWrapper.appendChild(hitAnimationsSection);
+
         // Opening Gun: makes two linked custom openings on the map (the Demo's Stargate Gun).
         const openingGunSection = window.RROpeningGun?.createSection({ kind: 'weapon', record: weapon, databaseManager: this.databaseManager });
         if (openingGunSection) gridWrapper.appendChild(openingGunSection);
@@ -230,7 +234,7 @@ class DatabaseWeaponEditor {
         const leftColumn = document.createElement('div'), rightColumn = document.createElement('div');
         leftColumn.className = rightColumn.className = 'database-item-column';
         leftColumn.append(generalSection, paramsSection, noteSection);
-        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, openingGunSection].filter(Boolean));
+        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, hitAnimationsSection, openingGunSection].filter(Boolean));
         gridWrapper.append(leftColumn, rightColumn);
         wrapper.appendChild(gridWrapper);
         container.appendChild(wrapper);

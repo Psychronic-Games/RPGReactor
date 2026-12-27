@@ -9,22 +9,24 @@
   "activeLayerId": null,
   "previewMode": "single",
   "previewSingle": {
-    "categoryId": "object",
-    "animationId": "rock",
+    "categoryId": "geometric",
+    "animationId": "pentachoron",
     "params": {
-      "color": "#7af0ff",
+      "color": "#a060ff",
       "edgeWidth": 2,
       "scale": 0.6,
       "centerX": 0.5,
       "centerY": 0.5,
-      "glow": 0.5,
+      "glow": 0.6,
       "tiltX": 0,
       "tiltY": 0,
       "tiltZ": 0,
-      "cycX": 0,
-      "cycY": 1,
-      "cycZ": 0,
-      "texture": "",
+      "speedXW": 1,
+      "speedZW": 0,
+      "speedYZ": 0,
+      "speedXZ": 0,
+      "speedXY": 0,
+      "texture": "RPGReactor-Logo.png",
       "textureOpacity": 1
     }
   }

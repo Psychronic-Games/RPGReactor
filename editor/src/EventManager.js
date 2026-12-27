@@ -964,13 +964,18 @@ class EventManager {
         const shortcutPrefix = typeof navigator !== 'undefined' &&
             /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '')
             ? 'Cmd' : 'Ctrl';
+        const folderSubmenu = eventAtPos && typeof globalThis.RREditorFolders !== 'undefined'
+            ? this._buildEventFolderSubmenu(eventAtPos)
+            : null;
         const menuItems = [
             { label: this._t('eventCtx.newEvent'), shortcut: 'Enter', action: createEventAction, enabled: !eventAtPos },
             { label: this._t('eventCtx.editEvent'), shortcut: 'Enter', action: () => this.editEvent(eventAtPos), enabled: !!eventAtPos },
             { label: this._t('eventCtx.previewEvent'), enabled: !!eventAtPos, submenu: this._eventPreviewMenu(eventAtPos) },
             { label: this._t('quickEvent.title'), enabled: !eventAtPos, submenu: this._buildQuickEventSubmenu(tileX, tileY) },
             { label: window.I18n ? window.I18n.tText('Save as Quick Event...') : 'Save as Quick Event...', action: () => this.saveEventAsQuickEvent(eventAtPos), enabled: !!eventAtPos && typeof window !== 'undefined' && !!window.RRCustomQuickEvents },
-            { label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...', action: () => this.promptEventFolder(eventAtPos), enabled: !!eventAtPos && typeof globalThis.RREditorFolders !== 'undefined' },
+            folderSubmenu
+                ? { label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...', enabled: true, submenu: folderSubmenu }
+                : { label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...', action: () => this.promptEventFolder(eventAtPos), enabled: !!eventAtPos && typeof globalThis.RREditorFolders !== 'undefined' },
             ...(eventAtPos && typeof window !== 'undefined' && window.RRCustomQuickEvents ? [{
                 label: window.I18n ? window.I18n.tText('Manage Quick Events...') : 'Manage Quick Events...',
                 action: () => window.RRCustomQuickEvents.showManagerDialog({ canPlace: false })
@@ -4018,22 +4023,42 @@ class EventManager {
 
     }
 
-    /** Prompt to assign or clear an editor-only folder for a map event (stored in Database.folders.json). */
-    async promptEventFolder(event) {
+    /** Build a one-click submenu of existing map folders (plus New folder / Remove) when folders exist. */
+    _buildEventFolderSubmenu(event) {
         const folders = globalThis.RREditorFolders;
         const mapKey = folders?.mapSectionKey(this.currentMap?.id);
-        if (!event || !mapKey || !this.databaseManager?.setEntryFolder) return;
-        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        if (!event || !mapKey || !this.databaseManager?.getSectionFolders) return null;
         const validIds = Array.isArray(this.currentMap?.events) ? this.currentMap.events.filter(Boolean).map(e => e.id) : null;
-        const current = this.databaseManager.getEntryFolder(mapKey, event.id);
-        const existing = this.databaseManager.getSectionFolders(mapKey, validIds);
-        const hint = existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : '';
-        const next = await RRDialog.prompt(tt('Folder name (leave blank to remove):') + hint, {
-            title: tt('Set Folder...'),
-            value: current
+        const existing = this.databaseManager.getSectionFolders(mapKey, validIds) || [];
+        if (existing.length === 0) return null;
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const current = this.databaseManager.getEntryFolder?.(mapKey, event.id) || '';
+        const submenu = existing.map(folder => ({
+            label: `${folder === current ? '✓ ' : ''}${folder}`,
+            action: () => this.setEventFolder(event, folder)
+        }));
+        submenu.push({ separator: true });
+        submenu.push({
+            label: `+ ${tt('New folder…')}`,
+            action: () => this.promptEventFolder(event, { startNew: true })
         });
-        if (next === null) return;
-        this.databaseManager.setEntryFolder(mapKey, event.id, next);
+        if (current) {
+            submenu.push({
+                label: tt('Remove from Folder'),
+                action: () => this.setEventFolder(event, '')
+            });
+        }
+        return submenu;
+    }
+
+    /** Assign or clear an editor-only folder for a map event and persist Database.folders.json. */
+    async setEventFolder(event, folderName) {
+        const folders = globalThis.RREditorFolders;
+        const mapKey = folders?.mapSectionKey(this.currentMap?.id);
+        if (!event || !mapKey || !this.databaseManager?.setEntryFolder) return false;
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const current = this.databaseManager.getEntryFolder(mapKey, event.id);
+        this.databaseManager.setEntryFolder(mapKey, event.id, folderName);
         const projectPath = this.projectController?.projectManager?.getCurrentProject?.()?.path || this.databaseManager.projectPath;
         if (projectPath) {
             const saved = this.databaseManager.saveSectionFolders
@@ -4044,10 +4069,30 @@ class EventManager {
                 if (typeof RRDialog !== 'undefined' && typeof RRDialog.alert === 'function') {
                     RRDialog.alert(tt('Could not save folder changes.'), { title: tt('Set Folder...'), kind: 'warning' });
                 }
-                return;
+                return false;
             }
         }
         this.updateEventsList();
+        return true;
+    }
+
+    /** Prompt to assign or clear an editor-only folder for a map event (stored in Database.folders.json). */
+    async promptEventFolder(event, options = {}) {
+        const folders = globalThis.RREditorFolders;
+        const mapKey = folders?.mapSectionKey(this.currentMap?.id);
+        if (!event || !mapKey || !this.databaseManager?.setEntryFolder) return;
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const validIds = Array.isArray(this.currentMap?.events) ? this.currentMap.events.filter(Boolean).map(e => e.id) : null;
+        const current = this.databaseManager.getEntryFolder(mapKey, event.id);
+        const existing = this.databaseManager.getSectionFolders(mapKey, validIds);
+        const next = typeof folders.pickFolder === 'function'
+            ? await folders.pickFolder({ existing, current, title: 'Set Folder...', message: 'Folder', startNew: !!options.startNew })
+            : await RRDialog.prompt(tt('Folder name (leave blank to remove):') + (existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : ''), {
+                title: tt('Set Folder...'),
+                value: current
+            });
+        if (next === null) return;
+        await this.setEventFolder(event, next);
     }
 
     /** Ensure the compact filter/folder/sort toolbar above #events-list exists and stays synced. */

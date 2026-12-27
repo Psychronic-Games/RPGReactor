@@ -120,7 +120,8 @@
                 try { map.reactor3d = parse(await fs.promises.readFile(files.sidecar)); } catch (error) { /* a map with no 3D notes */ }
             }
             const tileset = editor.projectController?.databaseManager?.getTileset?.(map.tilesetId) || null;
-            const rockChunkCache = new Map();
+            // Reuse the editor's retained rock chunk cache when this neighbor map was recently visited.
+            const rockChunkCache = editor._rockMapCaches?.get(record.mapId) || new Map();
             const [bitmaps, parallaxes, materials] = await Promise.all([
                 tileset ? editor.loadSheets(tileset) : {},
                 editor.loadParallaxes(map),
@@ -219,6 +220,18 @@
             const E = R(), N = E?.Neighbors, scene = editor?.mapScene, map = editor?.currentMap?.();
             if (!N?.place || !editor.enabled || !scene?._scene || !map) return false;
             const state = this.own(editor, map), named = E.neighborsOf(map), shown = this.shown();
+            // Let the active map finish its initial prop burst, rock streaming, & shader warmup before loading/building neighbor worlds.
+            const activeBusy = !!(editor._isPropStreaming?.() || editor._warmupPending || (scene._rockPending && scene._rockPending.size > 0));
+            if (activeBusy && Object.keys(named || {}).length) {
+                const t = now();
+                if (!state.deferUntil) state.deferUntil = t + 2500;
+                if (t < state.deferUntil) {
+                    this.soon(editor);
+                    return false;
+                }
+            } else {
+                state.deferUntil = 0;
+            }
             const bodies = scene._neighborBodies || (scene._neighborBodies = {});
             let changed = false, waiting = false, built = false, relay = false, moved = false;
             for (const side of SIDES) {
