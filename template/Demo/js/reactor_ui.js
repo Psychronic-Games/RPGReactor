@@ -6219,6 +6219,9 @@
     // Map overlays and stock-scene bindings
 
     ReactorUI.createOverlay = function(scene, record, options = {}) {
+        const mapLayer = !!options.mapLayer;
+        const interactive = !!(mapLayer && options.interactive);
+        const initialShown = !options.externalCondition || !!options.externalCondition();
         const overlay = {
             _mapScene: scene,
             _interfaceId: record.id,
@@ -6226,25 +6229,102 @@
             _nodeWindows: [],
             _focusIndex: -1,
             _contexts: new Map(),
-            _visibilityAlpha: ReactorUI.evaluateCondition(record.visible, scene) ? 1 : 0,
-            addWindow(window) { if (options.addWindow) options.addWindow(window); else scene.addWindow(window); },
+            _interactive: interactive,
+            _mapLayer: mapLayer,
+            _dismissed: false,
+            _visibilityAlpha: initialShown && ReactorUI.evaluateCondition(record.visible, scene) ? 1 : 0,
+            addWindow(window) {
+                if (options.container && options.container.addChild) options.container.addChild(window);
+                else if (options.addWindow) options.addWindow(window);
+                else if (scene && scene.addWindow) scene.addWindow(window);
+            },
             measureText: Scene_ReactorUI.prototype.measureText,
             refreshNodeLayouts: Scene_ReactorUI.prototype.refreshNodeLayouts,
             updateConditions: Scene_ReactorUI.prototype.updateConditions,
             context: Scene_ReactorUI.prototype.context,
             setContext: Scene_ReactorUI.prototype.setContext,
             refreshDependents: Scene_ReactorUI.prototype.refreshDependents,
-            focusedWindow() { return null; },
-            canFocus() { return false; },
-            setFocus() {},
+            refreshAllLists: Scene_ReactorUI.prototype.refreshAllLists,
+            focusedWindow() { return this._interactive && this._focusIndex >= 0 ? (this._nodeWindows[this._focusIndex] || null) : null; },
+            canFocus(window) { return this._interactive ? Scene_ReactorUI.prototype.canFocus.call(this, window) : false; },
+            setFocus(index) { if (this._interactive) Scene_ReactorUI.prototype.setFocus.call(this, index); },
             focusInitial() {},
-            activateWindow() {},
-            cancelInterface() {}
+            activateFocused() { if (this._interactive) Scene_ReactorUI.prototype.activateFocused.call(this); },
+            activateWindow(window) { if (this._interactive) Scene_ReactorUI.prototype.activateWindow.call(this, window); },
+            beginInput(window, auto) { if (this._interactive && Scene_ReactorUI.prototype.beginInput) Scene_ReactorUI.prototype.beginInput.call(this, window, auto); },
+            pushScene(sceneClass, args = []) {
+                if (typeof SceneManager === "undefined" || typeof sceneClass !== "function") return;
+                try {
+                    SceneManager.push(sceneClass);
+                    if (args && args.length && SceneManager._nextScene && SceneManager._nextScene.prepare) {
+                        SceneManager._nextScene.prepare.apply(SceneManager._nextScene, args);
+                    }
+                } catch (e) { console.error("ReactorUI: map UI pushScene failed", e); }
+            },
+            close() {},
+            closeAll() {},
+            beginCloseTransition(cb) { if (typeof cb === "function") cb(); },
+            rememberForPush() {},
+            forgetPush() {},
+            cancelClose() {},
+            cancelInterface() {},
+            runAction(action) {
+                if (!action) return;
+                if (action.type === "close" || action.type === "closeAll") {
+                    this._dismissed = true;
+                    return;
+                }
+                if (action.type === "commonEvent") {
+                    if (typeof $dataCommonEvents !== "undefined" && $dataCommonEvents && $dataCommonEvents[action.id]
+                        && typeof $gameTemp !== "undefined" && $gameTemp) {
+                        $gameTemp.reserveCommonEvent(action.id);
+                    } else if (typeof SoundManager !== "undefined") {
+                        SoundManager.playBuzzer();
+                    }
+                    return;
+                }
+                if (action.type === "callInterface") {
+                    if (!ReactorUI.call(action.id) && typeof SoundManager !== "undefined") SoundManager.playBuzzer();
+                    return;
+                }
+                if (action.type === "scene") {
+                    const sceneClass = ReactorUI.sceneClass(action.scene);
+                    if (typeof sceneClass === "function") {
+                        if (action.scene === "menu" && typeof Window_MenuCommand !== "undefined") Window_MenuCommand.initCommandPosition();
+                        if (action.scene === "title") {
+                            if (ReactorUI.isPreview()) ReactorUI.endPreview();
+                            else SceneManager.goto(sceneClass);
+                        } else {
+                            this.pushScene(sceneClass);
+                        }
+                    } else if (typeof SoundManager !== "undefined") {
+                        SoundManager.playBuzzer();
+                    }
+                    return;
+                }
+                Scene_ReactorUI.prototype.runAction.call(this, action);
+            },
+            hitTest(x, y) {
+                if (!this._interactive || this._visibilityAlpha <= 0 || this._hiddenWhole) return false;
+                for (let i = this._nodeWindows.length - 1; i >= 0; i--) {
+                    const win = this._nodeWindows[i];
+                    if (this.canFocus(win) && win.containsPoint && win.containsPoint(x, y)) return true;
+                }
+                return false;
+            },
+            destroy() {
+                for (const win of this._nodeWindows) {
+                    if (win && win.parent && win.parent.removeChild) win.parent.removeChild(win);
+                    try { win?.destroy?.(); } catch (_) {}
+                }
+                this._nodeWindows.length = 0;
+            }
         };
         Scene_ReactorUI.prototype.createNodes.call(overlay);
         overlay.update = function() {
             // `_standDown`: its owner has it leave for now (a battle HUD while the battle's results are shown).
-            const shown = !this._standDown && ReactorUI.evaluateCondition(this._interface.visible, scene);
+            const shown = !this._standDown && ReactorUI.evaluateCondition(this._interface.visible, scene)
+                && !this._dismissed && (!options.externalCondition || !!options.externalCondition());
             // Hidden as a whole and staying so (a HUD behind a switch, a battle HUD standing down): its
             // windows were hidden on the frame it faded out, and they do no work until it shows again.
             if (!shown && this._hiddenWhole && this._visibilityAlpha <= 0) return;
@@ -6260,14 +6340,50 @@
             // Slides move the whole overlay in over its fade.
             const slide = 1 - this._visibilityAlpha;
             const moving = transition === "slideLeft" || transition === "slideUp";
+            const extAlpha = options.externalOpacity ? Math.max(0, Math.min(1, Number(options.externalOpacity()))) : 1;
+            const finalAlpha = (moving ? 1 : this._visibilityAlpha) * extAlpha;
             for (const window of this._nodeWindows) {
-                window._uiTransitionAlpha = moving ? 1 : this._visibilityAlpha;
+                window._uiTransitionAlpha = finalAlpha;
                 window._uiTransitionX = transition === "slideLeft" ? Math.round(96 * slide) : 0;
                 window._uiTransitionY = transition === "slideUp" ? Math.round(96 * slide) : 0;
                 window.syncVisualState();
-                if (this._visibilityAlpha <= 0) window.visible = false;
+                if (this._visibilityAlpha <= 0 || extAlpha <= 0) window.visible = false;
+                if (this._mapLayer && typeof window.update === "function" && window.visible) window.update();
             }
-            this._hiddenWhole = this._visibilityAlpha <= 0;
+            this._hiddenWhole = this._visibilityAlpha <= 0 || extAlpha <= 0;
+            if (this._interactive && shown && !this._hiddenWhole && typeof TouchInput !== "undefined") {
+                const busy = (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy && $gameMessage.isBusy())
+                    || (scene && scene._menuCalling);
+                if (!busy) {
+                    let hitIdx = -1;
+                    if (TouchInput.isHovered() || TouchInput.isTriggered() || TouchInput.isPressed()) {
+                        for (let i = this._nodeWindows.length - 1; i >= 0; i--) {
+                            const win = this._nodeWindows[i];
+                            if (this.canFocus(win) && win.containsPoint && win.containsPoint(TouchInput.x, TouchInput.y)) {
+                                hitIdx = i;
+                                break;
+                            }
+                        }
+                    }
+                    if (hitIdx >= 0) {
+                        const win = this._nodeWindows[hitIdx];
+                        const hadFocus = hitIdx === this._focusIndex;
+                        this.setFocus(hitIdx);
+                        if (TouchInput.isTriggered()) {
+                            if (scene) scene._rrMapUiConsumedTouch = true;
+                            win.setPressed(true);
+                            if (win.node().type !== "list") this.activateFocused();
+                            else if (!hadFocus && win.onTouchSelect) win.onTouchSelect(true);
+                        } else {
+                            win.setPressed(TouchInput.isPressed());
+                        }
+                    } else if (this._focusIndex >= 0 && (TouchInput.isHovered() || TouchInput.isTriggered())) {
+                        const prev = this.focusedWindow();
+                        if (prev) prev.setPressed(false);
+                        this.setFocus(-1);
+                    }
+                }
+            }
         };
         overlay.update();
         return overlay;
@@ -6303,8 +6419,22 @@
     const _Scene_Map_update = Scene_Map.prototype.update;
     if (typeof _Scene_Map_update === "function") {
         Scene_Map.prototype.update = function() {
+            this._rrMapUiConsumedTouch = false;
             _Scene_Map_update.apply(this, arguments);
             if (this._reactorUIOverlays) for (const overlay of this._reactorUIOverlays.values()) overlay.update();
+        };
+    }
+
+    const _Scene_Map_isMapTouchOk = Scene_Map.prototype.isMapTouchOk;
+    if (typeof _Scene_Map_isMapTouchOk === "function") {
+        Scene_Map.prototype.isMapTouchOk = function() {
+            if (this._rrMapUiConsumedTouch) return false;
+            if (typeof ReactorImageLayers !== "undefined" && typeof ReactorImageLayers.hitsInteractiveUI === "function"
+                && typeof TouchInput !== "undefined"
+                && ReactorImageLayers.hitsInteractiveUI(this._spriteset, TouchInput.x, TouchInput.y)) {
+                return false;
+            }
+            return _Scene_Map_isMapTouchOk.apply(this, arguments);
         };
     }
 

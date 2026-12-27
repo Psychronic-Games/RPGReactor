@@ -250,11 +250,53 @@ void main() {
         /** Whether the editor is currently showing a 3D map or 3D viewport. */
         is3DView(map = this.map()) { return this.is3DMap(map) || !!this.view3DSurface(); }
         system() { return this.databaseManager?.getSystem?.() || null; }
-        names() { return RRMapImageLayers.namesFrom(this.system()); }
+        userInterfaces() { return this.databaseManager?.getUserInterfaces?.() || []; }
+        names() { return RRMapImageLayers.namesFrom(this.system(), this.userInterfaces()); }
         tile() { const tm = this.tilemap(); return { width: tm?.TILE_WIDTH || 48, height: tm?.TILE_HEIGHT || tm?.TILE_WIDTH || 48 }; }
         mapSize(map = this.map()) { const tile = this.tile(); return { width: (map?.width || 0) * tile.width, height: (map?.height || 0) * tile.height }; }
         gameScreen() { const a = this.system()?.advanced || {}; return { width: Number(a.screenWidth) || 816, height: Number(a.screenHeight) || 624 }; }
         folder() { return this.projectController?.parallaxFolder?.() || null; }
+        projectPath() {
+            const p = this.projectController?.getCurrentProject ? this.projectController.getCurrentProject() : this.projectController?.currentProject;
+            if (p && p.path) return p.path;
+            const folder = this.folder();
+            if (folder && typeof require === 'function') {
+                try { return require('path').resolve(folder, '..', '..'); } catch (_) {}
+            }
+            return null;
+        }
+        movieFolder() {
+            const rootPath = this.projectPath();
+            if (!rootPath || typeof require !== 'function') return null;
+            try { return require('path').join(rootPath, 'movies'); } catch (_) { return null; }
+        }
+        movieFiles() {
+            const folder = this.movieFolder();
+            if (!folder || typeof RRAssetFiles === 'undefined' || !RRAssetFiles.list) return [];
+            const now = typeof performance !== 'undefined' ? performance.now() : 0, kept = this._movieListing;
+            if (kept && kept.folder === folder && (now - kept.at < 250 || this.session._gesture)) return kept.files;
+            let entries = [];
+            try { entries = RRAssetFiles.list(folder, ['.webm', '.mp4'], { anyCase: true }); } catch (error) { console.error('Error reading movies folder:', error); }
+            const files = entries.map(e => e.relativePath);
+            const urls = new Map();
+            for (const e of entries) urls.set(e.relativePath, RRAssetFiles.toUrl ? RRAssetFiles.toUrl(e.absolutePath) : 'file://' + e.absolutePath);
+            this._movieListing = { folder, at: now, files, names: new Set(files), urls };
+            return files;
+        }
+        movieUrlOf(name) {
+            const folder = this.movieFolder();
+            if (!folder || !name) return '';
+            if (!this._movieListing || this._movieListing.folder !== folder) this.movieFiles();
+            const kept = this._movieListing && this._movieListing.folder === folder ? this._movieListing : null;
+            if (kept && kept.urls.has(name)) return kept.urls.get(name);
+            if (typeof require === 'function') {
+                try {
+                    const full = require('path').join(folder, String(name));
+                    return (typeof RRAssetFiles !== 'undefined' && RRAssetFiles.toUrl) ? RRAssetFiles.toUrl(full) : 'file://' + full;
+                } catch (_) {}
+            }
+            return '';
+        }
         /**
          * The pictures in img/parallaxes. One edit asks several times, so the folder is read once per moment;
          * a drag of a slider or a held arrow lasts longer than that and reads nothing: it keeps the reading it began with.
@@ -370,6 +412,7 @@ void main() {
             if (!this.panel) return;
             this._closeMenu();
             if (typeof RRMaterialPopup !== 'undefined') RRMaterialPopup.close();
+            root.reactor?.databaseEditorUI?._closeImagePicker?.();
             const panel = this.panel;
             this.panel = null;
             this._wantFocus = null;
@@ -453,6 +496,8 @@ void main() {
 
         addLayer(key, picture) {
             if (key === 'filter') return this.addFilterLayer(picture || 'crt');
+            if (key === 'video') return this.addVideoLayer(picture || '');
+            if (key === 'ui') return this.addUILayer(picture || 0);
             if (!picture) return 0;
             const id = this.session.add(RRMapImageLayers.make(key, picture));
             if (!id) return 0;
@@ -470,6 +515,29 @@ void main() {
             if (!id) return 0;
             this.selectedId = id;
             this._wantFocus = 'filter-type';
+            this.render();
+            this.syncHistoryButtons();
+            this.refreshMap();
+            return id;
+        }
+
+        addVideoLayer(movie) {
+            if (!movie) return 0;
+            const id = this.session.add(RRMapImageLayers.make('video', movie));
+            if (!id) return 0;
+            this.selectedId = id;
+            this._wantFocus = `pick-${id}`;
+            this.render();
+            this.syncHistoryButtons();
+            this.refreshMap();
+            return id;
+        }
+
+        addUILayer(interfaceId) {
+            const id = this.session.add(RRMapImageLayers.make('ui', interfaceId));
+            if (!id) return 0;
+            this.selectedId = id;
+            this._wantFocus = 'ui-interface';
             this.render();
             this.syncHistoryButtons();
             this.refreshMap();
@@ -667,9 +735,11 @@ void main() {
             if (due === 'panel') this.render(); else this._refreshWords();
         }
 
-        /** Whether the Add menu, the picture grid, a list of the panel or the switch and variable window is open. */
+        /** Whether the Add menu, the image/video picker, a list of the panel or the switch and variable window is open. */
         _busy() {
-            return !!this._menu || (typeof RRMaterialPopup !== 'undefined' && RRMaterialPopup.isOpen())
+            const picker = document.getElementById?.('image-picker-modal');
+            const pickerOpen = !!(picker && picker.style && picker.style.display && picker.style.display !== 'none');
+            return !!this._menu || pickerOpen || (typeof RRMaterialPopup !== 'undefined' && RRMaterialPopup.isOpen())
                 || !!document.querySelector('.rr-shim-popup, .switch-variable-picker-modal');
         }
 
@@ -738,13 +808,27 @@ void main() {
                 pick.setAttribute('data-focus', `pick-${id}`);
                 if (id === this.selectedId) pick.setAttribute('aria-current', 'true');
                 const isFilter = RRMapImageLayers.isFilter(layer);
-                const thumb = this._el('span', 'rr-image-layer-thumb rr-dark-surface' + (isFilter ? ' is-filter' : ''));
+                const isVideo = RRMapImageLayers.isVideo(layer);
+                const isUI = RRMapImageLayers.isUI(layer);
+                const isSpecial = isFilter || isVideo || isUI;
+                const badgeCls = isFilter ? ' is-filter' : isVideo ? ' is-video' : isUI ? ' is-ui' : '';
+                const thumb = this._el('span', 'rr-image-layer-thumb rr-dark-surface' + badgeCls);
                 if (isFilter) thumb.textContent = 'FX';
+                else if (isVideo) thumb.textContent = 'VID';
+                else if (isUI) thumb.textContent = 'UI';
                 else this._showPicture(thumb, layer.name);
                 const text = this._el('span', 'rr-image-layer-text');
-                text.append(this._el('span', 'rr-image-layer-name' + (!isFilter && layer.name ? ' rr-image-layer-file' : ''), words.title));
+                text.append(this._el('span', 'rr-image-layer-name' + ((!isSpecial && layer.name) || (isVideo && layer.movie) ? ' rr-image-layer-file' : ''), words.title));
                 for (const line of words.lines) text.append(this._say(this._el('span', 'rr-image-layer-line'), line));
-                const problem = words.warning || (!isFilter && layer.name && !have.has(layer.name) ? tt('This picture is not in img/parallaxes.') : '');
+                let problem = words.warning || '';
+                if (!problem && !isSpecial && layer.name && !have.has(layer.name)) problem = tt('This picture is not in img/parallaxes.');
+                else if (!problem && isVideo && layer.movie && this.movieFolder()) {
+                    const movies = this.movieFiles();
+                    if (movies.length && !movies.includes(layer.movie)) problem = tt('This video is not in movies.');
+                } else if (!problem && isUI && layer.interfaceId > 0) {
+                    const uis = this.userInterfaces();
+                    if (uis.length && !uis.some(u => u && Number(u.id) === Number(layer.interfaceId))) problem = tt('This User Interface is no longer in the Database.');
+                }
                 if (problem) text.append(this._el('span', 'rr-image-layer-line rr-image-layer-warning', problem));
                 pick.title = [words.title, ...words.lines, problem].filter(Boolean).join('\n');
                 pick.append(thumb, text);
@@ -931,6 +1015,8 @@ void main() {
         _settingsCard(layer, map, is3D, files) {
             const R = root.ReactorImageLayers, M = RRMapImageLayers, names = this.names();
             if (M.isFilter(layer)) return this._filterSettingsCard(layer);
+            if (M.isVideo(layer)) return this._videoSettingsCard(layer);
+            if (M.isUI(layer)) return this._uiSettingsCard(layer);
             const record = R.normalize(layer), rows = M.rows(layer, is3D), has = (row) => rows.includes(row);
             const card = this._section(tt('Layer'), record.name);
             card.section.querySelector('.lit-section-meta').classList.add('rr-image-layer-file');
@@ -1136,7 +1222,180 @@ void main() {
                 }
             });
             body.append(group);
-            body.append(this._el('div', 'lit-note', tt('Covers the map and layers below it (2D or 3D). Move image layers above this filter to keep them unfiltered; windows always stay clear.')));
+            body.append(this._el('div', 'lit-note', tt('Covers the map and layers below it (2D or 3D). Move image, video, or UI layers above this filter to keep them unfiltered; windows always stay clear.')));
+            return card.section;
+        }
+
+        /** Settings card for a selected Video Screen Overlay layer (`kind: 'video'`). */
+        _videoSettingsCard(layer) {
+            const R = root.ReactorImageLayers, M = RRMapImageLayers, names = this.names();
+            const r = M.normalizeVideoLayer(layer);
+            const card = this._section(tt('Video Overlay'), r.movie || tt('(No video)'));
+            card.section.querySelector('.lit-section-meta').classList.add('rr-image-layer-file');
+            const body = card.body;
+            body.classList.add('rr-image-layer-settings');
+
+            const pickBtn = this._el('button', 'rr-image-layer-reference' + (r.movie ? '' : ' is-empty'));
+            pickBtn.type = 'button';
+            pickBtn.setAttribute('data-focus', 'video-file');
+            pickBtn.setAttribute('data-rr-i18n-skip', '');
+            pickBtn.setAttribute('aria-haspopup', 'dialog');
+            pickBtn.title = r.movie || tt('Choose a video');
+            const caret = this._el('span', 'rr-image-layer-reference-caret', '▼');
+            caret.setAttribute('aria-hidden', 'true');
+            pickBtn.append(this._el('span', 'rr-image-layer-reference-label' + (r.movie ? ' rr-image-layer-file' : ''), r.movie || tt('Choose a video…')), caret);
+            pickBtn.addEventListener('click', () => this._chooseMovie(pickBtn, r.movie, (movie) => this._after('video-file', () => this.commit({ movie }))));
+            body.append(this._row(tt('Video'), pickBtn));
+
+            body.append(this._listRow(tt('Fit'), 'video-fit', M.VIDEO_FITS.map(f => [f, M.videoFitLabel(f)]), r.fit, (fit) => this.commit({ fit })));
+
+            const opSlider = this._el('div', 'rr-image-layer-slider');
+            const opRange = this._el('input', 'lit-range');
+            opRange.type = 'range'; opRange.min = '0'; opRange.max = '255'; opRange.step = '1'; opRange.value = String(r.opacity);
+            opRange.setAttribute('aria-label', tt('Opacity'));
+            opRange.setAttribute('data-focus', 'video-opacity');
+            const paintOp = () => opRange.style.setProperty('--val', `${Math.round((Number(opRange.value) / 255) * 100)}%`);
+            paintOp();
+            const opReadout = this._unit(`${Math.round((r.opacity / 255) * 100)}%`);
+            opRange.addEventListener('input', () => {
+                paintOp();
+                const v = Number(opRange.value);
+                opReadout.textContent = `${Math.round((v / 255) * 100)}%`;
+                this.edit({ opacity: v }, 'video-opacity');
+            });
+            opRange.addEventListener('change', () => this.session.endGesture('video-opacity'));
+            opSlider.append(opRange, opReadout);
+            body.append(this._row(tt('Opacity'), opSlider));
+
+            body.append(this._listRow(tt('Blend Mode'), 'video-blend', R.BLENDS.map((name, i) => [i, M.blendLabel(name)]), r.blendMode, (v) => this.commit({ blendMode: Number(v) })));
+            body.append(this._row(tt('Speed'), this._number(r.playbackRate, { min: 0.05, max: 16, step: 0.05, label: tt('Speed'), width: 78, focus: 'video-rate' }, (n) => ({ playbackRate: Math.round(n * 100) / 100 })), this._unit('×')));
+
+            const loopBlock = this._el('div', 'rr-image-layer-cond-block' + (r.loop ? ' is-active' : ''));
+            const loopLabel = this._el('label', 'rr-image-layer-toggle');
+            const loopBox = this._el('input', '');
+            loopBox.type = 'checkbox'; loopBox.checked = r.loop; loopBox.setAttribute('data-focus', 'video-loop');
+            loopBox.addEventListener('change', () => this.commit({ loop: loopBox.checked }));
+            loopLabel.append(loopBox, this._el('span', '', tt('Loop playback')));
+            loopBlock.append(this._conditionRow(false, loopLabel));
+            body.append(loopBlock);
+
+            const muteBlock = this._el('div', 'rr-image-layer-cond-block' + (!r.muted ? ' is-active' : ''));
+            const muteLabel = this._el('label', 'rr-image-layer-toggle');
+            const muteBox = this._el('input', '');
+            muteBox.type = 'checkbox'; muteBox.checked = r.muted; muteBox.setAttribute('data-focus', 'video-muted');
+            muteBox.addEventListener('change', () => this.commit({ muted: muteBox.checked }));
+            muteLabel.append(muteBox, this._el('span', '', tt('Mute audio')));
+            muteBlock.append(this._conditionRow(false, muteLabel));
+            if (!r.muted) {
+                const volSlider = this._el('div', 'rr-image-layer-slider');
+                const volRange = this._el('input', 'lit-range');
+                volRange.type = 'range'; volRange.min = '0'; volRange.max = '100'; volRange.step = '1'; volRange.value = String(r.volume);
+                volRange.setAttribute('aria-label', tt('Volume')); volRange.setAttribute('data-focus', 'video-volume');
+                const paintVol = () => volRange.style.setProperty('--val', volRange.value + '%');
+                paintVol();
+                const volReadout = this._unit(r.volume + '%');
+                volRange.addEventListener('input', () => {
+                    paintVol();
+                    volReadout.textContent = volRange.value + '%';
+                    this.edit({ volume: Number(volRange.value) }, 'video-volume');
+                });
+                volRange.addEventListener('change', () => this.session.endGesture('video-volume'));
+                volSlider.append(volRange, volReadout);
+                muteBlock.append(this._conditionRow(true, volSlider));
+            }
+            body.append(muteBlock);
+
+            const words = M.conditionWords(layer, names);
+            const { group, body: condBody } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'shown', this._open.shown !== false, words.length > 0);
+            this._appendConditionBlocks(condBody, {
+                switchId: r.switch,
+                when: r.when,
+                prefix: '',
+                onSwitch: (id) => this.commit({ switch: id || 0 }),
+                onWhen: (nextWhen) => this.commit({ when: nextWhen || null }),
+                onWhenValue: (n, gesture) => {
+                    const cur = M.normalizeVideoLayer(this.session.layer(this.selectedId)).when;
+                    if (!cur) return;
+                    this.edit({ when: Object.assign({}, cur, { value: Math.round(n) }) }, gesture);
+                }
+            });
+            if (r.switch || r.when) {
+                const fadeBox = this._el('div', 'rr-image-layer-fade-block');
+                fadeBox.append(this._row(tt('Fade'), this._number(r.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 78, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
+                fadeBox.append(this._el('div', 'lit-note rr-image-layer-fade-note', tt('How long the layer takes to appear and to disappear.')));
+                condBody.append(fadeBox);
+            }
+            body.append(group);
+            body.append(this._el('div', 'lit-note', tt('Plays a video from movies/ across the screen (2D or 3D). Stack above or below Screen Filters and other layers.')));
+            return card.section;
+        }
+
+        /** Settings card for a selected User Interface screen layer (`kind: 'ui'`). */
+        _uiSettingsCard(layer) {
+            const M = RRMapImageLayers, names = this.names();
+            const r = M.normalizeUILayer(layer);
+            const title = r.interfaceId > 0 ? names.uiName(r.interfaceId) : tt('(No interface)');
+            const card = this._section(tt('User Interface'), title);
+            const body = card.body;
+            body.classList.add('rr-image-layer-settings');
+
+            const uis = this.userInterfaces().filter(Boolean);
+            const options = [[0, tt('(None)')]].concat(uis.map(u => [Number(u.id), names.uiLabel(Number(u.id))]));
+            if (r.interfaceId > 0 && !uis.some(u => Number(u.id) === r.interfaceId)) {
+                options.push([r.interfaceId, `${names.uiLabel(r.interfaceId)} (${tt('Missing')})`]);
+            }
+            body.append(this._listRow(tt('Interface'), 'ui-interface', options, r.interfaceId, (v) => this.commit({ interfaceId: Number(v) || 0 })));
+
+            const interBlock = this._el('div', 'rr-image-layer-cond-block' + (r.interactive ? ' is-active' : ''));
+            const interLabel = this._el('label', 'rr-image-layer-toggle');
+            const interBox = this._el('input', '');
+            interBox.type = 'checkbox'; interBox.checked = r.interactive; interBox.setAttribute('data-focus', 'ui-interactive');
+            interBox.addEventListener('change', () => this.commit({ interactive: interBox.checked }));
+            interLabel.append(interBox, this._el('span', '', tt('Allow clicking buttons on the map')));
+            interBlock.append(this._conditionRow(false, interLabel));
+            body.append(interBlock);
+            body.append(this._hint(tt('When on, clicking UI buttons runs their actions without moving the player. Clicks outside buttons pass through to the map.')));
+
+            const opSlider = this._el('div', 'rr-image-layer-slider');
+            const opRange = this._el('input', 'lit-range');
+            opRange.type = 'range'; opRange.min = '0'; opRange.max = '255'; opRange.step = '1'; opRange.value = String(r.opacity);
+            opRange.setAttribute('aria-label', tt('Opacity'));
+            opRange.setAttribute('data-focus', 'ui-opacity');
+            const paintOp = () => opRange.style.setProperty('--val', `${Math.round((Number(opRange.value) / 255) * 100)}%`);
+            paintOp();
+            const opReadout = this._unit(`${Math.round((r.opacity / 255) * 100)}%`);
+            opRange.addEventListener('input', () => {
+                paintOp();
+                const v = Number(opRange.value);
+                opReadout.textContent = `${Math.round((v / 255) * 100)}%`;
+                this.edit({ opacity: v }, 'ui-opacity');
+            });
+            opRange.addEventListener('change', () => this.session.endGesture('ui-opacity'));
+            opSlider.append(opRange, opReadout);
+            body.append(this._row(tt('Opacity'), opSlider));
+
+            const words = M.conditionWords(layer, names);
+            const { group, body: condBody } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'shown', this._open.shown !== false, words.length > 0);
+            this._appendConditionBlocks(condBody, {
+                switchId: r.switch,
+                when: r.when,
+                prefix: '',
+                onSwitch: (id) => this.commit({ switch: id || 0 }),
+                onWhen: (nextWhen) => this.commit({ when: nextWhen || null }),
+                onWhenValue: (n, gesture) => {
+                    const cur = M.normalizeUILayer(this.session.layer(this.selectedId)).when;
+                    if (!cur) return;
+                    this.edit({ when: Object.assign({}, cur, { value: Math.round(n) }) }, gesture);
+                }
+            });
+            if (r.switch || r.when) {
+                const fadeBox = this._el('div', 'rr-image-layer-fade-block');
+                fadeBox.append(this._row(tt('Fade'), this._number(r.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 78, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
+                fadeBox.append(this._el('div', 'lit-note rr-image-layer-fade-note', tt('How long the layer takes to appear and to disappear.')));
+                condBody.append(fadeBox);
+            }
+            body.append(group);
+            body.append(this._el('div', 'lit-note', tt('Shows this Database User Interface only on this map. Place below a Screen Filter to filter the HUD, or above to keep it crisp.')));
             return card.section;
         }
 
@@ -1466,14 +1725,27 @@ void main() {
             setTimeout(() => { if (this._menu !== menu) return; document.addEventListener('pointerdown', menu.away, true); document.addEventListener('keydown', menu.key, true); }, 0);
         }
 
-        /** Add: Screen Filter adds directly; image choices pick a picture first. */
+        /** Add: Screen Filter and UI add directly; Video picks a movie; image choices pick a picture first. */
         _chooseForAdd(anchor, key) {
             if (key === 'filter') { this.addFilterLayer('crt'); return; }
+            if (key === 'video') {
+                this._chooseMovie(anchor, '', (movie) => this.addVideoLayer(movie));
+                return;
+            }
+            if (key === 'ui') {
+                const uis = this.userInterfaces().filter(Boolean);
+                if (!uis.length) {
+                    this._alert(tt('Create a User Interface in Database › User Interfaces first.'));
+                    return;
+                }
+                this.addUILayer(Number(uis[0].id) || 0);
+                return;
+            }
             const made = root.ReactorImageLayers.normalize(RRMapImageLayers.make(key, ''));
             this._choosePicture(anchor, '', made.fit === 'map', (name) => this.addLayer(key, name));
         }
 
-        /** The pictures of img/parallaxes as a grid under `anchor`. */
+        /** The pictures of img/parallaxes via the shared searchable list + preview picker (or MaterialPopup fallback in headless tests). */
         _choosePicture(anchor, current, mapSized, onPick) {
             const files = this.files();
             if (!files.length) {
@@ -1483,12 +1755,46 @@ void main() {
             const size = this.mapSize();
             const note = mapSized ? RRMapImageLayers.fill(tt('A picture locked to the map must be as large as the map: {mw} × {mh} pixels.'), { mw: size.width, mh: size.height })
                 : tt('Pictures are in the img/parallaxes folder of the project.');
-            // The grid writes each address between single quotes: one inside a file's name would end it there.
+            const picker = root.reactor?.databaseEditorUI;
+            if (picker && typeof picker.showImagePicker === 'function') {
+                picker.showImagePicker(
+                    tt('Choose a picture'),
+                    files,
+                    (name) => { if (name) onPick(name); },
+                    (name) => this.urlOf(name),
+                    current || undefined,
+                    { allowNone: false, selectButtonLabel: tt('Select This Image'), note }
+                );
+                return;
+            }
+            // Fallback when DatabaseEditorUI is unavailable (headless unit tests).
             const grid = RRMaterialPopup.open(anchor, {
                 materials: files.map(name => ({ name, url: this.urlOf(name).replace(/'/g, '%27') })), current, blank: null, note,
                 onPick: (name) => { if (name) onPick(name); }
             });
             if (grid) this._gridKeys(grid, anchor);
+        }
+
+        /** The videos of movies/ via the shared searchable list + live video preview picker. */
+        _chooseMovie(anchor, current, onPick) {
+            const files = this.movieFiles();
+            if (!files.length) {
+                this._alert(tt('Put video files (.webm or .mp4) into the movies folder of the project first.'));
+                return;
+            }
+            const picker = root.reactor?.databaseEditorUI;
+            if (picker && typeof picker.showImagePicker === 'function') {
+                picker.showImagePicker(
+                    tt('Choose a video'),
+                    files,
+                    (name) => { if (name) onPick(name); },
+                    (name) => this.movieUrlOf(name),
+                    current || undefined,
+                    { allowNone: false, mediaType: 'video', selectButtonLabel: tt('Select This Video') }
+                );
+                return;
+            }
+            if (files[0]) onPick(files[0]);
         }
 
         /**
@@ -1943,7 +2249,7 @@ void main() {
             host.removeChildren().forEach(child => child.destroy());
             const map = tm.currentMap, layer = this.panel ? this.session.layer(this.selectedId) : null;
             tm.requestRender?.();
-            if (!layer || RRMapImageLayers.isFilter(layer) || !map || this.is3DMap(map) || !this._showBlockedMarks) return;
+            if (!layer || RRMapImageLayers.isSpecial(layer) || !map || this.is3DMap(map) || !this._showBlockedMarks) return;
             const record = R.normalize(layer);
             if (record.layer !== 'same' || this.session.isHidden(layer)) return;
             const name = this._shownName(layer, record, this.have());
@@ -1982,32 +2288,73 @@ void main() {
         // Over the 3D view
 
         _clearScreen() {
-            for (const entry of this._screen) entry.element.remove();
+            for (const entry of this._screen) {
+                if (entry.kind === 'video' && entry.element) {
+                    try { entry.element.pause?.(); entry.element.removeAttribute?.('src'); entry.element.src = ''; entry.element.load?.(); } catch (_) {}
+                }
+                entry.element.remove();
+            }
             this._screen = [];
         }
 
         /**
-         * The layers a 3D map draws, over the 3D view: one element each above the canvas and under the
-         * view's own input surface, with the picture stretched or repeated, its opacity and its blend.
+         * The layers drawn over the screen in the editor:
+         * - In 3D view: screen image layers + video overlays above the 3D canvas and under #map-3d-input.
+         * - In 2D view: video overlays above the 2D canvas (image layers are drawn in PIXI via drawFlat).
          */
         syncScreen() {
-            const input = this.view3DSurface(), host = input?.parentElement, map = this.map(), R = root.ReactorImageLayers;
-            if (!input || !host || !map || !R || !Array.isArray(map.rrImageLayers)) { this._clearScreen(); return; }
+            const input = this.view3DSurface();
+            const is3D = !!input;
+            const host = input?.parentElement || (typeof document !== 'undefined' ? document.getElementById('canvas-container') : null);
+            const map = this.map(), R = root.ReactorImageLayers;
+            if (!host || !map || !R || !Array.isArray(map.rrImageLayers)) { this._clearScreen(); return; }
             this._bind(map);
             const have = this.have();
             const plan = [];
             map.rrImageLayers.forEach((layer, index) => {
-                if (!layer || !layer.name) return;
+                if (!layer || this.session.isHidden(layer)) return;
+                if (RRMapImageLayers.isVideo(layer)) {
+                    const vr = RRMapImageLayers.normalizeVideoLayer(layer);
+                    const url = this.movieUrlOf(vr.movie);
+                    if (vr.movie && url) plan.push({ kind: 'video', record: vr, depth: R.depth({ layer: 'over' }, index), name: vr.movie, url, index });
+                    return;
+                }
+                if (!is3D || !layer.name) return;
                 const record = R.normalize(layer);
-                if (this.session.isHidden(layer) || !R.drawnOn3D(record)) return;
+                if (!R.drawnOn3D(record)) return;
                 const name = this._shownName(layer, record, have), url = this.urlOf(name);
-                if (url) plan.push({ record, depth: R.depth(record, index), name, url, index });
+                if (url) plan.push({ kind: 'image', record, depth: R.depth(record, index), name, url, index });
             });
+            if (!plan.length) { this._clearScreen(); return; }
             plan.sort((a, b) => a.depth - b.depth);
-            // The same pictures in the same order keep their elements: a setting being dragged must not blink.
-            const same = plan.length === this._screen.length && plan.every((entry, i) => this._screen[i].url === entry.url && this._screen[i].element.parentElement === host);
+            // The same pictures/videos in the same order keep their elements: a setting being dragged must not blink.
+            const same = plan.length === this._screen.length && plan.every((entry, i) =>
+                this._screen[i].kind === entry.kind && this._screen[i].url === entry.url && this._screen[i].element.parentElement === host);
             if (!same) this._clearScreen();
-            plan.forEach(({ record, name, url, index }, i) => {
+            plan.forEach(({ kind, record, name, url, index }, i) => {
+                const anchor = host.querySelector?.('.rr-image-layer-filter-overlay') || input || null;
+                if (kind === 'video') {
+                    const element = same ? this._screen[i].element : this._el('video', 'rr-image-layer-screen is-video');
+                    element.muted = true;
+                    element.defaultMuted = true;
+                    element.loop = record.loop;
+                    element.autoplay = true;
+                    element.playsInline = true;
+                    try { element.playbackRate = record.playbackRate; } catch (_) {}
+                    element.style.objectFit = record.fit;
+                    element.style.opacity = String(record.opacity / 255);
+                    element.style.mixBlendMode = CSS_BLEND[R.BLENDS[record.blendMode]] || 'normal';
+                    if (!same) {
+                        element.src = url;
+                        if (anchor) host.insertBefore(element, anchor); else host.appendChild(element);
+                        try { const p = element.play?.(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+                        this._screen.push({ kind: 'video', element, record, name, url, size: null, index });
+                    } else {
+                        this._screen[i].record = record;
+                        this._screen[i].index = index;
+                    }
+                    return;
+                }
                 const element = same ? this._screen[i].element : this._el('div', 'rr-image-layer-screen');
                 element.classList.toggle('is-repeating', record.fit === 'repeat');
                 element.classList.toggle('is-across', record.fit === 'repeat' && record.repeat === 'x');
@@ -2017,9 +2364,11 @@ void main() {
                 element.style.opacity = String(record.opacity / 255);
                 element.style.mixBlendMode = CSS_BLEND[R.BLENDS[record.blendMode]] || 'normal';
                 // The picture's address and size stay with its element: a scrolling layer asks the disk nothing.
-                const anchor = host.querySelector?.('.rr-image-layer-filter-overlay') || input;
                 if (same) { this._screen[i].record = record; this._screen[i].index = index; }
-                else { host.insertBefore(element, anchor); this._screen.push({ element, record, name, url, size: null, index }); }
+                else {
+                    if (anchor) host.insertBefore(element, anchor); else host.appendChild(element);
+                    this._screen.push({ kind: 'image', element, record, name, url, size: null, index });
+                }
                 // Only a repeating layer is laid out by its picture's size; one that has just become repeating asks for it here.
                 const entry = this._screen[i];
                 if (record.fit === 'repeat' && !entry.size) entry.size = this._sizeOf(name);
@@ -2034,7 +2383,7 @@ void main() {
             if (!host || !R) return;
             let scale = 0;
             for (const entry of this._screen) {
-                if (entry.record.fit !== 'repeat') continue;
+                if (entry.kind === 'video' || entry.record.fit !== 'repeat') continue;
                 // Read once; until the picture has been read the layer keeps the size the stylesheet gives it.
                 const size = entry.size || (entry.size = this._sizes.get(entry.url) || null);
                 if (!size) continue;
@@ -2596,7 +2945,7 @@ void main() {
                 this._onPlaytestClock = () => this._syncClock();
                 root.addEventListener('rr-playtest-state', this._onPlaytestClock);
             }
-            this.tilemap()?.app?.setAnimating?.('imageLayers', wanted && !this._screen.length && !this._sf3d);
+            this.tilemap()?.app?.setAnimating?.('imageLayers', wanted && !this.view3DSurface() && !this._sf3d);
             if (wanted && this._frame === null) {
                 this._clockBase = performance.now() - this.clock * 1000;
                 this._frame = requestAnimationFrame(this._tick);
@@ -2633,8 +2982,9 @@ void main() {
                 }
             }
             if (this._sf3d) this._paintScreenFilter3D(this.clock);
-            if (this._screen.length) this._placeScreen();
-            else if (!this._sf3d) this.tilemap()?.requestRender?.();
+            const has3DScreen = this._screen.some(e => e.kind !== 'video');
+            if (has3DScreen) this._placeScreen();
+            if (!has3DScreen && !this._sf3d) this.tilemap()?.requestRender?.();
             this._frame = requestAnimationFrame(this._tick);
         }
     }

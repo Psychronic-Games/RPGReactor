@@ -27,12 +27,22 @@ const imported = () => ({ name: '43_Ground', layer: 'ground', variable: 19, vari
 const owners = () => ({ name: 'Space-01', layer: 'over' });
 
 test('each thing Add makes is a layer the game accepts and draws; a 3D map is offered only what it draws', () => {
-    assert.deepEqual(M.choices(false).map(c => c.key), ['painted', 'fog', 'far', 'overlay', 'solid', 'filter']);
-    const made = Object.fromEntries(M.choices(false).map(c => [c.key, M.make(c.key, c.key === 'filter' ? 'crt' : 'Picture')]));
+    assert.deepEqual(M.choices(false).map(c => c.key), ['painted', 'fog', 'far', 'overlay', 'solid', 'video', 'ui', 'filter']);
+    const made = Object.fromEntries(M.choices(false).map(c => [c.key, M.make(c.key, c.key === 'filter' ? 'crt' : c.key === 'video' ? 'rain.webm' : c.key === 'ui' ? 3 : 'Picture')]));
     for (const [key, layer] of Object.entries(made)) {
         if (key === 'filter') {
             assert.equal(M.isFilter(layer), true);
             assert.deepEqual(layer, { kind: 'filter', filter: 'crt', layer: 'over' });
+            continue;
+        }
+        if (key === 'video') {
+            assert.equal(M.isVideo(layer), true);
+            assert.deepEqual(layer, { kind: 'video', movie: 'rain.webm', layer: 'over' });
+            continue;
+        }
+        if (key === 'ui') {
+            assert.equal(M.isUI(layer), true);
+            assert.deepEqual(layer, { kind: 'ui', interfaceId: 3, layer: 'over' });
             continue;
         }
         assert.deepEqual(R.write(R.normalize(layer)), layer, `${key} is in the game's stored form`);
@@ -50,9 +60,9 @@ test('each thing Add makes is a layer the game accepts and draws; a 3D map is of
     assert.ok(far.follow > 0 && far.follow < 1, 'a far background moves slower than the map');
     assert.deepEqual([far.repeat, fog.repeat], ['x', 'both'], 'a far background starts as a strip that repeats across only; fog repeats both ways');
     assert.deepEqual(made.far, { name: 'Picture', layer: 'back', fit: 'repeat', repeat: 'x', follow: 0.5 });
-    assert.deepEqual(M.choices(true).map(c => c.key), ['fog', 'overlay', 'filter']);
+    assert.deepEqual(M.choices(true).map(c => c.key), ['fog', 'overlay', 'video', 'ui', 'filter']);
     for (const choice of M.choices(true)) {
-        if (choice.key === 'filter') continue;
+        if (choice.key === 'filter' || choice.key === 'video' || choice.key === 'ui') continue;
         assert.equal(R.drawnOn3D(R.normalize(M.make(choice.key, 'Picture'))), true);
     }
     for (const choice of M.choices(false)) assert.ok(choice.label && choice.hint, 'every choice says what it makes');
@@ -1217,12 +1227,12 @@ test('Add offers a 3D map only what it draws; the picture grid takes the keyboar
         const rows = editor.document.body.querySelectorAll('.rr-image-layer-menu-row');
         return { rows, keys: rows.map(row => row.dataset.choice) };
     };
-    assert.deepEqual(choicesOf(flat).keys, ['painted', 'fog', 'far', 'overlay', 'solid', 'filter']);
+    assert.deepEqual(choicesOf(flat).keys, ['painted', 'fog', 'far', 'overlay', 'solid', 'video', 'ui', 'filter']);
     flat.manager.close();
     const { manager, document, panel, focused, key } = makeEditor({ width: 200, height: 200 }, { files, is3D: true });
     await manager.open();
     const menu = choicesOf({ manager, document, panel });
-    assert.deepEqual(menu.keys, ['fog', 'overlay', 'filter']);
+    assert.deepEqual(menu.keys, ['fog', 'overlay', 'video', 'ui', 'filter']);
     const placed = [], place = manager._placeGrid.bind(manager);
     manager._placeGrid = (grid, anchor) => { placed.push(grid.className); return place(grid, anchor); };
     menu.rows[0].click();

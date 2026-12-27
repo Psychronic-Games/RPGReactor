@@ -49,6 +49,11 @@
     const isStructure = (layer) => isLayer(layer) && layer.structure2d !== undefined && layer.structure2d !== null;
     /** A Screen Filter layer stored in map.rrImageLayers (`kind: 'filter'`). */
     const isFilter = (layer) => isLayer(layer) && layer.kind === 'filter';
+    /** A Video Screen Overlay layer stored in map.rrImageLayers (`kind: 'video'`). */
+    const isVideo = (layer) => isLayer(layer) && layer.kind === 'video';
+    /** A User Interface screen layer stored in map.rrImageLayers (`kind: 'ui'`). */
+    const isUI = (layer) => isLayer(layer) && layer.kind === 'ui';
+    const isSpecial = (layer) => isFilter(layer) || isVideo(layer) || isUI(layer);
 
     // What Add makes. Each is a layer that works before a setting is touched; a 3D map is offered only those it draws.
     const CHOICES = [
@@ -57,6 +62,8 @@
         { key: 'far', label: 'Far background', hint: 'Repeats behind the map, where it has no tiles, and moves slower than it.', spec: { layer: 'back', fit: 'repeat', repeat: 'x', follow: 0.5 } },
         { key: 'overlay', label: 'Screen overlay', hint: 'Fills the screen: a vignette or a light.', spec: { layer: 'over', fit: 'fill' } },
         { key: 'solid', label: 'Solid scenery', hint: 'Trees, fences and houses the characters cannot walk through.', spec: { layer: 'same', fit: 'map' } },
+        { key: 'video', label: 'Video overlay', hint: 'Plays a video from movies/ over the screen: rain, static, animated frames, or blends.', spec: { kind: 'video', movie: '', layer: 'over' } },
+        { key: 'ui', label: 'User interface', hint: 'Shows a User Interface from the Database over this map, with optional clickable buttons.', spec: { kind: 'ui', interfaceId: 0, layer: 'over' } },
         { key: 'filter', label: 'Screen filter', hint: 'CRT, VHS, Game Boy, PS1, thermal, hologram, underwater, dream, horror, and more.', spec: { kind: 'filter', filter: 'crt', layer: 'over' } }
     ];
     const DEPTH_KEYS = { ground: 'event.belowCharacters', same: 'event.sameAsCharacters', over: 'event.aboveCharacters' };
@@ -189,6 +196,97 @@
         for (const k of Object.keys(r)) if (!FILTER_KNOWN.includes(k)) out[k] = r[k];
         return out;
     };
+    const VIDEO_FITS = ['fill', 'cover', 'contain'];
+    const VIDEO_FIT_LABELS = { fill: 'Stretch to fill', cover: 'Cover (keep aspect)', contain: 'Fit inside (keep aspect)' };
+    const videoFitLabel = (fit) => tt(VIDEO_FIT_LABELS[fit] || VIDEO_FIT_LABELS.fill);
+    const normalizeConditionWhen = (when) => {
+        if (!when || typeof when !== 'object') return null;
+        const variable = Math.floor(Number(when.variable) || 0);
+        if (!(variable > 0)) return null;
+        const op = SCREEN_FILTER_OPS.includes(when.op) ? when.op : '=';
+        const val = Number(when.value);
+        return { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
+    };
+    const VIDEO_KNOWN = ['kind', 'movie', 'layer', 'fit', 'opacity', 'blendMode', 'loop', 'muted', 'volume', 'playbackRate', 'switch', 'when', 'fade'];
+    const normalizeVideoLayer = (layer) => {
+        const src = isLayer(layer) ? layer : {};
+        const fit = VIDEO_FITS.includes(src.fit) ? src.fit : 'fill';
+        const opRaw = src.opacity === undefined || src.opacity === null || src.opacity === '' ? 255 : Number(src.opacity);
+        const opacity = Number.isFinite(opRaw) ? Math.max(0, Math.min(255, Math.round(opRaw))) : 255;
+        const bmRaw = Math.floor(Number(src.blendMode) || 0);
+        const blendMode = bmRaw >= 0 && bmRaw <= 3 ? bmRaw : 0;
+        const volRaw = src.volume === undefined || src.volume === null || src.volume === '' ? 100 : Number(src.volume);
+        const volume = Number.isFinite(volRaw) ? Math.max(0, Math.min(100, Math.round(volRaw))) : 100;
+        const rateRaw = src.playbackRate === undefined || src.playbackRate === null || src.playbackRate === '' ? 1 : Number(src.playbackRate);
+        const playbackRate = Number.isFinite(rateRaw) ? Math.max(0.05, Math.min(16, Math.round(rateRaw * 100) / 100)) : 1;
+        const fadeRaw = Number(src.fade);
+        const fade = Number.isFinite(fadeRaw) && fadeRaw > 0 ? Math.min(60, Math.round(fadeRaw * 100) / 100) : 0;
+        const out = {
+            kind: 'video',
+            movie: String(src.movie || '').replace(/\\/g, '/').trim(),
+            layer: 'over',
+            fit,
+            opacity,
+            blendMode,
+            loop: src.loop === undefined ? true : src.loop !== false,
+            muted: src.muted === undefined ? true : src.muted !== false,
+            volume,
+            playbackRate,
+            switch: Math.max(0, Math.floor(Number(src.switch) || 0)),
+            when: normalizeConditionWhen(src.when),
+            fade
+        };
+        for (const k of Object.keys(src)) if (!VIDEO_KNOWN.includes(k)) out[k] = src[k];
+        return out;
+    };
+    const writeVideoLayer = (layer) => {
+        const r = normalizeVideoLayer(layer);
+        const out = { kind: 'video', movie: r.movie, layer: 'over' };
+        if (r.fit !== 'fill') out.fit = r.fit;
+        if (r.opacity !== 255) out.opacity = r.opacity;
+        if (r.blendMode !== 0) out.blendMode = r.blendMode;
+        if (r.loop === false) out.loop = false;
+        if (r.muted === false) out.muted = false;
+        if (r.volume !== 100) out.volume = r.volume;
+        if (r.playbackRate !== 1) out.playbackRate = r.playbackRate;
+        if (r.switch) out.switch = r.switch;
+        if (r.when) out.when = { variable: r.when.variable, op: r.when.op, value: r.when.value };
+        if ((r.switch || r.when) && r.fade > 0) out.fade = r.fade;
+        for (const k of Object.keys(r)) if (!VIDEO_KNOWN.includes(k)) out[k] = r[k];
+        return out;
+    };
+    const UI_KNOWN = ['kind', 'interfaceId', 'layer', 'interactive', 'opacity', 'switch', 'when', 'fade'];
+    const normalizeUILayer = (layer) => {
+        const src = isLayer(layer) ? layer : {};
+        const idRaw = Math.floor(Number(src.interfaceId) || 0);
+        const opRaw = src.opacity === undefined || src.opacity === null || src.opacity === '' ? 255 : Number(src.opacity);
+        const opacity = Number.isFinite(opRaw) ? Math.max(0, Math.min(255, Math.round(opRaw))) : 255;
+        const fadeRaw = Number(src.fade);
+        const fade = Number.isFinite(fadeRaw) && fadeRaw > 0 ? Math.min(60, Math.round(fadeRaw * 100) / 100) : 0;
+        const out = {
+            kind: 'ui',
+            interfaceId: idRaw > 0 ? idRaw : 0,
+            layer: 'over',
+            interactive: src.interactive === undefined ? true : src.interactive !== false,
+            opacity,
+            switch: Math.max(0, Math.floor(Number(src.switch) || 0)),
+            when: normalizeConditionWhen(src.when),
+            fade
+        };
+        for (const k of Object.keys(src)) if (!UI_KNOWN.includes(k)) out[k] = src[k];
+        return out;
+    };
+    const writeUILayer = (layer) => {
+        const r = normalizeUILayer(layer);
+        const out = { kind: 'ui', interfaceId: r.interfaceId, layer: 'over' };
+        if (r.interactive === false) out.interactive = false;
+        if (r.opacity !== 255) out.opacity = r.opacity;
+        if (r.switch) out.switch = r.switch;
+        if (r.when) out.when = { variable: r.when.variable, op: r.when.op, value: r.when.value };
+        if ((r.switch || r.when) && r.fade > 0) out.fade = r.fade;
+        for (const k of Object.keys(r)) if (!UI_KNOWN.includes(k)) out[k] = r[k];
+        return out;
+    };
     const screenFilterConditionWords = (setting, names = namesFrom(null)) => {
         const r = normalizeScreenFilter(setting), out = [];
         if (!r) return out;
@@ -237,16 +335,18 @@
         return !!(t && (t.wobble || t.glitch || t.grain || t.band || t.dust || t.wave || t.heat || t.pulse));
     };
 
-    /** The Add menu: on a 3D map, only what a 3D map draws (screen layers and screen filters). */
+    /** The Add menu: on a 3D map, only what a 3D map draws (screen layers, video overlays, UI layers, and screen filters). */
     function choices(is3D = false) {
         const R = runtime();
-        return CHOICES.filter(choice => !is3D || isFilter(choice.spec) || (R && R.drawnOn3D(R.normalize(choice.spec))))
+        return CHOICES.filter(choice => !is3D || isSpecial(choice.spec) || (R && R.drawnOn3D(R.normalize(choice.spec))))
             .map(choice => ({ key: choice.key, label: tt(choice.label), hint: tt(choice.hint) }));
     }
 
-    /** The stored layer an Add choice makes for a picture (or a filter type when `key === 'filter'`). */
+    /** The stored layer an Add choice makes for a picture, movie, UI id, or filter type. */
     function make(key, picture) {
         if (key === 'filter') return writeFilterLayer({ kind: 'filter', filter: picture || 'crt', layer: 'over' });
+        if (key === 'video') return writeVideoLayer({ kind: 'video', movie: String(picture || ''), layer: 'over' });
+        if (key === 'ui') return writeUILayer({ kind: 'ui', interfaceId: Math.max(0, Math.floor(Number(picture) || 0)), layer: 'over' });
         const R = runtime(), choice = CHOICES.find(entry => entry.key === key) || CHOICES[0];
         return R.write(R.normalize(Object.assign({ name: String(picture || '') }, choice.spec)));
     }
@@ -293,6 +393,17 @@
             if (r.camera) parts.push(tt('Camera HUD'));
             return parts.join(' · ');
         }
+        if (isVideo(layer)) {
+            const r = normalizeVideoLayer(layer);
+            const parts = [tt('Video Overlay'), videoFitLabel(r.fit)];
+            if (!r.loop) parts.push(tt('Once'));
+            if (!r.muted) parts.push(tt('Audio'));
+            return parts.join(' · ');
+        }
+        if (isUI(layer)) {
+            const r = normalizeUILayer(layer);
+            return `${tt('User Interface')} · ${r.interactive ? tt('Interactive') : tt('Display only')}`;
+        }
         const r = runtime().normalize(layer);
         const depth = typeof r.z === 'number' ? fill(tt('Custom depth {z}'), { z: r.z }) : depthLabel(r.layer);
         if (r.fit === 'place') return `${depth}, ${fill(tt('Placed at tile {x}, {y}'), { x: r.at[0], y: r.at[1] })}`;
@@ -306,34 +417,47 @@
     }
 
     const pad = (id) => String(id).padStart(4, '0');
-    /** Switch and variable names from System.json; an unnamed one is called by its number. */
-    function namesFrom(system) {
+    /** Switch, variable, and User Interface names from Database; an unnamed one is called by its number. */
+    function namesFrom(system, userInterfaces = null) {
         const name = (list, id, word) => {
             const given = list && typeof list[id] === 'string' ? list[id].trim() : '';
             return given || `${tt(word)} ${pad(id)}`;
+        };
+        const uiEntry = (id) => {
+            if (!Array.isArray(userInterfaces) || !(id > 0)) return null;
+            return userInterfaces.find(e => e && Number(e.id) === Number(id)) || userInterfaces[id] || null;
+        };
+        const uiName = (id) => {
+            if (!(id > 0)) return tt('(None)');
+            const entry = uiEntry(id);
+            const given = entry && typeof entry.name === 'string' ? entry.name.trim() : '';
+            return given || `${tt('Interface')} ${pad(id)}`;
         };
         return {
             switchName: (id) => name(system && system.switches, id, 'Switch'),
             variableName: (id) => name(system && system.variables, id, 'Variable'),
             /** What a picker field shows: "0012: Chapter". */
             switchLabel: (id) => `${pad(id)}: ${name(system && system.switches, id, 'Switch')}`,
-            variableLabel: (id) => `${pad(id)}: ${name(system && system.variables, id, 'Variable')}`
+            variableLabel: (id) => `${pad(id)}: ${name(system && system.variables, id, 'Variable')}`,
+            uiName,
+            uiLabel: (id) => (id > 0 ? `${pad(id)}: ${uiName(id)}` : tt('(None)'))
         };
     }
 
     /** The conditions a layer is shown under, one sentence each; none when it is always shown. */
     function conditionWords(layer, names = namesFrom(null)) {
         if (isFilter(layer)) return screenFilterConditionWords(layer, names);
-        const r = runtime().normalize(layer), out = [];
+        const r = isVideo(layer) ? normalizeVideoLayer(layer) : isUI(layer) ? normalizeUILayer(layer) : runtime().normalize(layer);
+        const out = [];
         if (r.switch) out.push(fill(tt('While {name} is ON'), { name: own(names.switchName(r.switch)) }));
         if (r.when) out.push(fill(tt(WHEN_WORDS[r.when.op]) || WHEN_WORDS['>='], { name: own(names.variableName(r.when.variable)), value: r.when.value }));
         return out;
     }
 
-    /** A 3D map draws only layers placed on the screen above characters (and screen filters): what to say of one it does not draw. */
+    /** A 3D map draws only layers placed on the screen above characters (and video/UI/filter layers): what to say of one it does not draw. */
     function note3D(layer, is3D) {
         const R = runtime();
-        if (!is3D || isFilter(layer) || R.drawnOn3D(R.normalize(layer))) return null;
+        if (!is3D || isSpecial(layer) || R.drawnOn3D(R.normalize(layer))) return null;
         // A structure's picture is not this tool's to change: there is nothing to set.
         if (isStructure(layer)) return { row: tt('Not drawn on a 3D map'), text: tt('A 3D map shows layers placed on the screen, above characters.') };
         const fix = fill(tt('Set {placement} to {repeating} or {fills}, and {depth} to {above}.'), {
@@ -342,11 +466,20 @@
         return { row: tt('Not drawn on a 3D map'), text: `${tt('A 3D map shows layers placed on the screen, above characters.')} ${fix}` };
     }
 
-    /** A row of the list: the picture's or filter's name and the lines under it. */
+    /** A row of the list: the picture's, video's, UI's, or filter's name and the lines under it. */
     function rowLines(layer, names, is3D = false) {
         if (isFilter(layer)) {
             const r = normalizeFilterLayer(layer);
             const title = screenFilterLabel(r.filter) || r.filter || tt('Screen Filter');
+            return { title, lines: [describe(layer), ...conditionWords(layer, names)], warning: '' };
+        }
+        if (isVideo(layer)) {
+            const r = normalizeVideoLayer(layer);
+            return { title: r.movie || tt('(No video)'), lines: [describe(layer), ...conditionWords(layer, names)], warning: '' };
+        }
+        if (isUI(layer)) {
+            const r = normalizeUILayer(layer);
+            const title = r.interfaceId > 0 ? (names && names.uiName ? names.uiName(r.interfaceId) : `${tt('Interface')} ${pad(r.interfaceId)}`) : tt('(No interface)');
             return { title, lines: [describe(layer), ...conditionWords(layer, names)], warning: '' };
         }
         const r = runtime().normalize(layer), note = note3D(layer, is3D);
@@ -533,7 +666,7 @@
      * Stored indexes in the order the list shows them: the top row is drawn on top. An entry that is no
      * layer (a null that a script or a hand edit left in the file) has no row and keeps its place in the file.
      */
-    const layerDepth = (R, layer, index) => (isFilter(layer) ? R.depth({ layer: 'over' }, index) : R.depth(R.normalize(layer), index));
+    const layerDepth = (R, layer, index) => (isSpecial(layer) ? R.depth({ layer: 'over' }, index) : R.depth(R.normalize(layer), index));
 
     function order(layers) {
         const R = runtime(), out = [];
@@ -575,6 +708,22 @@
             if (patch && 'type' in patch && !('filter' in patch)) next.filter = patch.type;
             const out = layers.slice();
             out[index] = writeFilterLayer(next);
+            return out;
+        }
+        if (isVideo(layers[index])) {
+            const before = normalizeVideoLayer(layers[index]);
+            const next = Object.assign({}, before, patch);
+            if (!next.switch && !next.when) next.fade = 0;
+            const out = layers.slice();
+            out[index] = writeVideoLayer(next);
+            return out;
+        }
+        if (isUI(layers[index])) {
+            const before = normalizeUILayer(layers[index]);
+            const next = Object.assign({}, before, patch);
+            if (!next.switch && !next.when) next.fade = 0;
+            const out = layers.slice();
+            out[index] = writeUILayer(next);
             return out;
         }
         const R = runtime(), before = R.normalize(layers[index]), next = Object.assign({}, before, patch);
@@ -826,13 +975,14 @@
     const api = {
         CHOICES, choices, make, rows, fitAllowed, describe, depthNote, depthLabel, fitLabel, fitHint, fitWords, fitBlocked, blendLabel, opLabel,
         repeatsLabel, repeatLabel, repeatHint, scrollHint,
+        VIDEO_FITS, videoFitLabel, normalizeVideoLayer, writeVideoLayer, normalizeUILayer, writeUILayer,
         SCREEN_FILTERS, SCREEN_FILTER_TYPES, SCREEN_FILTER_OPS, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
         normalizeFilterLayer, writeFilterLayer,
         screenFilterConditionWords, screenFilterUniforms, screenFilterColorMatrix, screenFilterAnimated,
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,
-        order, neighbor, canMove, move, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure, isFilter
+        order, neighbor, canMove, move, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure, isFilter, isVideo, isUI, isSpecial
     };
     root.RRMapImageLayers = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

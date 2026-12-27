@@ -499,3 +499,87 @@ test('Screen Filter layers reorder with Above Characters image layers, migrate l
         global.PIXI = prevPIXI; global.document = prevDoc; global.requestAnimationFrame = prevReq; global.cancelAnimationFrame = prevCan; global.RRMapImageLayers = prevRR;
     }
 });
+
+test('Screen Layers uses shared searchable showImagePicker for images & videos, and supports stackable Video Overlay and User Interface layers', () => {
+    const R = require('../../runtime/reactor_image_layers.js');
+    const MapImageLayersManager = require('../src/MapImageLayersManager.js');
+    const prevR = global.ReactorImageLayers, prevRR = global.RRMapImageLayers, prevReactor = global.reactor, prevDoc = global.document;
+    global.ReactorImageLayers = R;
+    global.RRMapImageLayers = RRMapImageLayers;
+    try {
+        // 1. Video and UI layer models: defaults omitted in stored form, full round-trip, reordering with Screen Filters
+        const vid = RRMapImageLayers.make('video', 'fx/rain.webm');
+        assert.deepEqual(vid, { kind: 'video', movie: 'fx/rain.webm', layer: 'over' });
+        const ui = RRMapImageLayers.make('ui', 4);
+        assert.deepEqual(ui, { kind: 'ui', interfaceId: 4, layer: 'over' });
+
+        const map = {
+            rrImageLayers: [
+                { kind: 'video', movie: 'fx/rain.webm', layer: 'over', fit: 'cover', blendMode: 1, opacity: 180 },
+                { kind: 'filter', filter: 'crt', layer: 'over' },
+                { kind: 'ui', interfaceId: 4, layer: 'over', interactive: true, switch: 2 }
+            ]
+        };
+        const session = new RRMapImageLayers.Session();
+        session.bind(map);
+        assert.deepEqual(RRMapImageLayers.order(session.layers()), [2, 1, 0]);
+        const uiId = session.idOf(map.rrImageLayers[2]);
+        assert.equal(session.canMove(uiId, 1), true, 'UI layer can move below Screen Filter');
+        assert.equal(session.move(uiId, 1), true);
+        assert.deepEqual(map.rrImageLayers.map(l => l.kind), ['video', 'ui', 'filter']);
+        session.undo();
+        assert.deepEqual(map.rrImageLayers.map(l => l.kind), ['video', 'filter', 'ui']);
+
+        const names = RRMapImageLayers.namesFrom({ switches: ['', '', 'Show HUD'], variables: [] }, [{ id: 4, name: 'Cockpit HUD' }]);
+        const uiRow = RRMapImageLayers.rowLines(map.rrImageLayers[2], names, true);
+        assert.equal(uiRow.title, 'Cockpit HUD');
+        assert.equal(uiRow.warning, '', 'UI layers are supported on 3D maps');
+        assert.equal(RRMapImageLayers.note3D(map.rrImageLayers[0], true), null, 'Video overlays are supported on 3D maps');
+
+        // 2. Runtime post-filter detection recognizes video & UI layers placed above Screen Filters
+        const g = game(), set = new g.Spriteset_Map();
+        set._baseSprite = { filters: null, children: [], addChild(c) { this.children.push(c); }, removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); } };
+        g.$dataMap = { rrImageLayers: [{ kind: 'filter', filter: 'crt' }, { kind: 'ui', interfaceId: 4, layer: 'over' }] };
+        set.update();
+        assert.equal(set._baseSprite.filters.length, 1, 'UI layer above filter triggers _baseSprite filter host');
+        g.$dataMap = { rrImageLayers: [{ kind: 'filter', filter: 'crt' }, { kind: 'video', movie: 'rain.webm', layer: 'over' }] };
+        set.update();
+        assert.equal(set._baseSprite.filters.length, 1, 'Video layer above filter triggers _baseSprite filter host');
+
+        // 3. Shared searchable showImagePicker is invoked for both pictures and videos
+        const calls = [];
+        global.reactor = {
+            databaseEditorUI: {
+                showImagePicker(title, files, onPick, getUrl, current, opts) {
+                    calls.push({ title, files, current, opts, sampleUrl: getUrl(files[0]) });
+                    onPick(files[0]);
+                }
+            }
+        };
+        const db = { getSystem: () => ({}), getUserInterfaces: () => [{ id: 4, name: 'Cockpit HUD' }] };
+        const mgr = new MapImageLayersManager({ tilemapManager: { currentMap: map } }, db);
+        mgr.files = () => ['Sky', 'Fog'];
+        mgr.urlOf = name => `file:///proj/img/parallaxes/${name}.png`;
+        mgr.movieFiles = () => ['fx/rain.webm', 'intro.mp4'];
+        mgr.movieUrlOf = name => `file:///proj/movies/${name}`;
+        let pickedPic = '', pickedVid = '';
+        mgr._choosePicture(null, 'Fog', true, name => { pickedPic = name; });
+        mgr._chooseMovie(null, 'intro.mp4', name => { pickedVid = name; });
+        assert.equal(pickedPic, 'Sky');
+        assert.equal(pickedVid, 'fx/rain.webm');
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0].opts.mediaType, undefined);
+        assert.match(calls[0].opts.note, /pixels/);
+        assert.equal(calls[1].opts.mediaType, 'video');
+        assert.equal(calls[1].sampleUrl, 'file:///proj/movies/fx/rain.webm');
+    } finally {
+        global.ReactorImageLayers = prevR; global.RRMapImageLayers = prevRR; global.reactor = prevReactor; global.document = prevDoc;
+    }
+});
+
+test('Runtime interactive map UI layer handles button clicks without popping Scene_Map and blocks map touch on buttons only', () => {
+    const uiSrc = read('runtime/reactor_ui.js');
+    assert.match(uiSrc, /_Scene_Map_isMapTouchOk/, 'Scene_Map.isMapTouchOk hooked for interactive map UI layers');
+    assert.match(uiSrc, /ReactorImageLayers\.hitsInteractiveUI/, 'checks interactive UI hit test before walking');
+    assert.match(uiSrc, /action\.type === "close" \|\| action\.type === "closeAll"/, 'close action dismisses map UI layer without popping Scene_Map');
+});

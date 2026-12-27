@@ -581,9 +581,92 @@
         return typeof PIXI !== "undefined" && PIXI.TextureSource ? BLENDS[mode] : mode;
     }
 
+    const VIDEO_FITS = ["fill", "cover", "contain"];
+
+    function normalizeVideo(raw) {
+        const src = raw && typeof raw === "object" ? raw : {};
+        const fit = VIDEO_FITS.indexOf(src.fit) >= 0 ? src.fit : "fill";
+        const opRaw = src.opacity === undefined || src.opacity === null || src.opacity === "" ? 255 : Number(src.opacity);
+        const opacity = Number.isFinite(opRaw) ? Math.max(0, Math.min(255, Math.round(opRaw))) : 255;
+        const bmRaw = Math.floor(Number(src.blendMode) || 0);
+        const blendMode = bmRaw >= 0 && bmRaw <= 3 ? bmRaw : 0;
+        const volRaw = src.volume === undefined || src.volume === null || src.volume === "" ? 100 : Number(src.volume);
+        const volume = Number.isFinite(volRaw) ? Math.max(0, Math.min(100, Math.round(volRaw))) : 100;
+        const rateRaw = src.playbackRate === undefined || src.playbackRate === null || src.playbackRate === "" ? 1 : Number(src.playbackRate);
+        const playbackRate = Number.isFinite(rateRaw) ? Math.max(0.05, Math.min(16, rateRaw)) : 1;
+        const fadeRaw = Number(src.fade);
+        const fade = Number.isFinite(fadeRaw) && fadeRaw > 0 ? Math.min(60, fadeRaw) : 0;
+        let when = null;
+        if (src.when && typeof src.when === "object") {
+            const variable = Math.floor(Number(src.when.variable) || 0);
+            if (variable > 0) {
+                const op = src.when.op === ">=" || src.when.op === "<=" || src.when.op === "=" ? src.when.op : "=";
+                const val = Number(src.when.value);
+                when = { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
+            }
+        }
+        return {
+            kind: "video",
+            movie: String(src.movie || "").replace(/\\/g, "/").trim(),
+            layer: "over",
+            fit, opacity, blendMode,
+            loop: src.loop === undefined ? true : src.loop !== false,
+            muted: src.muted === undefined ? true : src.muted !== false,
+            volume, playbackRate,
+            switch: Math.max(0, Math.floor(Number(src.switch) || 0)),
+            when, fade
+        };
+    }
+
+    function normalizeUI(raw) {
+        const src = raw && typeof raw === "object" ? raw : {};
+        const opRaw = src.opacity === undefined || src.opacity === null || src.opacity === "" ? 255 : Number(src.opacity);
+        const opacity = Number.isFinite(opRaw) ? Math.max(0, Math.min(255, Math.round(opRaw))) : 255;
+        const fadeRaw = Number(src.fade);
+        const fade = Number.isFinite(fadeRaw) && fadeRaw > 0 ? Math.min(60, fadeRaw) : 0;
+        let when = null;
+        if (src.when && typeof src.when === "object") {
+            const variable = Math.floor(Number(src.when.variable) || 0);
+            if (variable > 0) {
+                const op = src.when.op === ">=" || src.when.op === "<=" || src.when.op === "=" ? src.when.op : "=";
+                const val = Number(src.when.value);
+                when = { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
+            }
+        }
+        return {
+            kind: "ui",
+            interfaceId: Math.max(0, Math.floor(Number(src.interfaceId) || 0)),
+            layer: "over",
+            interactive: src.interactive === undefined ? true : src.interactive !== false,
+            opacity,
+            switch: Math.max(0, Math.floor(Number(src.switch) || 0)),
+            when, fade
+        };
+    }
+
+    function movieUrl(movie) {
+        const clean = String(movie || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!clean || clean.indexOf("..") >= 0) return "";
+        return "movies/" + clean.split("/").map(encodeURIComponent).join("/");
+    }
+
     function createSet(spriteset) {
-        const records = list($dataMap);
-        if (!records.length) return null;
+        const stored = $dataMap && Array.isArray($dataMap.rrImageLayers) ? $dataMap.rrImageLayers : [];
+        const entries = [];
+        for (let i = 0; i < stored.length; i++) {
+            const raw = stored[i];
+            if (!raw || typeof raw !== "object" || raw.kind === "filter") continue;
+            if (raw.kind === "video") {
+                const spec = normalizeVideo(raw);
+                if (spec.movie) entries.push({ layerType: "video", spec, storedIndex: i });
+            } else if (raw.kind === "ui") {
+                const spec = normalizeUI(raw);
+                if (spec.interfaceId > 0) entries.push({ layerType: "ui", spec, storedIndex: i });
+            } else if (raw.name) {
+                entries.push({ layerType: "image", spec: normalize(raw), storedIndex: i });
+            }
+        }
+        if (!entries.length) return null;
         const mapId = $gameMap.mapId();
         const played = state.played;
         if (played.mapId !== mapId) {
@@ -595,11 +678,6 @@
         const tileWidth = $gameMap.tileWidth(), tileHeight = $gameMap.tileHeight();
         const columns = $gameMap.width(), rows = $gameMap.height();
         const loopX = $gameMap.isLoopHorizontal(), loopY = $gameMap.isLoopVertical();
-        const stored = $dataMap && Array.isArray($dataMap.rrImageLayers) ? $dataMap.rrImageLayers : [];
-        const storedIndexes = [];
-        for (let i = 0; i < stored.length; i++) {
-            if (stored[i] && stored[i].name) storedIndexes.push(i);
-        }
         const set = {
             map: $dataMap,
             spriteset,
@@ -630,17 +708,26 @@
             viewWidth: NaN,
             viewHeight: NaN
         };
-        for (let i = 0; i < records.length; i++) {
+        for (let i = 0; i < entries.length; i++) {
+            const item = entries[i];
             set.layers.push({
-                spec: records[i],
+                layerType: item.layerType,
+                spec: item.spec,
                 index: i,
-                storedIndex: storedIndexes[i] !== undefined ? storedIndexes[i] : i,
+                storedIndex: item.storedIndex,
                 postFilter: false,
-                kind: "",           // "map", "tile", "fill", "strips" or "laps" once its sprites exist
+                kind: "",           // "map", "tile", "fill", "strips", "laps", "video", or "ui" once built
                 one: "",            // "x" or "y" for a "tile" that repeats in that direction only
-                sprite: null,       // one sprite: "map", "tile", "fill"
+                sprite: null,       // one sprite: "map", "tile", "fill", "video"
                 strips: null,       // one per row of the screen: "strips"
                 copies: null,       // one per lap of a looping map in view: "laps"
+                video: null,        // HTMLVideoElement for "video"
+                videoSource: null,  // PIXI.VideoSource for "video"
+                videoTexture: null, // PIXI.Texture for "video"
+                videoLastTime: -1,
+                videoPlaying: false,
+                uiContainer: null,  // PIXI.Container for "ui"
+                uiOverlay: null,    // ReactorUI overlay instance for "ui"
                 drawn: false,       // this view of the map (2D or 3D) draws it
                 wanted: false,      // its conditions hold
                 live: false,        // drawn, and shown or still fading out
@@ -672,9 +759,126 @@
         return sprite;
     }
 
-    function buildSprites(set, layer) {
+    function buildVideoLayer(set, layer) {
         const spec = layer.spec;
-        const z = depth(spec, layer.index);
+        layer.kind = "video";
+        set.screens++;
+        const url = movieUrl(spec.movie);
+        if (!url || typeof document === "undefined" || !document.createElement || typeof PIXI === "undefined" || !PIXI.Sprite) return;
+        const video = document.createElement("video");
+        video.loop = spec.loop;
+        video.muted = spec.muted;
+        video.defaultMuted = spec.muted;
+        video.volume = Math.max(0, Math.min(1, spec.volume / 100));
+        video.playbackRate = spec.playbackRate;
+        video.playsInline = true;
+        video.preload = "auto";
+        video.src = url;
+        layer.video = video;
+        let texture = null;
+        if (PIXI.VideoSource) {
+            const source = new PIXI.VideoSource({ resource: video, width: 1, height: 1, autoLoad: false, autoPlay: false, updateFPS: 0 });
+            layer.videoSource = source;
+            texture = new PIXI.Texture({ source, dynamic: true });
+        } else if (PIXI.Texture && PIXI.Texture.from) {
+            texture = PIXI.Texture.from(video);
+        }
+        if (!texture) return;
+        layer.videoTexture = texture;
+        const sprite = new PIXI.Sprite(texture);
+        sprite.z = depth({ layer: "over" }, layer.storedIndex);
+        sprite.zIndex = layer.storedIndex;
+        sprite.blendMode = pixiBlend(spec.blendMode);
+        sprite.visible = false;
+        set.tilemap.addChild(sprite);
+        layer.sprite = sprite;
+    }
+
+    function destroyVideoLayer(layer) {
+        if (layer.videoSource) {
+            const src = layer.videoSource;
+            const v = src.resource;
+            if (v && v.removeEventListener) {
+                const evs = [["play", "_onPlayStart"], ["pause", "_onPlayStop"], ["seeked", "_onSeeked"],
+                    ["canplay", "_onCanPlay"], ["canplaythrough", "_onCanPlayThrough"], ["loadedmetadata", "_onLoadedMetadata"], ["error", "_onError", true]];
+                for (let i = 0; i < evs.length; i++) {
+                    if (typeof src[evs[i][1]] === "function") v.removeEventListener(evs[i][0], src[evs[i][1]], !!evs[i][2]);
+                }
+            }
+            try { src.autoUpdate = false; } catch (_) {}
+            try { src.resource = null; } catch (_) {}
+            try { src.destroy && src.destroy(); } catch (_) {}
+            layer.videoSource = null;
+        }
+        if (layer.video) {
+            try { layer.video.pause(); } catch (_) {}
+            try { layer.video.removeAttribute("src"); layer.video.src = ""; layer.video.load(); } catch (_) {}
+            layer.video = null;
+        }
+        if (layer.sprite) {
+            if (layer.sprite.parent && layer.sprite.parent.removeChild) layer.sprite.parent.removeChild(layer.sprite);
+            try { layer.sprite.destroy && layer.sprite.destroy({ texture: false, textureSource: false }); } catch (_) {}
+            layer.sprite = null;
+        }
+        if (layer.videoTexture) {
+            try { layer.videoTexture.destroy && layer.videoTexture.destroy(false); } catch (_) {}
+            layer.videoTexture = null;
+        }
+        layer.videoPlaying = false;
+    }
+
+    function findUIRecord(interfaceId) {
+        const listData = typeof window !== "undefined" && Array.isArray(window.$dataUserInterfaces) ? window.$dataUserInterfaces : null;
+        if (!listData || !(interfaceId > 0)) return null;
+        const raw = listData.find(e => e && Number(e.id) === Number(interfaceId)) || listData[interfaceId] || null;
+        if (!raw || typeof ReactorUI === "undefined" || typeof ReactorUI.normalizeInterface !== "function") return null;
+        return ReactorUI.normalizeInterface(raw);
+    }
+
+    function buildUILayer(set, layer) {
+        layer.kind = "ui";
+        set.screens++;
+        if (typeof PIXI === "undefined" || !PIXI.Container) return;
+        const container = new PIXI.Container();
+        container.z = depth({ layer: "over" }, layer.storedIndex);
+        container.zIndex = layer.storedIndex;
+        container.visible = false;
+        set.tilemap.addChild(container);
+        layer.uiContainer = container;
+        ensureUIOverlay(set, layer);
+    }
+
+    function ensureUIOverlay(set, layer) {
+        if (layer.uiOverlay || !layer.uiContainer || typeof ReactorUI === "undefined" || typeof ReactorUI.createOverlay !== "function") return;
+        const record = findUIRecord(layer.spec.interfaceId);
+        if (!record) return;
+        const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+        layer.uiOverlay = ReactorUI.createOverlay(scene, record, {
+            mapLayer: true,
+            interactive: layer.spec.interactive,
+            container: layer.uiContainer,
+            externalCondition: () => layer.wanted,
+            externalOpacity: () => (layer.spec.opacity / 255) * ease(layer.level)
+        });
+    }
+
+    function destroyUILayer(layer) {
+        if (layer.uiOverlay) {
+            try { layer.uiOverlay.destroy && layer.uiOverlay.destroy(); } catch (_) {}
+            layer.uiOverlay = null;
+        }
+        if (layer.uiContainer) {
+            if (layer.uiContainer.parent && layer.uiContainer.parent.removeChild) layer.uiContainer.parent.removeChild(layer.uiContainer);
+            try { layer.uiContainer.destroy && layer.uiContainer.destroy({ children: true }); } catch (_) {}
+            layer.uiContainer = null;
+        }
+    }
+
+    function buildSprites(set, layer) {
+        if (layer.layerType === "video") { buildVideoLayer(set, layer); return; }
+        if (layer.layerType === "ui") { buildUILayer(set, layer); return; }
+        const spec = layer.spec;
+        const z = depth(spec, layer.storedIndex);
         if (spec.layer === "same") {
             // One sprite per row of the screen, each a frame of the one
             // picture; a map that loops sideways shows a row once per lap in view.
@@ -732,6 +936,26 @@
      * are switched on row by row as they are placed, so here they only go off.
      */
     function reveal(layer) {
+        if (layer.layerType === "video") {
+            if (layer.sprite) layer.sprite.visible = layer.live;
+            if (layer.video) {
+                if (layer.live && !layer.videoPlaying) {
+                    layer.videoPlaying = true;
+                    try {
+                        const p = layer.video.play();
+                        if (p && p.catch) p.catch(() => {});
+                    } catch (_) {}
+                } else if (!layer.live && layer.videoPlaying) {
+                    layer.videoPlaying = false;
+                    try { layer.video.pause(); } catch (_) {}
+                }
+            }
+            return;
+        }
+        if (layer.layerType === "ui") {
+            if (layer.uiContainer) layer.uiContainer.visible = layer.live;
+            return;
+        }
         const on = layer.live && !!layer.entry;
         if (layer.sprite) {
             layer.sprite.visible = on;
@@ -746,6 +970,11 @@
         const opacity = layer.spec.opacity * ease(layer.level);
         const parts = layer.strips || layer.copies;
         layer.paint = layer.level;
+        if (layer.layerType === "video") {
+            if (layer.sprite) layer.sprite.alpha = opacity / 255;
+            return;
+        }
+        if (layer.layerType === "ui") return;
         if (layer.sprite) {
             layer.sprite.opacity = opacity;
         } else if (parts) {
@@ -859,7 +1088,7 @@
         for (let i = 0; i < set.layers.length; i++) {
             const layer = set.layers[i];
             const spec = layer.spec;
-            layer.drawn = drawn(spec, is3D);
+            layer.drawn = layer.layerType === "image" ? drawn(spec, is3D) : true;
             if (!layer.drawn) {
                 // Not drawn in this view: no sprite, no picture, no blocking.
                 layer.wanted = false;
@@ -882,6 +1111,7 @@
                 layer.paint = -1;
                 reveal(layer);
             }
+            if (layer.layerType !== "image") continue;
             const value = spec.variable ? $gameVariables.value(spec.variable) : 0;
             if (value !== layer.value) {
                 const changed = layer.value !== null;
@@ -997,6 +1227,24 @@
                 }
             }
             if (layer.paint !== layer.level) paint(layer);
+            if (layer.layerType === "video") {
+                if (layer.video && layer.videoSource && layer.video.readyState >= 2) {
+                    const t = layer.video.currentTime;
+                    if (t !== layer.videoLastTime) {
+                        layer.videoLastTime = t;
+                        if (layer.videoSource.update) layer.videoSource.update();
+                    }
+                }
+                continue;
+            }
+            if (layer.layerType === "ui") {
+                if (!layer.uiOverlay) ensureUIOverlay(set, layer);
+                if (layer.uiOverlay) {
+                    layer.uiOverlay.update();
+                    if (layer.uiContainer) layer.uiContainer.visible = layer.live && layer.uiOverlay._visibilityAlpha > 0;
+                }
+                continue;
+            }
             if (!layer.entry) continue;
             if (layer.kind === "map") {
                 layer.sprite.x = layer.offsetX - ox;
@@ -1050,28 +1298,89 @@
         const postTop = (0 - (spriteset.y || 0)) / outer;
         const postWidth = Graphics.width / outer;
         const postHeight = Graphics.height / outer;
+        const ensurePostHost = () => {
+            if (!spriteset._rrPostFilterHost && typeof PIXI !== "undefined" && PIXI.Container) {
+                const host = new PIXI.Container();
+                host.sortableChildren = true;
+                const idx = spriteset.getChildIndex(base);
+                spriteset.addChildAt(host, idx >= 0 ? idx + 1 : spriteset.children.length);
+                spriteset._rrPostFilterHost = host;
+            }
+            return spriteset._rrPostFilterHost;
+        };
+        const syncPostParent = (layer, node) => {
+            const wantsPost = canPost && layer.storedIndex > topFilter;
+            if (wantsPost !== layer.postFilter) {
+                layer.postFilter = wantsPost;
+                layer.fitted = 0;
+                if (wantsPost) {
+                    const host = ensurePostHost();
+                    if (host) {
+                        node.zIndex = layer.storedIndex;
+                        host.addChild(node);
+                    }
+                } else if (set.tilemap && typeof set.tilemap.addChild === "function") {
+                    set.tilemap.addChild(node);
+                }
+            }
+        };
         const layers = set.layers;
         for (let i = 0; i < layers.length; i++) {
             const layer = layers[i];
-            if (!layer.live || !layer.entry) continue;
+            if (!layer.live) continue;
+            if (layer.layerType === "video") {
+                const sprite = layer.sprite;
+                if (!sprite) continue;
+                syncPostParent(layer, sprite);
+                const l = layer.postFilter ? postLeft : left;
+                const t = layer.postFilter ? postTop : top;
+                const w = layer.postFilter ? postWidth : width;
+                const h = layer.postFilter ? postHeight : height;
+                const vw = (layer.video && layer.video.videoWidth) || 0;
+                const vh = (layer.video && layer.video.videoHeight) || 0;
+                if (vw > 0 && vh > 0) {
+                    const fitMode = layer.spec.fit;
+                    if (fitMode === "cover" || fitMode === "contain") {
+                        const sc = fitMode === "cover" ? Math.max(w / vw, h / vh) : Math.min(w / vw, h / vh);
+                        const dw = vw * sc, dh = vh * sc;
+                        sprite.x = l + (w - dw) / 2;
+                        sprite.y = t + (h - dh) / 2;
+                        sprite.width = dw;
+                        sprite.height = dh;
+                    } else {
+                        sprite.x = l;
+                        sprite.y = t;
+                        sprite.width = w;
+                        sprite.height = h;
+                    }
+                } else {
+                    sprite.x = l;
+                    sprite.y = t;
+                    sprite.width = w;
+                    sprite.height = h;
+                }
+                continue;
+            }
+            if (layer.layerType === "ui") {
+                const container = layer.uiContainer;
+                if (!container) continue;
+                syncPostParent(layer, container);
+                const l = layer.postFilter ? postLeft : left;
+                const t = layer.postFilter ? postTop : top;
+                const w = layer.postFilter ? postWidth : width;
+                const h = layer.postFilter ? postHeight : height;
+                container.x = l;
+                container.y = t;
+                if (container.scale && Graphics.width > 0 && Graphics.height > 0) {
+                    container.scale.x = w / Graphics.width;
+                    container.scale.y = h / Graphics.height;
+                }
+                continue;
+            }
+            if (!layer.entry) continue;
             const sprite = layer.sprite;
             if ((layer.kind === "tile" || layer.kind === "fill") && layer.spec.layer === "over" && sprite) {
-                const wantsPost = canPost && layer.storedIndex > topFilter;
-                if (wantsPost !== layer.postFilter) {
-                    layer.postFilter = wantsPost;
-                    layer.fitted = 0;
-                    if (wantsPost) {
-                        if (!spriteset._rrPostFilterHost && typeof PIXI !== "undefined" && PIXI.Container) {
-                            const host = new PIXI.Container();
-                            const idx = spriteset.getChildIndex(base);
-                            spriteset.addChildAt(host, idx >= 0 ? idx + 1 : spriteset.children.length);
-                            spriteset._rrPostFilterHost = host;
-                        }
-                        if (spriteset._rrPostFilterHost) spriteset._rrPostFilterHost.addChild(sprite);
-                    } else if (set.tilemap && typeof set.tilemap.addChild === "function") {
-                        set.tilemap.addChild(sprite);
-                    }
-                }
+                syncPostParent(layer, sprite);
             }
             const l = layer.postFilter ? postLeft : left;
             const t = layer.postFilter ? postTop : top;
@@ -1128,7 +1437,12 @@
         // still waited for are waited for by nobody: what has failed is let go
         // now, the rest when the engine next looks at its loads.
         if (set) {
-            for (let i = 0; i < set.layers.length; i++) expect(set.layers[i], null);
+            for (let i = 0; i < set.layers.length; i++) {
+                const layer = set.layers[i];
+                expect(layer, null);
+                if (layer.layerType === "video") destroyVideoLayer(layer);
+                else if (layer.layerType === "ui") destroyUILayer(layer);
+            }
         }
         if (state.orphans.length) sweep();
         if (spriteset._rrPostFilterHost) {
@@ -1147,6 +1461,7 @@
         const old = spriteset._rrImageLayers;
         if (old) {
             for (const layer of old.layers) {
+                if (layer.layerType === "video" || layer.layerType === "ui") continue;
                 for (const sprite of layer.strips || layer.copies || (layer.sprite ? [layer.sprite] : [])) {
                     if (sprite.parent) sprite.parent.removeChild(sprite);
                     sprite.destroy();
@@ -1281,7 +1596,25 @@
         }
     }
 
+    /** Whether a screen point hits any visible interactive User Interface screen layer on this spriteset. */
+    function hitsInteractiveUI(spriteset, x, y) {
+        const set = spriteset && spriteset._rrImageLayers;
+        if (!set || set.held) return false;
+        const layers = set.layers;
+        for (let i = layers.length - 1; i >= 0; i--) {
+            const layer = layers[i];
+            if (layer.layerType === "ui" && layer.live && layer.spec.interactive && layer.uiOverlay
+                && typeof layer.uiOverlay.hitTest === "function" && layer.uiOverlay.hitTest(x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     api.isTileBlocked = isTileBlocked;
+    api.hitsInteractiveUI = hitsInteractiveUI;
+    api.normalizeVideo = normalizeVideo;
+    api.normalizeUI = normalizeUI;
     api.refresh = rebuild;
     api.installHooks = installHooks;
     // What the tests read; nothing in a game should depend on it.

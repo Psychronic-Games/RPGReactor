@@ -7893,7 +7893,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-item.is-hidden .rr-image-layer-pick { opacity: 0.5; }
 .rr-image-layer-pick { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px; border: 0; border-radius: 2px; background: transparent; color: var(--color-text); font: inherit; font-size: 11px; text-align: start; cursor: pointer; }
 .rr-image-layer-thumb { flex: 0 0 auto; width: 34px; height: 26px; border: 1px solid var(--color-border); border-radius: 2px; }
-.rr-image-layer-thumb.is-filter { display: inline-flex; align-items: center; justify-content: center; border-color: var(--color-accent-border); background: var(--color-accent-tint-15); color: var(--color-accent-bright); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+.rr-image-layer-thumb.is-filter, .rr-image-layer-thumb.is-video, .rr-image-layer-thumb.is-ui { display: inline-flex; align-items: center; justify-content: center; border-color: var(--color-accent-border); background: var(--color-accent-tint-15); color: var(--color-accent-bright); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
 /* A picture over a checker of two mid tones (dark in every theme: .rr-dark-surface), so a pale fog and a dark vignette both read. */
 .rr-image-layer-thumb, .rr-image-layer-face.rr-material-tile-face { background-color: var(--color-bg-input-alt); background-image: var(--rr-image-layer-picture, none), conic-gradient(var(--color-bg-button-active) 25%, var(--color-bg-input-alt) 0 50%, var(--color-bg-button-active) 0 75%, var(--color-bg-input-alt) 0); background-position: center, 0 0; background-repeat: no-repeat, repeat; background-size: cover, 12px 12px; }
 .rr-image-layer-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
@@ -8008,7 +8008,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layers-panel .rr-image-layer-look.lit-row { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
 
 /* The Add menu: each choice is a small card with the editor's accent-strip header so options stand apart cleanly. */
-.rr-image-layer-menu { position: fixed; z-index: 10020; display: flex; flex-direction: column; gap: 5px; width: 304px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-panel); box-shadow: var(--shadow-popup); color: var(--color-text); }
+.rr-image-layer-menu { position: fixed; z-index: 10020; display: flex; flex-direction: column; gap: 5px; width: 304px; max-width: calc(100vw - 16px); max-height: calc(100vh - 24px); overflow-y: auto; padding: 6px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-panel); box-shadow: var(--shadow-popup); color: var(--color-text); }
 .rr-image-layer-menu-row { display: flex; flex-direction: column; width: 100%; padding: 0; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-bg-surface); color: var(--color-text); font: inherit; text-align: start; cursor: pointer; overflow: hidden; transition: border-color var(--ease-base), background-color var(--ease-base); }
 .rr-image-layer-menu-row:hover, .rr-image-layer-menu-row:focus-visible, .rr-image-layer-menu-row.rr-menu-key-active { border-color: var(--color-accent-border-strong); background: var(--color-bg-hover); outline: none; }
 .rr-image-layer-menu-row:hover .rr-image-layer-menu-label, .rr-image-layer-menu-row:focus-visible .rr-image-layer-menu-label, .rr-image-layer-menu-row.rr-menu-key-active .rr-image-layer-menu-label { background: var(--color-accent-tint-15); border-inline-start-color: var(--color-accent-bright); color: var(--color-text-strong); }
@@ -8025,6 +8025,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 
 /* A layer the game draws on the screen, over the 3D view: above the canvas, under the view's input surface. */
 .rr-image-layer-screen { position: absolute; inset: 0; z-index: 5; pointer-events: none; background-repeat: no-repeat; background-size: 100% 100%; }
+.rr-image-layer-screen.is-video { width: 100%; height: 100%; display: block; background: transparent; }
 .rr-image-layer-screen.is-repeating { background-repeat: repeat; background-size: auto; }
 .rr-image-layer-screen.is-across { background-repeat: repeat-x; }
 .rr-image-layer-screen.is-down { background-repeat: repeat-y; }

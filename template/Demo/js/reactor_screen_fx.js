@@ -1447,12 +1447,15 @@ void main() {
         return top;
     }
 
-    /** Whether any above-characters image layer in mapData.rrImageLayers sits above the topmost active filter. */
+    /** Whether any above-characters screen layer (image, video, or UI) sits above the topmost active filter. */
     function hasPostFilterImageLayer(mapData, topIndex) {
         if (!(topIndex >= 0) || !Number.isFinite(topIndex) || !mapData || !Array.isArray(mapData.rrImageLayers)) return false;
         for (let i = topIndex + 1; i < mapData.rrImageLayers.length; i++) {
             const entry = mapData.rrImageLayers[i];
-            if (entry && entry.kind !== "filter" && entry.name && entry.layer === "over") return true;
+            if (!entry || entry.kind === "filter") continue;
+            if (entry.kind === "video" && entry.movie) return true;
+            if (entry.kind === "ui" && Number(entry.interfaceId) > 0) return true;
+            if (entry.name && entry.layer === "over") return true;
         }
         return false;
     }

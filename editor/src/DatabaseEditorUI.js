@@ -3836,7 +3836,13 @@ class DatabaseEditorUI {
         titleEl.textContent = title;
         listEl.innerHTML = '';
         listEl.style.overflow = 'hidden';
-        previewEl.innerHTML = `<p style="color: var(--color-text-muted); text-align: center;">${tt('Select an image to preview')}</p>`;
+        previewEl.innerHTML = `<p style="color: var(--color-text-muted); text-align: center;">${tt(options.mediaType === 'video' ? 'Select a video to preview' : 'Select an image to preview')}</p>`;
+        if (options.note) {
+            const noteEl = document.createElement('p');
+            noteEl.style.cssText = 'color: var(--color-text-muted); font-size: 12px; text-align: center; margin-top: 8px;';
+            noteEl.textContent = options.note;
+            previewEl.appendChild(noteEl);
+        }
 
         const clearPreview = () => {
             for (const media of previewEl.querySelectorAll?.('img, video') || []) {
@@ -3897,6 +3903,13 @@ class DatabaseEditorUI {
                 filenameEl.style.cssText = 'font-size: 14px; font-weight: 600; color: var(--color-accent);';
                 filenameEl.textContent = file;
                 wrapper.appendChild(filenameEl);
+
+                if (options.note) {
+                    const noteEl = document.createElement('div');
+                    noteEl.style.cssText = 'font-size: 12px; color: var(--color-text-muted); text-align: center;';
+                    noteEl.textContent = options.note;
+                    wrapper.appendChild(noteEl);
+                }
 
                 if (hasSheetSelection) {
                     const instructions = document.createElement('div');
