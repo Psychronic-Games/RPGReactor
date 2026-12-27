@@ -47,6 +47,8 @@
      * changes, moves and removes none of them.
      */
     const isStructure = (layer) => isLayer(layer) && layer.structure2d !== undefined && layer.structure2d !== null;
+    /** A Screen Filter layer stored in map.rrImageLayers (`kind: 'filter'`). */
+    const isFilter = (layer) => isLayer(layer) && layer.kind === 'filter';
 
     // What Add makes. Each is a layer that works before a setting is touched; a 3D map is offered only those it draws.
     const CHOICES = [
@@ -54,7 +56,8 @@
         { key: 'fog', label: 'Fog or clouds', hint: 'Repeats across the view and scrolls above the characters.', spec: { layer: 'over', fit: 'repeat', drift: [12, 4], opacity: 128 } },
         { key: 'far', label: 'Far background', hint: 'Repeats behind the map, where it has no tiles, and moves slower than it.', spec: { layer: 'back', fit: 'repeat', repeat: 'x', follow: 0.5 } },
         { key: 'overlay', label: 'Screen overlay', hint: 'Fills the screen: a vignette or a light.', spec: { layer: 'over', fit: 'fill' } },
-        { key: 'solid', label: 'Solid scenery', hint: 'Trees, fences and houses the characters cannot walk through.', spec: { layer: 'same', fit: 'map' } }
+        { key: 'solid', label: 'Solid scenery', hint: 'Trees, fences and houses the characters cannot walk through.', spec: { layer: 'same', fit: 'map' } },
+        { key: 'filter', label: 'Screen filter', hint: 'CRT, VHS, Game Boy, PS1, thermal, hologram, underwater, dream, horror, and more.', spec: { kind: 'filter', filter: 'crt', layer: 'over' } }
     ];
     const DEPTH_KEYS = { ground: 'event.belowCharacters', same: 'event.sameAsCharacters', over: 'event.aboveCharacters' };
     const FIT_LABELS = { map: 'Locked to the map', repeat: 'Repeating', fill: 'Fills the screen', place: 'Placed at a tile' };
@@ -85,26 +88,26 @@
     const BLEND_LABELS = { normal: 'Normal', add: 'Add: light', multiply: 'Multiply: shadow', screen: 'Screen: soft light' };
     const OP_LABELS = { '=': 'is exactly', '>=': 'is at least', '<=': 'is at most' };
     const WHEN_WORDS = { '=': 'While {name} is {value}', '>=': 'While {name} is at least {value}', '<=': 'While {name} is at most {value}' };
-    // Map-wide Screen Filter looks (MapNNN.json > screenFilter, rendered by runtime/reactor_screen_fx.js).
+    // Screen Filter looks (MapNNN.json > rrImageLayers[kind="filter"] or legacy screenFilter), alphabetical by label.
     const SCREEN_FILTERS = [
-        { value: 'crt', label: 'CRT TV' },
-        { value: 'cctv', label: 'CCTV camera' },
-        { value: 'vhs', label: 'VHS tape' },
-        { value: 'film', label: 'Old film' },
-        { value: 'nightVision', label: 'Night vision' },
         { value: 'mono', label: 'Black and white' },
-        { value: 'sepia', label: 'Sepia' },
-        { value: 'glitch', label: 'Glitch' },
-        { value: 'pixel', label: 'Pixelated' },
-        { value: 'gameboy', label: 'Game Boy' },
-        { value: 'ps1', label: 'PS1 / Dithered' },
-        { value: 'thermal', label: 'Thermal vision' },
-        { value: 'hologram', label: 'Hologram' },
-        { value: 'underwater', label: 'Underwater' },
-        { value: 'heatHaze', label: 'Heat haze' },
+        { value: 'cctv', label: 'CCTV camera' },
+        { value: 'crt', label: 'CRT TV' },
         { value: 'dream', label: 'Dream / Flashback' },
+        { value: 'gameboy', label: 'Game Boy' },
+        { value: 'glitch', label: 'Glitch' },
+        { value: 'heatHaze', label: 'Heat haze' },
+        { value: 'hologram', label: 'Hologram' },
         { value: 'horror', label: 'Horror / Danger' },
-        { value: 'astral', label: 'Negative / Astral' }
+        { value: 'astral', label: 'Negative / Astral' },
+        { value: 'nightVision', label: 'Night vision' },
+        { value: 'film', label: 'Old film' },
+        { value: 'pixel', label: 'Pixelated' },
+        { value: 'ps1', label: 'PS1 / Dithered' },
+        { value: 'sepia', label: 'Sepia' },
+        { value: 'thermal', label: 'Thermal vision' },
+        { value: 'underwater', label: 'Underwater' },
+        { value: 'vhs', label: 'VHS tape' }
     ];
     // Mirrors ReactorScreenFilter.TYPES in runtime/reactor_screen_fx.js for live editor previews.
     const SCREEN_FILTER_TYPES = {
@@ -128,7 +131,9 @@
         astral: { invert: 1, fringe: 1.4, vignette: 0.45, contrast: 1.08, tint: [0.85, 0.95, 1.15] }
     };
     const SCREEN_FILTER_KEYS = new Set(SCREEN_FILTERS.map(f => f.value));
-    const screenFilterChoices = () => SCREEN_FILTERS.map(f => ({ value: f.value, label: tt(f.label) }));
+    const screenFilterChoices = () => SCREEN_FILTERS
+        .map(f => ({ value: f.value, label: tt(f.label) }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
     const screenFilterLabel = (type) => {
         const entry = SCREEN_FILTERS.find(f => f.value === type);
         return entry ? tt(entry.label) : '';
@@ -136,8 +141,10 @@
     const isKnownScreenFilter = (type) => typeof type === 'string' && SCREEN_FILTER_KEYS.has(type);
     const SCREEN_FILTER_OPS = ['=', '>=', '<='];
     const normalizeScreenFilter = (setting) => {
-        if (!setting || typeof setting !== 'object' || !setting.type) return undefined;
-        const type = String(setting.type);
+        if (!setting || typeof setting !== 'object') return undefined;
+        const rawType = setting.kind === 'filter' ? setting.filter : setting.type;
+        if (!rawType) return undefined;
+        const type = String(rawType);
         const raw = setting.strength === undefined || setting.strength === null || setting.strength === '' ? 100 : Number(setting.strength);
         const strength = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
         const out = { type, strength };
@@ -152,6 +159,34 @@
                 out.when = { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
             }
         }
+        return out;
+    };
+    const FILTER_KNOWN = ['kind', 'filter', 'type', 'layer', 'strength', 'camera', 'switch', 'when'];
+    const normalizeFilterLayer = (layer) => {
+        const src = isLayer(layer) ? layer : {};
+        const filter = String(src.filter || src.type || 'crt');
+        const raw = src.strength === undefined || src.strength === null || src.strength === '' ? 100 : Number(src.strength);
+        const strength = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
+        const out = { kind: 'filter', filter, layer: 'over', strength, camera: src.camera === true, switch: Math.max(0, Math.floor(Number(src.switch) || 0)), when: null };
+        if (src.when && typeof src.when === 'object') {
+            const variable = Math.floor(Number(src.when.variable) || 0);
+            if (variable > 0) {
+                const op = SCREEN_FILTER_OPS.includes(src.when.op) ? src.when.op : '=';
+                const val = Number(src.when.value);
+                out.when = { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
+            }
+        }
+        for (const k of Object.keys(src)) if (!FILTER_KNOWN.includes(k)) out[k] = src[k];
+        return out;
+    };
+    const writeFilterLayer = (layer) => {
+        const r = normalizeFilterLayer(layer);
+        const out = { kind: 'filter', filter: r.filter, layer: 'over' };
+        if (r.strength !== 100) out.strength = r.strength;
+        if (r.camera) out.camera = true;
+        if (r.switch) out.switch = r.switch;
+        if (r.when) out.when = { variable: r.when.variable, op: r.when.op, value: r.when.value };
+        for (const k of Object.keys(r)) if (!FILTER_KNOWN.includes(k)) out[k] = r[k];
         return out;
     };
     const screenFilterConditionWords = (setting, names = namesFrom(null)) => {
@@ -202,15 +237,16 @@
         return !!(t && (t.wobble || t.glitch || t.grain || t.band || t.dust || t.wave || t.heat || t.pulse));
     };
 
-    /** The Add menu: on a 3D map, only what a 3D map draws. */
+    /** The Add menu: on a 3D map, only what a 3D map draws (screen layers and screen filters). */
     function choices(is3D = false) {
         const R = runtime();
-        return CHOICES.filter(choice => !is3D || (R && R.drawnOn3D(R.normalize(choice.spec))))
+        return CHOICES.filter(choice => !is3D || isFilter(choice.spec) || (R && R.drawnOn3D(R.normalize(choice.spec))))
             .map(choice => ({ key: choice.key, label: tt(choice.label), hint: tt(choice.hint) }));
     }
 
-    /** The stored layer an Add choice makes for a picture. */
+    /** The stored layer an Add choice makes for a picture (or a filter type when `key === 'filter'`). */
     function make(key, picture) {
+        if (key === 'filter') return writeFilterLayer({ kind: 'filter', filter: picture || 'crt', layer: 'over' });
         const R = runtime(), choice = CHOICES.find(entry => entry.key === key) || CHOICES[0];
         return R.write(R.normalize(Object.assign({ name: String(picture || '') }, choice.spec)));
     }
@@ -251,6 +287,12 @@
      * gives it a depth of its own (z) is sorted by that depth, so its row says that depth and not the select's.
      */
     function describe(layer) {
+        if (isFilter(layer)) {
+            const r = normalizeFilterLayer(layer);
+            const parts = [tt('Screen Filter'), `${r.strength}%`];
+            if (r.camera) parts.push(tt('Camera HUD'));
+            return parts.join(' · ');
+        }
         const r = runtime().normalize(layer);
         const depth = typeof r.z === 'number' ? fill(tt('Custom depth {z}'), { z: r.z }) : depthLabel(r.layer);
         if (r.fit === 'place') return `${depth}, ${fill(tt('Placed at tile {x}, {y}'), { x: r.at[0], y: r.at[1] })}`;
@@ -281,16 +323,17 @@
 
     /** The conditions a layer is shown under, one sentence each; none when it is always shown. */
     function conditionWords(layer, names = namesFrom(null)) {
+        if (isFilter(layer)) return screenFilterConditionWords(layer, names);
         const r = runtime().normalize(layer), out = [];
         if (r.switch) out.push(fill(tt('While {name} is ON'), { name: own(names.switchName(r.switch)) }));
         if (r.when) out.push(fill(tt(WHEN_WORDS[r.when.op]) || WHEN_WORDS['>='], { name: own(names.variableName(r.when.variable)), value: r.when.value }));
         return out;
     }
 
-    /** A 3D map draws only layers placed on the screen above characters: what to say of one it does not draw. */
+    /** A 3D map draws only layers placed on the screen above characters (and screen filters): what to say of one it does not draw. */
     function note3D(layer, is3D) {
         const R = runtime();
-        if (!is3D || R.drawnOn3D(R.normalize(layer))) return null;
+        if (!is3D || isFilter(layer) || R.drawnOn3D(R.normalize(layer))) return null;
         // A structure's picture is not this tool's to change: there is nothing to set.
         if (isStructure(layer)) return { row: tt('Not drawn on a 3D map'), text: tt('A 3D map shows layers placed on the screen, above characters.') };
         const fix = fill(tt('Set {placement} to {repeating} or {fills}, and {depth} to {above}.'), {
@@ -299,8 +342,13 @@
         return { row: tt('Not drawn on a 3D map'), text: `${tt('A 3D map shows layers placed on the screen, above characters.')} ${fix}` };
     }
 
-    /** A row of the list: the picture's name and the lines under it. */
+    /** A row of the list: the picture's or filter's name and the lines under it. */
     function rowLines(layer, names, is3D = false) {
+        if (isFilter(layer)) {
+            const r = normalizeFilterLayer(layer);
+            const title = screenFilterLabel(r.filter) || r.filter || tt('Screen Filter');
+            return { title, lines: [describe(layer), ...conditionWords(layer, names)], warning: '' };
+        }
         const r = runtime().normalize(layer), note = note3D(layer, is3D);
         const lines = [describe(layer), ...conditionWords(layer, names)];
         if (isStructure(layer)) lines.push(tt('Part of a placed structure'));
@@ -485,9 +533,11 @@
      * Stored indexes in the order the list shows them: the top row is drawn on top. An entry that is no
      * layer (a null that a script or a hand edit left in the file) has no row and keeps its place in the file.
      */
+    const layerDepth = (R, layer, index) => (isFilter(layer) ? R.depth({ layer: 'over' }, index) : R.depth(R.normalize(layer), index));
+
     function order(layers) {
         const R = runtime(), out = [];
-        (layers || []).forEach((layer, index) => { if (isLayer(layer)) out.push({ index, depth: R.depth(R.normalize(layer), index) }); });
+        (layers || []).forEach((layer, index) => { if (isLayer(layer)) out.push({ index, depth: layerDepth(R, layer, index) }); });
         return out.sort((a, b) => (b.depth - a.depth) || (b.index - a.index)).map(entry => entry.index);
     }
 
@@ -497,7 +547,7 @@
         if (other === undefined || !layers[index]) return -1;
         // A placed structure's layers keep their places, and nothing is moved past them.
         if (isStructure(layers[index]) || isStructure(layers[other])) return -1;
-        return R.depth(R.normalize(layers[index]), 0) === R.depth(R.normalize(layers[other]), 0) ? other : -1;
+        return layerDepth(R, layers[index], 0) === layerDepth(R, layers[other], 0) ? other : -1;
     }
     const canMove = (layers, index, direction) => neighbor(layers, index, direction) >= 0;
 
@@ -519,6 +569,14 @@
     function change(layers, index, patch, loaded = null) {
         // A placed structure's layer is made from the structure, never edited here.
         if (isStructure(layers[index])) return layers;
+        if (isFilter(layers[index])) {
+            const before = normalizeFilterLayer(layers[index]);
+            const next = Object.assign({}, before, patch);
+            if (patch && 'type' in patch && !('filter' in patch)) next.filter = patch.type;
+            const out = layers.slice();
+            out[index] = writeFilterLayer(next);
+            return out;
+        }
         const R = runtime(), before = R.normalize(layers[index]), next = Object.assign({}, before, patch);
         // A depth chosen in the tool is the layer's depth: one the file set by number gives way to it.
         if (patch && 'layer' in patch && !('z' in patch)) next.z = null;
@@ -561,6 +619,8 @@
             this._nextId = 1;
             this._gesture = null;
             this._emptyForm = undefined;
+            this._legacyFilter = null;
+            this._legacySource = null;
         }
 
         /** Another map: its steps, eyes and looks start empty. */
@@ -573,13 +633,31 @@
             this.looking.clear();
             this._loaded.clear();
             this._gesture = null;
+            this._legacyFilter = null;
+            this._legacySource = null;
             // A map stored with an empty list keeps it when its last layer is removed again.
             this._emptyForm = map && Array.isArray(map.rrImageLayers) && !map.rrImageLayers.length ? map.rrImageLayers : undefined;
             return true;
         }
 
+        _syncLegacyFilter() {
+            const sf = this.map && this.map.screenFilter && typeof this.map.screenFilter === 'object' ? this.map.screenFilter : null;
+            if (!sf || !isKnownScreenFilter(sf.type)) {
+                this._legacyFilter = null;
+                this._legacySource = null;
+                return null;
+            }
+            if (this._legacySource !== sf || !this._legacyFilter) {
+                this._legacySource = sf;
+                this._legacyFilter = writeFilterLayer({ kind: 'filter', filter: sf.type, strength: sf.strength, camera: sf.camera, switch: sf.switch, when: sf.when });
+            }
+            return this._legacyFilter;
+        }
+
         layers() {
-            return this.map && Array.isArray(this.map.rrImageLayers) ? this.map.rrImageLayers : [];
+            const base = this.map && Array.isArray(this.map.rrImageLayers) ? this.map.rrImageLayers : [];
+            const legacy = this._syncLegacyFilter();
+            return legacy ? base.concat([legacy]) : base;
         }
 
         idOf(layer) {
@@ -643,19 +721,27 @@
         _commit(list, gesture = null) {
             if (!this.map) return false;
             const stored = this.map.rrImageLayers;
+            const storedFilter = this.map.screenFilter;
+            const hadLegacy = !!this._syncLegacyFilter();
             if (gesture && this._gesture === gesture && this.undoStack.length) {
-                const began = this.undoStack[this.undoStack.length - 1].layers;
-                if (!sameStored(list, began)) { this._write(list); return true; }
+                const top = this.undoStack[this.undoStack.length - 1];
+                if (!sameStored(list, top.layers) || top.screenFilter !== undefined) {
+                    if (hadLegacy) { delete this.map.screenFilter; this._legacyFilter = null; this._legacySource = null; }
+                    this._write(list);
+                    return true;
+                }
                 this.undoStack.pop();
                 this._gesture = null;
-                if (began === undefined) delete this.map.rrImageLayers; else this.map.rrImageLayers = began;
+                if (top.layers === undefined) delete this.map.rrImageLayers; else this.map.rrImageLayers = top.layers;
+                if (top.screenFilter === undefined) delete this.map.screenFilter; else this.map.screenFilter = top.screenFilter;
                 return true;
             }
-            if (sameStored(list, stored)) return false;
-            this.undoStack.push({ layers: stored, screenFilter: this.map.screenFilter });
+            if (!hadLegacy && sameStored(list, stored)) return false;
+            this.undoStack.push({ layers: stored, screenFilter: storedFilter });
             if (this.undoStack.length > 100) this.undoStack.shift();
             this.redoStack.length = 0;
             this._gesture = gesture;
+            if (hadLegacy) { delete this.map.screenFilter; this._legacyFilter = null; this._legacySource = null; }
             this._write(list);
             return true;
         }
@@ -741,11 +827,12 @@
         CHOICES, choices, make, rows, fitAllowed, describe, depthNote, depthLabel, fitLabel, fitHint, fitWords, fitBlocked, blendLabel, opLabel,
         repeatsLabel, repeatLabel, repeatHint, scrollHint,
         SCREEN_FILTERS, SCREEN_FILTER_TYPES, SCREEN_FILTER_OPS, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
+        normalizeFilterLayer, writeFilterLayer,
         screenFilterConditionWords, screenFilterUniforms, screenFilterColorMatrix, screenFilterAnimated,
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,
-        order, neighbor, canMove, move, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure
+        order, neighbor, canMove, move, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure, isFilter
     };
     root.RRMapImageLayers = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

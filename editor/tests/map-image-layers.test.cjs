@@ -27,9 +27,14 @@ const imported = () => ({ name: '43_Ground', layer: 'ground', variable: 19, vari
 const owners = () => ({ name: 'Space-01', layer: 'over' });
 
 test('each thing Add makes is a layer the game accepts and draws; a 3D map is offered only what it draws', () => {
-    assert.deepEqual(M.choices(false).map(c => c.key), ['painted', 'fog', 'far', 'overlay', 'solid']);
-    const made = Object.fromEntries(M.choices(false).map(c => [c.key, M.make(c.key, 'Picture')]));
+    assert.deepEqual(M.choices(false).map(c => c.key), ['painted', 'fog', 'far', 'overlay', 'solid', 'filter']);
+    const made = Object.fromEntries(M.choices(false).map(c => [c.key, M.make(c.key, c.key === 'filter' ? 'crt' : 'Picture')]));
     for (const [key, layer] of Object.entries(made)) {
+        if (key === 'filter') {
+            assert.equal(M.isFilter(layer), true);
+            assert.deepEqual(layer, { kind: 'filter', filter: 'crt', layer: 'over' });
+            continue;
+        }
         assert.deepEqual(R.write(R.normalize(layer)), layer, `${key} is in the game's stored form`);
         assert.equal(layer.name, 'Picture');
         assert.equal(R.drawn(R.normalize(layer), false), true, `${key} is drawn on a 2D map`);
@@ -45,8 +50,11 @@ test('each thing Add makes is a layer the game accepts and draws; a 3D map is of
     assert.ok(far.follow > 0 && far.follow < 1, 'a far background moves slower than the map');
     assert.deepEqual([far.repeat, fog.repeat], ['x', 'both'], 'a far background starts as a strip that repeats across only; fog repeats both ways');
     assert.deepEqual(made.far, { name: 'Picture', layer: 'back', fit: 'repeat', repeat: 'x', follow: 0.5 });
-    assert.deepEqual(M.choices(true).map(c => c.key), ['fog', 'overlay']);
-    for (const choice of M.choices(true)) assert.equal(R.drawnOn3D(R.normalize(M.make(choice.key, 'Picture'))), true);
+    assert.deepEqual(M.choices(true).map(c => c.key), ['fog', 'overlay', 'filter']);
+    for (const choice of M.choices(true)) {
+        if (choice.key === 'filter') continue;
+        assert.equal(R.drawnOn3D(R.normalize(M.make(choice.key, 'Picture'))), true);
+    }
     for (const choice of M.choices(false)) assert.ok(choice.label && choice.hint, 'every choice says what it makes');
     assert.match(M.choices(false)[0].hint, /parallax mapping/);
 });
@@ -1209,12 +1217,12 @@ test('Add offers a 3D map only what it draws; the picture grid takes the keyboar
         const rows = editor.document.body.querySelectorAll('.rr-image-layer-menu-row');
         return { rows, keys: rows.map(row => row.dataset.choice) };
     };
-    assert.deepEqual(choicesOf(flat).keys, ['painted', 'fog', 'far', 'overlay', 'solid']);
+    assert.deepEqual(choicesOf(flat).keys, ['painted', 'fog', 'far', 'overlay', 'solid', 'filter']);
     flat.manager.close();
     const { manager, document, panel, focused, key } = makeEditor({ width: 200, height: 200 }, { files, is3D: true });
     await manager.open();
     const menu = choicesOf({ manager, document, panel });
-    assert.deepEqual(menu.keys, ['fog', 'overlay']);
+    assert.deepEqual(menu.keys, ['fog', 'overlay', 'filter']);
     const placed = [], place = manager._placeGrid.bind(manager);
     manager._placeGrid = (grid, anchor) => { placed.push(grid.className); return place(grid, anchor); };
     menu.rows[0].click();
@@ -1755,7 +1763,7 @@ test('Repeats in the panel: the list under Placement, and only the speed of a di
     // A row with one list is marked as such: the list stands beside its label while the entry it shows fits, and
     // under the label at the card's width when a language's words are longer, so no entry is cut.
     const listRows = () => panel().querySelectorAll('.rr-image-layer-row').filter(row => row.classList.contains('is-list')).map(row => [row.querySelector('.rr-image-layer-label').textContent, row.querySelector('select').getAttribute('data-focus')]);
-    assert.deepEqual(listRows(), [['Depth', 'depth'], ['Placement', 'placement'], ['Repeats', 'repeats'], ['Blend Mode', 'blend'], ['Filter', 'screen-filter-type']]);
+    assert.deepEqual(listRows(), [['Depth', 'depth'], ['Placement', 'placement'], ['Repeats', 'repeats'], ['Blend Mode', 'blend']]);
     const sheet = read('css/styles.css');
     assert.match(sheet, /\.rr-image-layers-panel \.rr-image-layer-row\.is-list \{ display: flex; flex-wrap: wrap;/);
     assert.match(sheet, /\.rr-image-layer-row\.is-list > \.rr-image-layer-label \{ flex: 0 0 108px;/, 'the label keeps the width of the label column');

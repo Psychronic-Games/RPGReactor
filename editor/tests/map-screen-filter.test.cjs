@@ -77,9 +77,14 @@ test('strength runs from an unchanged picture to the full look', () => {
     assert.equal(F.normalize({ type: 'crt', strength: 'x' }).strength, 100);
 });
 
-test('Screen Layers offers every look the game has, and Map Properties no longer carries the form', () => {
+test('Screen Layers offers every look the game has in alphabetical order, and Map Properties no longer carries the form', () => {
     const offered = RRMapImageLayers.SCREEN_FILTERS.map(f => f.value);
-    assert.deepEqual(offered, Object.keys(game().ReactorScreenFilter.TYPES));
+    const runtimeKeys = Object.keys(game().ReactorScreenFilter.TYPES);
+    assert.deepEqual(offered.slice().sort(), runtimeKeys.slice().sort(), 'editor offers every runtime filter');
+    const choices = RRMapImageLayers.screenFilterChoices();
+    const labels = choices.map(c => c.label);
+    const sorted = labels.slice().sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    assert.deepEqual(labels, sorted, 'dropdown choices are sorted alphabetically by label');
     assert.equal(html.includes('id="map-screen-filter-select"'), false, 'Screen Filter moved out of Map Properties');
     assert.match(i18nSrc, /RR_I18N_STRINGS\["en"\], \{"menu\.imageLayers": "Screen Layers"/, 'tool renamed to Screen Layers');
 });
@@ -319,4 +324,178 @@ test('Screen Layers editor normalizes & describes Screen Filter conditions and p
     assert.equal('screenFilter' in map, false);
     session.redo();
     assert.deepEqual(map.screenFilter.when, { variable: 2, op: '>=', value: 4 });
+});
+
+test('Screen Filter layers stack in order in runtime and split post-filter Above Characters image layers cleanly', () => {
+    const g = game(), set = new g.Spriteset_Map();
+    const switches = {}, vars = {};
+    g.$gameSwitches = { value: id => !!switches[id] };
+    g.$gameVariables = { value: id => Number(vars[id] || 0) };
+    set._baseSprite = { filters: null, children: [], addChild(c) { this.children.push(c); }, removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); } };
+    set.children = [set._baseSprite];
+    set.getChildIndex = c => set.children.indexOf(c);
+    set.addChildAt = (c, i) => set.children.splice(i, 0, c);
+
+    // Two stacked Screen Filters (crt below, vhs above gated by switch 1)
+    g.$dataMap = {
+        rrImageLayers: [
+            { name: 'Fog', layer: 'over', fit: 'repeat' },
+            { kind: 'filter', filter: 'crt', strength: 80 },
+            { kind: 'filter', filter: 'vhs', strength: 60, switch: 1, camera: true }
+        ]
+    };
+    set.update();
+    assert.equal(set.filters.length, 2, 'only active crt filter + colour filter on spriteset');
+    assert.equal(set._baseSprite.filters, null, 'no image layer above filter -> mounts on spriteset');
+    assert.equal(set._rrScreenFilters.length, 1);
+
+    // Enable switch 1: both filters stack bottom-to-top and camera HUD appears
+    switches[1] = true;
+    set.update();
+    assert.equal(set._rrScreenFilters.length, 2, 'both crt and vhs active');
+    assert.equal(set.filters.length, 3, 'crt, vhs, colour on spriteset');
+    assert.equal(set.filters[0], set._rrScreenFilters[0]);
+    assert.equal(set.filters[1], set._rrScreenFilters[1]);
+    assert.equal(set.filters[2], 'colour');
+    assert.ok(set._rrCameraSprite, 'camera HUD shown when any active filter has camera: true');
+
+    // Add an Above Characters overlay image layer ABOVE both filters -> filters move to _baseSprite so top image stays crisp
+    g.$dataMap.rrImageLayers.push({ name: 'HUDFrame', layer: 'over', fit: 'fill' });
+    set.update();
+    assert.deepEqual([...set.filters], ['colour'], 'spriteset keeps only colour filter');
+    assert.equal(set._baseSprite.filters.length, 2, 'both filters mount on _baseSprite below post-filter image layer');
+    assert.equal(g.ReactorScreenFilter.activeTopIndex(g.$dataMap), 2);
+    assert.equal(g.ReactorScreenFilter.hasActive(g.$dataMap), true);
+});
+
+test('Screen Filter layers reorder with Above Characters image layers, migrate legacy screenFilter on edit with undo, and preview stacked in 2D & 3D', () => {
+    const R = require('../../runtime/reactor_image_layers.js');
+    const prevR = global.ReactorImageLayers;
+    global.ReactorImageLayers = R;
+    try {
+        // Legacy map.screenFilter surfaces in Session without mutating untouched map, migrates on edit, undoes cleanly
+        const legacyMap = { screenFilter: { type: 'crt', strength: 80 } };
+        const session = new RRMapImageLayers.Session();
+        session.bind(legacyMap);
+        assert.equal(session.layers().length, 1);
+        assert.equal(RRMapImageLayers.isFilter(session.layers()[0]), true);
+        assert.equal('rrImageLayers' in legacyMap, false, 'untouched legacy map is not mutated on bind');
+        const legacyId = session.idOf(session.layers()[0]);
+        assert.equal(session.change(legacyId, { strength: 50 }), true);
+        assert.equal('screenFilter' in legacyMap, false, 'legacy property removed on first edit');
+        assert.deepEqual(legacyMap.rrImageLayers, [{ kind: 'filter', filter: 'crt', layer: 'over', strength: 50 }]);
+        session.undo();
+        assert.equal('rrImageLayers' in legacyMap, false);
+        assert.deepEqual(legacyMap.screenFilter, { type: 'crt', strength: 80 });
+
+        // Reordering a Screen Filter layer past an Above Characters image layer and another Screen Filter
+        const map = {
+            rrImageLayers: [
+                { name: 'Fog', layer: 'over', fit: 'repeat' },
+                { kind: 'filter', filter: 'crt' },
+                { name: 'Frame', layer: 'over', fit: 'fill' },
+                { kind: 'filter', filter: 'sepia', strength: 50 }
+            ]
+        };
+        session.bind(map);
+        const listed = RRMapImageLayers.order(session.layers());
+        assert.deepEqual(listed, [3, 2, 1, 0], 'top-to-bottom order mixes over image layers and filter layers');
+        const crtId = session.idOf(map.rrImageLayers[1]);
+        assert.equal(session.canMove(crtId, -1), true, 'filter can move up past Frame');
+        assert.equal(session.canMove(crtId, 1), true, 'filter can move down past Fog');
+        assert.equal(session.move(crtId, -1), true);
+        assert.deepEqual(map.rrImageLayers.map(l => l.filter || l.name), ['Fog', 'Frame', 'crt', 'sepia']);
+    } finally {
+        global.ReactorImageLayers = prevR;
+    }
+
+    // Stacked 2D & 3D live preview with per-layer ordering in 3D view
+    const MapImageLayersManager = require('../src/MapImageLayersManager.js');
+    const prevPIXI = global.PIXI, prevDoc = global.document, prevReq = global.requestAnimationFrame, prevCan = global.cancelAnimationFrame, prevRR = global.RRMapImageLayers;
+    const makeEl = (tag) => ({
+        tagName: tag.toUpperCase(), id: '', className: '', style: {}, children: [], attrs: {},
+        parentElement: null, clientWidth: 816, clientHeight: 624, width: 0, height: 0,
+        setAttribute(k, v) { this.attrs[k] = v; },
+        appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+        append(...cs) { for (const c of cs) this.appendChild(c); },
+        insertBefore(c, before) {
+            c.parentElement = this;
+            const idx = this.children.indexOf(before);
+            if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
+            return c;
+        },
+        removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) this.children.splice(idx, 1); c.parentElement = null; },
+        remove() { if (this.parentElement) this.parentElement.removeChild(this); },
+        get firstChild() { return this.children[0] || null; },
+        querySelector(sel) {
+            if (sel === '#map-3d-canvas') return this.children.find(c => c.id === 'map-3d-canvas') || null;
+            return null;
+        },
+        getContext() {
+            return {
+                clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {}, fillRect() {}, fillText() {},
+                rect() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {},
+                createLinearGradient() { return { addColorStop() {} }; },
+                createRadialGradient() { return { addColorStop() {} }; }
+            };
+        }
+    });
+    const stage = { filters: null, filterArea: null, children: [], addChild(c) { this.children.push(c); }, removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); } };
+    const stackedMap = {
+        id: 9, width: 20, height: 15,
+        rrImageLayers: [
+            { name: 'Fog', layer: 'over', fit: 'repeat' },
+            { kind: 'filter', filter: 'crt', strength: 90 },
+            { name: 'Mid', layer: 'over', fit: 'fill' },
+            { kind: 'filter', filter: 'sepia', strength: 70 },
+            { name: 'TopHUD', layer: 'over', fit: 'fill' }
+        ]
+    };
+    const tm = { currentMap: stackedMap, app: { stage, screen: { width: 816, height: 624 } }, requestRender() {} };
+    global.RRMapImageLayers = RRMapImageLayers;
+    global.requestAnimationFrame = () => 1;
+    global.cancelAnimationFrame = () => {};
+    global.document = { hidden: false, createElement: makeEl, createElementNS: (_ns, tag) => makeEl(tag), querySelector: () => null };
+    global.PIXI = {
+        defaultFilterVert: 'v',
+        GlProgram: { from: o => o },
+        Filter: class { constructor(opts) { this.resources = { rrScreen: { uniforms: { uTime: 0, uShape: new Float32Array(4), uLook: new Float32Array(4), uColour: new Float32Array(4), uTint: new Float32Array(4), uFx: new Float32Array(4), uFx2: new Float32Array(4) } } }; this.opts = opts; } destroy() { this.destroyed = true; } },
+        Texture: { from: c => ({ source: { update() {} }, canvas: c }) },
+        Sprite: class { constructor(t) { this.texture = t; } destroy() { this.destroyed = true; } }
+    };
+    try {
+        const mgr = new MapImageLayersManager({ tilemapManager: tm }, null);
+        mgr.panel = makeEl('div');
+        mgr.session.bind(stackedMap);
+
+        // 2D preview stacks 2 PIXI filters
+        mgr.syncScreenFilter();
+        assert.equal(stage.filters.length, 2, '2D preview stacks both filter layers');
+
+        // 3D preview chains SVG filters per layer depth and lifts TopHUD above the filter overlay
+        const host = makeEl('div'), canvas3d = makeEl('canvas'), input3d = makeEl('div');
+        canvas3d.id = 'map-3d-canvas'; input3d.id = 'map-3d-input';
+        const fogEl = makeEl('div'), midEl = makeEl('div'), topEl = makeEl('div');
+        host.append(canvas3d, fogEl, midEl, topEl, input3d);
+        mgr._screen = [
+            { element: fogEl, index: 0 },
+            { element: midEl, index: 2 },
+            { element: topEl, index: 4 }
+        ];
+        mgr.view3DSurface = () => input3d;
+        mgr.syncScreenFilter();
+        assert.equal(canvas3d.style.filter, 'url(#rr-screen-filter-fx-0) url(#rr-screen-filter-fx-1)');
+        assert.equal(fogEl.style.filter, 'url(#rr-screen-filter-fx-0) url(#rr-screen-filter-fx-1)');
+        assert.equal(fogEl.style.zIndex, '5');
+        assert.equal(midEl.style.filter, 'url(#rr-screen-filter-fx-1)');
+        assert.equal(midEl.style.zIndex, '5');
+        assert.equal(topEl.style.filter, '', 'image layer above all screen filters stays unfiltered');
+        assert.equal(topEl.style.zIndex, '7', 'image layer above all screen filters sits above filter overlay');
+
+        mgr._clearScreenFilterPreview();
+        assert.equal(topEl.style.zIndex, '');
+        assert.equal(canvas3d.style.filter, '');
+    } finally {
+        global.PIXI = prevPIXI; global.document = prevDoc; global.requestAnimationFrame = prevReq; global.cancelAnimationFrame = prevCan; global.RRMapImageLayers = prevRR;
+    }
 });

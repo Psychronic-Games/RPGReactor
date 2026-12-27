@@ -595,8 +595,14 @@
         const tileWidth = $gameMap.tileWidth(), tileHeight = $gameMap.tileHeight();
         const columns = $gameMap.width(), rows = $gameMap.height();
         const loopX = $gameMap.isLoopHorizontal(), loopY = $gameMap.isLoopVertical();
+        const stored = $dataMap && Array.isArray($dataMap.rrImageLayers) ? $dataMap.rrImageLayers : [];
+        const storedIndexes = [];
+        for (let i = 0; i < stored.length; i++) {
+            if (stored[i] && stored[i].name) storedIndexes.push(i);
+        }
         const set = {
             map: $dataMap,
+            spriteset,
             tilemap: spriteset._tilemap,
             layers: [],
             solids: [],
@@ -628,6 +634,8 @@
             set.layers.push({
                 spec: records[i],
                 index: i,
+                storedIndex: storedIndexes[i] !== undefined ? storedIndexes[i] : i,
+                postFilter: false,
                 kind: "",           // "map", "tile", "fill", "strips" or "laps" once its sprites exist
                 one: "",            // "x" or "y" for a "tile" that repeats in that direction only
                 sprite: null,       // one sprite: "map", "tile", "fill"
@@ -1034,34 +1042,64 @@
         const viewY = set.is3D ? 0 : $gameMap.displayY() + top / th;
         const scrollX = set.is3D ? 0 : viewX + state.played.lapsX * set.columns;
         const scrollY = set.is3D ? 0 : viewY + state.played.lapsY * set.rows;
+        const topFilter = typeof ReactorScreenFilter !== "undefined" && typeof ReactorScreenFilter.activeTopIndex === "function"
+            ? ReactorScreenFilter.activeTopIndex(set.map) : -1;
+        const canPost = topFilter >= 0 && Number.isFinite(topFilter) && !!base
+            && typeof spriteset.addChildAt === "function" && typeof spriteset.getChildIndex === "function";
+        const postLeft = (0 - (spriteset.x || 0)) / outer;
+        const postTop = (0 - (spriteset.y || 0)) / outer;
+        const postWidth = Graphics.width / outer;
+        const postHeight = Graphics.height / outer;
         const layers = set.layers;
         for (let i = 0; i < layers.length; i++) {
             const layer = layers[i];
             if (!layer.live || !layer.entry) continue;
             const sprite = layer.sprite;
+            if ((layer.kind === "tile" || layer.kind === "fill") && layer.spec.layer === "over" && sprite) {
+                const wantsPost = canPost && layer.storedIndex > topFilter;
+                if (wantsPost !== layer.postFilter) {
+                    layer.postFilter = wantsPost;
+                    layer.fitted = 0;
+                    if (wantsPost) {
+                        if (!spriteset._rrPostFilterHost && typeof PIXI !== "undefined" && PIXI.Container) {
+                            const host = new PIXI.Container();
+                            const idx = spriteset.getChildIndex(base);
+                            spriteset.addChildAt(host, idx >= 0 ? idx + 1 : spriteset.children.length);
+                            spriteset._rrPostFilterHost = host;
+                        }
+                        if (spriteset._rrPostFilterHost) spriteset._rrPostFilterHost.addChild(sprite);
+                    } else if (set.tilemap && typeof set.tilemap.addChild === "function") {
+                        set.tilemap.addChild(sprite);
+                    }
+                }
+            }
+            const l = layer.postFilter ? postLeft : left;
+            const t = layer.postFilter ? postTop : top;
+            const w = layer.postFilter ? postWidth : width;
+            const h = layer.postFilter ? postHeight : height;
             if (layer.kind === "tile") {
                 const one = layer.one;
                 if (layer.fitted !== set.view) {
                     layer.fitted = set.view;
                     // In the direction it does not repeat in, the sprite is as large as the picture: it shows it once.
-                    sprite.move(left, top, one === "y" ? layer.pictureWidth : width, one === "x" ? layer.pictureHeight : height);
+                    sprite.move(l, t, one === "y" ? layer.pictureWidth : w, one === "x" ? layer.pictureHeight : h);
                 }
                 // The laps of a looping map count only where the picture repeats: lying once, it stays in the lap in view.
                 const start = origin(layer.spec, seconds, one === "y" ? viewX : scrollX, one === "x" ? viewY : scrollY,
                     tw, th, layer.pictureWidth, layer.pictureHeight, sprite.origin);
                 if (one === "x") {
-                    sprite.y = top - start.y;
+                    sprite.y = t - start.y;
                     start.y = 0;
                 } else if (one === "y") {
-                    sprite.x = left - start.x;
+                    sprite.x = l - start.x;
                     start.x = 0;
                 }
             } else if (layer.kind === "fill" && layer.fitted !== set.view && layer.pictureWidth > 0 && layer.pictureHeight > 0) {
                 layer.fitted = set.view;
-                sprite.x = left;
-                sprite.y = top;
-                sprite.scale.x = width / layer.pictureWidth;
-                sprite.scale.y = height / layer.pictureHeight;
+                sprite.x = l;
+                sprite.y = t;
+                sprite.scale.x = w / layer.pictureWidth;
+                sprite.scale.y = h / layer.pictureHeight;
             }
         }
     }
@@ -1093,6 +1131,11 @@
             for (let i = 0; i < set.layers.length; i++) expect(set.layers[i], null);
         }
         if (state.orphans.length) sweep();
+        if (spriteset._rrPostFilterHost) {
+            if (spriteset._rrPostFilterHost.parent) spriteset._rrPostFilterHost.parent.removeChild(spriteset._rrPostFilterHost);
+            try { spriteset._rrPostFilterHost.destroy({ children: true }); } catch (_) {}
+            spriteset._rrPostFilterHost = null;
+        }
         // The sprites are children of the tilemap and are destroyed with it.
     }
 

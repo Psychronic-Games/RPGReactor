@@ -452,12 +452,24 @@ void main() {
         }
 
         addLayer(key, picture) {
+            if (key === 'filter') return this.addFilterLayer(picture || 'crt');
             if (!picture) return 0;
             const id = this.session.add(RRMapImageLayers.make(key, picture));
             if (!id) return 0;
             this.selectedId = id;
             // The picture grid had the keyboard and is gone: the new layer's row takes it.
             this._wantFocus = `pick-${id}`;
+            this.render();
+            this.syncHistoryButtons();
+            this.refreshMap();
+            return id;
+        }
+
+        addFilterLayer(type = 'crt') {
+            const id = this.session.add(RRMapImageLayers.make('filter', type));
+            if (!id) return 0;
+            this.selectedId = id;
+            this._wantFocus = 'filter-type';
             this.render();
             this.syncHistoryButtons();
             this.refreshMap();
@@ -577,7 +589,6 @@ void main() {
             panel.append(this._listCard(map, is3D, files));
             const selected = this.session.layer(this.selectedId);
             if (selected) panel.append(this._settingsCard(selected, map, is3D, files));
-            panel.append(this._screenFilterCard(map));
 
             // The themed steppers wrap the number fields now, so the focus given back below is not lost to the wrapping.
             root.RRNumberSteppers?.enhanceAll?.(panel);
@@ -686,11 +697,6 @@ void main() {
                 const shown = RRMapImageLayers.conditionWords(layer, names);
                 this._say(meta, shown.length ? shown.join(' · ') : tt('Always'));
             }
-            const sfMeta = panel.querySelector('.rr-image-layer-sfShown-meta');
-            if (sfMeta) {
-                const sfShown = RRMapImageLayers.screenFilterConditionWords(this.session.screenFilter(), names);
-                this._say(sfMeta, sfShown.length ? sfShown.join(' · ') : tt('Always'));
-            }
         }
 
         _section(titleText, meta) {
@@ -731,12 +737,14 @@ void main() {
                 pick.type = 'button';
                 pick.setAttribute('data-focus', `pick-${id}`);
                 if (id === this.selectedId) pick.setAttribute('aria-current', 'true');
-                const thumb = this._el('span', 'rr-image-layer-thumb rr-dark-surface');
-                this._showPicture(thumb, layer.name);
+                const isFilter = RRMapImageLayers.isFilter(layer);
+                const thumb = this._el('span', 'rr-image-layer-thumb rr-dark-surface' + (isFilter ? ' is-filter' : ''));
+                if (isFilter) thumb.textContent = 'FX';
+                else this._showPicture(thumb, layer.name);
                 const text = this._el('span', 'rr-image-layer-text');
-                text.append(this._el('span', 'rr-image-layer-name' + (layer.name ? ' rr-image-layer-file' : ''), words.title));
+                text.append(this._el('span', 'rr-image-layer-name' + (!isFilter && layer.name ? ' rr-image-layer-file' : ''), words.title));
                 for (const line of words.lines) text.append(this._say(this._el('span', 'rr-image-layer-line'), line));
-                const problem = words.warning || (layer.name && !have.has(layer.name) ? tt('This picture is not in img/parallaxes.') : '');
+                const problem = words.warning || (!isFilter && layer.name && !have.has(layer.name) ? tt('This picture is not in img/parallaxes.') : '');
                 if (problem) text.append(this._el('span', 'rr-image-layer-line rr-image-layer-warning', problem));
                 pick.title = [words.title, ...words.lines, problem].filter(Boolean).join('\n');
                 pick.append(thumb, text);
@@ -922,6 +930,7 @@ void main() {
 
         _settingsCard(layer, map, is3D, files) {
             const R = root.ReactorImageLayers, M = RRMapImageLayers, names = this.names();
+            if (M.isFilter(layer)) return this._filterSettingsCard(layer);
             const record = R.normalize(layer), rows = M.rows(layer, is3D), has = (row) => rows.includes(row);
             const card = this._section(tt('Layer'), record.name);
             card.section.querySelector('.lit-section-meta').classList.add('rr-image-layer-file');
@@ -1052,109 +1061,82 @@ void main() {
             return card.section;
         }
 
-        /** Map-wide Screen Filter card: CRT, CCTV, VHS, Old film, Night vision, B&W, Sepia, Glitch, Pixelated. */
-        _screenFilterCard() {
+        /** Settings card for a stackable Screen Filter layer in the Layers list. */
+        _filterSettingsCard(layer) {
             const M = RRMapImageLayers, names = this.names();
-            const current = this.session.screenFilter();
-            const known = current && M.isKnownScreenFilter(current.type);
-            const activeType = known ? current.type : '';
-            const activeStrength = known ? Math.max(5, Math.min(100, Number(current.strength ?? 100))) : 100;
-            const activeCamera = known ? current.camera === true : false;
-            const activeSwitch = known && current.switch > 0 ? current.switch : 0;
-            const activeWhen = known && current.when ? current.when : null;
-            const meta = activeType ? M.screenFilterLabel(activeType) : keyed('common.none');
+            const r = M.normalizeFilterLayer(layer);
+            const activeType = M.isKnownScreenFilter(r.filter) ? r.filter : 'crt';
+            const activeStrength = Math.max(5, Math.min(100, Number(r.strength ?? 100)));
+            const activeCamera = r.camera === true;
+            const activeSwitch = r.switch > 0 ? r.switch : 0;
+            const activeWhen = r.when || null;
+            const meta = M.screenFilterLabel(activeType) || activeType;
             const card = this._section(tt('Screen Filter'), meta);
             card.section.classList.add('rr-image-layer-filter-card');
-            if (activeType) {
-                const header = card.section.querySelector('.lit-section-header');
-                const hidden = !!this._screenFilterHidden;
-                const eye = this._iconButton('rr-image-layer-eye rr-image-layer-filter-eye', hidden ? 'eyeOff' : 'eye',
-                    hidden ? tt('Show on the map (in the editor only)') : tt('Hide on the map (in the editor only)'),
-                    () => this.setScreenFilterHidden(!hidden));
-                eye.setAttribute('aria-pressed', String(!hidden));
-                eye.setAttribute('data-focus', 'screen-filter-eye');
-                header.insertBefore(eye, header.firstChild);
-            }
             const body = card.body;
             body.classList.add('rr-image-layer-settings');
 
-            const patchFilter = (patch, gesture = null, redraw = true) => {
-                const latest = this.session.screenFilter() || {};
-                const next = Object.assign({ type: activeType, strength: activeStrength }, latest, patch);
-                if (!next.camera) delete next.camera;
-                if (!next.switch) delete next.switch;
-                if (!next.when) delete next.when;
-                this.setScreenFilter(next, gesture, redraw);
-            };
-
-            const options = [['', keyed('common.none')]].concat(M.screenFilterChoices().map(c => [c.value, c.label]));
+            const options = M.screenFilterChoices().map(c => [c.value, c.label]);
             const select = this._select(options, activeType, tt('Screen Filter'), (value) => {
-                if (!value) { this.setScreenFilter(null); return; }
-                const latest = known ? (this.session.screenFilter() || {}) : {};
-                const next = { type: value, strength: known ? activeStrength : 100 };
-                if (value === 'cctv') next.camera = true;
-                if (latest.switch) next.switch = latest.switch;
-                if (latest.when) next.when = latest.when;
-                this.setScreenFilter(next);
+                const patch = { filter: value };
+                if (value === 'cctv') patch.camera = true;
+                this.commit(patch);
             });
             select.id = 'screen-layers-filter-select';
-            select.setAttribute('data-focus', 'screen-filter-type');
+            select.setAttribute('data-focus', 'filter-type');
             const filterRow = this._row(tt('Filter'), select);
             filterRow.classList.add('is-list');
             body.append(filterRow);
 
-            if (activeType) {
-                const slider = this._el('div', 'lit-ambient-slider');
-                const range = this._el('input', '');
-                range.type = 'range';
-                range.id = 'screen-layers-filter-strength';
-                range.min = '5'; range.max = '100'; range.step = '5'; range.value = String(activeStrength);
-                range.setAttribute('aria-label', tt('Strength'));
-                range.setAttribute('data-focus', 'screen-filter-strength');
-                const paint = () => range.style.setProperty('--rr-fill', ((Number(range.value) - 5) / 95 * 100) + '%');
+            const slider = this._el('div', 'lit-ambient-slider');
+            const range = this._el('input', '');
+            range.type = 'range';
+            range.id = 'screen-layers-filter-strength';
+            range.min = '5'; range.max = '100'; range.step = '5'; range.value = String(activeStrength);
+            range.setAttribute('aria-label', tt('Strength'));
+            range.setAttribute('data-focus', 'filter-strength');
+            const paint = () => range.style.setProperty('--rr-fill', ((Number(range.value) - 5) / 95 * 100) + '%');
+            paint();
+            const readout = this._unit(activeStrength + '%');
+            readout.id = 'screen-layers-filter-strength-value';
+            range.addEventListener('input', () => {
                 paint();
-                const readout = this._unit(activeStrength + '%');
-                readout.id = 'screen-layers-filter-strength-value';
-                range.addEventListener('input', () => {
-                    paint();
-                    readout.textContent = range.value + '%';
-                    patchFilter({ strength: Number(range.value) }, 'screenFilter-strength', false);
-                });
-                range.addEventListener('change', () => this.session.endGesture('screenFilter-strength'));
-                slider.append(range, readout);
-                body.append(this._row(tt('Strength'), slider));
+                readout.textContent = range.value + '%';
+                this.edit({ strength: Number(range.value) }, 'filter-strength');
+            });
+            range.addEventListener('change', () => { this.session.endGesture('filter-strength'); this._redrawSoon('words'); });
+            slider.append(range, readout);
+            body.append(this._row(tt('Strength'), slider));
 
-                const camBlock = this._el('div', 'rr-image-layer-cond-block' + (activeCamera ? ' is-active' : ''));
-                const camLabel = this._el('label', 'rr-image-layer-toggle');
-                const camBox = this._el('input', '');
-                camBox.type = 'checkbox';
-                camBox.id = 'screen-layers-filter-camera';
-                camBox.checked = activeCamera;
-                camBox.setAttribute('data-focus', 'screen-filter-camera');
-                camBox.addEventListener('change', () => patchFilter({ camera: camBox.checked ? true : undefined }));
-                camLabel.append(camBox, this._el('span', '', tt('Show REC, camera number and clock')));
-                camBlock.append(this._conditionRow(false, camLabel));
-                body.append(camBlock);
+            const camBlock = this._el('div', 'rr-image-layer-cond-block' + (activeCamera ? ' is-active' : ''));
+            const camLabel = this._el('label', 'rr-image-layer-toggle');
+            const camBox = this._el('input', '');
+            camBox.type = 'checkbox';
+            camBox.id = 'screen-layers-filter-camera';
+            camBox.checked = activeCamera;
+            camBox.setAttribute('data-focus', 'filter-camera');
+            camBox.addEventListener('change', () => this.commit({ camera: camBox.checked }));
+            camLabel.append(camBox, this._el('span', '', tt('Show REC, camera number and clock')));
+            camBlock.append(this._conditionRow(false, camLabel));
+            body.append(camBlock);
 
-                // Conditions: show the Screen Filter always, or while a switch / variable condition passes.
-                const words = M.screenFilterConditionWords(current, names);
-                const sfOpen = this._open.sfShown === null ? words.length > 0 : this._open.sfShown;
-                const { group, body: condBody } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'sfShown', sfOpen, words.length > 0);
-                this._appendConditionBlocks(condBody, {
-                    switchId: activeSwitch,
-                    when: activeWhen,
-                    prefix: 'sf-',
-                    onSwitch: (id) => patchFilter({ switch: id || undefined }),
-                    onWhen: (nextWhen) => patchFilter({ when: nextWhen || undefined }),
-                    onWhenValue: (n, gesture) => {
-                        const latest = this.session.screenFilter();
-                        if (!latest || !latest.when) return;
-                        patchFilter({ when: Object.assign({}, latest.when, { value: Math.round(n) }) }, gesture, false);
-                    }
-                });
-                body.append(group);
-            }
-            body.append(this._el('div', 'lit-note', tt('Covers the whole map picture, 2D or 3D. Windows and messages stay clear.')));
+            const words = M.conditionWords(layer, names);
+            const open = this._open.shown !== false;
+            const { group, body: condBody } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'shown', open, words.length > 0);
+            this._appendConditionBlocks(condBody, {
+                switchId: activeSwitch,
+                when: activeWhen,
+                prefix: '',
+                onSwitch: (id) => this.commit({ switch: id || 0 }),
+                onWhen: (nextWhen) => this.commit({ when: nextWhen || null }),
+                onWhenValue: (n, gesture) => {
+                    const cur = M.normalizeFilterLayer(this.session.layer(this.selectedId)).when;
+                    if (!cur) return;
+                    this.edit({ when: Object.assign({}, cur, { value: Math.round(n) }) }, gesture);
+                }
+            });
+            body.append(group);
+            body.append(this._el('div', 'lit-note', tt('Covers the map and layers below it (2D or 3D). Move image layers above this filter to keep them unfiltered; windows always stay clear.')));
             return card.section;
         }
 
@@ -1484,8 +1466,9 @@ void main() {
             setTimeout(() => { if (this._menu !== menu) return; document.addEventListener('pointerdown', menu.away, true); document.addEventListener('keydown', menu.key, true); }, 0);
         }
 
-        /** Add: the picture is chosen first, then the layer is on the map. */
+        /** Add: Screen Filter adds directly; image choices pick a picture first. */
         _chooseForAdd(anchor, key) {
+            if (key === 'filter') { this.addFilterLayer('crt'); return; }
             const made = root.ReactorImageLayers.normalize(RRMapImageLayers.make(key, ''));
             this._choosePicture(anchor, '', made.fit === 'map', (name) => this.addLayer(key, name));
         }
@@ -1633,6 +1616,7 @@ void main() {
             const tm = this.tilemap();
             if (tm) this.drawFlat(tm);
             else if (!this.view3DSurface()) { this.syncScreen(); this._syncClock(); }
+            this.syncScreenFilter();
         }
 
         /** The 3D view coming up or going away is the moment its overlay is laid or lifted. */
@@ -1959,7 +1943,7 @@ void main() {
             host.removeChildren().forEach(child => child.destroy());
             const map = tm.currentMap, layer = this.panel ? this.session.layer(this.selectedId) : null;
             tm.requestRender?.();
-            if (!layer || !map || this.is3DMap(map) || !this._showBlockedMarks) return;
+            if (!layer || RRMapImageLayers.isFilter(layer) || !map || this.is3DMap(map) || !this._showBlockedMarks) return;
             const record = R.normalize(layer);
             if (record.layer !== 'same' || this.session.isHidden(layer)) return;
             const name = this._shownName(layer, record, this.have());
@@ -2017,13 +2001,13 @@ void main() {
                 const record = R.normalize(layer);
                 if (this.session.isHidden(layer) || !R.drawnOn3D(record)) return;
                 const name = this._shownName(layer, record, have), url = this.urlOf(name);
-                if (url) plan.push({ record, depth: R.depth(record, index), name, url });
+                if (url) plan.push({ record, depth: R.depth(record, index), name, url, index });
             });
             plan.sort((a, b) => a.depth - b.depth);
             // The same pictures in the same order keep their elements: a setting being dragged must not blink.
             const same = plan.length === this._screen.length && plan.every((entry, i) => this._screen[i].url === entry.url && this._screen[i].element.parentElement === host);
             if (!same) this._clearScreen();
-            plan.forEach(({ record, name, url }, i) => {
+            plan.forEach(({ record, name, url, index }, i) => {
                 const element = same ? this._screen[i].element : this._el('div', 'rr-image-layer-screen');
                 element.classList.toggle('is-repeating', record.fit === 'repeat');
                 element.classList.toggle('is-across', record.fit === 'repeat' && record.repeat === 'x');
@@ -2034,8 +2018,8 @@ void main() {
                 element.style.mixBlendMode = CSS_BLEND[R.BLENDS[record.blendMode]] || 'normal';
                 // The picture's address and size stay with its element: a scrolling layer asks the disk nothing.
                 const anchor = host.querySelector?.('.rr-image-layer-filter-overlay') || input;
-                if (same) this._screen[i].record = record;
-                else { host.insertBefore(element, anchor); this._screen.push({ element, record, name, url, size: null }); }
+                if (same) { this._screen[i].record = record; this._screen[i].index = index; }
+                else { host.insertBefore(element, anchor); this._screen.push({ element, record, name, url, size: null, index }); }
                 // Only a repeating layer is laid out by its picture's size; one that has just become repeating asks for it here.
                 const entry = this._screen[i];
                 if (record.fit === 'repeat' && !entry.size) entry.size = this._sizeOf(name);
@@ -2064,26 +2048,34 @@ void main() {
         //---------------------------------------------------------------------
         // Live Screen Filter preview (2D PIXI shader + 3D SVG color matrix & canvas overlay)
 
-        _activeScreenFilter() {
-            if (!this.panel || this._screenFilterHidden) return null;
-            const current = this.session.screenFilter();
-            if (!current || !RRMapImageLayers.isKnownScreenFilter(current.type)) return null;
-            const norm = RRMapImageLayers.normalizeScreenFilter(current);
-            return norm && (norm.strength > 0 || norm.camera) ? norm : null;
+        _activeScreenFilters() {
+            if (!this.panel || this._screenFilterHidden) return [];
+            const layers = this.session.layers();
+            const out = [];
+            for (let i = 0; i < layers.length; i++) {
+                const layer = layers[i];
+                if (!RRMapImageLayers.isFilter(layer) || this.session.isHidden(layer)) continue;
+                const r = RRMapImageLayers.normalizeFilterLayer(layer);
+                if (!r || !RRMapImageLayers.isKnownScreenFilter(r.filter)) continue;
+                if (!(r.strength > 0) && !r.camera) continue;
+                const u = RRMapImageLayers.screenFilterUniforms(r.filter, r.strength);
+                if (!u) continue;
+                out.push({ index: i, type: r.filter, strength: r.strength, camera: r.camera, u });
+            }
+            return out;
         }
 
         _screenFilterAnimates() {
-            const active = this._activeScreenFilter();
-            return !!(active && RRMapImageLayers.screenFilterAnimated(active));
+            return this._activeScreenFilters().some(f => RRMapImageLayers.screenFilterAnimated(f));
         }
 
-        _drawCameraHud(ctx, w, h, now) {
+        _drawCameraHud(ctx, w, h, now, clear = true) {
             const two = n => String(n).padStart(2, '0');
             const mapId = Number(this.map()?.id) || 1;
             const fontSize = Math.max(14, Math.round(h / 30));
             const line = fontSize + 8;
             const x = Math.round(w * 0.05), y = Math.round(h * 0.05);
-            ctx.clearRect(0, 0, w, h);
+            if (clear) ctx.clearRect(0, 0, w, h);
             ctx.save();
             ctx.font = `bold ${fontSize}px monospace`;
             ctx.textBaseline = 'top';
@@ -2111,9 +2103,10 @@ void main() {
             if (!s) return;
             this._sf2d = null;
             const stage = s.stage;
+            const owned = Array.isArray(s.filters) ? s.filters : [];
             if (stage && !stage.destroyed) {
-                if (s.filter && Array.isArray(stage.filters)) {
-                    const rest = stage.filters.filter(f => f !== s.filter);
+                if (owned.length && Array.isArray(stage.filters)) {
+                    const rest = stage.filters.filter(f => !owned.includes(f));
                     stage.filters = rest.length ? rest : null;
                 }
                 if (s.ownedFilterArea) stage.filterArea = s.prevFilterArea;
@@ -2121,7 +2114,7 @@ void main() {
                     stage.removeChild(s.cameraSprite);
                 }
             }
-            try { s.filter?.destroy?.(); } catch (_) {}
+            for (const f of owned) { try { f?.destroy?.(); } catch (_) {} }
             try { s.cameraSprite?.destroy?.({ texture: true, textureSource: true }); } catch (_) {}
             this.tilemap()?.requestRender?.();
         }
@@ -2132,8 +2125,9 @@ void main() {
             this._sf3d = null;
             if (s.targets) {
                 for (const el of s.targets) {
-                    if (el && el.style && el.style.filter && el.style.filter.includes('rr-screen-filter-fx')) {
-                        el.style.filter = '';
+                    if (el && el.style) {
+                        if (el.style.filter && el.style.filter.includes('rr-screen-filter-fx')) el.style.filter = '';
+                        if (el.style.zIndex === '5' || el.style.zIndex === '7') el.style.zIndex = '';
                     }
                 }
             }
@@ -2147,72 +2141,88 @@ void main() {
         }
 
         syncScreenFilter() {
-            const active = this._activeScreenFilter();
-            if (!active) {
-                this._clearScreenFilterPreview();
-                this._syncClock();
-                return;
-            }
-            const u = RRMapImageLayers.screenFilterUniforms(active.type, active.strength);
-            if (!u) {
+            const filters = this._activeScreenFilters();
+            if (!filters.length) {
                 this._clearScreenFilterPreview();
                 this._syncClock();
                 return;
             }
             if (this.view3DSurface()) {
                 this._clearScreenFilter2D();
-                this._syncScreenFilter3D(active, u);
+                this._syncScreenFilter3D(filters);
             } else {
                 this._clearScreenFilter3D();
-                this._syncScreenFilter2D(active, u);
+                this._syncScreenFilter2D(filters);
             }
             this._syncClock();
         }
 
-        _syncScreenFilter2D(active, u) {
+        _createPixiScreenFilter(u) {
+            try {
+                const glProgram = PIXI.GlProgram.from({ vertex: PIXI.defaultFilterVert, fragment: SCREEN_FILTER_FRAGMENT, name: 'rr-editor-screen-filter' });
+                const filter = new PIXI.Filter({
+                    glProgram,
+                    resources: {
+                        rrScreen: {
+                            uTime: { value: 0, type: 'f32' },
+                            uShape: { value: new Float32Array(u.uShape), type: 'vec4<f32>' },
+                            uLook: { value: new Float32Array(u.uLook), type: 'vec4<f32>' },
+                            uColour: { value: new Float32Array(u.uColour), type: 'vec4<f32>' },
+                            uTint: { value: new Float32Array(u.uTint), type: 'vec4<f32>' },
+                            uFx: { value: new Float32Array(u.uFx || [0, 0, 0, 0]), type: 'vec4<f32>' },
+                            uFx2: { value: new Float32Array(u.uFx2 || [0, 0, 0, 0]), type: 'vec4<f32>' }
+                        }
+                    }
+                });
+                filter.resolution = 'inherit';
+                return filter;
+            } catch (_) { return null; }
+        }
+
+        _syncScreenFilter2D(filters) {
             const tm = this.tilemap(), app = tm?.app, stage = app?.stage;
             if (!stage || typeof PIXI === 'undefined' || !PIXI.Filter || !PIXI.GlProgram || !PIXI.defaultFilterVert) return;
             let s = this._sf2d;
             if (s && s.stage !== stage) { this._clearScreenFilter2D(); s = null; }
             if (!s) {
-                let filter = null;
-                try {
-                    const glProgram = PIXI.GlProgram.from({ vertex: PIXI.defaultFilterVert, fragment: SCREEN_FILTER_FRAGMENT, name: 'rr-editor-screen-filter' });
-                    filter = new PIXI.Filter({
-                        glProgram,
-                        resources: {
-                            rrScreen: {
-                                uTime: { value: 0, type: 'f32' },
-                                uShape: { value: new Float32Array(u.uShape), type: 'vec4<f32>' },
-                                uLook: { value: new Float32Array(u.uLook), type: 'vec4<f32>' },
-                                uColour: { value: new Float32Array(u.uColour), type: 'vec4<f32>' },
-                                uTint: { value: new Float32Array(u.uTint), type: 'vec4<f32>' },
-                                uFx: { value: new Float32Array(u.uFx || [0, 0, 0, 0]), type: 'vec4<f32>' },
-                                uFx2: { value: new Float32Array(u.uFx2 || [0, 0, 0, 0]), type: 'vec4<f32>' }
-                            }
-                        }
-                    });
-                    filter.resolution = 'inherit';
-                } catch (_) { return; }
                 const prevFilterArea = stage.filterArea;
                 const ownedFilterArea = !prevFilterArea;
                 if (ownedFilterArea && app.screen) stage.filterArea = app.screen;
-                stage.filters = (stage.filters || []).concat([filter]);
-                s = this._sf2d = { stage, app, filter, ownedFilterArea, prevFilterArea, cameraSprite: null, cameraCanvas: null, cameraSec: -1 };
+                s = this._sf2d = { stage, app, filters: [], filter: null, ownedFilterArea, prevFilterArea, cameraSprite: null, cameraCanvas: null, cameraSec: -1 };
             }
-            const uni = s.filter.resources.rrScreen.uniforms;
-            uni.uShape.set(u.uShape);
-            uni.uLook.set(u.uLook);
-            uni.uColour.set(u.uColour);
-            uni.uTint.set(u.uTint);
-            if (uni.uFx && u.uFx) uni.uFx.set(u.uFx);
-            if (uni.uFx2 && u.uFx2) uni.uFx2.set(u.uFx2);
+            const shaderSpecs = filters.filter(f => f.strength > 0);
+            if (s.filters.length !== shaderSpecs.length) {
+                const base = Array.isArray(stage.filters) ? stage.filters.filter(f => !s.filters.includes(f)) : [];
+                while (s.filters.length > shaderSpecs.length) {
+                    const gone = s.filters.pop();
+                    try { gone?.destroy?.(); } catch (_) {}
+                }
+                while (s.filters.length < shaderSpecs.length) {
+                    const created = this._createPixiScreenFilter(shaderSpecs[s.filters.length].u);
+                    if (!created) break;
+                    s.filters.push(created);
+                }
+                const next = base.concat(s.filters);
+                stage.filters = next.length ? next : null;
+            }
+            s.filter = s.filters[0] || null;
+            for (let i = 0; i < s.filters.length && i < shaderSpecs.length; i++) {
+                const u = shaderSpecs[i].u;
+                const uni = s.filters[i].resources.rrScreen.uniforms;
+                uni.uShape.set(u.uShape);
+                uni.uLook.set(u.uLook);
+                uni.uColour.set(u.uColour);
+                uni.uTint.set(u.uTint);
+                if (uni.uFx && u.uFx) uni.uFx.set(u.uFx);
+                if (uni.uFx2 && u.uFx2) uni.uFx2.set(u.uFx2);
+            }
             if (s.ownedFilterArea && app.screen) stage.filterArea = app.screen;
 
             // Camera REC/CAM/clock sprite inside stage so the filter curves & scanlines it too.
+            const wantCamera = filters.some(f => f.camera);
             const w = Math.max(1, Math.round(app.screen?.width || 816));
             const h = Math.max(1, Math.round(app.screen?.height || 624));
-            if (active.camera) {
+            if (wantCamera) {
                 if (!s.cameraSprite) {
                     const canvas = document.createElement('canvas');
                     canvas.width = w; canvas.height = h;
@@ -2231,7 +2241,7 @@ void main() {
                 if (now.getSeconds() !== s.cameraSec) {
                     s.cameraSec = now.getSeconds();
                     const ctx = s.cameraCanvas.getContext('2d');
-                    if (ctx) this._drawCameraHud(ctx, w, h, now);
+                    if (ctx) this._drawCameraHud(ctx, w, h, now, true);
                     s.cameraSprite.texture?.source?.update?.();
                 }
             } else if (s.cameraSprite) {
@@ -2244,39 +2254,9 @@ void main() {
             tm.requestRender?.();
         }
 
-        _syncScreenFilter3D(active, u) {
-            const input = this.view3DSurface(), host = input?.parentElement;
-            if (!input || !host || typeof document === 'undefined') return;
-            const NS = 'http://www.w3.org/2000/svg';
-            let s = this._sf3d;
-            if (s && s.host !== host) { this._clearScreenFilter3D(); s = null; }
-            if (!s) {
-                const svg = document.createElementNS(NS, 'svg');
-                svg.id = 'rr-screen-filter-svg';
-                svg.setAttribute('aria-hidden', 'true');
-                svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none;overflow:hidden;';
-                const defs = document.createElementNS(NS, 'defs');
-                const filterEl = document.createElementNS(NS, 'filter');
-                filterEl.id = 'rr-screen-filter-fx';
-                filterEl.setAttribute('color-interpolation-filters', 'sRGB');
-                defs.appendChild(filterEl);
-                svg.appendChild(defs);
-                host.appendChild(svg);
-
-                const overlay = document.createElement('canvas');
-                overlay.className = 'rr-image-layer-filter-overlay';
-                host.insertBefore(overlay, input);
-                s = this._sf3d = { host, svg, filterEl, overlay, targets: [], active: null, u: null, lastTick: -1, cameraSec: -1 };
-            }
-            s.active = active;
-            s.u = u;
-
-            // Rebuild SVG filter primitives (exact color matrix + optional pixelation).
+        _buildSvgFilterPrimitives(NS, fEl, u, unit) {
             const matrix = RRMapImageLayers.screenFilterColorMatrix(u).join(' ');
-            const unit = (host.clientHeight || 624) / 624;
             const block = Math.floor(u.uTint[3] * unit + 0.5);
-            const fEl = s.filterEl;
-            while (fEl.firstChild) fEl.removeChild(fEl.firstChild);
             let sourceName = 'SourceGraphic';
             if (block > 1) {
                 const flood = document.createElementNS(NS, 'feFlood');
@@ -2341,24 +2321,77 @@ void main() {
                 }
                 fEl.appendChild(ct);
             }
+        }
 
-            // Apply filter to the 3D canvas and any screen image layers underneath the overlay.
+        _syncScreenFilter3D(filters) {
+            const input = this.view3DSurface(), host = input?.parentElement;
+            if (!input || !host || typeof document === 'undefined') return;
+            const NS = 'http://www.w3.org/2000/svg';
+            let s = this._sf3d;
+            if (s && s.host !== host) { this._clearScreenFilter3D(); s = null; }
+            if (!s) {
+                const svg = document.createElementNS(NS, 'svg');
+                svg.id = 'rr-screen-filter-svg';
+                svg.setAttribute('aria-hidden', 'true');
+                svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none;overflow:hidden;';
+                const defs = document.createElementNS(NS, 'defs');
+                svg.appendChild(defs);
+                host.appendChild(svg);
+
+                const overlay = document.createElement('canvas');
+                overlay.className = 'rr-image-layer-filter-overlay';
+                host.insertBefore(overlay, input);
+                s = this._sf3d = { host, svg, defs, overlay, targets: [], filters: [], lastTick: -1, cameraSec: -1 };
+            }
+            s.filters = filters;
+
+            // Rebuild one SVG <filter> per active shader filter (bottom-to-top order).
+            const unit = (host.clientHeight || 624) / 624;
+            while (s.defs.firstChild) s.defs.removeChild(s.defs.firstChild);
+            const shaderSpecs = filters.filter(f => f.strength > 0);
+            const svgEntries = [];
+            for (let i = 0; i < shaderSpecs.length; i++) {
+                const spec = shaderSpecs[i];
+                const id = shaderSpecs.length === 1 ? 'rr-screen-filter-fx' : `rr-screen-filter-fx-${i}`;
+                const fEl = document.createElementNS(NS, 'filter');
+                fEl.id = id;
+                fEl.setAttribute('color-interpolation-filters', 'sRGB');
+                this._buildSvgFilterPrimitives(NS, fEl, spec.u, unit);
+                s.defs.appendChild(fEl);
+                svgEntries.push({ id, index: spec.index });
+            }
+
+            // Apply all filters to the 3D canvas; each screen image layer receives only filters stacked above it.
+            const allCss = svgEntries.map(e => `url(#${e.id})`).join(' ');
             const targets = [];
             const canvas3d = host.querySelector('#map-3d-canvas') || host.querySelector('canvas:not(.rr-image-layer-filter-overlay)');
-            if (canvas3d) targets.push(canvas3d);
-            for (const entry of this._screen) if (entry?.element) targets.push(entry.element);
+            if (canvas3d) {
+                targets.push(canvas3d);
+                canvas3d.style.filter = allCss;
+            }
+            for (const entry of this._screen) {
+                if (!entry?.element) continue;
+                targets.push(entry.element);
+                const layerIndex = Number.isInteger(entry.index) ? entry.index : -1;
+                const aboveSvg = svgEntries.filter(e => e.index > layerIndex);
+                const anyAbove = filters.some(f => f.index > layerIndex);
+                entry.element.style.filter = aboveSvg.length ? aboveSvg.map(e => `url(#${e.id})`).join(' ') : '';
+                entry.element.style.zIndex = anyAbove ? '5' : '7';
+            }
             for (const prev of s.targets) {
-                if (!targets.includes(prev) && prev?.style?.filter?.includes('rr-screen-filter-fx')) prev.style.filter = '';
+                if (!targets.includes(prev) && prev?.style) {
+                    if (prev.style.filter && prev.style.filter.includes('rr-screen-filter-fx')) prev.style.filter = '';
+                    if (prev.style.zIndex === '5' || prev.style.zIndex === '7') prev.style.zIndex = '';
+                }
             }
             s.targets = targets;
-            for (const el of targets) el.style.filter = 'url(#rr-screen-filter-fx)';
 
             this._paintScreenFilter3D(this.clock);
         }
 
         _paintScreenFilter3D(timeSec) {
             const s = this._sf3d;
-            if (!s || !s.overlay || !s.u) return;
+            if (!s || !s.overlay || !s.filters || !s.filters.length) return;
             const host = s.host;
             const w = Math.max(1, Math.round(host.clientWidth || 816));
             const h = Math.max(1, Math.round(host.clientHeight || 624));
@@ -2367,12 +2400,6 @@ void main() {
             }
             const ctx = s.overlay.getContext('2d');
             if (!ctx) return;
-            const u = s.u;
-            const curve = u.uShape[0], fringe = u.uShape[1], wobble = u.uShape[2], glitch = u.uShape[3];
-            const scan = u.uLook[0], grain = u.uLook[1], vignette = u.uLook[2], band = u.uLook[3];
-            const dust = u.uColour[3];
-            const fx = u.uFx || [0, 0, 0, 0], fx2 = u.uFx2 || [0, 0, 0, 0];
-            const gb = fx[0], wave = fx2[0], heat = fx2[1], bloom = fx2[2], pulse = fx2[3];
             const unit = h / 624;
             const t = timeSec % 600;
             const hash = (a, b) => {
@@ -2381,158 +2408,168 @@ void main() {
             };
             ctx.clearRect(0, 0, w, h);
 
-            // Scanlines
-            if (scan > 0) {
-                const pitch = Math.max(2, Math.floor(h / 240 + 0.5));
-                const half = Math.max(1, Math.floor(pitch * 0.5));
-                ctx.fillStyle = `rgba(0,0,0,${Math.min(0.85, scan * 0.9)})`;
-                for (let y = half; y < h; y += pitch) ctx.fillRect(0, y, w, pitch - half);
-            }
-            // Rolling sync band
-            if (band > 0) {
-                const down = ((t * 0.12) % 1 + 1) % 1;
-                const y0 = Math.floor(down * h) - Math.round(h * 0.14);
-                const bh = Math.round(h * 0.16);
-                const grad = ctx.createLinearGradient(0, y0, 0, y0 + bh);
-                grad.addColorStop(0, 'rgba(255,255,255,0)');
-                grad.addColorStop(0.75, `rgba(255,255,255,${Math.min(0.45, band * 1.8)})`);
-                grad.addColorStop(1, 'rgba(255,255,255,0)');
-                ctx.fillStyle = grad;
-                ctx.fillRect(0, y0, w, bh);
-            }
-            // Subtle grain & VHS/glitch strips
-            const tick = Math.floor(t * 24);
-            if (grain > 0) {
-                const count = Math.min(900, Math.round(grain * 2400));
-                const sz = Math.max(2, Math.round(2 * unit));
-                for (let i = 0; i < count; i++) {
-                    const gx = hash(i + tick * 13.7, 1.3) * w;
-                    const gy = hash(i + tick * 7.1, 2.9) * h;
-                    const bright = hash(i, tick) > 0.5;
-                    ctx.fillStyle = bright ? `rgba(255,255,255,${grain * 0.45})` : `rgba(0,0,0,${grain * 0.45})`;
-                    ctx.fillRect(gx, gy, sz, sz);
+            for (const spec of s.filters) {
+                if (!(spec.strength > 0)) continue;
+                const u = spec.u;
+                const curve = u.uShape[0], fringe = u.uShape[1], wobble = u.uShape[2], glitch = u.uShape[3];
+                const scan = u.uLook[0], grain = u.uLook[1], vignette = u.uLook[2], band = u.uLook[3];
+                const dust = u.uColour[3];
+                const fx = u.uFx || [0, 0, 0, 0], fx2 = u.uFx2 || [0, 0, 0, 0];
+                const gb = fx[0], wave = fx2[0], heat = fx2[1], bloom = fx2[2], pulse = fx2[3];
+
+                // Scanlines
+                if (scan > 0) {
+                    const pitch = Math.max(2, Math.floor(h / 240 + 0.5));
+                    const half = Math.max(1, Math.floor(pitch * 0.5));
+                    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.85, scan * 0.9)})`;
+                    for (let y = half; y < h; y += pitch) ctx.fillRect(0, y, w, pitch - half);
                 }
-            }
-            if (wobble > 0) {
-                const footH = Math.max(6, Math.round(h * 0.04));
-                ctx.fillStyle = `rgba(255,255,255,${Math.min(0.28, wobble * 0.08)})`;
-                for (let i = 0; i < 6; i++) {
-                    const sy = h - footH + hash(i, tick) * footH;
-                    ctx.fillRect(0, sy, w, Math.max(1, unit));
+                // Rolling sync band
+                if (band > 0) {
+                    const down = ((t * 0.12) % 1 + 1) % 1;
+                    const y0 = Math.floor(down * h) - Math.round(h * 0.14);
+                    const bh = Math.round(h * 0.16);
+                    const grad = ctx.createLinearGradient(0, y0, 0, y0 + bh);
+                    grad.addColorStop(0, 'rgba(255,255,255,0)');
+                    grad.addColorStop(0.75, `rgba(255,255,255,${Math.min(0.45, band * 1.8)})`);
+                    grad.addColorStop(1, 'rgba(255,255,255,0)');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, y0, w, bh);
                 }
-            }
-            if (fringe > 0) {
-                const edge = Math.max(2, Math.round(fringe * 1.5 * unit));
-                ctx.fillStyle = `rgba(255,32,32,${Math.min(0.18, fringe * 0.04)})`;
-                ctx.fillRect(0, 0, edge, h);
-                ctx.fillStyle = `rgba(32,96,255,${Math.min(0.18, fringe * 0.04)})`;
-                ctx.fillRect(w - edge, 0, edge, h);
-            }
-            if (glitch > 0) {
-                const beat = Math.floor(t * 8);
-                const burst = hash(Math.floor(t * 1.3), 3.0) >= 0.66;
-                if (burst) {
-                    const strips = 18;
-                    const sh = h / strips;
-                    for (let i = 0; i < strips; i++) {
-                        if (hash(i, beat) >= 0.72) {
-                            const shift = (hash(i, beat + 11) - 0.5) * w * 0.12 * glitch;
-                            ctx.fillStyle = shift > 0 ? `rgba(255,40,90,${0.16 * glitch})` : `rgba(40,220,255,${0.16 * glitch})`;
-                            ctx.fillRect(0, i * sh, w, sh);
+                // Subtle grain & VHS/glitch strips
+                const tick = Math.floor(t * 24);
+                if (grain > 0) {
+                    const count = Math.min(900, Math.round(grain * 2400));
+                    const sz = Math.max(2, Math.round(2 * unit));
+                    for (let i = 0; i < count; i++) {
+                        const gx = hash(i + tick * 13.7, 1.3) * w;
+                        const gy = hash(i + tick * 7.1, 2.9) * h;
+                        const bright = hash(i, tick) > 0.5;
+                        ctx.fillStyle = bright ? `rgba(255,255,255,${grain * 0.45})` : `rgba(0,0,0,${grain * 0.45})`;
+                        ctx.fillRect(gx, gy, sz, sz);
+                    }
+                }
+                if (wobble > 0) {
+                    const footH = Math.max(6, Math.round(h * 0.04));
+                    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.28, wobble * 0.08)})`;
+                    for (let i = 0; i < 6; i++) {
+                        const sy = h - footH + hash(i, tick) * footH;
+                        ctx.fillRect(0, sy, w, Math.max(1, unit));
+                    }
+                }
+                if (fringe > 0) {
+                    const edge = Math.max(2, Math.round(fringe * 1.5 * unit));
+                    ctx.fillStyle = `rgba(255,32,32,${Math.min(0.18, fringe * 0.04)})`;
+                    ctx.fillRect(0, 0, edge, h);
+                    ctx.fillStyle = `rgba(32,96,255,${Math.min(0.18, fringe * 0.04)})`;
+                    ctx.fillRect(w - edge, 0, edge, h);
+                }
+                if (glitch > 0) {
+                    const beat = Math.floor(t * 8);
+                    const burst = hash(Math.floor(t * 1.3), 3.0) >= 0.66;
+                    if (burst) {
+                        const strips = 18;
+                        const sh = h / strips;
+                        for (let i = 0; i < strips; i++) {
+                            if (hash(i, beat) >= 0.72) {
+                                const shift = (hash(i, beat + 11) - 0.5) * w * 0.12 * glitch;
+                                ctx.fillStyle = shift > 0 ? `rgba(255,40,90,${0.16 * glitch})` : `rgba(40,220,255,${0.16 * glitch})`;
+                                ctx.fillRect(0, i * sh, w, sh);
+                            }
                         }
                     }
                 }
-            }
-            // Old film scratches & dust specks
-            if (dust > 0) {
-                const slow = Math.floor(t * 6);
-                if (hash(slow, 1.0) >= 0.7) {
-                    const sx = hash(slow, 2.0) * w;
-                    ctx.fillStyle = `rgba(255,250,230,${0.25 * dust})`;
-                    ctx.fillRect(sx, 0, Math.max(1, 1.2 * unit), h);
+                // Old film scratches & dust specks
+                if (dust > 0) {
+                    const slow = Math.floor(t * 6);
+                    if (hash(slow, 1.0) >= 0.7) {
+                        const sx = hash(slow, 2.0) * w;
+                        ctx.fillStyle = `rgba(255,250,230,${0.25 * dust})`;
+                        ctx.fillRect(sx, 0, Math.max(1, 1.2 * unit), h);
+                    }
+                    for (let i = 0; i < 12; i++) {
+                        const px = hash(i + slow * 13, 4.1) * w;
+                        const py = hash(i + slow * 13, 8.7) * h;
+                        const ps = Math.max(2, 3.5 * unit);
+                        ctx.fillStyle = `rgba(15,10,5,${0.45 * dust})`;
+                        ctx.fillRect(px, py, ps, ps);
+                    }
                 }
-                for (let i = 0; i < 12; i++) {
-                    const px = hash(i + slow * 13, 4.1) * w;
-                    const py = hash(i + slow * 13, 8.7) * h;
-                    const ps = Math.max(2, 3.5 * unit);
-                    ctx.fillStyle = `rgba(15,10,5,${0.45 * dust})`;
-                    ctx.fillRect(px, py, ps, ps);
+                // Game Boy subtle LCD pixel grid
+                if (gb > 0) {
+                    const pitch = Math.max(3, Math.floor((u.uTint[3] || 3) * unit + 0.5));
+                    ctx.fillStyle = `rgba(15,56,15,${0.12 * gb})`;
+                    for (let y = 0; y < h; y += pitch) ctx.fillRect(0, y, w, 1);
+                    for (let x = 0; x < w; x += pitch) ctx.fillRect(x, 0, 1, h);
                 }
-            }
-            // Game Boy subtle LCD pixel grid
-            if (gb > 0) {
-                const pitch = Math.max(3, Math.floor((u.uTint[3] || 3) * unit + 0.5));
-                ctx.fillStyle = `rgba(15,56,15,${0.12 * gb})`;
-                for (let y = 0; y < h; y += pitch) ctx.fillRect(0, y, w, 1);
-                for (let x = 0; x < w; x += pitch) ctx.fillRect(x, 0, 1, h);
-            }
-            // Underwater caustic wave bands
-            if (wave > 0) {
-                ctx.fillStyle = `rgba(120,220,255,${0.08 * wave})`;
-                for (let i = 0; i < 6; i++) {
-                    const y = ((i / 6 + Math.sin(t * 0.9 + i * 1.4) * 0.04) * h + h) % h;
-                    ctx.fillRect(0, y, w, Math.max(4, 14 * unit));
+                // Underwater caustic wave bands
+                if (wave > 0) {
+                    ctx.fillStyle = `rgba(120,220,255,${0.08 * wave})`;
+                    for (let i = 0; i < 6; i++) {
+                        const y = ((i / 6 + Math.sin(t * 0.9 + i * 1.4) * 0.04) * h + h) % h;
+                        ctx.fillRect(0, y, w, Math.max(4, 14 * unit));
+                    }
                 }
-            }
-            // Heat haze rising shimmer bands
-            if (heat > 0) {
-                ctx.fillStyle = `rgba(255,210,140,${0.07 * heat})`;
-                for (let i = 0; i < 8; i++) {
-                    const y = ((1 - ((t * 0.25 + i / 8) % 1)) * h);
-                    ctx.fillRect(0, y, w, Math.max(2, 6 * unit));
+                // Heat haze rising shimmer bands
+                if (heat > 0) {
+                    ctx.fillStyle = `rgba(255,210,140,${0.07 * heat})`;
+                    for (let i = 0; i < 8; i++) {
+                        const y = ((1 - ((t * 0.25 + i / 8) % 1)) * h);
+                        ctx.fillRect(0, y, w, Math.max(2, 6 * unit));
+                    }
                 }
-            }
-            // Dream soft warm glow veil
-            if (bloom > 0) {
-                const rOuter = Math.hypot(w * 0.5, h * 0.5);
-                const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, rOuter);
-                grad.addColorStop(0, `rgba(255,244,220,${0.22 * bloom})`);
-                grad.addColorStop(1, 'rgba(255,244,220,0)');
-                ctx.fillStyle = grad;
-                ctx.fillRect(0, 0, w, h);
-            }
-            // Horror / Danger pulsing crimson vignette
-            if (pulse > 0) {
-                const beat = 0.5 + 0.5 * Math.sin(t * 2.8);
-                const rOuter = Math.hypot(w * 0.5, h * 0.5);
-                const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOuter * 0.28, w * 0.5, h * 0.5, rOuter * 1.02);
-                grad.addColorStop(0, 'rgba(110,5,10,0)');
-                grad.addColorStop(1, `rgba(110,5,10,${Math.min(0.85, pulse * (0.4 + 0.35 * beat))})`);
-                ctx.fillStyle = grad;
-                ctx.fillRect(0, 0, w, h);
-            }
-            // Vignette
-            if (vignette > 0) {
-                const rOuter = Math.hypot(w * 0.5, h * 0.5);
-                const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOuter * 0.35, w * 0.5, h * 0.5, rOuter * 1.02);
-                grad.addColorStop(0, 'rgba(0,0,0,0)');
-                grad.addColorStop(1, `rgba(0,0,0,${Math.min(0.92, vignette)})`);
-                ctx.fillStyle = grad;
-                ctx.fillRect(0, 0, w, h);
-            }
-            // CRT/CCTV curved glass border mask
-            if (curve > 0) {
-                const r = Math.min(w, h) * curve * 0.9;
-                ctx.save();
-                ctx.fillStyle = '#000';
-                ctx.beginPath();
-                ctx.rect(0, 0, w, h);
-                ctx.moveTo(r, 0);
-                ctx.lineTo(w - r, 0);
-                ctx.quadraticCurveTo(w, 0, w, r);
-                ctx.lineTo(w, h - r);
-                ctx.quadraticCurveTo(w, h, w - r, h);
-                ctx.lineTo(r, h);
-                ctx.quadraticCurveTo(0, h, 0, h - r);
-                ctx.lineTo(0, r);
-                ctx.quadraticCurveTo(0, 0, r, 0);
-                ctx.closePath();
-                ctx.fill('evenodd');
-                ctx.restore();
+                // Dream soft warm glow veil
+                if (bloom > 0) {
+                    const rOuter = Math.hypot(w * 0.5, h * 0.5);
+                    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, rOuter);
+                    grad.addColorStop(0, `rgba(255,244,220,${0.22 * bloom})`);
+                    grad.addColorStop(1, 'rgba(255,244,220,0)');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, 0, w, h);
+                }
+                // Horror / Danger pulsing crimson vignette
+                if (pulse > 0) {
+                    const beat = 0.5 + 0.5 * Math.sin(t * 2.8);
+                    const rOuter = Math.hypot(w * 0.5, h * 0.5);
+                    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOuter * 0.28, w * 0.5, h * 0.5, rOuter * 1.02);
+                    grad.addColorStop(0, 'rgba(110,5,10,0)');
+                    grad.addColorStop(1, `rgba(110,5,10,${Math.min(0.85, pulse * (0.4 + 0.35 * beat))})`);
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, 0, w, h);
+                }
+                // Vignette
+                if (vignette > 0) {
+                    const rOuter = Math.hypot(w * 0.5, h * 0.5);
+                    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOuter * 0.35, w * 0.5, h * 0.5, rOuter * 1.02);
+                    grad.addColorStop(0, 'rgba(0,0,0,0)');
+                    grad.addColorStop(1, `rgba(0,0,0,${Math.min(0.92, vignette)})`);
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, 0, w, h);
+                }
+                // CRT/CCTV curved glass border mask
+                if (curve > 0) {
+                    const r = Math.min(w, h) * curve * 0.9;
+                    ctx.save();
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.rect(0, 0, w, h);
+                    ctx.moveTo(r, 0);
+                    ctx.lineTo(w - r, 0);
+                    ctx.quadraticCurveTo(w, 0, w, r);
+                    ctx.lineTo(w, h - r);
+                    ctx.quadraticCurveTo(w, h, w - r, h);
+                    ctx.lineTo(r, h);
+                    ctx.quadraticCurveTo(0, h, 0, h - r);
+                    ctx.lineTo(0, r);
+                    ctx.quadraticCurveTo(0, 0, r, 0);
+                    ctx.closePath();
+                    ctx.fill('evenodd');
+                    ctx.restore();
+                }
             }
             // REC / CAM / clock HUD
-            if (s.active && s.active.camera) {
-                this._drawCameraHud(ctx, w, h, new Date());
+            if (s.filters.some(f => f.camera)) {
+                this._drawCameraHud(ctx, w, h, new Date(), false);
             }
         }
 
@@ -2580,14 +2617,17 @@ void main() {
             this._frame = null;
             if (!this.panel || document.hidden || root.reactor?.playtestManager?.ownsGpu?.()) return;
             this.clock = (now - this._clockBase) / 1000;
-            if (this._sf2d && this._sf2d.filter) {
-                this._sf2d.filter.resources.rrScreen.uniforms.uTime = this.clock % 600;
+            if (this._sf2d) {
+                const t = this.clock % 600;
+                for (const f of (this._sf2d.filters || [])) {
+                    if (f?.resources?.rrScreen?.uniforms) f.resources.rrScreen.uniforms.uTime = t;
+                }
                 if (this._sf2d.cameraSprite) {
                     const dt = new Date();
                     if (dt.getSeconds() !== this._sf2d.cameraSec) {
                         this._sf2d.cameraSec = dt.getSeconds();
                         const ctx = this._sf2d.cameraCanvas?.getContext('2d');
-                        if (ctx) this._drawCameraHud(ctx, this._sf2d.cameraCanvas.width, this._sf2d.cameraCanvas.height, dt);
+                        if (ctx) this._drawCameraHud(ctx, this._sf2d.cameraCanvas.width, this._sf2d.cameraCanvas.height, dt, true);
                         this._sf2d.cameraSprite.texture?.source?.update?.();
                     }
                 }

@@ -7893,6 +7893,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-item.is-hidden .rr-image-layer-pick { opacity: 0.5; }
 .rr-image-layer-pick { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px; border: 0; border-radius: 2px; background: transparent; color: var(--color-text); font: inherit; font-size: 11px; text-align: start; cursor: pointer; }
 .rr-image-layer-thumb { flex: 0 0 auto; width: 34px; height: 26px; border: 1px solid var(--color-border); border-radius: 2px; }
+.rr-image-layer-thumb.is-filter { display: inline-flex; align-items: center; justify-content: center; border-color: var(--color-accent-border); background: var(--color-accent-tint-15); color: var(--color-accent-bright); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
 /* A picture over a checker of two mid tones (dark in every theme: .rr-dark-surface), so a pale fog and a dark vignette both read. */
 .rr-image-layer-thumb, .rr-image-layer-face.rr-material-tile-face { background-color: var(--color-bg-input-alt); background-image: var(--rr-image-layer-picture, none), conic-gradient(var(--color-bg-button-active) 25%, var(--color-bg-input-alt) 0 50%, var(--color-bg-button-active) 0 75%, var(--color-bg-input-alt) 0); background-position: center, 0 0; background-repeat: no-repeat, repeat; background-size: cover, 12px 12px; }
 .rr-image-layer-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }

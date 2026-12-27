@@ -1385,19 +1385,76 @@ void main() {
         return { variable, op, value: Number.isFinite(raw) ? raw : 0 };
     }
 
-    /** A map's setting made safe to use; null where there is nothing to draw. */
+    /** A map's setting (legacy screenFilter or rrImageLayers filter entry) made safe to use; null where there is nothing to draw. */
     function normalize(setting) {
-        if (!setting || typeof setting !== "object" || !Object.prototype.hasOwnProperty.call(TYPES, setting.type)) return null;
+        if (!setting || typeof setting !== "object") return null;
+        const type = setting.kind === "filter" ? setting.filter : setting.type;
+        if (!Object.prototype.hasOwnProperty.call(TYPES, type)) return null;
         const given = setting.strength === undefined || setting.strength === null || setting.strength === "" ? 100 : Number(setting.strength);
         const strength = Number.isFinite(given) ? Math.max(0, Math.min(100, given)) : 100;
         const camera = setting.camera === true;
         if (!(strength > 0 || camera)) return null;
-        const out = { type: setting.type, strength, camera };
+        const out = { type, strength, camera };
         const sw = Math.floor(Number(setting.switch) || 0);
         if (sw > 0) out.switch = sw;
         const when = normalizeWhen(setting.when);
         if (when) out.when = when;
         return out;
+    }
+
+    /** Every valid screen filter on a map, bottom-to-top: rrImageLayers filter layers in stored order, plus legacy map.screenFilter if present. */
+    function list(mapData) {
+        if (!mapData || typeof mapData !== "object") return [];
+        const out = [];
+        const layers = Array.isArray(mapData.rrImageLayers) ? mapData.rrImageLayers : null;
+        if (layers) {
+            for (let i = 0; i < layers.length; i++) {
+                const entry = layers[i];
+                if (!entry || entry.kind !== "filter") continue;
+                const rec = normalize(entry);
+                if (rec) {
+                    rec.index = i;
+                    out.push(rec);
+                }
+            }
+        }
+        if (mapData.screenFilter) {
+            const legacy = normalize(mapData.screenFilter);
+            if (legacy) {
+                legacy.index = Infinity;
+                out.push(legacy);
+            }
+        }
+        return out;
+    }
+
+    /** Whether any screen filter on the map is currently active (strength > 0 and conditions pass). */
+    function hasActive(mapData) {
+        const items = list(mapData);
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].strength > 0 && isShown(items[i])) return true;
+        }
+        return false;
+    }
+
+    /** Stored rrImageLayers index of the topmost active filter (strength > 0), Infinity for legacy map.screenFilter, or -1 if none. */
+    function activeTopIndex(mapData) {
+        const items = list(mapData);
+        let top = -1;
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].strength > 0 && isShown(items[i]) && items[i].index > top) top = items[i].index;
+        }
+        return top;
+    }
+
+    /** Whether any above-characters image layer in mapData.rrImageLayers sits above the topmost active filter. */
+    function hasPostFilterImageLayer(mapData, topIndex) {
+        if (!(topIndex >= 0) || !Number.isFinite(topIndex) || !mapData || !Array.isArray(mapData.rrImageLayers)) return false;
+        for (let i = topIndex + 1; i < mapData.rrImageLayers.length; i++) {
+            const entry = mapData.rrImageLayers[i];
+            if (entry && entry.kind !== "filter" && entry.name && entry.layer === "over") return true;
+        }
+        return false;
     }
 
     /** Whether a normalized screen filter's switch/variable conditions currently pass. */
@@ -1447,7 +1504,7 @@ void main() {
         } catch (e) { console.error("Screen filter unavailable", e); return null; }
     }
 
-    globalThis.ReactorScreenFilter = { TYPES, OPS, normalize, isShown, uniforms, create };
+    globalThis.ReactorScreenFilter = { TYPES, OPS, normalize, list, hasActive, activeTopIndex, isShown, uniforms, create };
 
     const two = n => String(n).padStart(2, "0");
 
@@ -1464,14 +1521,24 @@ void main() {
     }
 
     Spriteset_Map.prototype._rrClearScreenFilter = function() {
-        const filter = this._rrScreenFilter, camera = this._rrCameraSprite;
-        this._rrScreenFilter = this._rrCameraSprite = null;
-        if (filter) {
-            this.filters = (this.filters || []).filter(f => f !== filter);
-            filter.destroy();
+        const filters = this._rrScreenFilters || (this._rrScreenFilter ? [this._rrScreenFilter] : []);
+        const host = this._rrScreenFilterHost || this;
+        const camera = this._rrCameraSprite;
+        const cameraHost = this._rrCameraHost || this;
+        this._rrScreenFilters = null;
+        this._rrScreenFilter = null;
+        this._rrScreenFilterHost = null;
+        this._rrCameraSprite = null;
+        this._rrCameraHost = null;
+        if (filters.length) {
+            if (host && Array.isArray(host.filters)) {
+                const kept = host.filters.filter(f => !filters.includes(f));
+                host.filters = kept.length ? kept : null;
+            }
+            for (let i = 0; i < filters.length; i++) filters[i].destroy();
         }
         if (camera) {
-            this.removeChild(camera);
+            if (cameraHost && typeof cameraHost.removeChild === "function") cameraHost.removeChild(camera);
             const bitmap = camera.bitmap;
             camera.destroy();
             bitmap.destroy();
@@ -1481,26 +1548,49 @@ void main() {
     // Looked at each update, not once at the start: play can cross into
     // another map without a new spriteset, and switch/variable conditions can flip mid-map.
     Spriteset_Map.prototype._rrUpdateScreenFilter = function() {
-        const setting = $dataMap ? $dataMap.screenFilter : null;
-        if (setting !== this._rrScreenFilterSetting) {
+        const map = typeof $dataMap !== "undefined" ? $dataMap : null;
+        const setting = map ? map.screenFilter : null;
+        const layers = map ? map.rrImageLayers : null;
+        if (map !== this._rrScreenFilterMap || setting !== this._rrScreenFilterSetting || layers !== this._rrScreenFilterLayers) {
+            this._rrScreenFilterMap = map;
             this._rrScreenFilterSetting = setting;
-            this._rrScreenFilterRecord = normalize(setting);
-            this._rrScreenFilterShown = undefined;
+            this._rrScreenFilterLayers = layers;
+            this._rrScreenFilterRecords = list(map);
+            this._rrScreenFilterSig = undefined;
         }
-        const record = this._rrScreenFilterRecord;
-        const shown = !!(record && isShown(record));
-        if (shown !== this._rrScreenFilterShown) {
-            this._rrScreenFilterShown = shown;
+        const records = this._rrScreenFilterRecords || [];
+        const active = [];
+        let wantCamera = false, topIndex = -1;
+        for (let i = 0; i < records.length; i++) {
+            const rec = records[i];
+            if (!isShown(rec)) continue;
+            if (rec.camera) wantCamera = true;
+            if (rec.strength > 0) {
+                active.push(rec);
+                if (rec.index > topIndex) topIndex = rec.index;
+            }
+        }
+        const postImage = hasPostFilterImageLayer(map, topIndex) && !!this._baseSprite;
+        const sig = (postImage ? "B|" : "S|") + (wantCamera ? "C|" : "") + active.map(r => r.type + ":" + r.strength).join(",");
+        if (sig !== this._rrScreenFilterSig) {
+            this._rrScreenFilterSig = sig;
             this._rrClearScreenFilter();
-            const wanted = shown ? record : null;
-            if (wanted && wanted.strength > 0) {
-                this._rrScreenFilter = create(wanted.type, wanted.strength);
-                if (this._rrScreenFilter) this.filters = [this._rrScreenFilter].concat(this.filters || []);
+            const host = postImage ? this._baseSprite : this;
+            const created = [];
+            for (let i = 0; i < active.length; i++) {
+                const f = create(active[i].type, active[i].strength);
+                if (f) created.push(f);
+            }
+            if (created.length) {
+                this._rrScreenFilters = created;
+                this._rrScreenFilter = created[0];
+                this._rrScreenFilterHost = host;
+                host.filters = created.concat(host.filters || []);
             }
             // Seamless neighbor crossing or condition flip on a WebGPU 3D map switches between
             // Direct WebGPU (#reactor3dCanvas behind #gameCanvas) and PIXI-composited 3D sprites.
             if (this._reactor3d && this._reactor3dBelow && typeof this.createReactor3DSprite === "function") {
-                const wantsFilter = !!(wanted && wanted.strength > 0);
+                const wantsFilter = created.length > 0;
                 if (wantsFilter && this._reactor3dBelow.directWebGPU) {
                     this.createReactor3DSprite(this._reactor3d.viewport, this._reactor3d.scene);
                 } else if (!wantsFilter && !this._reactor3dBelow.directWebGPU
@@ -1508,19 +1598,23 @@ void main() {
                     this.createReactor3DSprite(this._reactor3d.viewport, this._reactor3d.scene);
                 }
             }
-            if (wanted && wanted.camera) {
+            if (wantCamera) {
                 const bitmap = new Bitmap(Graphics.width, Graphics.height);
                 bitmap.fontFace = "monospace";
                 bitmap.fontSize = Math.max(14, Math.round(Graphics.height / 30));
                 this._rrCameraSprite = new Sprite(bitmap);
                 this._rrCameraSecond = -1;
-                this.addChild(this._rrCameraSprite);
+                this._rrCameraHost = host;
+                host.addChild(this._rrCameraSprite);
             }
         }
-        if (this._rrScreenFilter) {
+        const live = this._rrScreenFilters;
+        if (live && live.length) {
             // Kept small so the noise stays fine-grained however long the map is open.
             this._rrScreenFilterTime = ((this._rrScreenFilterTime || 0) + 1 / 60) % 600;
-            this._rrScreenFilter.resources.rrScreen.uniforms.uTime = this._rrScreenFilterTime;
+            for (let i = 0; i < live.length; i++) {
+                live[i].resources.rrScreen.uniforms.uTime = this._rrScreenFilterTime;
+            }
         }
         if (this._rrCameraSprite) {
             const now = new Date();
