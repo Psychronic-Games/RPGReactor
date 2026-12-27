@@ -36,12 +36,43 @@ uniform vec4 uShape;
 uniform vec4 uLook;
 uniform vec4 uColour;
 uniform vec4 uTint;
+uniform vec4 uFx;
+uniform vec4 uFx2;
 uniform float uTime;
 
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+}
+float bayer4(vec2 p) {
+    vec2 c = mod(floor(p), 4.0);
+    int idx = int(c.y) * 4 + int(c.x);
+    float m = 0.0;
+    if (idx == 0) m = 0.0; else if (idx == 1) m = 8.0; else if (idx == 2) m = 2.0; else if (idx == 3) m = 10.0;
+    else if (idx == 4) m = 12.0; else if (idx == 5) m = 4.0; else if (idx == 6) m = 14.0; else if (idx == 7) m = 6.0;
+    else if (idx == 8) m = 3.0; else if (idx == 9) m = 11.0; else if (idx == 10) m = 1.0; else if (idx == 11) m = 9.0;
+    else if (idx == 12) m = 15.0; else if (idx == 13) m = 7.0; else if (idx == 14) m = 13.0; else m = 5.0;
+    return (m + 0.5) / 16.0 - 0.5;
+}
+vec3 gameboyRamp(float l) {
+    float q = floor(clamp(l, 0.0, 0.999) * 4.0);
+    if (q < 0.5) return vec3(0.059, 0.220, 0.059);
+    if (q < 1.5) return vec3(0.188, 0.384, 0.188);
+    if (q < 2.5) return vec3(0.545, 0.675, 0.059);
+    return vec3(0.608, 0.737, 0.059);
+}
+vec3 thermalRamp(float l) {
+    vec3 c0 = vec3(0.03, 0.02, 0.22);
+    vec3 c1 = vec3(0.36, 0.05, 0.51);
+    vec3 c2 = vec3(0.84, 0.13, 0.16);
+    vec3 c3 = vec3(1.00, 0.61, 0.08);
+    vec3 c4 = vec3(1.00, 0.99, 0.91);
+    float t = clamp(l, 0.0, 1.0) * 4.0;
+    if (t < 1.0) return mix(c0, c1, t);
+    if (t < 2.0) return mix(c1, c2, t - 1.0);
+    if (t < 3.0) return mix(c2, c3, t - 2.0);
+    return mix(c3, c4, t - 3.0);
 }
 vec3 at(vec2 px) {
     return texture(uTexture, clamp(px * uInputSize.zw, uInputClamp.xy, uInputClamp.zw)).rgb;
@@ -57,6 +88,14 @@ void main() {
     vec2 px = uv * size;
     float tick = floor(uTime * 24.0);
     float unit = size.y / 624.0;
+    if (uFx2.x > 0.0) {
+        px.x += sin(uv.y * 18.0 + uTime * 2.2) * 4.5 * unit * uFx2.x;
+        px.y += cos(uv.x * 14.0 + uTime * 1.7) * 3.0 * unit * uFx2.x;
+    }
+    if (uFx2.y > 0.0) {
+        float rise = smoothstep(0.05, 0.85, uv.y);
+        px.x += (sin(uv.y * 42.0 - uTime * 7.5) * 0.65 + sin(uv.y * 23.0 + uv.x * 11.0 - uTime * 5.0) * 0.35) * 4.0 * unit * uFx2.y * (0.35 + 0.65 * rise);
+    }
     float block = floor(uTint.w * unit + 0.5);
     if (block > 1.0) px = (floor(px / block) + 0.5) * block;
     float wobble = uShape.z * unit;
@@ -80,10 +119,39 @@ void main() {
         colour.r = at(px + vec2(fringe, 0.0)).r;
         colour.b = at(px - vec2(fringe, 0.0)).b;
     }
+    if (uFx2.z > 0.0) {
+        float rad = 3.5 * unit;
+        vec3 blur = (at(px + vec2(rad, 0.0)) + at(px - vec2(rad, 0.0)) + at(px + vec2(0.0, rad)) + at(px - vec2(0.0, rad))
+            + at(px + vec2(rad, rad)) + at(px - vec2(rad, rad)) + at(px + vec2(rad, -rad)) + at(px - vec2(rad, -rad))) * 0.125;
+        colour += max(blur - vec3(0.32), vec3(0.0)) * 1.15 * uFx2.z;
+    }
 
+    if (uFx.z > 0.0) {
+        colour = mix(colour, vec3(1.0) - colour, uFx.z);
+    }
     float grey = dot(colour, vec3(0.299, 0.587, 0.114));
     colour = mix(colour, vec3(grey), uColour.x);
     colour = ((colour - 0.5) * uColour.y + 0.5) * uColour.z * uTint.rgb;
+    if (uFx.x > 0.0) {
+        float luma = dot(clamp(colour, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+        vec3 gb = gameboyRamp(luma);
+        if (block >= 2.0) {
+            vec2 gcell = mod(uv * size, block);
+            float grid = step(1.0, gcell.x) * step(1.0, gcell.y);
+            gb *= 1.0 - (1.0 - grid) * 0.12 * uFx.x;
+        }
+        colour = mix(colour, gb, uFx.x);
+    }
+    if (uFx.y > 0.0) {
+        float luma = dot(clamp(colour, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+        colour = mix(colour, thermalRamp(luma), uFx.y);
+    }
+    if (uFx.w > 0.0) {
+        vec2 dpos = block > 1.0 ? floor(uv * size / block) : floor(uv * size);
+        float d = bayer4(dpos) * (1.0 / 6.0);
+        vec3 quant = floor(clamp(colour + vec3(d), 0.0, 1.0) * 6.0 + 0.5) / 6.0;
+        colour = mix(colour, quant, uFx.w);
+    }
 
     if (uLook.x > 0.0) {
         float pitch = max(2.0, floor(size.y / 240.0 + 0.5));
@@ -101,6 +169,11 @@ void main() {
         float speck = step(0.9996, hash(cell + slow * 13.0));
         colour += (scratch * 0.25 - speck * 0.5) * uColour.w;
         colour *= 1.0 - 0.05 * uColour.w * hash(vec2(slow, 5.0));
+    }
+    if (uFx2.w > 0.0) {
+        float beat = 0.5 + 0.5 * sin(uTime * 2.8);
+        float edge = smoothstep(0.32, 1.55, dot(mid, mid));
+        colour = mix(colour, vec3(0.42, 0.02, 0.04), edge * uFx2.w * (0.35 + 0.35 * beat));
     }
     colour *= 1.0 - uLook.z * smoothstep(0.35, 1.7, dot(mid, mid));
     finalColor = vec4(clamp(colour, 0.0, 1.0), 1.0);
@@ -2113,7 +2186,9 @@ void main() {
                                 uShape: { value: new Float32Array(u.uShape), type: 'vec4<f32>' },
                                 uLook: { value: new Float32Array(u.uLook), type: 'vec4<f32>' },
                                 uColour: { value: new Float32Array(u.uColour), type: 'vec4<f32>' },
-                                uTint: { value: new Float32Array(u.uTint), type: 'vec4<f32>' }
+                                uTint: { value: new Float32Array(u.uTint), type: 'vec4<f32>' },
+                                uFx: { value: new Float32Array(u.uFx || [0, 0, 0, 0]), type: 'vec4<f32>' },
+                                uFx2: { value: new Float32Array(u.uFx2 || [0, 0, 0, 0]), type: 'vec4<f32>' }
                             }
                         }
                     });
@@ -2130,6 +2205,8 @@ void main() {
             uni.uLook.set(u.uLook);
             uni.uColour.set(u.uColour);
             uni.uTint.set(u.uTint);
+            if (uni.uFx && u.uFx) uni.uFx.set(u.uFx);
+            if (uni.uFx2 && u.uFx2) uni.uFx2.set(u.uFx2);
             if (s.ownedFilterArea && app.screen) stage.filterArea = app.screen;
 
             // Camera REC/CAM/clock sprite inside stage so the filter curves & scanlines it too.
@@ -2220,7 +2297,50 @@ void main() {
             cm.setAttribute('type', 'matrix');
             cm.setAttribute('in', sourceName);
             cm.setAttribute('values', matrix);
+            cm.setAttribute('result', 'cmOut');
             fEl.appendChild(cm);
+            let cur = 'cmOut';
+            const fx = u.uFx || [0, 0, 0, 0];
+            if (fx[0] > 0 || fx[1] > 0) {
+                const luma = document.createElementNS(NS, 'feColorMatrix');
+                luma.setAttribute('type', 'matrix');
+                luma.setAttribute('in', cur);
+                luma.setAttribute('values', '0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0');
+                luma.setAttribute('result', 'lumaOut');
+                const ct = document.createElementNS(NS, 'feComponentTransfer');
+                ct.setAttribute('in', 'lumaOut');
+                ct.setAttribute('result', 'rampOut');
+                const fn = (tag, type, vals) => {
+                    const el = document.createElementNS(NS, tag);
+                    el.setAttribute('type', type);
+                    el.setAttribute('tableValues', vals);
+                    return el;
+                };
+                if (fx[0] > 0) {
+                    ct.append(fn('feFuncR', 'discrete', '0.059 0.188 0.545 0.608'), fn('feFuncG', 'discrete', '0.220 0.384 0.675 0.737'), fn('feFuncB', 'discrete', '0.059 0.188 0.059 0.059'));
+                } else {
+                    ct.append(fn('feFuncR', 'table', '0.03 0.36 0.84 1 1'), fn('feFuncG', 'table', '0.02 0.05 0.13 0.61 0.99'), fn('feFuncB', 'table', '0.22 0.51 0.16 0.08 0.91'));
+                }
+                const mixW = fx[0] > 0 ? fx[0] : fx[1];
+                const blend = document.createElementNS(NS, 'feComposite');
+                blend.setAttribute('in', 'rampOut'); blend.setAttribute('in2', cur); blend.setAttribute('operator', 'arithmetic');
+                blend.setAttribute('k1', '0'); blend.setAttribute('k2', String(mixW)); blend.setAttribute('k3', String(1 - mixW)); blend.setAttribute('k4', '0');
+                blend.setAttribute('result', 'fxRamp');
+                fEl.append(luma, ct, blend);
+                cur = 'fxRamp';
+            }
+            if (fx[3] > 0) {
+                const ct = document.createElementNS(NS, 'feComponentTransfer');
+                ct.setAttribute('in', cur);
+                const steps = '0 0.167 0.333 0.5 0.667 0.833 1';
+                for (const tag of ['feFuncR', 'feFuncG', 'feFuncB']) {
+                    const el = document.createElementNS(NS, tag);
+                    el.setAttribute('type', 'discrete');
+                    el.setAttribute('tableValues', steps);
+                    ct.appendChild(el);
+                }
+                fEl.appendChild(ct);
+            }
 
             // Apply filter to the 3D canvas and any screen image layers underneath the overlay.
             const targets = [];
@@ -2251,6 +2371,8 @@ void main() {
             const curve = u.uShape[0], fringe = u.uShape[1], wobble = u.uShape[2], glitch = u.uShape[3];
             const scan = u.uLook[0], grain = u.uLook[1], vignette = u.uLook[2], band = u.uLook[3];
             const dust = u.uColour[3];
+            const fx = u.uFx || [0, 0, 0, 0], fx2 = u.uFx2 || [0, 0, 0, 0];
+            const gb = fx[0], wave = fx2[0], heat = fx2[1], bloom = fx2[2], pulse = fx2[3];
             const unit = h / 624;
             const t = timeSec % 600;
             const hash = (a, b) => {
@@ -2336,6 +2458,48 @@ void main() {
                     ctx.fillStyle = `rgba(15,10,5,${0.45 * dust})`;
                     ctx.fillRect(px, py, ps, ps);
                 }
+            }
+            // Game Boy subtle LCD pixel grid
+            if (gb > 0) {
+                const pitch = Math.max(3, Math.floor((u.uTint[3] || 3) * unit + 0.5));
+                ctx.fillStyle = `rgba(15,56,15,${0.12 * gb})`;
+                for (let y = 0; y < h; y += pitch) ctx.fillRect(0, y, w, 1);
+                for (let x = 0; x < w; x += pitch) ctx.fillRect(x, 0, 1, h);
+            }
+            // Underwater caustic wave bands
+            if (wave > 0) {
+                ctx.fillStyle = `rgba(120,220,255,${0.08 * wave})`;
+                for (let i = 0; i < 6; i++) {
+                    const y = ((i / 6 + Math.sin(t * 0.9 + i * 1.4) * 0.04) * h + h) % h;
+                    ctx.fillRect(0, y, w, Math.max(4, 14 * unit));
+                }
+            }
+            // Heat haze rising shimmer bands
+            if (heat > 0) {
+                ctx.fillStyle = `rgba(255,210,140,${0.07 * heat})`;
+                for (let i = 0; i < 8; i++) {
+                    const y = ((1 - ((t * 0.25 + i / 8) % 1)) * h);
+                    ctx.fillRect(0, y, w, Math.max(2, 6 * unit));
+                }
+            }
+            // Dream soft warm glow veil
+            if (bloom > 0) {
+                const rOuter = Math.hypot(w * 0.5, h * 0.5);
+                const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, rOuter);
+                grad.addColorStop(0, `rgba(255,244,220,${0.22 * bloom})`);
+                grad.addColorStop(1, 'rgba(255,244,220,0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+            }
+            // Horror / Danger pulsing crimson vignette
+            if (pulse > 0) {
+                const beat = 0.5 + 0.5 * Math.sin(t * 2.8);
+                const rOuter = Math.hypot(w * 0.5, h * 0.5);
+                const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOuter * 0.28, w * 0.5, h * 0.5, rOuter * 1.02);
+                grad.addColorStop(0, 'rgba(110,5,10,0)');
+                grad.addColorStop(1, `rgba(110,5,10,${Math.min(0.85, pulse * (0.4 + 0.35 * beat))})`);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
             }
             // Vignette
             if (vignette > 0) {

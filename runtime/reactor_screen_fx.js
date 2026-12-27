@@ -1204,7 +1204,16 @@ void main() {
         mono: { mono: 1, contrast: 1.08 },
         sepia: { mono: 1, vignette: 0.2, tint: [1.12, 0.94, 0.7] },
         glitch: { fringe: 2, glitch: 1, scan: 0.12, grain: 0.06 },
-        pixel: { pixel: 6 }
+        pixel: { pixel: 6 },
+        gameboy: { gameboy: 1, pixel: 3, contrast: 1.08 },
+        ps1: { dither: 1, pixel: 3, contrast: 1.06, vignette: 0.15 },
+        thermal: { thermal: 1, scan: 0.14, grain: 0.06, vignette: 0.45 },
+        hologram: { fringe: 2.2, scan: 0.34, band: 0.08, wobble: 0.6, grain: 0.05, mono: 0.65, contrast: 1.12, gain: 1.18, tint: [0.38, 0.96, 1.28], vignette: 0.3 },
+        underwater: { wave: 1, bloom: 0.22, vignette: 0.35, contrast: 0.96, tint: [0.72, 0.96, 1.18] },
+        heatHaze: { heat: 1, bloom: 0.25, contrast: 1.08, gain: 1.06, tint: [1.14, 0.98, 0.82], vignette: 0.18 },
+        dream: { bloom: 1, vignette: 0.42, mono: 0.15, contrast: 0.92, gain: 1.08, tint: [1.1, 1.02, 0.92] },
+        horror: { pulse: 1, vignette: 0.55, grain: 0.14, mono: 0.55, contrast: 1.18, gain: 0.92, tint: [0.96, 0.88, 0.9] },
+        astral: { invert: 1, fringe: 1.4, vignette: 0.45, contrast: 1.08, tint: [0.85, 0.95, 1.15] }
     };
 
     const FRAGMENT = `
@@ -1219,12 +1228,43 @@ uniform vec4 uShape;   // curve, fringe, wobble, glitch
 uniform vec4 uLook;    // scan, grain, vignette, band
 uniform vec4 uColour;  // mono, contrast, gain, dust
 uniform vec4 uTint;    // r, g, b, pixel
+uniform vec4 uFx;      // gameboy, thermal, invert, dither
+uniform vec4 uFx2;     // wave, heat, bloom, pulse
 uniform float uTime;
 
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+}
+float bayer4(vec2 p) {
+    vec2 c = mod(floor(p), 4.0);
+    int idx = int(c.y) * 4 + int(c.x);
+    float m = 0.0;
+    if (idx == 0) m = 0.0; else if (idx == 1) m = 8.0; else if (idx == 2) m = 2.0; else if (idx == 3) m = 10.0;
+    else if (idx == 4) m = 12.0; else if (idx == 5) m = 4.0; else if (idx == 6) m = 14.0; else if (idx == 7) m = 6.0;
+    else if (idx == 8) m = 3.0; else if (idx == 9) m = 11.0; else if (idx == 10) m = 1.0; else if (idx == 11) m = 9.0;
+    else if (idx == 12) m = 15.0; else if (idx == 13) m = 7.0; else if (idx == 14) m = 13.0; else m = 5.0;
+    return (m + 0.5) / 16.0 - 0.5;
+}
+vec3 gameboyRamp(float l) {
+    float q = floor(clamp(l, 0.0, 0.999) * 4.0);
+    if (q < 0.5) return vec3(0.059, 0.220, 0.059);
+    if (q < 1.5) return vec3(0.188, 0.384, 0.188);
+    if (q < 2.5) return vec3(0.545, 0.675, 0.059);
+    return vec3(0.608, 0.737, 0.059);
+}
+vec3 thermalRamp(float l) {
+    vec3 c0 = vec3(0.03, 0.02, 0.22);
+    vec3 c1 = vec3(0.36, 0.05, 0.51);
+    vec3 c2 = vec3(0.84, 0.13, 0.16);
+    vec3 c3 = vec3(1.00, 0.61, 0.08);
+    vec3 c4 = vec3(1.00, 0.99, 0.91);
+    float t = clamp(l, 0.0, 1.0) * 4.0;
+    if (t < 1.0) return mix(c0, c1, t);
+    if (t < 2.0) return mix(c1, c2, t - 1.0);
+    if (t < 3.0) return mix(c2, c3, t - 2.0);
+    return mix(c3, c4, t - 3.0);
 }
 vec3 at(vec2 px) {
     return texture(uTexture, clamp(px * uInputSize.zw, uInputClamp.xy, uInputClamp.zw)).rgb;
@@ -1241,6 +1281,14 @@ void main() {
     vec2 px = uv * size;
     float tick = floor(uTime * 24.0);
     float unit = size.y / 624.0;
+    if (uFx2.x > 0.0) {
+        px.x += sin(uv.y * 18.0 + uTime * 2.2) * 4.5 * unit * uFx2.x;
+        px.y += cos(uv.x * 14.0 + uTime * 1.7) * 3.0 * unit * uFx2.x;
+    }
+    if (uFx2.y > 0.0) {
+        float rise = smoothstep(0.05, 0.85, uv.y);
+        px.x += (sin(uv.y * 42.0 - uTime * 7.5) * 0.65 + sin(uv.y * 23.0 + uv.x * 11.0 - uTime * 5.0) * 0.35) * 4.0 * unit * uFx2.y * (0.35 + 0.65 * rise);
+    }
     float block = floor(uTint.w * unit + 0.5);
     if (block > 1.0) px = (floor(px / block) + 0.5) * block;
     float wobble = uShape.z * unit;
@@ -1266,10 +1314,39 @@ void main() {
         colour.r = at(px + vec2(fringe, 0.0)).r;
         colour.b = at(px - vec2(fringe, 0.0)).b;
     }
+    if (uFx2.z > 0.0) {
+        float rad = 3.5 * unit;
+        vec3 blur = (at(px + vec2(rad, 0.0)) + at(px - vec2(rad, 0.0)) + at(px + vec2(0.0, rad)) + at(px - vec2(0.0, rad))
+            + at(px + vec2(rad, rad)) + at(px - vec2(rad, rad)) + at(px + vec2(rad, -rad)) + at(px - vec2(rad, -rad))) * 0.125;
+        colour += max(blur - vec3(0.32), vec3(0.0)) * 1.15 * uFx2.z;
+    }
 
+    if (uFx.z > 0.0) {
+        colour = mix(colour, vec3(1.0) - colour, uFx.z);
+    }
     float grey = dot(colour, vec3(0.299, 0.587, 0.114));
     colour = mix(colour, vec3(grey), uColour.x);
     colour = ((colour - 0.5) * uColour.y + 0.5) * uColour.z * uTint.rgb;
+    if (uFx.x > 0.0) {
+        float luma = dot(clamp(colour, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+        vec3 gb = gameboyRamp(luma);
+        if (block >= 2.0) {
+            vec2 gcell = mod(uv * size, block);
+            float grid = step(1.0, gcell.x) * step(1.0, gcell.y);
+            gb *= 1.0 - (1.0 - grid) * 0.12 * uFx.x;
+        }
+        colour = mix(colour, gb, uFx.x);
+    }
+    if (uFx.y > 0.0) {
+        float luma = dot(clamp(colour, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+        colour = mix(colour, thermalRamp(luma), uFx.y);
+    }
+    if (uFx.w > 0.0) {
+        vec2 dpos = block > 1.0 ? floor(uv * size / block) : floor(uv * size);
+        float d = bayer4(dpos) * (1.0 / 6.0);
+        vec3 quant = floor(clamp(colour + vec3(d), 0.0, 1.0) * 6.0 + 0.5) / 6.0;
+        colour = mix(colour, quant, uFx.w);
+    }
 
     if (uLook.x > 0.0) {
         float pitch = max(2.0, floor(size.y / 240.0 + 0.5));
@@ -1287,6 +1364,11 @@ void main() {
         float speck = step(0.9996, hash(cell + slow * 13.0));
         colour += (scratch * 0.25 - speck * 0.5) * uColour.w;
         colour *= 1.0 - 0.05 * uColour.w * hash(vec2(slow, 5.0));
+    }
+    if (uFx2.w > 0.0) {
+        float beat = 0.5 + 0.5 * sin(uTime * 2.8);
+        float edge = smoothstep(0.32, 1.55, dot(mid, mid));
+        colour = mix(colour, vec3(0.42, 0.02, 0.04), edge * uFx2.w * (0.35 + 0.35 * beat));
     }
     colour *= 1.0 - uLook.z * smoothstep(0.35, 1.7, dot(mid, mid));
     finalColor = vec4(clamp(colour, 0.0, 1.0), 1.0);
@@ -1345,7 +1427,9 @@ void main() {
             uShape: [part("curve"), part("fringe"), part("wobble"), part("glitch")],
             uLook: [part("scan"), part("grain"), part("vignette"), part("band")],
             uColour: [part("mono"), around(t.contrast), around(t.gain), part("dust")],
-            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0]
+            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0],
+            uFx: [part("gameboy"), part("thermal"), part("invert"), part("dither")],
+            uFx2: [part("wave"), part("heat"), part("bloom"), part("pulse")]
         };
     }
 

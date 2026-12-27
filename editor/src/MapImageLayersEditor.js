@@ -95,7 +95,16 @@
         { value: 'mono', label: 'Black and white' },
         { value: 'sepia', label: 'Sepia' },
         { value: 'glitch', label: 'Glitch' },
-        { value: 'pixel', label: 'Pixelated' }
+        { value: 'pixel', label: 'Pixelated' },
+        { value: 'gameboy', label: 'Game Boy' },
+        { value: 'ps1', label: 'PS1 / Dithered' },
+        { value: 'thermal', label: 'Thermal vision' },
+        { value: 'hologram', label: 'Hologram' },
+        { value: 'underwater', label: 'Underwater' },
+        { value: 'heatHaze', label: 'Heat haze' },
+        { value: 'dream', label: 'Dream / Flashback' },
+        { value: 'horror', label: 'Horror / Danger' },
+        { value: 'astral', label: 'Negative / Astral' }
     ];
     // Mirrors ReactorScreenFilter.TYPES in runtime/reactor_screen_fx.js for live editor previews.
     const SCREEN_FILTER_TYPES = {
@@ -107,7 +116,16 @@
         mono: { mono: 1, contrast: 1.08 },
         sepia: { mono: 1, vignette: 0.2, tint: [1.12, 0.94, 0.7] },
         glitch: { fringe: 2, glitch: 1, scan: 0.12, grain: 0.06 },
-        pixel: { pixel: 6 }
+        pixel: { pixel: 6 },
+        gameboy: { gameboy: 1, pixel: 3, contrast: 1.08 },
+        ps1: { dither: 1, pixel: 3, contrast: 1.06, vignette: 0.15 },
+        thermal: { thermal: 1, scan: 0.14, grain: 0.06, vignette: 0.45 },
+        hologram: { fringe: 2.2, scan: 0.34, band: 0.08, wobble: 0.6, grain: 0.05, mono: 0.65, contrast: 1.12, gain: 1.18, tint: [0.38, 0.96, 1.28], vignette: 0.3 },
+        underwater: { wave: 1, bloom: 0.22, vignette: 0.35, contrast: 0.96, tint: [0.72, 0.96, 1.18] },
+        heatHaze: { heat: 1, bloom: 0.25, contrast: 1.08, gain: 1.06, tint: [1.14, 0.98, 0.82], vignette: 0.18 },
+        dream: { bloom: 1, vignette: 0.42, mono: 0.15, contrast: 0.92, gain: 1.08, tint: [1.1, 1.02, 0.92] },
+        horror: { pulse: 1, vignette: 0.55, grain: 0.14, mono: 0.55, contrast: 1.18, gain: 0.92, tint: [0.96, 0.88, 0.9] },
+        astral: { invert: 1, fringe: 1.4, vignette: 0.45, contrast: 1.08, tint: [0.85, 0.95, 1.15] }
     };
     const SCREEN_FILTER_KEYS = new Set(SCREEN_FILTERS.map(f => f.value));
     const screenFilterChoices = () => SCREEN_FILTERS.map(f => ({ value: f.value, label: tt(f.label) }));
@@ -154,19 +172,24 @@
             uShape: [part('curve'), part('fringe'), part('wobble'), part('glitch')],
             uLook: [part('scan'), part('grain'), part('vignette'), part('band')],
             uColour: [part('mono'), around(t.contrast), around(t.gain), part('dust')],
-            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0]
+            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0],
+            uFx: [part('gameboy'), part('thermal'), part('invert'), part('dither')],
+            uFx2: [part('wave'), part('heat'), part('bloom'), part('pulse')]
         };
     };
-    /** Exact 20-element SVG feColorMatrix values matching ReactorScreenFilter's mono/contrast/gain/tint math. */
+    /** Exact 20-element SVG feColorMatrix values matching ReactorScreenFilter's mono/contrast/gain/tint/invert math. */
     const screenFilterColorMatrix = (u) => {
+        const inv = (u.uFx && u.uFx[2]) || 0;
         const mono = u.uColour[0], contrast = u.uColour[1], gain = u.uColour[2];
         const tr = u.uTint[0], tg = u.uTint[1], tb = u.uTint[2];
         const w = [0.299, 0.587, 0.114], t = [tr, tg, tb];
+        // Pre-invert mixes c -> (1 - 2*inv)*c + inv before mono/contrast/gain/tint.
+        const k = 1 - 2 * inv;
         const out = [];
         for (let i = 0; i < 3; i++) {
             const scale = contrast * gain * t[i];
-            const offset = 0.5 * (1 - contrast) * gain * t[i];
-            for (let j = 0; j < 3; j++) out.push(Number((scale * ((i === j ? 1 - mono : 0) + mono * w[j])).toFixed(5)));
+            const offset = (scale * inv + 0.5 * (1 - contrast) * gain * t[i]);
+            for (let j = 0; j < 3; j++) out.push(Number((scale * k * ((i === j ? 1 - mono : 0) + mono * w[j])).toFixed(5)));
             out.push(0, Number(offset.toFixed(5)));
         }
         out.push(0, 0, 0, 1, 0);
@@ -176,7 +199,7 @@
         if (!setting || !isKnownScreenFilter(setting.type)) return false;
         if (setting.camera === true) return true;
         const t = SCREEN_FILTER_TYPES[setting.type];
-        return !!(t && (t.wobble || t.glitch || t.grain || t.band || t.dust));
+        return !!(t && (t.wobble || t.glitch || t.grain || t.band || t.dust || t.wave || t.heat || t.pulse));
     };
 
     /** The Add menu: on a 3D map, only what a 3D map draws. */

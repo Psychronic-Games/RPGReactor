@@ -69,6 +69,7 @@ test('strength runs from an unchanged picture to the full look', () => {
         assert.deepEqual([...none.uShape, ...none.uLook], [0, 0, 0, 0, 0, 0, 0, 0], type);
         assert.deepEqual([...none.uColour], [0, 1, 1, 0], type);
         assert.deepEqual([...none.uTint].slice(0, 3), [1, 1, 1], type);
+        assert.deepEqual([...none.uFx, ...none.uFx2], [0, 0, 0, 0, 0, 0, 0, 0], type);
         assert.notDeepEqual(F.uniforms(type, 100), none, type);
     }
     assert.equal(F.normalize({ type: 'crt' }).strength, 100);
@@ -117,10 +118,10 @@ test('Screen Layers session writes, drags, undoes, redoes and clears screenFilte
 
 test('a look this editor does not know survives binding untouched', () => {
     const session = new RRMapImageLayers.Session();
-    const map = { screenFilter: { type: 'hologram', depth: 3 } };
+    const map = { screenFilter: { type: 'unknownFutureFilter', depth: 3 } };
     session.bind(map);
     assert.equal(RRMapImageLayers.isKnownScreenFilter(session.screenFilter().type), false);
-    assert.deepEqual(map, { screenFilter: { type: 'hologram', depth: 3 } });
+    assert.deepEqual(map, { screenFilter: { type: 'unknownFutureFilter', depth: 3 } });
 });
 
 test('WebGPU 3D maps disable Direct WebGPU while a screenFilter is active and re-sync on seamless crossing', () => {
@@ -160,6 +161,15 @@ test('editor live preview filter table & uniforms match runtime ReactorScreenFil
     assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'crt', strength: 100 }), true);
     assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'mono', strength: 100 }), false);
     assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'mono', strength: 100, camera: true }), true);
+    // New filter batch coverage: animated vs static + negative/astral color matrix inversion
+    for (const k of ['thermal', 'hologram', 'underwater', 'heatHaze', 'horror']) {
+        assert.equal(RRMapImageLayers.screenFilterAnimated({ type: k, strength: 100 }), true, `${k} is animated`);
+    }
+    for (const k of ['gameboy', 'ps1', 'dream', 'astral']) {
+        assert.equal(RRMapImageLayers.screenFilterAnimated({ type: k, strength: 100 }), false, `${k} is static`);
+    }
+    const astralMat = RRMapImageLayers.screenFilterColorMatrix(RRMapImageLayers.screenFilterUniforms('astral', 100));
+    assert.ok(astralMat[0] < 0 && astralMat[4] > 0.5, 'astral inverts RGB channels in SVG matrix');
 });
 
 test('MapImageLayersManager previews screen filters live in 2D and 3D views and cleans up on hide/close', () => {
@@ -206,7 +216,7 @@ test('MapImageLayersManager previews screen filters live in 2D and 3D views and 
     global.PIXI = {
         defaultFilterVert: 'v',
         GlProgram: { from: o => o },
-        Filter: class { constructor(opts) { this.resources = { rrScreen: { uniforms: { uTime: 0, uShape: new Float32Array(4), uLook: new Float32Array(4), uColour: new Float32Array(4), uTint: new Float32Array(4) } } }; this.opts = opts; } destroy() { this.destroyed = true; } },
+        Filter: class { constructor(opts) { this.resources = { rrScreen: { uniforms: { uTime: 0, uShape: new Float32Array(4), uLook: new Float32Array(4), uColour: new Float32Array(4), uTint: new Float32Array(4), uFx: new Float32Array(4), uFx2: new Float32Array(4) } } }; this.opts = opts; } destroy() { this.destroyed = true; } },
         Texture: { from: c => ({ source: { update() {} }, canvas: c }) },
         Sprite: class { constructor(t) { this.texture = t; } destroy() { this.destroyed = true; } }
     };
