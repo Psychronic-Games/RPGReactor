@@ -128,7 +128,9 @@
         record.name = typeof source.name === "string" ? source.name : "";
         record.layer = POSITIONS.includes(source.layer) ? source.layer : DEFAULTS.layer;
         // Rows sorted with the characters only mean something for a picture that lies on the map.
-        record.fit = record.layer === "same" ? "map" : (FITS.includes(source.fit) ? source.fit : DEFAULTS.fit);
+        record.fit = record.layer === "same"
+            ? (source.fit === "place" ? "place" : "map")
+            : (FITS.includes(source.fit) ? source.fit : DEFAULTS.fit);
         const drift = Array.isArray(source.drift) ? source.drift : DEFAULTS.drift;
         record.drift = [finite(drift[0], 0), finite(drift[1], 0)];
         record.follow = finite(source.follow, DEFAULTS.follow);
@@ -144,8 +146,8 @@
         // One direction only means something for a picture that repeats.
         record.repeat = record.fit === "repeat" && (source.repeat === "x" || source.repeat === "y") ? source.repeat : DEFAULTS.repeat;
         record.z = finite(source.z, null);
-        // A tile to stand on only means something for a placed picture.
-        const at = record.fit === "place" && Array.isArray(source.at) ? source.at : DEFAULTS.at;
+        // A tile to stand on applies to placed pictures and optionally to map-locked pictures.
+        const at = (record.fit === "place" || record.fit === "map") && Array.isArray(source.at) ? source.at : DEFAULTS.at;
         record.at = [Math.floor(finite(at[0], 0)), Math.floor(finite(at[1], 0))];
         for (const key of Object.keys(source)) {
             if (!KNOWN.includes(key)) record[key] = source[key];
@@ -170,7 +172,7 @@
         if (layer.opacity !== DEFAULTS.opacity) out.opacity = layer.opacity;
         if (layer.blendMode) out.blendMode = layer.blendMode;
         if (layer.fit !== DEFAULTS.fit) out.fit = layer.fit;
-        if (layer.fit === "place") out.at = [layer.at[0], layer.at[1]];
+        if (layer.fit === "place" || (layer.fit === "map" && (layer.at[0] || layer.at[1]))) out.at = [layer.at[0], layer.at[1]];
         if (layer.repeat !== DEFAULTS.repeat) out.repeat = layer.repeat;
         if (layer.drift[0] || layer.drift[1]) out.drift = [layer.drift[0], layer.drift[1]];
         if (layer.follow !== DEFAULTS.follow) out.follow = layer.follow;
@@ -546,7 +548,10 @@
         if (!set.is3D) {
             for (let i = 0; i < set.layers.length; i++) {
                 const layer = set.layers[i];
-                if (layer.grid && layer.wanted) solids.push(layer.grid);
+                if (layer.grid && layer.wanted) {
+                    const at = layer.spec.at;
+                    solids.push({ grid: layer.grid, atX: at ? at[0] : 0, atY: at ? at[1] : 0 });
+                }
             }
         }
         if (!solids.length && state.owner !== set) return;
@@ -562,9 +567,11 @@
         const solids = state.solids;
         if (!solids || state.solidMap !== $dataMap) return false;
         if (!(x >= 0) || !(y >= 0) || x >= state.columns || y >= state.rows) return false;
-        const index = Math.floor(y) * state.columns + Math.floor(x);
+        const fx = Math.floor(x), fy = Math.floor(y);
         for (let i = 0; i < solids.length; i++) {
-            if (solids[i][index]) return true;
+            const entry = solids[i];
+            const gx = fx - entry.atX, gy = fy - entry.atY;
+            if (gx >= 0 && gy >= 0 && gx < state.columns && gy < state.rows && entry.grid[gy * state.columns + gx]) return true;
         }
         return false;
     }
@@ -664,6 +671,8 @@
             // One sprite per row of the screen, each a frame of the one
             // picture; a map that loops sideways shows a row once per lap in view.
             layer.kind = "strips";
+            layer.offsetX = spec.at[0] * set.tileWidth;
+            layer.offsetY = spec.at[1] * set.tileHeight;
             layer.strips = [];
             const count = (Math.ceil(Graphics.height / set.tileHeight) + 1) * set.copiesX;
             for (let i = 0; i < count; i++) {
@@ -673,9 +682,9 @@
             }
             return;
         }
-        // A placed picture lies on the map as a map-sized one does, moved by its tile.
+        // A placed or offset map-locked picture lies on the map moved by its tile.
         const placed = spec.fit === "place";
-        if (placed) {
+        if (placed || spec.fit === "map") {
             layer.offsetX = spec.at[0] * set.tileWidth;
             layer.offsetY = spec.at[1] * set.tileHeight;
         }
@@ -746,6 +755,8 @@
         layer.frameHeight = set.loopY ? Math.min(bitmap.height, set.spanY) : bitmap.height;
         layer.fitted = 0;
         if (layer.strips) {
+            // Keep strip edges crisp so row-sliced "same" layers never show bilinear seams under zoom/scaling.
+            if (bitmap.smooth !== false) bitmap.smooth = false;
             for (let i = 0; i < layer.strips.length; i++) {
                 layer.strips[i].bitmap = bitmap;
                 layer.strips[i]._rrRow = -1;
@@ -890,21 +901,23 @@
         const strips = layer.strips;
         const th = set.tileHeight;
         const copies = set.copiesX;
-        const ox = Math.ceil(displayX * set.tileWidth);
+        const atY = layer.spec.at ? layer.spec.at[1] : 0;
+        const ox = Math.ceil(displayX * set.tileWidth) - layer.offsetX;
         const first = Math.floor(Math.ceil(displayY * th) / th);
         const pictureRows = Math.ceil(layer.pictureHeight / th);
         const left = set.loopX ? lapStart(ox, set.spanX, set.margin) : 0 - ox;
         for (let i = 0; i < strips.length; i++) {
             const strip = strips[i];
             const across = first + (copies > 1 ? Math.floor(i / copies) : i);
-            const row = set.loopY ? wrap(across, set.rows) : across;
-            if (row < 0 || row >= pictureRows || row >= set.rows) {
+            const mapRow = set.loopY ? wrap(across, set.rows) : across;
+            const picRow = mapRow - atY;
+            if (mapRow < 0 || mapRow >= set.rows || picRow < 0 || picRow >= pictureRows) {
                 strip.visible = false;
                 continue;
             }
-            if (strip._rrRow !== row) {
-                strip._rrRow = row;
-                strip.setFrame(0, row * th, layer.frameWidth, th);
+            if (strip._rrRow !== picRow) {
+                strip._rrRow = picRow;
+                strip.setFrame(0, picRow * th, layer.frameWidth, th);
             }
             strip.x = copies > 1 ? left + (i % copies) * set.spanX : left;
             strip.y = stripY(across, displayY, th);

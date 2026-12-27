@@ -69,7 +69,7 @@
         map: 'For a painted map and scenery.',
         repeat: 'For fog, clouds, rain and far backgrounds. It can scroll.',
         fill: 'For a vignette, a light or a frame.',
-        place: 'For a placed structure.'
+        place: 'Place at any tile at its own size.'
     };
     const REPEAT_LABELS = { both: 'Across and down', x: 'Across only', y: 'Down only' };
     const REPEAT_HINTS = {
@@ -210,6 +210,7 @@
     /** The settings rows that apply to a layer, top to bottom. */
     function rows(layer, is3D = false) {
         const r = runtime().normalize(layer), out = ['picture', 'depth', 'placement'];
+        if (r.fit === 'map' || r.fit === 'place') out.push('position');
         if (r.layer === 'same') out.push('solid');
         // A 3D map draws a repeating layer on the screen, so how far it follows the map has nothing to say there.
         if (r.fit === 'repeat') { out.push('repeats', 'drift'); if (!is3D) out.push('follow'); }
@@ -220,7 +221,7 @@
     }
 
     /** Whether a placement can be chosen for a layer at this depth. */
-    const fitAllowed = (position, fit) => position !== 'same' || fit === 'map';
+    const fitAllowed = (position, fit) => position !== 'same' || fit === 'map' || fit === 'place';
 
     /**
      * What a layer is, in the words of its two selects: "Above Characters, Repeating". A layer whose file

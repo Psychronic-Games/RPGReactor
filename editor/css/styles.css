@@ -7949,7 +7949,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-face.rr-material-tile-face { grid-area: 1 / 1; width: 100%; height: 56px; background-size: contain, 12px 12px; }
 .rr-image-layer-tile .rr-material-tile-swap { grid-area: 1 / 2; }
 .rr-image-layer-tile .rr-material-tile-name { grid-area: 2 / 1 / 3 / 3; padding-inline-start: 2px; white-space: normal; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
-.rr-image-layer-notice { padding: 6px 8px; border: 1px solid var(--color-warning-border); border-radius: 4px; background: color-mix(in srgb, var(--color-warning) 22%, transparent); color: var(--color-text); font-size: 11px; line-height: 1.4; }
+.rr-image-layer-notice { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--color-warning-border); border-radius: 4px; background: color-mix(in srgb, var(--color-warning) 22%, transparent); color: var(--color-text); font-size: 11px; line-height: 1.4; }
+.rr-image-layer-3d-fix { align-self: flex-start; padding: 4px 10px; font-size: 11px; }
 
 /* Shown, and Change the picture with a variable: two cards, so a condition is never mistaken for a picture swap. */
 .rr-image-layers-panel .rr-shim-trigger { height: 26px !important; min-height: 26px !important; line-height: 16px; }

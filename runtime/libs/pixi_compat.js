@@ -2062,7 +2062,7 @@
             set wrapMode(value) {
                 this._wrapMode = rrWrapMode(value);
                 const src = this._textureSource;
-                if (src && !src.destroyed) { try { src.addressMode = this._wrapMode; } catch (e) {} }
+                if (src && !src.destroyed) { try { src.addressMode = this._wrapMode; src.style && src.style.update && src.style.update(); } catch (e) {} }
             }
             setStyle(scaleMode, mipmap) {
                 if (scaleMode !== undefined && scaleMode !== null) this.scaleMode = scaleMode;
@@ -2318,7 +2318,7 @@
                             return src.addressMode;
                         },
                         set wrapMode(v) {
-                            try { src.addressMode = rrWrapMode(v); } catch (e) {}
+                            try { src.addressMode = rrWrapMode(v); src.style && src.style.update && src.style.update(); } catch (e) {}
                         },
                         setStyle(scaleMode, mipmap) {
                             rrSetSourceStyle(src, scaleMode, mipmap);

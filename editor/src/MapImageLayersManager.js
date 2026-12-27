@@ -130,6 +130,7 @@ void main() {
             this._flatToken = 0;
             this._screen = [];
             this._screenFilterHidden = false;
+            this._showBlockedMarks = true;
             this._sf2d = null;
             this._sf3d = null;
             this._sizes = new Map();
@@ -173,6 +174,8 @@ void main() {
         view3DSurface() { return typeof document !== 'undefined' ? document.querySelector('#canvas-container > #map-3d-input') : null; }
         /** Whether the game draws this map in 3D. */
         is3DMap(map = this.map()) { return !!(map && typeof RRMapElevation !== 'undefined' && RRMapElevation.hasNote(map)); }
+        /** Whether the editor is currently showing a 3D map or 3D viewport. */
+        is3DView(map = this.map()) { return this.is3DMap(map) || !!this.view3DSurface(); }
         system() { return this.databaseManager?.getSystem?.() || null; }
         names() { return RRMapImageLayers.namesFrom(this.system()); }
         tile() { const tm = this.tilemap(); return { width: tm?.TILE_WIDTH || 48, height: tm?.TILE_HEIGHT || tm?.TILE_WIDTH || 48 }; }
@@ -474,7 +477,7 @@ void main() {
             this._wantFocus = null;
             const scroll = panel.scrollTop;
             panel.replaceChildren();
-            const is3D = this.is3DMap(map), files = this.files();
+            const is3D = this.is3DView(map), files = this.files();
 
             // The dock's panel header: an accent strip, the tool's icon, its name and the close button (as Media Surfaces).
             const head = this._el('div', 'rr-modal-header rr-dock-head rr-image-layers-head');
@@ -597,7 +600,7 @@ void main() {
             const item = panel.querySelector(`.rr-image-layer-item[data-layer="${this.selectedId}"]`);
             const text = item ? item.querySelector('.rr-image-layer-text') : null;
             if (text) {
-                const words = RRMapImageLayers.rowLines(layer, names, this.is3DMap());
+                const words = RRMapImageLayers.rowLines(layer, names, this.is3DView());
                 const lines = Array.from(text.children).filter(child => child.classList.contains('rr-image-layer-line'));
                 const warning = lines.find(line => line.classList.contains('rr-image-layer-warning')) || null;
                 const said = lines.filter(line => line !== warning);
@@ -860,7 +863,16 @@ void main() {
             body.classList.add('rr-image-layer-settings');
 
             const note = M.note3D(layer, is3D);
-            if (note) body.append(this._el('div', 'rr-image-layer-notice', note.text));
+            if (note) {
+                const notice = this._el('div', 'rr-image-layer-notice');
+                notice.append(this._el('div', '', note.text));
+                const fixBtn = this._el('button', 'rr-btn-secondary rr-image-layer-3d-fix', tt('Make visible in 3D'));
+                fixBtn.type = 'button';
+                fixBtn.setAttribute('data-focus', 'fix-3d');
+                fixBtn.addEventListener('click', () => this.commit({ layer: 'over', fit: 'fill' }));
+                notice.append(fixBtn);
+                body.append(notice);
+            }
 
             // Picture: one large tile, chosen from a grid. Its name lies under the picture, whole.
             const holder = this._el('div', 'rr-image-layer-picture');
@@ -883,13 +895,31 @@ void main() {
             if (ownDepth) body.append(this._hint(ownDepth));
 
             // Each placement says in a few words what it is for; one that this depth cannot take is disabled and says why.
-            // Placed at a tile is what a placed structure's pictures are: offered only to a layer that already is one.
-            const placements = R.FITS.filter(fit => fit !== 'place' || record.fit === 'place').map(fit => { const allowed = M.fitAllowed(record.layer, fit); return [fit, M.fitLabel(fit), !allowed, allowed ? M.fitWords(fit) : M.fitBlocked()]; });
+            const placements = R.FITS.map(fit => { const allowed = M.fitAllowed(record.layer, fit); return [fit, M.fitLabel(fit), !allowed, allowed ? M.fitWords(fit) : M.fitBlocked()]; });
             body.append(this._listRow(tt('Placement'), 'placement', placements, record.fit, (value) => this.commit({ fit: value })));
             body.append(this._hint(M.fitHint(record.fit)));
+            if (has('position')) {
+                const posAxis = (axis, word, focus) => this._number(record.at[axis], { min: -9999, max: 9999, step: 1, label: `${tt('Position')}: ${word}`, width: 56, focus }, (n) => {
+                    const at = R.normalize(this.session.layer(this.selectedId)).at.slice();
+                    at[axis] = Math.round(n);
+                    return { at };
+                });
+                body.append(this._row(tt('Position'), this._unit('X'), posAxis(0, 'X', 'at-x'), this._unit('Y'), posAxis(1, 'Y', 'at-y'), this._unit(tt('tiles'))));
+                body.lastChild.classList.add('rr-image-layer-scroll');
+            }
             if (has('solid')) {
-                body.append(this._hint(M.fill(tt('{depth} needs a picture locked to the map. Its solid parts stop movement, and the tiles it blocks are marked on the map.'), { depth: M.depthLabel('same') })));
-                body.append(this._hint(tt('Draw what should block at least 3 pixels thick. A thinner line blocks in some places and not in others.')));
+                const solidBlock = this._el('div', 'rr-image-layer-cond-block');
+                const markToggle = this._el('label', 'rr-image-layer-toggle');
+                const markBox = this._el('input', '');
+                markBox.type = 'checkbox';
+                markBox.checked = !!this._showBlockedMarks;
+                markBox.setAttribute('data-focus', 'show-blocked');
+                markBox.addEventListener('change', () => { this._showBlockedMarks = markBox.checked; this._drawMarks(); });
+                markToggle.append(markBox, this._el('span', '', tt('Show blocked tiles (editor only)')));
+                solidBlock.append(this._conditionRow(false, markToggle));
+                solidBlock.append(this._el('div', 'lit-note rr-image-layer-hint', M.fill(tt('{depth} needs a picture locked to the map. Its solid parts stop movement, and the tiles it blocks are marked on the map.'), { depth: M.depthLabel('same') })));
+                solidBlock.append(this._el('div', 'lit-note rr-image-layer-hint', tt('Draw what should block at least 3 pixels thick. A thinner line blocks in some places and not in others.')));
+                body.append(solidBlock);
             }
 
             if (has('repeats')) {
@@ -1207,16 +1237,16 @@ void main() {
             // What the map shows while the tool is open: the layer's own picture, or the picture of a value.
             const choices = M.lookChoices(layer, files);
             if (!choices.some(choice => choice.value === this.session.lookAt(layer))) this.session.setLookAt(this.selectedId, 0);
-            if (choices.length > 1) {
+            if (choices.length > 1 && root.ReactorImageLayers.drawn(record, this.is3DView())) {
                 const previewBox = this._el('div', 'rr-image-layer-fade-block');
                 // The layer's own picture is the entry "own" where value 0 has a row of its own.
                 const entry = (value) => (value === null ? 'own' : String(value));
-                const look = this._select(choices.map(choice => [entry(choice.value), choice.label]), entry(this.session.lookAt(layer)), tt('Look at'),
+                const look = this._select(choices.map(choice => [entry(choice.value), choice.label]), entry(this.session.lookAt(layer)), tt('Preview variable value'),
                     (value) => { this.session.setLookAt(this.selectedId, value === 'own' ? null : Number(value)); this.refreshMap(); });
                 look.setAttribute('data-focus', 'look');
                 look.setAttribute('data-rr-i18n-skip', '');
                 // The list names pictures whole, so it has the card's width: its label stands over it.
-                const row = this._row(tt('Look at'), look);
+                const row = this._row(tt('Preview variable value'), look);
                 row.classList.add('rr-image-layer-look');
                 previewBox.append(row);
                 previewBox.append(this._el('div', 'lit-note rr-image-layer-look-note', tt('Shows that picture on the map while this tool is open. It is not saved.')));
@@ -1341,7 +1371,7 @@ void main() {
         /** The things Add makes; on a 3D map only those a 3D map draws. */
         _openMenu(anchor) {
             if (this._menu) { this._closeMenu(); return; }
-            const map = this.map(), is3D = this.is3DMap(map), size = this.mapSize(map);
+            const map = this.map(), is3D = this.is3DView(map), size = this.mapSize(map);
             const element = this._el('div', 'rr-image-layer-menu');
             element.setAttribute('role', 'menu');
             element.setAttribute('data-rr-i18n-skip', '');
@@ -1485,7 +1515,10 @@ void main() {
             if (!url) return null;
             try {
                 const texture = await PIXI.Assets.load(url);
-                if (texture?.source?.style) texture.source.style.scaleMode = 'nearest';
+                if (texture?.source?.style && texture.source.style.scaleMode !== 'nearest') {
+                    texture.source.style.scaleMode = 'nearest';
+                    texture.source.style.update?.();
+                }
                 return texture || null;
             } catch (error) {
                 return null;
@@ -1512,9 +1545,10 @@ void main() {
 
         /** Draw both views again from the map's data. */
         refreshMap() {
+            if (this.view3DSurface()) { this.syncScreen(); this._syncClock(); }
             const tm = this.tilemap();
             if (tm) this.drawFlat(tm);
-            else { this.syncScreen(); this._syncClock(); }
+            else if (!this.view3DSurface()) { this.syncScreen(); this._syncClock(); }
         }
 
         /** The 3D view coming up or going away is the moment its overlay is laid or lifted. */
@@ -1523,7 +1557,12 @@ void main() {
             if (this._viewWatch || !host || typeof MutationObserver === 'undefined') return;
             const surface = (nodes) => { for (const node of nodes) if (node.id === 'map-3d-input') return true; return false; };
             this._viewWatch = new MutationObserver((records) => {
-                if (records.some(record => surface(record.addedNodes) || surface(record.removedNodes))) { this.syncScreen(); this.syncScreenFilter(); this._syncClock(); }
+                if (records.some(record => surface(record.addedNodes) || surface(record.removedNodes))) {
+                    this.syncScreen();
+                    this.syncScreenFilter();
+                    if (this.panel) this.render();
+                    this._syncClock();
+                }
             });
             this._viewWatch.observe(host, { childList: true });
         }
@@ -1568,6 +1607,7 @@ void main() {
             node.rrRecord = record;
             node.alpha = record.opacity / 255;
             node.blendMode = root.ReactorImageLayers.BLENDS[record.blendMode] || 'normal';
+            if (record.fit === 'map' || record.fit === 'place') this._placeAt(node, record);
         }
 
         /**
@@ -1630,14 +1670,22 @@ void main() {
                     if (big) {
                         node = big.create(texture, { repeat: true, width: size.width, height: size.height });
                     } else {
-                        texture.source.style.addressMode = 'repeat';
+                        // PIXI 8 requires TextureStyle.update() to push GL_REPEAT to a texture that was
+                        // previously uploaded with clamp-to-edge (otherwise TilingSprite stretches edges).
+                        if (texture.source?.style) {
+                            texture.source.style.addressMode = 'repeat';
+                            texture.source.style.update?.();
+                        }
                         node = new PIXI.TilingSprite({ texture, width: size.width, height: size.height });
                     }
                     node.onRender = () => this._placeRepeat(tm, node, node.rrRecord, texture, size, is3D);
                 } else {
+                    if (!big && texture.source?.style && texture.source.style.addressMode !== 'clamp-to-edge') {
+                        texture.source.style.addressMode = 'clamp-to-edge';
+                        texture.source.style.update?.();
+                    }
                     node = big ? big.create(texture) : new PIXI.Sprite(texture);
                     if (entry.record.fit === 'fill') node.onRender = () => this._placeFill(tm, node, size);
-                    // A placed picture (a placed 2D structure) lies with its top left on its tile, at its own size.
                     else if (entry.record.fit === 'place') node.onRender = () => this._placeAt(node, node.rrRecord);
                 }
                 node.eventMode = 'none';
@@ -1713,7 +1761,7 @@ void main() {
                     const small = size.width <= shown.width, low = size.height <= shown.height;
                     const x = small ? (size.width - shown.width) / 2 : 0, y = low ? (size.height - shown.height) / 2 : 0;
                     ctx.drawImage(image, x, y, small ? shown.width : size.width, low ? shown.height : size.height);
-                } else if (record.fit === 'place') {
+                } else if (record.fit === 'place' || record.fit === 'map') {
                     ctx.drawImage(image, record.at[0] * tile.width, record.at[1] * tile.height);
                 } else {
                     ctx.drawImage(image, 0, 0);
@@ -1814,10 +1862,10 @@ void main() {
                 const record = R.normalize(layer);
                 if (record.layer !== 'same') continue;
                 const grid = this._grids.get(this._gridKey(record.name, tm));
-                if (grid) grids.push(grid);
+                if (grid) grids.push({ grid, atX: record.at[0] || 0, atY: record.at[1] || 0 });
             }
             if (!grids.length) return null;
-            return (x, y) => grids.some(grid => R.isSolidAt(grid, map.width, map.height, x, y));
+            return (x, y) => grids.some(entry => R.isSolidAt(entry.grid, map.width, map.height, x - entry.atX, y - entry.atY));
         }
 
         /** While a Same as Characters layer is selected, the tiles its picture blocks are marked on the map. */
@@ -1827,20 +1875,37 @@ void main() {
             host.removeChildren().forEach(child => child.destroy());
             const map = tm.currentMap, layer = this.panel ? this.session.layer(this.selectedId) : null;
             tm.requestRender?.();
-            if (!layer || !map || this.is3DMap(map)) return;
+            if (!layer || !map || this.is3DMap(map) || !this._showBlockedMarks) return;
             const record = R.normalize(layer);
             if (record.layer !== 'same' || this.session.isHidden(layer)) return;
             const name = this._shownName(layer, record, this.have());
             const grid = this._grids.get(this._gridKey(name, tm));
             if (!grid) { this._gridOf(name, tm); return; }
-            const tw = tm.TILE_WIDTH, th = tm.TILE_HEIGHT, marks = new PIXI.Graphics();
+            const tw = tm.TILE_WIDTH, th = tm.TILE_HEIGHT, atX = record.at[0] || 0, atY = record.at[1] || 0;
+            const marks = new PIXI.Graphics();
+            const blockedAt = (x, y) => R.isSolidAt(grid, map.width, map.height, x - atX, y - atY);
             let any = false;
             for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) {
-                if (!R.isSolidAt(grid, map.width, map.height, x, y)) continue;
-                marks.rect(x * tw + 1, y * th + 1, tw - 2, th - 2);
+                if (!blockedAt(x, y)) continue;
+                marks.rect(x * tw, y * th, tw, th);
                 any = true;
             }
-            if (any) marks.fill({ color: BLOCKED_COLOR, alpha: 0.24 }).stroke({ width: 2, color: BLOCKED_COLOR, alpha: 0.9 });
+            if (any) {
+                // Seamless fill across contiguous blocked tiles (no noisy per-tile internal grid seams),
+                // plus an outer perimeter contour only where a blocked tile borders an open tile.
+                marks.fill({ color: BLOCKED_COLOR, alpha: 0.22 });
+                if (typeof marks.moveTo === 'function' && typeof marks.lineTo === 'function') {
+                    for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) {
+                        if (!blockedAt(x, y)) continue;
+                        const x0 = x * tw, y0 = y * th, x1 = x0 + tw, y1 = y0 + th;
+                        if (!blockedAt(x, y - 1)) { marks.moveTo(x0, y0); marks.lineTo(x1, y0); }
+                        if (!blockedAt(x, y + 1)) { marks.moveTo(x0, y1); marks.lineTo(x1, y1); }
+                        if (!blockedAt(x - 1, y)) { marks.moveTo(x0, y0); marks.lineTo(x0, y1); }
+                        if (!blockedAt(x + 1, y)) { marks.moveTo(x1, y0); marks.lineTo(x1, y1); }
+                    }
+                    marks.stroke({ width: 2, color: BLOCKED_COLOR, alpha: 0.85 });
+                }
+            }
             marks.eventMode = 'none';
             host.addChild(marks);
         }
@@ -1859,7 +1924,7 @@ void main() {
          */
         syncScreen() {
             const input = this.view3DSurface(), host = input?.parentElement, map = this.map(), R = root.ReactorImageLayers;
-            if (!input || !map || !R || !Array.isArray(map.rrImageLayers)) { this._clearScreen(); return; }
+            if (!input || !host || !map || !R || !Array.isArray(map.rrImageLayers)) { this._clearScreen(); return; }
             this._bind(map);
             const have = this.have();
             const plan = [];
@@ -1884,8 +1949,9 @@ void main() {
                 element.style.opacity = String(record.opacity / 255);
                 element.style.mixBlendMode = CSS_BLEND[R.BLENDS[record.blendMode]] || 'normal';
                 // The picture's address and size stay with its element: a scrolling layer asks the disk nothing.
+                const anchor = host.querySelector?.('.rr-image-layer-filter-overlay') || input;
                 if (same) this._screen[i].record = record;
-                else { host.insertBefore(element, input); this._screen.push({ element, record, name, url, size: null }); }
+                else { host.insertBefore(element, anchor); this._screen.push({ element, record, name, url, size: null }); }
                 // Only a repeating layer is laid out by its picture's size; one that has just become repeating asks for it here.
                 const entry = this._screen[i];
                 if (record.fit === 'repeat' && !entry.size) entry.size = this._sizeOf(name);

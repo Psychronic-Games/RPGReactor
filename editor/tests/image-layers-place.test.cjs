@@ -19,14 +19,16 @@ test('fit "place" and its tile: normalized to whole tiles, written only for a pl
     assert.deepEqual(L.normalize({ name: 'Inn-below', fit: 'place' }).at, [0, 0], 'no tile given: the map\'s top left');
     assert.deepEqual(L.normalize({ name: 'Inn-below', fit: 'place', at: [2.7, '5'] }).at, [2, 5], 'whole tiles');
     assert.deepEqual(L.normalize({ name: 'Inn-below', fit: 'place', at: ['x', null] }).at, [0, 0]);
-    assert.deepEqual(L.normalize({ name: 'Town', fit: 'map', at: [3, 4] }).at, [0, 0], 'a tile means nothing to a picture the size of the map');
-    assert.equal(L.normalize({ name: 'Inn', layer: 'same', fit: 'place', at: [1, 1] }).fit, 'map', 'same as characters keeps forcing "map"');
-    for (const layer of ['back', 'ground', 'over']) assert.equal(L.normalize({ name: 'Inn', layer, fit: 'place' }).fit, 'place', layer);
+    assert.deepEqual(L.normalize({ name: 'Town', fit: 'map', at: [3, 4] }).at, [3, 4], 'a map-locked picture can also be offset by tile');
+    assert.equal(L.normalize({ name: 'Inn', layer: 'same', fit: 'place', at: [1, 1] }).fit, 'place', 'same as characters supports placed pictures');
+    assert.equal(L.normalize({ name: 'Inn', layer: 'same', fit: 'repeat' }).fit, 'map', 'same as characters rejects repeat');
+    for (const layer of ['back', 'ground', 'same', 'over']) assert.equal(L.normalize({ name: 'Inn', layer, fit: 'place' }).fit, 'place', layer);
 
     const stored = { name: 'Inn-3f9a2c-below', layer: 'ground', fit: 'place', at: [3, 4], structure2d: 2 };
     assert.equal(JSON.stringify(L.write(L.normalize(stored))), JSON.stringify(stored), 'read back as it was written, its tag kept');
     assert.deepEqual(L.write({ name: 'Inn', layer: 'over', fit: 'place' }), { name: 'Inn', layer: 'over', fit: 'place', at: [0, 0] }, 'a placed picture always says where');
-    assert.deepEqual(L.write({ name: 'Town', layer: 'ground', at: [3, 4] }), { name: 'Town', layer: 'ground' }, 'and no other picture does');
+    assert.deepEqual(L.write({ name: 'Town', layer: 'ground', at: [0, 0] }), { name: 'Town', layer: 'ground' }, 'map-locked at [0, 0] omits default at');
+    assert.deepEqual(L.write({ name: 'Town', layer: 'ground', at: [3, 4] }), { name: 'Town', layer: 'ground', at: [3, 4] }, 'map-locked with non-zero offset keeps at');
     assert.deepEqual(L.list({ rrImageLayers: [stored] })[0].structure2d, 2);
     assert.equal(L.drawnOn3D(L.normalize({ name: 'Inn', layer: 'over', fit: 'place' })), false, 'a 3D map draws it no more than a picture locked to the map');
     assert.equal(L.scrolls(L.normalize({ name: 'Inn', fit: 'place', drift: [5, 5] })), false);

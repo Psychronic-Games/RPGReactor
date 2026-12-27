@@ -53,17 +53,17 @@ test('each thing Add makes is a layer the game accepts and draws; a 3D map is of
 
 test('the settings rows are the ones that apply to the layer', () => {
     const rows = (layer, is3D) => M.rows(layer, is3D).join(' ');
-    assert.equal(rows({ name: 'A', layer: 'ground' }), 'picture depth placement opacity blend shown versions');
+    assert.equal(rows({ name: 'A', layer: 'ground' }), 'picture depth placement position opacity blend shown versions');
     assert.equal(rows({ name: 'A', layer: 'over', fit: 'repeat' }), 'picture depth placement repeats drift follow opacity blend shown versions');
     assert.equal(rows({ name: 'A', layer: 'back', fit: 'repeat', repeat: 'x' }), 'picture depth placement repeats drift follow opacity blend shown versions');
     assert.equal(rows({ name: 'A', layer: 'over', fit: 'fill' }), 'picture depth placement opacity blend shown versions');
-    assert.equal(rows({ name: 'A', layer: 'same' }), 'picture depth placement solid opacity blend shown versions');
-    assert.equal(rows({ name: 'A', layer: 'over', switch: 1 }), 'picture depth placement opacity blend shown fade versions');
-    assert.equal(rows({ name: 'A', layer: 'over', when: { variable: 1, op: '=', value: 2 } }), 'picture depth placement opacity blend shown fade versions');
+    assert.equal(rows({ name: 'A', layer: 'same' }), 'picture depth placement position solid opacity blend shown versions');
+    assert.equal(rows({ name: 'A', layer: 'over', switch: 1 }), 'picture depth placement position opacity blend shown fade versions');
+    assert.equal(rows({ name: 'A', layer: 'over', when: { variable: 1, op: '=', value: 2 } }), 'picture depth placement position opacity blend shown fade versions');
     // A 3D map draws a repeating layer on the screen: how far it follows the map has nothing to say.
     assert.equal(rows({ name: 'A', layer: 'over', fit: 'repeat' }, true), 'picture depth placement repeats drift opacity blend shown versions');
-    // Same as Characters takes a picture locked to the map and nothing else.
-    assert.deepEqual(R.FITS.map(fit => M.fitAllowed('same', fit)), [true, false, false, false]);
+    // Same as Characters takes map-anchored placements (map or place), not screen-space repeat/fill.
+    assert.deepEqual(R.FITS.map(fit => M.fitAllowed('same', fit)), [true, false, false, true]);
     assert.deepEqual(R.FITS.map(fit => M.fitAllowed('over', fit)), [true, true, true, true]);
 });
 
@@ -884,10 +884,10 @@ test('a placed structure\'s pictures are listed as part of it and never changed,
     assert.equal(manager.commit({ opacity: 100 }), true);
     assert.deepEqual([map.rrImageLayers[1], map.rrImageLayers[3]], [below, over]);
     assert.deepEqual(below, { name: 'Inn-below', layer: 'ground', fit: 'place', at: [3, 4], structure2d: 1 });
-    // A layer placed at a tile offers that placement; any other layer is not offered it.
+    // Every layer offers all placements including Placed at a tile.
     manager.select(manager.session.idOf(town));
     const fits = () => panel().querySelector('[data-focus="placement"]').querySelectorAll('option').map(option => option.value);
-    assert.deepEqual(fits(), ['map', 'repeat', 'fill'], 'no "place" for a layer locked to the map');
+    assert.deepEqual(fits(), ['map', 'repeat', 'fill', 'place'], 'all placements offered');
     map.rrImageLayers = map.rrImageLayers.concat([{ name: 'Sign', layer: 'over', fit: 'place', at: [1, 2] }]);
     manager.select(manager.session.idOf(map.rrImageLayers[4]));
     assert.deepEqual(fits(), ['map', 'repeat', 'fill', 'place'], 'a placed layer of the map\'s own shows its placement');
@@ -1154,7 +1154,7 @@ test('the tiles a Same as Characters picture blocks are marked only while that l
     manager.select(fog);
     assert.deepEqual(marks(), [], 'another layer is in hand');
     manager.select(trees);
-    assert.deepEqual(marks(), [[49, 1, 46, 46]], 'the one tile the picture is solid on');
+    assert.deepEqual(marks(), [[48, 0, 48, 48]], 'the one tile the picture is solid on');
     manager.setHidden(trees, true);
     assert.deepEqual(marks(), []);
     manager.setHidden(trees, false);
@@ -1939,5 +1939,63 @@ test('the panel names a picture whole: in the list, on the tile and in the card\
     assert.equal(manager._menu, menu, 'the menu was not closed');
     assert.equal(panel().querySelector('.rr-image-layer-settings'), settings, 'the card was not drawn again');
     assert.equal(document.body.querySelectorAll('.rr-image-layer-menu').length, 1);
+    manager.close();
+});
+
+test('audit regressions: Repeating updates PIXI 8 TextureStyle, Position offsets map/same layers, blocked-tile toggle, and 3D fix button', async () => {
+    const map = { width: 10, height: 8, rrImageLayers: [{ name: 'Clouds', layer: 'ground', fit: 'map' }] };
+    const { manager, tm, panel } = makeEditor(map, { files: ['Clouds'] });
+    await manager.open();
+
+    // 1) Switching cached texture to Repeating calls style.update() so WebGL switches from CLAMP_TO_EDGE to REPEAT
+    let updates = 0;
+    const origLoad = global.PIXI.Assets.load;
+    const cachedTex = { width: 64, height: 64, source: { width: 64, height: 64, style: { scaleMode: 'linear', addressMode: 'clamp-to-edge', update() { updates++; } } } };
+    global.PIXI.Assets.load = async () => cachedTex;
+    try {
+        await manager.drawFlat(tm);
+        const beforeRepeat = updates;
+        manager.commit({ fit: 'repeat' });
+        await manager.drawFlat(tm);
+        assert.equal(cachedTex.source.style.addressMode, 'repeat');
+        assert.ok(updates > beforeRepeat, 'style.update() called when switching cached texture to repeat');
+        const beforeClamp = updates;
+        manager.commit({ fit: 'map' });
+        await manager.drawFlat(tm);
+        assert.equal(cachedTex.source.style.addressMode, 'clamp-to-edge');
+        assert.ok(updates > beforeClamp, 'style.update() called when switching back to clamp-to-edge');
+    } finally {
+        global.PIXI.Assets.load = origLoad;
+    }
+
+    // 2) Position (X, Y tiles) moves a map-locked layer and shifts Same as Characters blocked tiles
+    manager.commit({ at: [2, 3] });
+    await manager.drawFlat(tm);
+    const groundNode = tm.layers.imageGround.children[0];
+    assert.deepEqual([groundNode.position.x, groundNode.position.y], [96, 144]);
+
+    const samples = R.SOLID.samples, alpha = new Uint8Array(map.width * samples * map.height * samples);
+    for (let y = 0; y < samples; y++) for (let x = 0; x < samples; x++) alpha[y * map.width * samples + x] = 255;
+    manager._grids.set(manager._gridKey('Clouds', tm), R.solidTiles(alpha, map.width, map.height));
+    manager.commit({ layer: 'same', at: [2, 1] });
+    await manager.drawFlat(tm);
+    const marks = () => tm.layers.imageMarks.children.flatMap(node => node.rects);
+    assert.deepEqual(marks(), [[96, 48, 48, 48]], 'blocked tile shifts by layer Position (at)');
+
+    // 3) Show blocked tiles (editor only) toggle hides/shows blocked tile overlay
+    const toggle = panel().querySelector('[data-focus="show-blocked"]');
+    assert.ok(toggle && toggle.checked === true);
+    toggle.checked = false; toggle.fire('change');
+    assert.deepEqual(marks(), [], 'blocked marks hidden when toggled off');
+    toggle.checked = true; toggle.fire('change');
+    assert.deepEqual(marks(), [[96, 48, 48, 48]], 'blocked marks restored when toggled on');
+
+    // 4) In 3D view on a non-3D layer, 1-click "Make visible in 3D" switches to over + fill
+    manager.view3DSurface = () => ({ id: 'map-3d-input', parentElement: null });
+    manager.render();
+    const fixBtn = panel().querySelector('[data-focus="fix-3d"]');
+    assert.ok(fixBtn, 'Make visible in 3D button shown in 3D view');
+    fixBtn.click();
+    assert.deepEqual([map.rrImageLayers[0].layer, map.rrImageLayers[0].fit], ['over', 'fill']);
     manager.close();
 });
