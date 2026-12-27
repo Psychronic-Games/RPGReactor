@@ -97,6 +97,18 @@
         { value: 'glitch', label: 'Glitch' },
         { value: 'pixel', label: 'Pixelated' }
     ];
+    // Mirrors ReactorScreenFilter.TYPES in runtime/reactor_screen_fx.js for live editor previews.
+    const SCREEN_FILTER_TYPES = {
+        crt: { curve: 0.12, fringe: 1.2, scan: 0.38, grain: 0.04, vignette: 0.45, band: 0.04, contrast: 1.08, gain: 1.15 },
+        cctv: { curve: 0.06, scan: 0.28, grain: 0.16, vignette: 0.5, band: 0.07, mono: 0.9, contrast: 1.05, gain: 1.35, tint: [0.88, 1, 0.92] },
+        vhs: { fringe: 3, wobble: 2.2, scan: 0.14, grain: 0.12, vignette: 0.25, band: 0.05, mono: 0.2, contrast: 0.94, gain: 1.05, tint: [1.04, 0.98, 1.02] },
+        film: { grain: 0.18, vignette: 0.6, mono: 1, contrast: 1.12, dust: 1, tint: [1.08, 0.98, 0.8] },
+        nightVision: { scan: 0.18, grain: 0.2, vignette: 0.75, mono: 1, contrast: 1.1, gain: 1.5, tint: [0.25, 1, 0.35] },
+        mono: { mono: 1, contrast: 1.08 },
+        sepia: { mono: 1, vignette: 0.2, tint: [1.12, 0.94, 0.7] },
+        glitch: { fringe: 2, glitch: 1, scan: 0.12, grain: 0.06 },
+        pixel: { pixel: 6 }
+    };
     const SCREEN_FILTER_KEYS = new Set(SCREEN_FILTERS.map(f => f.value));
     const screenFilterChoices = () => SCREEN_FILTERS.map(f => ({ value: f.value, label: tt(f.label) }));
     const screenFilterLabel = (type) => {
@@ -112,6 +124,41 @@
         const out = { type, strength };
         if (setting.camera === true) out.camera = true;
         return out;
+    };
+    const screenFilterUniforms = (type, strength) => {
+        const t = SCREEN_FILTER_TYPES[type];
+        if (!t) return null;
+        const s = Math.max(0, Math.min(100, Number(strength ?? 100))) / 100;
+        const part = name => (t[name] || 0) * s;
+        const around = value => 1 + ((value === undefined ? 1 : value) - 1) * s;
+        const tint = t.tint || [1, 1, 1];
+        return {
+            uShape: [part('curve'), part('fringe'), part('wobble'), part('glitch')],
+            uLook: [part('scan'), part('grain'), part('vignette'), part('band')],
+            uColour: [part('mono'), around(t.contrast), around(t.gain), part('dust')],
+            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0]
+        };
+    };
+    /** Exact 20-element SVG feColorMatrix values matching ReactorScreenFilter's mono/contrast/gain/tint math. */
+    const screenFilterColorMatrix = (u) => {
+        const mono = u.uColour[0], contrast = u.uColour[1], gain = u.uColour[2];
+        const tr = u.uTint[0], tg = u.uTint[1], tb = u.uTint[2];
+        const w = [0.299, 0.587, 0.114], t = [tr, tg, tb];
+        const out = [];
+        for (let i = 0; i < 3; i++) {
+            const scale = contrast * gain * t[i];
+            const offset = 0.5 * (1 - contrast) * gain * t[i];
+            for (let j = 0; j < 3; j++) out.push(Number((scale * ((i === j ? 1 - mono : 0) + mono * w[j])).toFixed(5)));
+            out.push(0, Number(offset.toFixed(5)));
+        }
+        out.push(0, 0, 0, 1, 0);
+        return out;
+    };
+    const screenFilterAnimated = (setting) => {
+        if (!setting || !isKnownScreenFilter(setting.type)) return false;
+        if (setting.camera === true) return true;
+        const t = SCREEN_FILTER_TYPES[setting.type];
+        return !!(t && (t.wobble || t.glitch || t.grain || t.band || t.dust));
     };
 
     /** The Add menu: on a 3D map, only what a 3D map draws. */
@@ -651,7 +698,8 @@
     const api = {
         CHOICES, choices, make, rows, fitAllowed, describe, depthNote, depthLabel, fitLabel, fitHint, fitWords, fitBlocked, blendLabel, opLabel,
         repeatsLabel, repeatLabel, repeatHint, scrollHint,
-        SCREEN_FILTERS, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
+        SCREEN_FILTERS, SCREEN_FILTER_TYPES, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
+        screenFilterUniforms, screenFilterColorMatrix, screenFilterAnimated,
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,

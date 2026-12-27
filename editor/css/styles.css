@@ -8013,6 +8013,9 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-screen.is-repeating { background-repeat: repeat; background-size: auto; }
 .rr-image-layer-screen.is-across { background-repeat: repeat-x; }
 .rr-image-layer-screen.is-down { background-repeat: repeat-y; }
+.rr-image-layer-filter-overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
+.rr-image-layer-filter-card .lit-section-header { gap: 6px; }
+.rr-image-layer-filter-card .rr-image-layer-filter-eye { flex: 0 0 auto; margin-left: -4px; }
 /* End of the Image Layers tool. */
 /* A dock panel's header (Lighting, Image Layers), as Media Surfaces': edge to edge across the panel's padding, the
    accent strip at its left, kept in view while the panel scrolls. */

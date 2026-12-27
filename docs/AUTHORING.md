@@ -338,7 +338,7 @@ A sun is directional: its position and radius set how far its light reaches, and
 
 **Screen Layers › Screen Filter** lays one look over the map's whole picture while the game is played: CRT TV, CCTV camera, VHS tape, Old film, Night vision, Black and white, Sepia, Glitch or Pixelated. It works on 2D and 3D maps alike. **Strength** runs from a hint of the look to all of it, and **Show REC, camera number and clock** writes a security camera's text on the picture; the number is the map's own and the clock is the computer's.
 
-Pictures and the timer are under the filter. Windows, messages and menus are not. The editor's map view does not show the filter: playtest to see it. A battle on its own screen is drawn without it, and a battle fought on the map keeps it.
+Pictures and the timer are under the filter. Windows, messages and menus are not. While **Screen Layers** is open, the editor's 2D and 3D map views preview the filter live (use the eye button on **Screen Filter** to toggle the preview). A battle on its own screen is drawn without it, and a battle fought on the map keeps it.
 
 ## Trigger range
 

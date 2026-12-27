@@ -143,3 +143,113 @@ test('WebGPU 3D maps disable Direct WebGPU while a screenFilter is active and re
     assert.equal(rebuilt, 2, 'restores directWebGPU when crossing into unfiltered map');
     assert.equal(set._reactor3dBelow.directWebGPU, true);
 });
+
+test('editor live preview filter table & uniforms match runtime ReactorScreenFilter identically', () => {
+    const { ReactorScreenFilter: F } = game();
+    const plain = v => JSON.parse(JSON.stringify(v));
+    assert.deepEqual(RRMapImageLayers.SCREEN_FILTER_TYPES, plain(F.TYPES));
+    for (const type of Object.keys(F.TYPES)) {
+        for (const strength of [0, 45, 100]) {
+            assert.deepEqual(RRMapImageLayers.screenFilterUniforms(type, strength), plain(F.uniforms(type, strength)), `${type}@${strength}`);
+        }
+    }
+    const id = RRMapImageLayers.screenFilterColorMatrix(RRMapImageLayers.screenFilterUniforms('crt', 0));
+    assert.deepEqual(id, [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+    const nv = RRMapImageLayers.screenFilterColorMatrix(RRMapImageLayers.screenFilterUniforms('nightVision', 100));
+    assert.ok(nv[6] > nv[1] && nv[6] > nv[11], 'night vision boosts green luminance channel');
+    assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'crt', strength: 100 }), true);
+    assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'mono', strength: 100 }), false);
+    assert.equal(RRMapImageLayers.screenFilterAnimated({ type: 'mono', strength: 100, camera: true }), true);
+});
+
+test('MapImageLayersManager previews screen filters live in 2D and 3D views and cleans up on hide/close', () => {
+    const MapImageLayersManager = require('../src/MapImageLayersManager.js');
+    const prevPIXI = global.PIXI, prevDoc = global.document, prevReq = global.requestAnimationFrame, prevCan = global.cancelAnimationFrame, prevRR = global.RRMapImageLayers;
+    const makeEl = (tag) => {
+        const el = {
+            tagName: tag.toUpperCase(), id: '', className: '', style: {}, children: [], attrs: {},
+            parentElement: null, clientWidth: 816, clientHeight: 624, width: 0, height: 0,
+            setAttribute(k, v) { this.attrs[k] = v; },
+            appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+            append(...cs) { for (const c of cs) this.appendChild(c); },
+            insertBefore(c, before) {
+                c.parentElement = this;
+                const idx = this.children.indexOf(before);
+                if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
+                return c;
+            },
+            removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) this.children.splice(idx, 1); c.parentElement = null; },
+            remove() { if (this.parentElement) this.parentElement.removeChild(this); },
+            get firstChild() { return this.children[0] || null; },
+            querySelector(sel) {
+                if (sel === '#map-3d-canvas') return this.children.find(c => c.id === 'map-3d-canvas') || null;
+                return null;
+            },
+            getContext() {
+                return {
+                    clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {}, fillRect() {}, fillText() {},
+                    rect() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {},
+                    createLinearGradient() { return { addColorStop() {} }; },
+                    createRadialGradient() { return { addColorStop() {} }; }
+                };
+            }
+        };
+        return el;
+    };
+    const stage = { filters: null, filterArea: null, children: [], addChild(c) { this.children.push(c); }, removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); } };
+    let renders = 0;
+    const tm = { currentMap: { id: 7, width: 20, height: 15, screenFilter: { type: 'cctv', strength: 80, camera: true } }, app: { stage, screen: { width: 816, height: 624 } }, requestRender() { renders++; } };
+    global.RRMapImageLayers = RRMapImageLayers;
+    global.requestAnimationFrame = () => 1;
+    global.cancelAnimationFrame = () => {};
+    global.document = { hidden: false, createElement: makeEl, createElementNS: (_ns, tag) => makeEl(tag), querySelector: () => null };
+    global.PIXI = {
+        defaultFilterVert: 'v',
+        GlProgram: { from: o => o },
+        Filter: class { constructor(opts) { this.resources = { rrScreen: { uniforms: { uTime: 0, uShape: new Float32Array(4), uLook: new Float32Array(4), uColour: new Float32Array(4), uTint: new Float32Array(4) } } }; this.opts = opts; } destroy() { this.destroyed = true; } },
+        Texture: { from: c => ({ source: { update() {} }, canvas: c }) },
+        Sprite: class { constructor(t) { this.texture = t; } destroy() { this.destroyed = true; } }
+    };
+    try {
+        const mgr = new MapImageLayersManager({ tilemapManager: tm }, null);
+        mgr.panel = makeEl('div');
+        mgr.session.bind(tm.currentMap);
+
+        // 2D preview
+        mgr.syncScreenFilter();
+        assert.equal(stage.filters.length, 1, '2D PIXI filter attached to stage');
+        assert.equal(stage.children.length, 1, '2D camera HUD sprite added to stage');
+        assert.ok(renders > 0);
+        const filter = stage.filters[0];
+
+        // Strength update mutates uniforms in place (no filter rebuild)
+        mgr.setScreenFilter({ type: 'cctv', strength: 40, camera: true }, 'screenFilter-strength', false);
+        assert.equal(stage.filters[0], filter, 'reuses filter instance while dragging');
+
+        // Eye toggle hides preview cleanly
+        mgr._screenFilterHidden = true;
+        mgr.syncScreenFilter();
+        assert.equal(stage.filters, null, '2D filter removed when hidden');
+        assert.equal(stage.children.length, 0, '2D camera sprite removed when hidden');
+        assert.equal(filter.destroyed, true);
+
+        // 3D preview
+        mgr._screenFilterHidden = false;
+        const host = makeEl('div'), canvas3d = makeEl('canvas'), input3d = makeEl('div');
+        canvas3d.id = 'map-3d-canvas'; input3d.id = 'map-3d-input';
+        host.append(canvas3d, input3d);
+        mgr.view3DSurface = () => input3d;
+        mgr.syncScreenFilter();
+        assert.equal(canvas3d.style.filter, 'url(#rr-screen-filter-fx)', '3D canvas gets SVG color matrix filter');
+        assert.ok(host.children.some(c => c.className === 'rr-image-layer-filter-overlay'), '3D overlay canvas mounted');
+        assert.ok(host.children.some(c => c.id === 'rr-screen-filter-svg'), 'SVG filter defs mounted');
+
+        // Teardown removes 3D filter + overlay cleanly
+        mgr._clearScreenFilterPreview();
+        assert.equal(canvas3d.style.filter, '', '3D canvas filter cleared');
+        assert.equal(host.children.some(c => c.className === 'rr-image-layer-filter-overlay'), false);
+        assert.equal(host.children.some(c => c.id === 'rr-screen-filter-svg'), false);
+    } finally {
+        global.PIXI = prevPIXI; global.document = prevDoc; global.requestAnimationFrame = prevReq; global.cancelAnimationFrame = prevCan; global.RRMapImageLayers = prevRR;
+    }
+});
