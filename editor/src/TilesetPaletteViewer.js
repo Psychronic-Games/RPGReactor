@@ -74,6 +74,7 @@ class TilesetPaletteViewer {
         if (!info) return;
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const chosen = this._selection;
+        info.classList.toggle('has-selection', !!chosen);
         info.innerHTML = chosen
             ? `<div>${tt('Selected: {width}x{height} tiles ({count} tiles) on layer {layer}').replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(chosen, key) ? String(chosen[key]) : token)}</div>`
             : `<div>${tt('No tiles selected')}</div>`;

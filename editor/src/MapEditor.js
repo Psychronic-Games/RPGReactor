@@ -990,12 +990,13 @@ class MapEditor {
         const show = status.featureOn && status.onTileTab;
         row.style.display = show ? '' : 'none';
         row.dataset.snapApplicable = status.applicable ? 'true' : 'false';
+        const effectiveActive = status.applicable ? this.snapMode : 'grid';
+        row.dataset.snapMode = effectiveActive;
         const t = (key, fallback) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.t(key) : fallback;
         const reasonText = status.reasonKey ? t(status.reasonKey, '') : '';
         row.title = status.applicable
             ? t('toolbar.snap.tooltip', 'Tile placement snap (applies to A5 and B–E tiles with Pencil or Eraser)')
             : reasonText;
-        const effectiveActive = status.applicable ? this.snapMode : 'grid';
         row.querySelectorAll?.('.rr-palette-snap-btn').forEach(btn => {
             const mode = btn.dataset.snap;
             const disabled = !status.featureOn || (!status.applicable && mode !== 'grid');
