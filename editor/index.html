@@ -659,6 +659,34 @@
                                 </label>
                             </div>
                         </div>
+                        <!-- Screen Filter: one look over the map's picture in the game, 2D or 3D (runtime/reactor_screen_fx.js) -->
+                        <div class="map-props-card">
+                            <div class="lit-section-header map-props-card-header" data-i18n-text-source="Screen Filter">Screen Filter</div>
+                            <select id="map-screen-filter-select" aria-label="Screen Filter" class="database-field-value" style="width: 100%;">
+                                <option value="" data-i18n="common.none">(None)</option>
+                                <option value="crt" data-i18n-text-source="CRT TV">CRT TV</option>
+                                <option value="cctv" data-i18n-text-source="CCTV camera">CCTV camera</option>
+                                <option value="vhs" data-i18n-text-source="VHS tape">VHS tape</option>
+                                <option value="film" data-i18n-text-source="Old film">Old film</option>
+                                <option value="nightVision" data-i18n-text-source="Night vision">Night vision</option>
+                                <option value="mono" data-i18n-text-source="Black and white">Black and white</option>
+                                <option value="sepia" data-i18n-text-source="Sepia">Sepia</option>
+                                <option value="glitch" data-i18n-text-source="Glitch">Glitch</option>
+                                <option value="pixel" data-i18n-text-source="Pixelated">Pixelated</option>
+                            </select>
+                            <div id="map-screen-filter-options" style="display: none; margin-top: 8px;">
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <label class="map-props-label" for="map-screen-filter-strength" data-i18n-text-source="Strength">Strength</label>
+                                    <input type="range" id="map-screen-filter-strength" min="5" max="100" step="5" value="100" style="flex: 1; min-width: 0;">
+                                    <span id="map-screen-filter-strength-value" style="width: 40px; text-align: right; font-size: 12px; color: var(--color-text);">100%</span>
+                                </div>
+                                <label class="map-props-label" style="display: flex; align-items: center; cursor: pointer; margin-top: 6px;">
+                                    <input type="checkbox" id="map-screen-filter-camera" style="margin-right: 6px;">
+                                    <span data-i18n-text-source="Show REC, camera number and clock">Show REC, camera number and clock</span>
+                                </label>
+                            </div>
+                            <div class="map-props-hint" style="margin-top: 6px;" data-i18n-text-source="Covers the whole map picture, 2D or 3D. Windows and messages stay clear.">Covers the whole map picture, 2D or 3D. Windows and messages stay clear.</div>
+                        </div>
                         <!-- 3D Section: the in-game switch and the room a 3D map is built in -->
                         <div class="map-props-card">
                             <div class="lit-section-header map-props-card-header" data-i18n="mapProps.threeD">3D</div>

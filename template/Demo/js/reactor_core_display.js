@@ -5686,6 +5686,8 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
                 // filters answer `enabled` by asking this very check: read what was
                 // asked of them instead.
                 if ((f._neutralRequestedEnabled ?? f.enabled) === false) continue;
+                // A map's screen filter (reactor_screen_fx.js) always writes an opaque picture.
+                if (f._rrOpaquePass === true && f.blendMode === 'normal') continue;
                 // Every enclosing pass must retain the opaque backdrop. Read the
                 // matrix itself so direct plugin edits take effect on this draw.
                 const shader = f._neutralSceneShader;

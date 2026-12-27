@@ -2446,6 +2446,8 @@ class ProjectController {
         document.getElementById('map-encounter-steps-input').value = mapData.encounterStep || 30;
         document.getElementById('map-disable-dashing-checkbox').checked = mapData.disableDashing || false;
 
+        this.populateScreenFilterForm(mapData);
+
         // Populate tileset dropdown
         this.populateTilesetDropdown();
         // A map whose tileset is no longer in the database keeps naming it: OK must not hand it another one.
@@ -2937,6 +2939,38 @@ class ProjectController {
             if (input) input.value = camera[key] === null || camera[key] === undefined ? '' : camera[key];
         }
         this.populateMapPhysicsForm(mapData);
+    }
+
+    /** The map's screen filter: its look, its strength and the camera's writing. */
+    populateScreenFilterForm(mapData) {
+        const select = document.getElementById('map-screen-filter-select');
+        const strength = document.getElementById('map-screen-filter-strength');
+        const camera = document.getElementById('map-screen-filter-camera');
+        if (!select || !strength || !camera) return;
+        const filter = (mapData && mapData.screenFilter) || {};
+        select.value = filter.type || '';
+        // A look this editor does not list (a newer Reactor's) shows as none and is kept unless another is chosen.
+        if (select.selectedIndex < 0) select.value = '';
+        this._screenFilterTouched = false;
+        strength.value = String(filter.strength ?? 100);
+        camera.checked = filter.camera === true;
+        const show = () => {
+            document.getElementById('map-screen-filter-options').style.display = select.value ? 'block' : 'none';
+            document.getElementById('map-screen-filter-strength-value').textContent = `${strength.value}%`;
+        };
+        select.onchange = () => { this._screenFilterTouched = true; camera.checked = select.value === 'cctv'; show(); };
+        strength.oninput = () => { this._screenFilterTouched = true; show(); };
+        camera.onchange = () => { this._screenFilterTouched = true; };
+        show();
+    }
+
+    /** Put the form's screen filter on the map about to be saved; one left alone stays as it was written. */
+    applyScreenFilterForm(mapData) {
+        const select = document.getElementById('map-screen-filter-select');
+        if (!select || !this._screenFilterTouched) return;
+        if (!select.value) { delete mapData.screenFilter; return; }
+        mapData.screenFilter = { type: select.value, strength: Number(document.getElementById('map-screen-filter-strength').value) };
+        if (document.getElementById('map-screen-filter-camera').checked) mapData.screenFilter.camera = true;
     }
 
     /** This map's own gravity, jump and fall damage; blank means the project's (Database › Controls). */
@@ -3713,6 +3747,7 @@ class ProjectController {
             data: this.currentEditingMap.data || [],
             events: this.currentEditingMap.events || []
         };
+        this.applyScreenFilterForm(mapData);
         const libraryId = movedId || (typeof sequenceSource === 'number' ? sequenceSource : 0);
         const sequenceOn = !!(bgmSequence && bgmSequence.enabled);
         if (movedId) {
