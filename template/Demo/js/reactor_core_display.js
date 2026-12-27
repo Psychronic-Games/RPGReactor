@@ -671,6 +671,7 @@ Tilemap.prototype.setData = function(width, height, data) {
     this._mapHeight = height;
     this._mapData = data;
     this._rrTileFlips = null;
+    this._rrTileDecals = null;
 };
 
 /*
@@ -705,27 +706,23 @@ Tilemap.prototype.setTileFlips = function(table) {
 };
 
 /**
- * Sub-grid / pixel-snapped tile decals ($dataMap.rrTileDecals).
- * Inactive when Database > Reactor Features has Sub-Grid Tile Placement off.
+ * Tiles placed off the grid ($dataMap.rrTileDecals, after setData): each a tile of B to E or A5 at a map
+ * pixel, layer 0 under the characters and 1 over them. Nothing is kept with Database > Reactor Features >
+ * Sub-Grid Tile Placement off.
  */
 Tilemap.prototype.setTileDecals = function(list) {
     this._rrTileDecals = null;
-    if (typeof ReactorFeatures !== "undefined" && !ReactorFeatures.on("subgridTiles")) {
-        this._needsRepaint = true;
-        return;
-    }
-    if (!Array.isArray(list) || list.length === 0) {
-        this._needsRepaint = true;
-        return;
-    }
+    this._needsRepaint = true;
+    if (typeof ReactorFeatures !== "undefined" && !ReactorFeatures.on("subgridTiles")) return;
+    if (!Array.isArray(list)) return;
     const clean = [];
-    for (let i = 0; i < list.length; i++) {
-        const d = list[i];
+    for (const d of list) {
         if (!d || typeof d !== "object") continue;
         const tileId = Math.floor(Number(d.tileId) || 0);
         const x = Number(d.x);
         const y = Number(d.y);
-        if (tileId <= 0 || tileId >= 1792 || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const placeable = (tileId >= 1 && tileId < 1024) || (tileId >= 1536 && tileId < 1664);
+        if (!placeable || !Number.isFinite(x) || !Number.isFinite(y)) continue;
         clean.push({
             tileId,
             x: Math.round(x),
@@ -735,7 +732,6 @@ Tilemap.prototype.setTileDecals = function(list) {
         });
     }
     if (clean.length > 0) this._rrTileDecals = clean;
-    this._needsRepaint = true;
 };
 
 /** How the tile on layer z of a cell is turned, 0 as drawn. Wraps as _readMapData does. */
@@ -1043,35 +1039,48 @@ Tilemap.prototype._addAllSpots = function(startX, startY) {
 };
 
 Tilemap.prototype._addTileDecals = function(startX, startY) {
-    const decals = this._rrTileDecals;
-    if (!decals || decals.length === 0) return;
-    const tw = this.tileWidth;
-    const th = this.tileHeight;
-    const originX = startX * tw;
-    const originY = startY * th;
-    const viewW = this.width + this._margin * 2 + tw;
-    const viewH = this.height + this._margin * 2 + th;
-    const mapPxW = this._mapWidth * tw;
-    const mapPxH = this._mapHeight * th;
-    const prevFlip = this._rrSpotFlip;
-    for (let i = 0; i < decals.length; i++) {
-        const d = decals[i];
-        let dx = d.x - originX;
-        let dy = d.y - originY;
-        if (this.horizontalWrap && mapPxW > 0) {
-            dx = ((dx % mapPxW) + mapPxW) % mapPxW;
-            if (dx > viewW && dx - mapPxW > -tw) dx -= mapPxW;
+    const left = startX * this.tileWidth;
+    const top = startY * this.tileHeight;
+    const width = this.width + this._margin * 2 + this.tileWidth;
+    const height = this.height + this._margin * 2 + this.tileHeight;
+    this._rrPaintDecals(this._lowerLayer, this._upperLayer, left, top, this._rrDecalCopies(left, top, width, height), width, height);
+};
+
+/**
+ * The copies of the map a view shows, as [first across, last across, first down, last down]: only the map
+ * itself, unless it loops. A looping map smaller than the view shows several at once.
+ */
+Tilemap.prototype._rrDecalCopies = function(left, top, width, height) {
+    const mapWidth = this._mapWidth * this.tileWidth;
+    const mapHeight = this._mapHeight * this.tileHeight;
+    const across = this.horizontalWrap && mapWidth > 0;
+    const down = this.verticalWrap && mapHeight > 0;
+    return [
+        across ? Math.floor((left - this.tileWidth) / mapWidth) : 0, across ? Math.floor((left + width) / mapWidth) : 0,
+        down ? Math.floor((top - this.tileHeight) / mapHeight) : 0, down ? Math.floor((top + height) / mapHeight) : 0
+    ];
+};
+
+/** Paint the decals of those copies, from map pixel (left, top); with a width and height, only what shows in them. */
+Tilemap.prototype._rrPaintDecals = function(lower, upper, left, top, copies, width, height) {
+    const mapWidth = this._mapWidth * this.tileWidth;
+    const mapHeight = this._mapHeight * this.tileHeight;
+    const flip = this._rrSpotFlip;
+    for (const d of this._rrTileDecals || []) {
+        // On a looping map a tile hanging past the far edge belongs to the near one.
+        const x = this.horizontalWrap ? ((d.x % mapWidth) + mapWidth) % mapWidth : d.x;
+        const y = this.verticalWrap ? ((d.y % mapHeight) + mapHeight) % mapHeight : d.y;
+        this._rrSpotFlip = d.flip;
+        for (let cy = copies[2]; cy <= copies[3]; cy++) {
+            for (let cx = copies[0]; cx <= copies[1]; cx++) {
+                const dx = x + cx * mapWidth - left;
+                const dy = y + cy * mapHeight - top;
+                if (width && (dx <= -this.tileWidth || dy <= -this.tileHeight || dx >= width || dy >= height)) continue;
+                this._addNormalTile(d.layer === 1 ? upper : lower, d.tileId, dx, dy);
+            }
         }
-        if (this.verticalWrap && mapPxH > 0) {
-            dy = ((dy % mapPxH) + mapPxH) % mapPxH;
-            if (dy > viewH && dy - mapPxH > -th) dy -= mapPxH;
-        }
-        if (dx < -tw || dx > viewW || dy < -th || dy > viewH) continue;
-        this._rrSpotFlip = d.flip || 0;
-        const targetLayer = d.layer === 1 ? this._upperLayer : this._lowerLayer;
-        this._addNormalTile(targetLayer, d.tileId, dx, dy);
     }
-    this._rrSpotFlip = prevFlip;
+    this._rrSpotFlip = flip;
 };
 
 //-----------------------------------------------------------------------------
@@ -1446,7 +1455,6 @@ Tilemap.prototype._rrChunkBlocker = function() {
     else if (!PIXI.TextureSource || !C.stock || typeof PIXI.Mesh !== "function") reason = "no PIXI 8 mesh";
     else if (this._rrChunkFailed) reason = this._rrChunkFailed;
     else if (this._rrTileFrames) reason = "tile frames";
-    else if (this._rrTileDecals) reason = "tile decals";
     else reason = C.hookBlocker(this);
     if (!reason) {
         const lower = this._lowerLayer;
@@ -1512,24 +1520,25 @@ Tilemap.ChunkRecorder.prototype.size = function() {
     return this.count;
 };
 
+Tilemap.prototype._rrChunkRoot = function(combined) {
+    const root = new PIXI.Container();
+    root.__rrUpdatesChildren = true;
+    root.eventMode = "none";
+    Tilemap.ChunkPaint.stockTileLayer(combined)._v8TileRoot.addChild(root);
+    return root;
+};
+
 Tilemap.prototype._rrEnterChunks = function() {
     // The layers' own meshes hide; the blocks draw inside their tile roots.
     this._lowerLayer.clear();
     this._upperLayer.clear();
-    const C = Tilemap.ChunkPaint;
-    const makeRoot = combined => {
-        const root = new PIXI.Container();
-        root.__rrUpdatesChildren = true;
-        root.eventMode = "none";
-        C.stockTileLayer(combined)._v8TileRoot.addChild(root);
-        return root;
-    };
     return {
         chunks: new Map(),
         live: [],
         pool: [],
-        lowerRoot: makeRoot(this._lowerLayer),
-        upperRoot: makeRoot(this._upperLayer),
+        lowerRoot: this._rrChunkRoot(this._lowerLayer),
+        upperRoot: this._rrChunkRoot(this._upperLayer),
+        decals: null,
         lowerRecorder: new Tilemap.ChunkRecorder(this),
         upperRecorder: new Tilemap.ChunkRecorder(this),
         atlas: null,
@@ -1551,7 +1560,12 @@ Tilemap.prototype._rrLeaveChunks = function() {
         this._rrDestroyChunkPart(chunk.upper);
     }
     for (const part of state.pool) this._rrDestroyChunkPart(part);
-    for (const root of [state.lowerRoot, state.upperRoot]) {
+    const decals = state.decals;
+    if (decals) {
+        this._rrDestroyChunkPart(decals.lower);
+        this._rrDestroyChunkPart(decals.upper);
+    }
+    for (const root of [state.lowerRoot, state.upperRoot].concat(decals ? [decals.lowerRoot, decals.upperRoot] : [])) {
         if (root.parent) root.parent.removeChild(root);
         if (!root.destroyed) root.destroy({ children: false });
     }
@@ -1571,6 +1585,7 @@ Tilemap.prototype._rrDestroyChunkPart = function(part) {
 // Every block goes back to the pool: the tileset, the map or its flags changed, or refresh() was called.
 Tilemap.prototype._rrResetChunks = function(state) {
     while (state.live.length) this._rrReleaseChunk(state, state.live[state.live.length - 1]);
+    if (state.decals) state.decals.copies = "";
     if (state.bitmaps !== this._bitmaps || !state.atlas) {
         if (state.atlas) Tilemap.Layer._releaseV8Atlas(state.atlas);
         state.atlas = null;
@@ -1641,6 +1656,7 @@ Tilemap.prototype._rrPaintChunks = function(startX, startY) {
                 if (chunk.phase !== state.phase) this._rrAnimateChunk(state, chunk);
             }
         }
+        if (this._rrTileDecals || state.decals) this._rrPaintChunkDecals(state, startX, startY, tileCols, tileRows);
         const keep = C.KEEP;
         const live = state.live;
         for (let i = live.length - 1; i >= 0; i--) {
@@ -1685,6 +1701,33 @@ Tilemap.prototype._rrPaintChunks = function(startX, startY) {
         this._rrLeaveChunks();
         return false;
     }
+};
+
+/**
+ * The decals, over the blocks of their layer: one mesh a layer for the whole map, which moves with the view
+ * and is made again only when the tilemap repaints or a looping map brings another copy of itself into view.
+ */
+Tilemap.prototype._rrPaintChunkDecals = function(state, startX, startY, tileCols, tileRows) {
+    const decals = state.decals || (state.decals = {
+        lowerRoot: this._rrChunkRoot(this._lowerLayer),
+        upperRoot: this._rrChunkRoot(this._upperLayer),
+        lower: null,
+        upper: null,
+        copies: ""
+    });
+    const tileWidth = this.tileWidth;
+    const tileHeight = this.tileHeight;
+    decals.lowerRoot.x = decals.upperRoot.x = -startX * tileWidth;
+    decals.lowerRoot.y = decals.upperRoot.y = -startY * tileHeight;
+    const copies = this._rrDecalCopies(startX * tileWidth, startY * tileHeight, tileCols * tileWidth, tileRows * tileHeight);
+    const key = copies.join();
+    if (decals.copies === key) return;
+    decals.copies = key;
+    state.lowerRecorder.count = state.upperRecorder.count = 0;
+    this._rrPaintDecals(state.lowerRecorder, state.upperRecorder, 0, 0, copies);
+    decals.lower = this._rrChunkPart(state, decals.lower, state.lowerRecorder, decals.lowerRoot, 0, 0);
+    decals.upper = this._rrChunkPart(state, decals.upper, state.upperRecorder, decals.upperRoot, 0, 0);
+    for (const part of [decals.lower, decals.upper]) if (part) part.mesh.visible = part.count > 0;
 };
 
 Tilemap.prototype._rrShowChunk = function(chunk, shown) {

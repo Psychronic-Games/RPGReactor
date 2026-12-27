@@ -35,11 +35,14 @@
         return Math.floor(value / step) * step;
     };
 
+    /** The tiles that can stand off the grid: B to E and A5. An autotile's picture is its joins with the cells around it. */
+    const isPlaceable = tileId => (tileId >= 1 && tileId < 1024) || (tileId >= 1536 && tileId < 1664);
+
     /** Sanitize one decal record; returns null if invalid. */
     const normalizeDecal = (raw, fallbackId = 1) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const tileId = Math.floor(Number(raw.tileId) || 0);
-        if (tileId <= 0 || tileId >= 1792) return null;
+        if (!isPlaceable(tileId)) return null;
         const x = Number(raw.x);
         const y = Number(raw.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -98,8 +101,9 @@
     };
 
     /**
-     * Add a rectangular palette selection (array of { tileId, offsetX, offsetY }
-     * or { tileId, x, y }) anchored at snapped pixel coordinates (baseX, baseY).
+     * Add a block of tiles ({ tileId, offsetX, offsetY }, the offsets in tiles) with its corner at
+     * the snapped pixel (baseX, baseY). `options.flip` turns each tile's picture; the offsets are
+     * the block as it is laid out turned (MapEditor.brushOffset).
      */
     const addStamp = (map, tiles, baseX, baseY, tileSize = DEFAULT_TILE_SIZE, options = {}) => {
         if (!map || !Array.isArray(tiles) || tiles.length === 0) return [];
@@ -107,13 +111,11 @@
         const list = read(map);
         let id = nextIdFor(list);
         const added = [];
-        const minX = Math.min(...tiles.map(t => Number(t.offsetX ?? t.x ?? 0)));
-        const minY = Math.min(...tiles.map(t => Number(t.offsetY ?? t.y ?? 0)));
         for (const t of tiles) {
             const tileId = Math.floor(Number(t?.tileId) || 0);
-            if (tileId <= 0 || tileId >= 1792) continue;
-            const dx = (Number(t.offsetX ?? t.x ?? 0) - minX) * size;
-            const dy = (Number(t.offsetY ?? t.y ?? 0) - minY) * size;
+            if (!isPlaceable(tileId)) continue;
+            const dx = (Number(t.offsetX) || 0) * size;
+            const dy = (Number(t.offsetY) || 0) * size;
             const layer = typeof options.layerFor === 'function'
                 ? (options.layerFor(tileId) === 1 ? 1 : 0)
                 : (Number(options.layer) === 1 ? 1 : 0);
@@ -157,6 +159,15 @@
         return removed || null;
     };
 
+    /**
+     * A map's decals after it is resized to newWidth x newHeight tiles with its content moved by
+     * (offsetX, offsetY) tiles: one left wholly outside the map goes.
+     */
+    const resize = (list, newWidth, newHeight, offsetX = 0, offsetY = 0, tileSize = DEFAULT_TILE_SIZE) =>
+        normalizeList(list)
+            .map(d => ({ ...d, x: d.x + offsetX * tileSize, y: d.y + offsetY * tileSize }))
+            .filter(d => d.x > -tileSize && d.y > -tileSize && d.x < newWidth * tileSize && d.y < newHeight * tileSize);
+
     /** Whether a tile has MZ's star (above-character) priority flag (bit 0x10). */
     const isStarTile = (tileset, tileId) => {
         const flags = tileset && Array.isArray(tileset.flags) ? tileset.flags : null;
@@ -168,6 +179,7 @@
         normalizeSnapMode,
         snapStep,
         snapCoord,
+        isPlaceable,
         normalizeDecal,
         normalizeList,
         read,
@@ -177,6 +189,7 @@
         addStamp,
         hitTest,
         removeAt,
+        resize,
         isStarTile
     };
     root.RRSubgridTiles = api;

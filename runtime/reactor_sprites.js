@@ -8074,6 +8074,7 @@ Spriteset_Map.prototype.createNeighborTilemap = function(map, at, side) {
     tilemap.tileHeight = $gameMap.tileHeight();
     tilemap.setData(map.width, map.height, map.data);
     tilemap.setTileFlips(map.rrTileFlips);
+    tilemap.setTileDecals(map.rrTileDecals);
     tilemap.setBitmaps(tileset.tilesetNames.map(name => ImageManager.loadTileset(name)));
     tilemap.flags = tileset.flags.slice();
     if (tilemap.setTileAnimation) tilemap.setTileAnimation(tileset.rrTileFrames, tileset.rrWater);

@@ -1342,6 +1342,9 @@ class TilemapManager {
         apply('lower3', 3);
         apply('upper3', 3);
         apply('a1lower3', 3);
+        // Sub-grid tiles: Layers 1 and 2 lay them under the characters, 3 and 4 over them.
+        if (this.layers.decalsLower) this.layers.decalsLower.alpha = sel === null || sel < 2 ? 1 : DIM;
+        if (this.layers.decalsUpper) this.layers.decalsUpper.alpha = sel === null || sel >= 2 ? 1 : DIM;
     }
 
     /**
@@ -2488,7 +2491,7 @@ class TilemapManager {
         this.startA1Animation();
 
         // Render sub-grid tile decals ($dataMap.rrTileDecals)
-        this.renderTileDecals();
+        if (!options.virtualRefresh) this.renderTileDecals();
 
         // Render layer highlights
         this.renderLayerHighlights();
@@ -3825,65 +3828,54 @@ class TilemapManager {
         this.tileSprites[key] = [sprite];
     }
 
-    /** Render sub-grid / pixel-snapped tile decals ($dataMap.rrTileDecals) into decalsLower & decalsUpper. */
+    /** Whether the open project has Sub-Grid Tile Placement on (Database, Reactor Features). */
+    subgridTilesOn() {
+        return typeof ReactorFeatures === 'undefined' || ReactorFeatures.on('subgridTiles', this.databaseManager?.getSystem?.());
+    }
+
+    /** A sprite of a sub-grid tile ({ tileId, x, y, flip }) at its map pixel, or null when its sheet is not there. */
+    decalSprite(decal) {
+        const tileId = Number(decal?.tileId);
+        if (!RRSubgridTiles.isPlaceable(tileId)) return null;
+        const w = this.TILE_WIDTH, h = this.TILE_HEIGHT;
+        const a5 = this.isTileA5(tileId), local = a5 ? tileId - this.TILE_ID_A5 : tileId % 256;
+        const setNumber = a5 ? 4 : 5 + Math.floor(tileId / 256);
+        const sx = ((!a5 && local >= 128 ? 8 : 0) + local % 8) * w;
+        const sy = (Math.floor(local / 8) % 16) * h;
+        const texture = this.tilesetTextures?.[setNumber];
+        if (!texture) return null;
+        const cacheKey = `${setNumber}_${sx}_${sy}`;
+        const tileTexture = this.textureCache[cacheKey] || (this.textureCache[cacheKey] = new PIXI.Texture({
+            source: texture.source,
+            frame: new PIXI.Rectangle(sx, sy, w, h)
+        }));
+        const sprite = new PIXI.Sprite(tileTexture);
+        sprite.anchor.set(0.5, 0.5);
+        sprite.position.set(Math.round(decal.x) + w / 2, Math.round(decal.y) + h / 2);
+        sprite.roundPixels = true;
+        sprite.eventMode = 'none';
+        if (decal.flip && typeof RRTileTransforms !== 'undefined') {
+            const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(decal.flip);
+            if (mirror) sprite.scale.x = -1;
+            sprite.rotation = quarters * Math.PI / 2;
+        }
+        return sprite;
+    }
+
+    /** Draw the map's sub-grid tiles (rrTileDecals) again, under and over the characters. */
     renderTileDecals() {
-        if (!this.layers?.decalsLower || !this.layers?.decalsUpper) return;
-        this.layers.decalsLower.removeChildren();
-        this.layers.decalsUpper.removeChildren();
-        const list = this.currentMap && Array.isArray(this.currentMap.rrTileDecals) ? this.currentMap.rrTileDecals : [];
-        if (list.length === 0 || !this.tilesetTextures) return;
-        const w = this.TILE_WIDTH;
-        const h = this.TILE_HEIGHT;
-        for (const decal of list) {
-            if (!decal) continue;
-            const tileId = Math.floor(Number(decal.tileId) || 0);
-            if (tileId <= 0 || tileId >= 1792) continue;
-            let setNumber = 0;
-            let sx = 0, sy = 0;
-            if (this.isTileA5(tileId)) {
-                setNumber = 4;
-                const localId = tileId - this.TILE_ID_A5;
-                sx = (localId % 8) * w;
-                sy = Math.floor(localId / 8) * h;
-            } else if (tileId < 1536) {
-                setNumber = 5 + Math.floor(tileId / 256);
-                const localId = tileId % 256;
-                sx = ((Math.floor(localId / 128) % 2) * 8 + (localId % 8)) * w;
-                sy = (Math.floor((localId % 256) / 8) % 16) * h;
-            } else {
-                continue;
-            }
-            const texture = this.tilesetTextures[setNumber];
-            if (!texture) continue;
-            const cacheKey = `${setNumber}_${sx}_${sy}`;
-            let tileTexture = this.textureCache[cacheKey];
-            if (!tileTexture) {
-                tileTexture = new PIXI.Texture({
-                    source: texture.source,
-                    frame: new PIXI.Rectangle(sx, sy, w, h)
-                });
-                this.textureCache[cacheKey] = tileTexture;
-            }
-            const sprite = new PIXI.Sprite(tileTexture);
-            sprite.x = Math.round(Number(decal.x) || 0);
-            sprite.y = Math.round(Number(decal.y) || 0);
-            sprite.width = w;
-            sprite.height = h;
-            sprite.roundPixels = true;
-            const flip = (Number(decal.flip) || 0) & 7;
-            if (flip && typeof RRTileTransforms !== 'undefined') {
-                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
-                sprite.anchor.set(0.5, 0.5);
-                sprite.x += w / 2;
-                sprite.y += h / 2;
-                if (mirror) sprite.scale.x = -sprite.scale.x;
-                sprite.rotation = quarters * Math.PI / 2;
-            }
-            sprite.eventMode = 'none';
-            const container = Number(decal.layer) === 1 ? this.layers.decalsUpper : this.layers.decalsLower;
-            container.addChild(sprite);
+        const { decalsLower, decalsUpper } = this.layers || {};
+        if (!decalsLower || !decalsUpper) return;
+        // The tile textures are shared (textureCache): only the sprites go.
+        for (const layer of [decalsLower, decalsUpper]) {
+            for (const sprite of layer.removeChildren()) sprite.destroy();
         }
         this.requestRender();
+        if (!this.currentMap?.rrTileDecals || !this.subgridTilesOn()) return;
+        for (const decal of RRSubgridTiles.read(this.currentMap)) {
+            const sprite = this.decalSprite(decal);
+            if (sprite) (decal.layer === 1 ? decalsUpper : decalsLower).addChild(sprite);
+        }
     }
 
     renderAutotile(tileId, x, y, layer) {
@@ -4533,9 +4525,18 @@ class TilemapManager {
                 }
             }
 
+            // Sub-grid tiles stand over the lower tiles, or over the ☆ tiles.
+            const decals = mapData.rrTileDecals && this.subgridTilesOn() ? RRSubgridTiles.read(mapData) : [];
+            const drawDecals = upper => {
+                for (const d of decals) {
+                    if (d.layer === upper) this.drawTileToCanvas(ctx, d.tileId, d.x / tileSize, d.y / tileSize, tilesetImages, tileSize, d.flip);
+                }
+            };
+
             for (let layerIndex = 1; layerIndex < 4; layerIndex++) {
                 drawTileLayer(layerIndex, false);
             }
+            drawDecals(0);
             // Over the lower tiles and under the ☆ tiles, where the flat view has them.
             if (imageTool?.drawToCanvas) {
                 await imageTool.drawToCanvas(ctx, mapData, 'ground');
@@ -4544,6 +4545,7 @@ class TilemapManager {
             for (let layerIndex = 0; layerIndex < 4; layerIndex++) {
                 drawTileLayer(layerIndex, true);
             }
+            drawDecals(1);
             if (imageTool?.drawToCanvas) await imageTool.drawToCanvas(ctx, mapData, 'over');
 
             // Render events on top of tiles
