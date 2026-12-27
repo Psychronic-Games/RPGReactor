@@ -694,6 +694,42 @@
         return next;
     }
 
+    /** Whether `fromIndex` can be dragged onto `targetIndex` (same depth group, no structure crossed). */
+    function canMoveTo(layers, fromIndex, targetIndex) {
+        if (!Array.isArray(layers) || fromIndex === targetIndex) return false;
+        const a = layers[fromIndex], b = layers[targetIndex];
+        if (!isLayer(a) || !isLayer(b) || isStructure(a) || isStructure(b)) return false;
+        const R = runtime();
+        if (layerDepth(R, a, 0) !== layerDepth(R, b, 0)) return false;
+        const listed = order(layers), posA = listed.indexOf(fromIndex), posB = listed.indexOf(targetIndex);
+        if (posA < 0 || posB < 0) return false;
+        const lo = Math.min(posA, posB), hi = Math.max(posA, posB);
+        for (let i = lo; i <= hi; i++) if (isStructure(layers[listed[i]])) return false;
+        return true;
+    }
+
+    /** Move `fromIndex` before or after `targetIndex` in visual (top-to-bottom) order within its depth group. */
+    function moveTo(layers, fromIndex, targetIndex, position = 'before') {
+        if (!canMoveTo(layers, fromIndex, targetIndex)) return layers;
+        const R = runtime(), depthVal = layerDepth(R, layers[fromIndex], 0), listed = order(layers);
+        const posA = listed.indexOf(fromIndex);
+        // Contiguous same-depth non-structure run containing both fromIndex and targetIndex.
+        let start = posA, end = posA;
+        while (start > 0 && !isStructure(layers[listed[start - 1]]) && layerDepth(R, layers[listed[start - 1]], 0) === depthVal) start--;
+        while (end + 1 < listed.length && !isStructure(layers[listed[end + 1]]) && layerDepth(R, layers[listed[end + 1]], 0) === depthVal) end++;
+        const groupVisual = listed.slice(start, end + 1);
+        const without = groupVisual.filter(idx => idx !== fromIndex);
+        const targetPos = without.indexOf(targetIndex);
+        if (targetPos < 0) return layers;
+        const insertAt = position === 'after' ? targetPos + 1 : targetPos;
+        const desiredVisual = without.slice();
+        desiredVisual.splice(insertAt, 0, fromIndex);
+        if (desiredVisual.every((idx, i) => idx === groupVisual[i])) return layers;
+        const next = layers.slice();
+        for (let i = 0; i < groupVisual.length; i++) next[groupVisual[i]] = layers[desiredVisual[i]];
+        return next;
+    }
+
     /**
      * The list with one layer changed. Only that layer is written again, through the runtime's stored form;
      * every other layer stays the object it was. `loaded` is the layer as the map file had it: an import's
@@ -945,6 +981,11 @@
             const layers = this.layers(), list = move(layers, this.indexOf(id), direction);
             return list !== layers && this._commit(list);
         }
+        canMoveTo(id, targetId) { return canMoveTo(this.layers(), this.indexOf(id), this.indexOf(targetId)); }
+        moveTo(id, targetId, position = 'before') {
+            const layers = this.layers(), list = moveTo(layers, this.indexOf(id), this.indexOf(targetId), position);
+            return list !== layers && this._commit(list);
+        }
 
         canUndo() { return this.undoStack.length > 0; }
         canRedo() { return this.redoStack.length > 0; }
@@ -982,7 +1023,7 @@
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,
-        order, neighbor, canMove, move, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure, isFilter, isVideo, isUI, isSpecial
+        order, neighbor, canMove, move, canMoveTo, moveTo, change, add, remove, Session, load, read, fill, ltr, own, plain, isLayer, isStructure, isFilter, isVideo, isUI, isSpecial
     };
     root.RRMapImageLayers = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -563,6 +563,14 @@ void main() {
             return true;
         }
 
+        moveLayerTo(id, targetId, position = 'before') {
+            if (!this.session.moveTo(id, targetId, position)) return false;
+            this.render();
+            this.syncHistoryButtons();
+            this.refreshMap();
+            return true;
+        }
+
         select(id) {
             if (this.selectedId === id) return;
             this.session.endGesture();
@@ -793,25 +801,99 @@ void main() {
             }
             const list = this._el('div', 'rr-image-layer-list');
             const have = new Set(files);
+            let dragId = 0;
+            const clearDropMarks = () => {
+                for (const row of list.querySelectorAll('.is-drop-before, .is-drop-after, .is-dragging')) {
+                    row.classList.remove('is-drop-before', 'is-drop-after', 'is-dragging');
+                }
+            };
             for (const index of listed) {
                 const layer = layers[index], id = this.session.idOf(layer), hidden = this.session.isHidden(layer);
                 const words = RRMapImageLayers.rowLines(layer, names, is3D);
-                const item = this._el('div', 'rr-image-layer-item' + (id === this.selectedId ? ' is-selected' : '') + (hidden ? ' is-hidden' : ''));
+                const isStruct = RRMapImageLayers.isStructure(layer);
+                const isFilter = RRMapImageLayers.isFilter(layer);
+                const isVideo = RRMapImageLayers.isVideo(layer);
+                const isUI = RRMapImageLayers.isUI(layer);
+                const isSpecial = isFilter || isVideo || isUI;
+                const kindTitle = isFilter ? tt('Screen filter') : isVideo ? tt('Video overlay') : isUI ? tt('User interface') : isStruct ? tt('Structure') : tt('Image layer');
+
+                const item = this._el('div', 'rr-image-layer-item' + (id === this.selectedId ? ' is-selected' : '') + (hidden ? ' is-hidden' : '') + (isStruct ? ' is-structure' : ''));
                 item.setAttribute('data-rr-i18n-skip', '');
                 item.dataset.layer = String(id);
-                item.append(this._iconButton('rr-image-layer-eye', hidden ? 'eyeOff' : 'eye',
-                    hidden ? tt('Show on the map (in the editor only)') : tt('Hide on the map (in the editor only)'), () => this.setHidden(id, !hidden)));
-                item.lastChild.setAttribute('aria-pressed', String(!hidden));
-                item.lastChild.setAttribute('data-focus', `eye-${id}`);
+
+                // Accent-strip header bar (drag grip, layer kind, visibility + reorder + remove actions).
+                const itemHead = this._el('div', 'rr-image-layer-item-head');
+                if (!isStruct) {
+                    const grip = this._el('span', 'rr-image-layer-drag', '⋮⋮');
+                    grip.title = tt('Drag to reorder');
+                    grip.setAttribute('aria-hidden', 'true');
+                    itemHead.append(grip);
+                    item.draggable = true;
+                    item.addEventListener('dragstart', (event) => {
+                        dragId = id;
+                        item.classList.add('is-dragging');
+                        if (event.dataTransfer) {
+                            event.dataTransfer.effectAllowed = 'move';
+                            try { event.dataTransfer.setData('text/plain', String(id)); } catch (_) {}
+                        }
+                    });
+                    item.addEventListener('dragover', (event) => {
+                        if (!dragId || dragId === id || !this.session.canMoveTo(dragId, id)) return;
+                        event.preventDefault();
+                        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+                        const rect = item.getBoundingClientRect?.();
+                        const pos = rect && event.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                        for (const row of list.querySelectorAll('.is-drop-before, .is-drop-after')) {
+                            if (row !== item) row.classList.remove('is-drop-before', 'is-drop-after');
+                        }
+                        item.classList.toggle('is-drop-before', pos === 'before');
+                        item.classList.toggle('is-drop-after', pos === 'after');
+                    });
+                    item.addEventListener('dragleave', (event) => {
+                        if (!event.relatedTarget || !item.contains(event.relatedTarget)) {
+                            item.classList.remove('is-drop-before', 'is-drop-after');
+                        }
+                    });
+                    item.addEventListener('drop', (event) => {
+                        if (!dragId || dragId === id || !this.session.canMoveTo(dragId, id)) return;
+                        event.preventDefault();
+                        const rect = item.getBoundingClientRect?.();
+                        const pos = rect && event.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                        const moved = dragId;
+                        dragId = 0;
+                        clearDropMarks();
+                        this.moveLayerTo(moved, id, pos);
+                    });
+                    item.addEventListener('dragend', () => {
+                        dragId = 0;
+                        clearDropMarks();
+                    });
+                }
+                itemHead.append(this._el('span', 'rr-image-layer-kind', kindTitle));
+
+                const actions = this._el('div', 'rr-image-layer-actions');
+                const eyeBtn = this._iconButton('rr-image-layer-eye', hidden ? 'eyeOff' : 'eye',
+                    hidden ? tt('Show on the map (in the editor only)') : tt('Hide on the map (in the editor only)'), () => this.setHidden(id, !hidden));
+                eyeBtn.setAttribute('aria-pressed', String(!hidden));
+                eyeBtn.setAttribute('data-focus', `eye-${id}`);
+                actions.append(eyeBtn);
+                if (!isStruct) {
+                    const up = this._iconButton('rr-image-layer-up', 'up', tt('Move up'), () => this.moveLayer(id, -1));
+                    up.disabled = !this.session.canMove(id, -1);
+                    up.setAttribute('data-focus', `up-${id}`);
+                    const down = this._iconButton('rr-image-layer-down', 'down', tt('Move down'), () => this.moveLayer(id, 1));
+                    down.disabled = !this.session.canMove(id, 1);
+                    down.setAttribute('data-focus', `down-${id}`);
+                    const remove = this._iconButton('rr-image-layer-remove', 'remove', tt('Remove this layer'), () => this.removeLayer(id));
+                    actions.append(up, down, remove);
+                }
+                itemHead.append(actions);
+                item.append(itemHead);
 
                 const pick = this._el('button', 'rr-image-layer-pick');
                 pick.type = 'button';
                 pick.setAttribute('data-focus', `pick-${id}`);
                 if (id === this.selectedId) pick.setAttribute('aria-current', 'true');
-                const isFilter = RRMapImageLayers.isFilter(layer);
-                const isVideo = RRMapImageLayers.isVideo(layer);
-                const isUI = RRMapImageLayers.isUI(layer);
-                const isSpecial = isFilter || isVideo || isUI;
                 const badgeCls = isFilter ? ' is-filter' : isVideo ? ' is-video' : isUI ? ' is-ui' : '';
                 const thumb = this._el('span', 'rr-image-layer-thumb rr-dark-surface' + badgeCls);
                 if (isFilter) thumb.textContent = 'FX';
@@ -835,25 +917,10 @@ void main() {
                 pick.append(thumb, text);
                 pick.addEventListener('click', () => this.select(id));
                 item.append(pick);
-
-                // A placed structure's picture is the structure's: no Move or Remove here.
-                if (RRMapImageLayers.isStructure(layer)) {
-                    item.classList.add('is-structure');
-                    list.append(item);
-                    continue;
-                }
-                const up = this._iconButton('rr-image-layer-up', 'up', tt('Move up'), () => this.moveLayer(id, -1));
-                up.disabled = !this.session.canMove(id, -1);
-                up.setAttribute('data-focus', `up-${id}`);
-                const down = this._iconButton('rr-image-layer-down', 'down', tt('Move down'), () => this.moveLayer(id, 1));
-                down.disabled = !this.session.canMove(id, 1);
-                down.setAttribute('data-focus', `down-${id}`);
-                const remove = this._iconButton('rr-image-layer-remove', 'remove', tt('Remove this layer'), () => this.removeLayer(id));
-                item.append(up, down, remove);
                 list.append(item);
             }
             card.body.append(list);
-            card.body.append(this._el('div', 'lit-note', tt('The top row is drawn on top. Layers of the same depth stack in this order.')));
+            card.body.append(this._el('div', 'lit-note', tt('The top row is drawn on top. Drag layers or use arrows to reorder within the same depth.')));
             return card.section;
         }
 
@@ -1949,11 +2016,80 @@ void main() {
             for (const node of this._flat) {
                 if (!node || node.destroyed) continue;
                 node.onRender = null;
+                if (node._rrVideoSource) {
+                    const src = node._rrVideoSource;
+                    try { src.autoUpdate = false; } catch (_) {}
+                    try { src.resource = null; } catch (_) {}
+                    try { src.destroy?.(); } catch (_) {}
+                    node._rrVideoSource = null;
+                }
+                if (node._rrVideoEl) {
+                    try { node._rrVideoEl.pause?.(); node._rrVideoEl.removeAttribute?.('src'); node._rrVideoEl.src = ''; node._rrVideoEl.load?.(); } catch (_) {}
+                    node._rrVideoEl = null;
+                }
                 node.parent?.removeChild(node);
-                node.destroy();
+                if (node._rrUiCanvas) {
+                    try { node.destroy({ texture: true, textureSource: true }); } catch (_) {}
+                } else if (node._rrVideoTexture) {
+                    try { node.destroy({ texture: false, textureSource: false }); } catch (_) {}
+                    try { node._rrVideoTexture.destroy?.(false); } catch (_) {}
+                } else {
+                    node.destroy();
+                }
             }
             this._flat = [];
             this._flatBuilt = null;
+            if (this._postFilter2D) {
+                if (this._postFilter2D.parent) this._postFilter2D.parent.removeChild(this._postFilter2D);
+                try { this._postFilter2D.destroy({ children: false }); } catch (_) {}
+                this._postFilter2D = null;
+            }
+        }
+
+        _topActiveScreenFilterIndex() {
+            let top = -1;
+            for (const f of this._activeScreenFilters()) {
+                if (f.strength > 0 && f.index > top) top = f.index;
+            }
+            return top;
+        }
+
+        _ensurePostFilter2D(tm) {
+            const stage = tm?.app?.stage;
+            if (!stage || typeof PIXI === 'undefined' || !PIXI.Container) return tm?.layers?.imageOver || null;
+            if (!this._postFilter2D || this._postFilter2D.destroyed || this._postFilter2D.parent !== stage) {
+                const host = new PIXI.Container();
+                host.eventMode = 'none';
+                stage.addChild(host);
+                this._postFilter2D = host;
+            }
+            return this._postFilter2D;
+        }
+
+        /** Position a 2D PIXI UI or Video sprite cleanly over the editor viewport (inside tm.container or stage). */
+        _placeViewportBox(tm, node, srcW, srcH, fitMode, inStage) {
+            const screen = tm?.app?.renderer?.screen || tm?.app?.screen;
+            if (!screen || !node || node.destroyed) return;
+            const sw = Math.max(1, screen.width || 816), sh = Math.max(1, screen.height || 624);
+            const cw = Math.max(1, srcW || sw), ch = Math.max(1, srcH || sh);
+            let sx = 0, sy = 0, dw = sw, dh = sh;
+            if (fitMode === 'contain' || fitMode === 'cover') {
+                const sc = fitMode === 'cover' ? Math.max(sw / cw, sh / ch) : Math.min(sw / cw, sh / ch);
+                dw = cw * sc; dh = ch * sc;
+                sx = (sw - dw) / 2; sy = (sh - dh) / 2;
+            }
+            if (inStage) {
+                node.position.set(sx, sy);
+                node.width = Math.max(1, dw);
+                node.height = Math.max(1, dh);
+                return;
+            }
+            const c = tm.container;
+            if (!c) return;
+            const scale = c.scale?.x || 1;
+            node.position.set((sx - c.x) / scale, (sy - c.y) / scale);
+            node.width = Math.max(1, dw / scale);
+            node.height = Math.max(1, dh / scale);
         }
 
         /** The container of the flat view a depth is drawn in: behind the map, over the lower tiles, with the characters, over everything. */
@@ -1965,17 +2101,41 @@ void main() {
 
         /**
          * What the flat view shows of a map, bottom first: every layer the game draws on it and the eye does
-         * not hide, with the picture it shows now. The blocked tiles of a Same as Characters picture are asked for here.
+         * not hide, with the picture/UI/video it shows now. The blocked tiles of a Same as Characters picture are asked for here.
          */
         _flatPlan(tm, map) {
             const R = root.ReactorImageLayers, is3D = this.is3DMap(map), have = this.have(), plan = [];
+            const in2DView = !this.view3DSurface();
+            const topFilter = in2DView ? this._topActiveScreenFilterIndex() : -1;
+            const canPost = in2DView && topFilter >= 0 && !!tm?.app?.stage && !!tm?.container && typeof PIXI !== 'undefined' && !!PIXI.Container;
             (Array.isArray(map.rrImageLayers) ? map.rrImageLayers : []).forEach((layer, index) => {
-                if (!layer || !layer.name) return;
+                if (!layer || this.session.isHidden(layer) || RRMapImageLayers.isFilter(layer)) return;
+                if (RRMapImageLayers.isUI(layer)) {
+                    if (!in2DView) return;
+                    const ur = RRMapImageLayers.normalizeUILayer(layer);
+                    if (!(ur.interfaceId > 0)) return;
+                    const depth = R.depth({ layer: 'over' }, index);
+                    const post = canPost && index > topFilter;
+                    plan.push({ kind: 'ui', record: ur, depth, index, post, name: `ui:${ur.interfaceId}`, host: post ? this._ensurePostFilter2D(tm) : tm.layers.imageOver, node: null });
+                    return;
+                }
+                if (RRMapImageLayers.isVideo(layer)) {
+                    if (!in2DView) return;
+                    const vr = RRMapImageLayers.normalizeVideoLayer(layer);
+                    const url = this.movieUrlOf(vr.movie);
+                    if (!vr.movie || !url) return;
+                    const depth = R.depth({ layer: 'over' }, index);
+                    const post = canPost && index > topFilter;
+                    plan.push({ kind: 'video', record: vr, depth, index, post, name: vr.movie, url, host: post ? this._ensurePostFilter2D(tm) : tm.layers.imageOver, node: null });
+                    return;
+                }
+                if (!layer.name) return;
                 const record = R.normalize(layer);
                 if (record.layer === 'same' && !is3D) this._gridOf(record.name, tm);
-                if (this.session.isHidden(layer) || !R.drawn(record, is3D)) return;
+                if (!R.drawn(record, is3D)) return;
                 const depth = R.depth(record, index);
-                plan.push({ record, depth, name: this._shownName(layer, record, have), host: this._flatHost(tm, depth), node: null });
+                const post = canPost && record.layer === 'over' && (record.fit === 'fill' || record.fit === 'repeat') && index > topFilter;
+                plan.push({ kind: 'image', record, depth, index, post, name: this._shownName(layer, record, have), host: post ? this._ensurePostFilter2D(tm) : this._flatHost(tm, depth), node: null });
             });
             return plan.sort((a, b) => a.depth - b.depth);
         }
@@ -1984,12 +2144,20 @@ void main() {
         _dress(node, record) {
             node.rrRecord = record;
             node.alpha = record.opacity / 255;
+            if (record.kind === 'ui') return;
             node.blendMode = root.ReactorImageLayers.BLENDS[record.blendMode] || 'normal';
+            if (record.kind === 'video') {
+                if (node._rrVideoEl) {
+                    node._rrVideoEl.loop = record.loop;
+                    try { node._rrVideoEl.playbackRate = record.playbackRate; } catch (_) {}
+                }
+                return;
+            }
             if (record.fit === 'map' || record.fit === 'place') this._placeAt(node, record);
         }
 
         /**
-         * Whether the flat view already shows this plan's pictures in these places. If it does, each node takes
+         * Whether the flat view already shows this plan's pictures/UIs/videos in these places. If it does, each node takes
          * its layer's settings as they are now and nothing is built: a dragged slider reads no file and
          * makes no sprite. A picture that was missing when the view was built and is in the folder now is a reason to build.
          */
@@ -1999,14 +2167,18 @@ void main() {
             const have = this.have();
             for (let i = 0; i < plan.length; i++) {
                 const was = built.entries[i], now = plan[i];
-                if (was.name !== now.name || was.host !== now.host || was.record.fit !== now.record.fit) return false;
-                if (was.node ? was.node.destroyed || was.node.parent !== was.host : have.has(now.name)) return false;
+                if (was.kind !== now.kind || was.name !== now.name || was.host !== now.host || was.post !== now.post || was.record.fit !== now.record.fit) return false;
+                if (was.node ? was.node.destroyed || was.node.parent !== was.host : (now.kind === 'image' && have.has(now.name))) return false;
             }
             for (let i = 0; i < plan.length; i++) {
                 const was = built.entries[i];
                 was.record = plan[i].record;
                 if (!was.node) continue;
                 this._dress(was.node, was.record);
+                if (was.kind === 'ui' && !this.session._gesture && was.node._rrUiCanvas) {
+                    this._paintUIPreview(was.node._rrUiCanvas, was.record.interfaceId);
+                    was.node.texture?.source?.update?.();
+                }
                 if (was.node.onRender) was.node.onRender();
             }
             return true;
@@ -2033,11 +2205,64 @@ void main() {
                 return;
             }
             // The pictures first, so the map keeps what it shows until the new picture is ready.
-            for (const entry of plan) entry.texture = await this._texture(entry.name);
+            for (const entry of plan) {
+                if (entry.kind === 'image') entry.texture = await this._texture(entry.name);
+            }
             if (stale()) return;
             this._clearFlat();
             const size = this.mapSize(map);
             for (const entry of plan) {
+                const host = entry.post ? this._ensurePostFilter2D(tm) : entry.host;
+                if (!host) continue;
+                entry.host = host;
+                if (entry.kind === 'ui') {
+                    if (typeof document === 'undefined' || !PIXI.Texture?.from || !PIXI.Sprite) continue;
+                    const canvas = document.createElement('canvas');
+                    this._paintUIPreview(canvas, entry.record.interfaceId);
+                    const texture = PIXI.Texture.from(canvas);
+                    const node = new PIXI.Sprite(texture);
+                    node._rrUiCanvas = canvas;
+                    node._rrUiId = entry.record.interfaceId;
+                    node.eventMode = 'none';
+                    node.onRender = () => this._placeViewportBox(tm, node, canvas.width, canvas.height, 'contain', entry.post);
+                    this._dress(node, entry.record);
+                    host.addChild(node);
+                    node.onRender();
+                    entry.node = node;
+                    this._flat.push(node);
+                    continue;
+                }
+                if (entry.kind === 'video') {
+                    if (typeof document === 'undefined' || !PIXI.Sprite) continue;
+                    const video = document.createElement('video');
+                    video.muted = true; video.defaultMuted = true;
+                    video.loop = entry.record.loop;
+                    video.autoplay = true; video.playsInline = true; video.preload = 'auto';
+                    try { video.playbackRate = entry.record.playbackRate; } catch (_) {}
+                    video.src = entry.url;
+                    let source = null, texture = null;
+                    if (PIXI.VideoSource) {
+                        source = new PIXI.VideoSource({ resource: video, width: 1, height: 1, autoLoad: false, autoPlay: false, updateFPS: 0 });
+                        texture = new PIXI.Texture({ source, dynamic: true });
+                    } else if (PIXI.Texture?.from) {
+                        texture = PIXI.Texture.from(video);
+                    }
+                    if (!texture) continue;
+                    const node = new PIXI.Sprite(texture);
+                    node._rrVideoEl = video;
+                    node._rrVideoSource = source;
+                    node._rrVideoTexture = texture;
+                    node._rrVideoTime = -1;
+                    node.eventMode = 'none';
+                    node.onRender = () => this._placeViewportBox(tm, node, video.videoWidth || this._shown.width, video.videoHeight || this._shown.height, node.rrRecord.fit, entry.post);
+                    this._dress(node, entry.record);
+                    host.addChild(node);
+                    node.onRender();
+                    try { const p = video.play?.(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+                    entry.node = node;
+                    this._flat.push(node);
+                    continue;
+                }
                 const texture = entry.texture;
                 entry.texture = null;
                 if (!texture) continue;
@@ -2068,12 +2293,13 @@ void main() {
                 }
                 node.eventMode = 'none';
                 this._dress(node, entry.record);
-                entry.host.addChild(node);
+                host.addChild(node);
                 if (node.onRender) node.onRender();
                 entry.node = node;
                 this._flat.push(node);
             }
             this._flatBuilt = { map, is3D, width: map.width, height: map.height, entries: plan };
+            this._syncClock();
             this._drawMarks();
             tm.requestRender?.();
         }
@@ -2303,12 +2529,23 @@ void main() {
         }
 
         _scheduleUIPreviewRepaint() {
-            if (this._uiRepaintTimer || !this._screen.some(e => e.kind === 'ui')) return;
+            const hasDom = this._screen.some(e => e.kind === 'ui');
+            const hasFlat = this._flat.some(n => n && !n.destroyed && n._rrUiCanvas);
+            if (this._uiRepaintTimer || (!hasDom && !hasFlat)) return;
             this._uiRepaintTimer = setTimeout(() => {
                 this._uiRepaintTimer = 0;
                 for (const entry of this._screen) {
                     if (entry.kind === 'ui') this._paintUIPreview(entry.element, entry.record.interfaceId);
                 }
+                let updatedFlat = false;
+                for (const node of this._flat) {
+                    if (node && !node.destroyed && node._rrUiCanvas) {
+                        this._paintUIPreview(node._rrUiCanvas, node._rrUiId);
+                        node.texture?.source?.update?.();
+                        updatedFlat = true;
+                    }
+                }
+                if (updatedFlat) this.tilemap()?.requestRender?.();
             }, 0);
         }
 
@@ -2349,6 +2586,9 @@ void main() {
         syncScreen() {
             const input = this.view3DSurface();
             const is3D = !!input;
+            // In 2D view with an active PIXI stage, UI/Video/Image layers all render inside PIXI (drawFlat)
+            // so their stacking order with image layers and 2D Screen Filters is exact.
+            if (!is3D && typeof PIXI !== 'undefined' && this.tilemap()?.app?.stage) { this._clearScreen(); return; }
             const host = input?.parentElement || (typeof document !== 'undefined' ? document.getElementById('canvas-container') : null);
             const map = this.map(), R = root.ReactorImageLayers;
             if (!host || !map || !R || !Array.isArray(map.rrImageLayers)) { this._clearScreen(); return; }
@@ -2514,16 +2754,17 @@ void main() {
             const s = this._sf2d;
             if (!s) return;
             this._sf2d = null;
-            const stage = s.stage;
+            const target = s.target || s.stage;
             const owned = Array.isArray(s.filters) ? s.filters : [];
-            if (stage && !stage.destroyed) {
-                if (owned.length && Array.isArray(stage.filters)) {
-                    const rest = stage.filters.filter(f => !owned.includes(f));
-                    stage.filters = rest.length ? rest : null;
+            if (target && !target.destroyed) {
+                if (owned.length && Array.isArray(target.filters)) {
+                    const rest = target.filters.filter(f => !owned.includes(f));
+                    target.filters = rest.length ? rest : null;
                 }
-                if (s.ownedFilterArea) stage.filterArea = s.prevFilterArea;
+                if (s.ownedFilterArea) target.filterArea = s.prevFilterArea;
                 if (s.cameraSprite) {
-                    stage.removeChild(s.cameraSprite);
+                    const camHost = s.cameraSprite.parent || target;
+                    if (camHost && typeof camHost.removeChild === 'function') camHost.removeChild(s.cameraSprite);
                 }
             }
             for (const f of owned) { try { f?.destroy?.(); } catch (_) {} }
@@ -2594,17 +2835,24 @@ void main() {
         _syncScreenFilter2D(filters) {
             const tm = this.tilemap(), app = tm?.app, stage = app?.stage;
             if (!stage || typeof PIXI === 'undefined' || !PIXI.Filter || !PIXI.GlProgram || !PIXI.defaultFilterVert) return;
-            let s = this._sf2d;
-            if (s && s.stage !== stage) { this._clearScreenFilter2D(); s = null; }
-            if (!s) {
-                const prevFilterArea = stage.filterArea;
-                const ownedFilterArea = !prevFilterArea;
-                if (ownedFilterArea && app.screen) stage.filterArea = app.screen;
-                s = this._sf2d = { stage, app, filters: [], filter: null, ownedFilterArea, prevFilterArea, cameraSprite: null, cameraCanvas: null, cameraSec: -1 };
-            }
             const shaderSpecs = filters.filter(f => f.strength > 0);
+            let topIdx = -1;
+            for (const f of shaderSpecs) if (f.index > topIdx) topIdx = f.index;
+            const hasPost = topIdx >= 0 && this.session.layers().some((l, i) =>
+                i > topIdx && l && !this.session.isHidden(l) && !RRMapImageLayers.isFilter(l)
+                && (RRMapImageLayers.isUI(l) || RRMapImageLayers.isVideo(l) || (l.name && l.layer === 'over'))
+            );
+            const target = (hasPost && tm?.container) ? tm.container : stage;
+            let s = this._sf2d;
+            if (s && (s.stage !== stage || s.target !== target)) { this._clearScreenFilter2D(); s = null; }
+            if (!s) {
+                const prevFilterArea = target.filterArea;
+                const ownedFilterArea = !prevFilterArea;
+                if (ownedFilterArea && app.screen) target.filterArea = app.screen;
+                s = this._sf2d = { stage, target, app, filters: [], filter: null, ownedFilterArea, prevFilterArea, cameraSprite: null, cameraCanvas: null, cameraSec: -1 };
+            }
             if (s.filters.length !== shaderSpecs.length) {
-                const base = Array.isArray(stage.filters) ? stage.filters.filter(f => !s.filters.includes(f)) : [];
+                const base = Array.isArray(target.filters) ? target.filters.filter(f => !s.filters.includes(f)) : [];
                 while (s.filters.length > shaderSpecs.length) {
                     const gone = s.filters.pop();
                     try { gone?.destroy?.(); } catch (_) {}
@@ -2615,7 +2863,7 @@ void main() {
                     s.filters.push(created);
                 }
                 const next = base.concat(s.filters);
-                stage.filters = next.length ? next : null;
+                target.filters = next.length ? next : null;
             }
             s.filter = s.filters[0] || null;
             for (let i = 0; i < s.filters.length && i < shaderSpecs.length; i++) {
@@ -2628,9 +2876,9 @@ void main() {
                 if (uni.uFx && u.uFx) uni.uFx.set(u.uFx);
                 if (uni.uFx2 && u.uFx2) uni.uFx2.set(u.uFx2);
             }
-            if (s.ownedFilterArea && app.screen) stage.filterArea = app.screen;
+            if (s.ownedFilterArea && app.screen) target.filterArea = app.screen;
 
-            // Camera REC/CAM/clock sprite inside stage so the filter curves & scanlines it too.
+            // Camera REC/CAM/clock sprite inside the filtered target so the filter curves & scanlines it too.
             const wantCamera = filters.some(f => f.camera);
             const w = Math.max(1, Math.round(app.screen?.width || 816));
             const h = Math.max(1, Math.round(app.screen?.height || 624));
@@ -2641,7 +2889,11 @@ void main() {
                     const tex = PIXI.Texture.from(canvas);
                     const sprite = new PIXI.Sprite(tex);
                     sprite.eventMode = 'none';
-                    stage.addChild(sprite);
+                    if (target !== stage) {
+                        sprite.onRender = () => this._placeViewportBox(tm, sprite, w, h, 'fill', false);
+                    }
+                    target.addChild(sprite);
+                    if (sprite.onRender) sprite.onRender();
                     s.cameraCanvas = canvas;
                     s.cameraSprite = sprite;
                     s.cameraSec = -1;
@@ -2657,7 +2909,8 @@ void main() {
                     s.cameraSprite.texture?.source?.update?.();
                 }
             } else if (s.cameraSprite) {
-                stage.removeChild(s.cameraSprite);
+                const camHost = s.cameraSprite.parent || target;
+                if (camHost && typeof camHost.removeChild === 'function') camHost.removeChild(s.cameraSprite);
                 try { s.cameraSprite.destroy({ texture: true, textureSource: true }); } catch (_) {}
                 s.cameraSprite = null;
                 s.cameraCanvas = null;
@@ -2724,6 +2977,7 @@ void main() {
             if (fx[3] > 0) {
                 const ct = document.createElementNS(NS, 'feComponentTransfer');
                 ct.setAttribute('in', cur);
+                ct.setAttribute('result', 'ditherOut');
                 const steps = '0 0.167 0.333 0.5 0.667 0.833 1';
                 for (const tag of ['feFuncR', 'feFuncG', 'feFuncB']) {
                     const el = document.createElementNS(NS, tag);
@@ -2732,6 +2986,23 @@ void main() {
                     ct.appendChild(el);
                 }
                 fEl.appendChild(ct);
+                cur = 'ditherOut';
+            }
+            const fx2 = u.uFx2 || [0, 0, 0, 0];
+            if (fx2[0] > 0 || fx2[1] > 0) {
+                const turb = document.createElementNS(NS, 'feTurbulence');
+                turb.setAttribute('type', 'fractalNoise');
+                turb.setAttribute('baseFrequency', fx2[0] > 0 ? '0.012 0.032' : '0.025 0.07');
+                turb.setAttribute('numOctaves', '2');
+                turb.setAttribute('seed', '3');
+                turb.setAttribute('result', 'waveNoise');
+                const disp = document.createElementNS(NS, 'feDisplacementMap');
+                disp.setAttribute('in', cur);
+                disp.setAttribute('in2', 'waveNoise');
+                disp.setAttribute('scale', String(Math.round((fx2[0] > 0 ? fx2[0] * 14 : fx2[1] * 8) * Math.max(0.5, unit))));
+                disp.setAttribute('xChannelSelector', 'R');
+                disp.setAttribute('yChannelSelector', 'G');
+                fEl.append(turb, disp);
             }
         }
 
@@ -2776,7 +3047,7 @@ void main() {
             // Apply all filters to the 3D canvas; each screen image layer receives only filters stacked above it.
             const allCss = svgEntries.map(e => `url(#${e.id})`).join(' ');
             const targets = [];
-            const canvas3d = host.querySelector('#map-3d-canvas') || host.querySelector('canvas:not(.rr-image-layer-filter-overlay)');
+            const canvas3d = host.querySelector('#map-3d-canvas') || host.querySelector('canvas:not(.rr-image-layer-filter-overlay):not(.is-ui)');
             if (canvas3d) {
                 targets.push(canvas3d);
                 canvas3d.style.filter = allCss;
@@ -2990,6 +3261,7 @@ void main() {
 
         _drifts() {
             if (this._screenFilterAnimates()) return true;
+            if (!this.view3DSurface() && this._flat.some(n => n && !n.destroyed && n._rrVideoEl)) return true;
             const R = root.ReactorImageLayers, map = this.map();
             if (!R || !map || !Array.isArray(map.rrImageLayers)) return false;
             const is3D = this.is3DView(map);
@@ -3041,6 +3313,15 @@ void main() {
                         const ctx = this._sf2d.cameraCanvas?.getContext('2d');
                         if (ctx) this._drawCameraHud(ctx, this._sf2d.cameraCanvas.width, this._sf2d.cameraCanvas.height, dt, true);
                         this._sf2d.cameraSprite.texture?.source?.update?.();
+                    }
+                }
+            }
+            for (const node of this._flat) {
+                if (node && !node.destroyed && node._rrVideoEl && node._rrVideoSource && node._rrVideoEl.readyState >= 2) {
+                    const vt = node._rrVideoEl.currentTime;
+                    if (vt !== node._rrVideoTime) {
+                        node._rrVideoTime = vt;
+                        node._rrVideoSource.update?.();
                     }
                 }
             }

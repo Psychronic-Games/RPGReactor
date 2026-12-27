@@ -7884,14 +7884,24 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-add { align-self: flex-start; padding: 5px 12px; font-size: 12px; }
 .rr-image-layer-add:focus-visible, .rr-image-layers-close:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
 
-/* The list: eye, picture, name and what it is, up, down, remove. */
-.rr-image-layer-list { display: flex; flex-direction: column; gap: 2px; }
-.rr-image-layer-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) 20px 20px 20px; align-items: center; gap: 2px; padding: 2px 3px; border: 1px solid var(--color-border); border-radius: 3px; background-color: var(--color-bg-input); }
+/* The list: accent-strip card header (drag grip, layer kind, eye/up/down/remove) over thumb + details. */
+.rr-image-layer-list { display: flex; flex-direction: column; gap: 5px; }
+.rr-image-layer-item { display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: 4px; background-color: var(--color-bg-input); overflow: hidden; transition: border-color var(--ease-base), background-color var(--ease-base), box-shadow var(--ease-base); }
 /* The row under the pointer is a quiet tone, well apart from the selected row's in a light theme as in a dark one. */
 .rr-image-layer-item:hover { background-color: color-mix(in srgb, var(--color-bg-hover) 45%, var(--color-bg-input)); }
-.rr-image-layer-item.is-selected { border-color: var(--color-accent); background-color: var(--color-bg-selected); }
+.rr-image-layer-item.is-selected { border-color: var(--color-accent-border-strong); background-color: var(--color-bg-selected); }
 .rr-image-layer-item.is-hidden .rr-image-layer-pick { opacity: 0.5; }
-.rr-image-layer-pick { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px; border: 0; border-radius: 2px; background: transparent; color: var(--color-text); font: inherit; font-size: 11px; text-align: start; cursor: pointer; }
+.rr-image-layer-item.is-dragging { opacity: 0.45; }
+.rr-image-layer-item.is-drop-before { box-shadow: 0 -2px 0 0 var(--color-accent-bright); }
+.rr-image-layer-item.is-drop-after { box-shadow: 0 2px 0 0 var(--color-accent-bright); }
+.rr-image-layer-item-head { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 6px; background: var(--color-bg-toolbar); border-inline-start: 3px solid var(--color-accent); border-bottom: 1px solid var(--color-border); transition: background-color var(--ease-base), border-color var(--ease-base); }
+.rr-image-layer-item.is-selected .rr-image-layer-item-head { background: var(--color-accent-tint-15); border-inline-start-color: var(--color-accent-bright); }
+.rr-image-layer-item:hover .rr-image-layer-item-head { border-inline-start-color: var(--color-accent-bright); }
+.rr-image-layer-drag { flex: 0 0 auto; padding: 0 2px; color: var(--color-text-muted); font-size: 11px; line-height: 1; letter-spacing: -1px; cursor: grab; user-select: none; }
+.rr-image-layer-drag:active { cursor: grabbing; }
+.rr-image-layer-kind { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: capitalize; color: var(--color-text-strong); }
+.rr-image-layer-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 1px; }
+.rr-image-layer-pick { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 5px 7px; border: 0; border-radius: 0; background: transparent; color: var(--color-text); font: inherit; font-size: 11px; text-align: start; cursor: pointer; }
 .rr-image-layer-thumb { flex: 0 0 auto; width: 34px; height: 26px; border: 1px solid var(--color-border); border-radius: 2px; }
 .rr-image-layer-thumb.is-filter, .rr-image-layer-thumb.is-video, .rr-image-layer-thumb.is-ui { display: inline-flex; align-items: center; justify-content: center; border-color: var(--color-accent-border); background: var(--color-accent-tint-15); color: var(--color-accent-bright); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
 /* A picture over a checker of two mid tones (dark in every theme: .rr-dark-surface), so a pale fog and a dark vignette both read. */

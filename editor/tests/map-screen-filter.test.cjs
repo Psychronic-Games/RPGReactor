@@ -716,3 +716,138 @@ test('DatabaseUserInterfaceEditor.drawRecordInto renders buttons, inputs, boxes,
         assert.ok(drawnTypes.has(required), `drawRecordInto renders ${required} nodes`);
     }
 });
+
+test('2D PIXI stacking filters UI below Underwater and lifts UI above Underwater into post-filter host; 3D Underwater adds SVG wave displacement', async () => {
+    const R = require('../../runtime/reactor_image_layers.js');
+    const MapImageLayersManager = require('../src/MapImageLayersManager.js');
+    const prevR = global.ReactorImageLayers, prevRR = global.RRMapImageLayers, prevPIXI = global.PIXI, prevDoc = global.document, prevReq = global.requestAnimationFrame, prevCan = global.cancelAnimationFrame, prevReactor = global.reactor;
+    const makeNode = () => ({
+        children: [], filters: null, filterArea: null, parent: null, scale: { x: 1, y: 1 }, x: 0, y: 0,
+        position: { set(x, y) { this.x = x; this.y = y; } },
+        addChild(c) { c.parent = this; this.children.push(c); return c; },
+        removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parent = null; },
+        destroy() { this.destroyed = true; }
+    });
+    const makeEl = (tag) => ({
+        tagName: tag.toUpperCase(), id: '', className: '', style: {}, children: [], attrs: {},
+        parentElement: null, clientWidth: 816, clientHeight: 624, width: 0, height: 0,
+        setAttribute(k, v) { this.attrs[k] = v; },
+        appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+        append(...cs) { for (const c of cs) this.appendChild(c); },
+        insertBefore(c, before) {
+            c.parentElement = this;
+            const idx = this.children.indexOf(before);
+            if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
+            return c;
+        },
+        removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) this.children.splice(idx, 1); c.parentElement = null; },
+        remove() { if (this.parentElement) this.parentElement.removeChild(this); },
+        get firstChild() { return this.children[0] || null; },
+        querySelector(sel) {
+            if (sel === '#map-3d-canvas') return this.children.find(c => c.id === 'map-3d-canvas') || null;
+            return null;
+        },
+        getContext() {
+            return {
+                clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {}, fillRect() {}, fillText() {},
+                rect() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {},
+                createLinearGradient() { return { addColorStop() {} }; },
+                createRadialGradient() { return { addColorStop() {} }; }
+            };
+        }
+    });
+    const stage = makeNode(), container = makeNode(), imageOver = makeNode(), imageBack = makeNode(), imageGround = makeNode(), imageSame = makeNode();
+    stage.addChild(container);
+    container.addChild(imageOver);
+    const map = {
+        id: 5, width: 20, height: 15,
+        rrImageLayers: [
+            { kind: 'ui', interfaceId: 4, layer: 'over' },
+            { kind: 'filter', filter: 'underwater', layer: 'over' }
+        ]
+    };
+    const tm = {
+        currentMap: map, TILE_WIDTH: 48, TILE_HEIGHT: 48, _mapLoadGeneration: 1,
+        container, layers: { imageBack, imageGround, imageSame, imageOver },
+        app: { stage, screen: { width: 816, height: 624 }, renderer: { screen: { width: 816, height: 624 } } },
+        requestRender() {}
+    };
+    global.ReactorImageLayers = R;
+    global.RRMapImageLayers = RRMapImageLayers;
+    global.requestAnimationFrame = () => 1;
+    global.cancelAnimationFrame = () => {};
+    global.document = { hidden: false, createElement: makeEl, createElementNS: (_ns, tag) => makeEl(tag), getElementById: () => null, querySelector: () => null };
+    global.PIXI = {
+        Container: class { constructor() { return makeNode(); } },
+        Sprite: class { constructor(tex) { const n = makeNode(); n.texture = tex; return n; } },
+        Texture: { from: c => ({ source: { update() {} }, canvas: c }) },
+        defaultFilterVert: 'v',
+        GlProgram: { from: o => o },
+        Filter: class { constructor(opts) { this.resources = { rrScreen: { uniforms: { uTime: 0, uShape: new Float32Array(4), uLook: new Float32Array(4), uColour: new Float32Array(4), uTint: new Float32Array(4), uFx: new Float32Array(4), uFx2: new Float32Array(4) } } }; this.opts = opts; } destroy() { this.destroyed = true; } }
+    };
+    global.reactor = { databaseEditorUI: { userInterfaceEditor: { skin: {}, normalizeInterface: x => x, drawRecordInto() {} } } };
+    try {
+        const db = { getSystem: () => ({ advanced: { screenWidth: 816, screenHeight: 624 } }), getUserInterfaces: () => [{ id: 4, name: 'HUD', nodes: [] }] };
+        const mgr = new MapImageLayersManager({ tilemapManager: tm }, db);
+        mgr.panel = makeEl('div');
+        mgr.session.bind(map);
+
+        // Case 1: UI below Underwater -> UI lives inside imageOver (inside tm.container), Underwater filter covers stage (filtering UI!)
+        await mgr.drawFlat(tm);
+        mgr.syncScreenFilter();
+        assert.equal(imageOver.children.length, 1, 'UI sprite sits inside tm.layers.imageOver below Underwater');
+        assert.equal(stage.filters.length, 1, 'Underwater filter covers stage including UI');
+        assert.ok(!mgr._postFilter2D, 'no post-filter host needed when UI is below filter');
+
+        // Case 2: Move UI above Underwater -> UI moves to _postFilter2D on stage, Underwater filter moves to tm.container (keeping UI crisp!)
+        const uiId = mgr.session.idOf(map.rrImageLayers[0]);
+        assert.equal(mgr.session.move(uiId, -1), true);
+        await mgr.drawFlat(tm);
+        mgr.syncScreenFilter();
+        assert.equal(imageOver.children.length, 0, 'UI sprite removed from filtered imageOver');
+        assert.equal(mgr._postFilter2D.children.length, 1, 'UI sprite placed in post-filter host above filter');
+        assert.equal(stage.filters, null, 'stage itself is unfiltered so post-filter UI stays crisp');
+        assert.equal(container.filters.length, 1, 'Underwater filter mounts on tm.container below post-filter UI');
+
+        // Case 3: 3D Underwater filter adds SVG feTurbulence + feDisplacementMap for liquid ripples
+        const host = makeEl('div'), canvas3d = makeEl('canvas'), input3d = makeEl('div');
+        canvas3d.id = 'map-3d-canvas'; input3d.id = 'map-3d-input';
+        host.append(canvas3d, input3d);
+        mgr.view3DSurface = () => input3d;
+        mgr.syncScreenFilter();
+        const svg = host.children.find(c => c.id === 'rr-screen-filter-svg');
+        const filterEl = svg.children[0].children[0];
+        const tags = filterEl.children.map(c => c.tagName);
+        assert.ok(tags.includes('FETURBULENCE') && tags.includes('FEDISPLACEMENTMAP'), '3D Underwater SVG filter includes wave displacement');
+        mgr._clearScreenFilterPreview();
+    } finally {
+        global.ReactorImageLayers = prevR; global.RRMapImageLayers = prevRR; global.PIXI = prevPIXI; global.document = prevDoc;
+        global.requestAnimationFrame = prevReq; global.cancelAnimationFrame = prevCan; global.reactor = prevReactor;
+    }
+});
+
+test('drag-and-drop moveTo reorders layers across arbitrary distances in the same depth group in one undo step', () => {
+    const R = require('../../runtime/reactor_image_layers.js');
+    const prevR = global.ReactorImageLayers;
+    global.ReactorImageLayers = R;
+    try {
+        const a = { name: 'Fog', layer: 'over', fit: 'repeat' };
+        const g = { name: 'Ground', layer: 'ground' };
+        const f = { kind: 'filter', filter: 'underwater', layer: 'over' };
+        const u = { kind: 'ui', interfaceId: 2, layer: 'over' };
+        const map = { rrImageLayers: [a, g, f, u] };
+        const session = new RRMapImageLayers.Session();
+        session.bind(map);
+        const idFog = session.idOf(a), idGround = session.idOf(g), idWater = session.idOf(f), idUi = session.idOf(u);
+
+        assert.equal(session.canMoveTo(idUi, idGround), false, 'cannot drag across depth groups');
+        assert.equal(session.canMoveTo(idUi, idFog), true, 'can drag UI below Fog within over depth');
+        assert.equal(session.moveTo(idUi, idFog, 'after'), true);
+        assert.deepEqual(map.rrImageLayers.map(l => l.name || l.filter || l.kind), ['ui', 'Ground', 'Fog', 'underwater']);
+        assert.equal(session.undoStack.length, 1, 'drag-drop is one undo step');
+        session.undo();
+        assert.deepEqual(map.rrImageLayers.map(l => l.name || l.filter || l.kind), ['Fog', 'Ground', 'underwater', 'ui']);
+    } finally {
+        global.ReactorImageLayers = prevR;
+    }
+});
