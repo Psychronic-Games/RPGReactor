@@ -10495,7 +10495,7 @@ Reactor3D.prepareModelInstance = function(object, clips) {
             }
         }
     }
-    const animRoleRx = /head|neck|jaw|mouth|eye|spine|chest|hip|pelvis|arm|hand|finger|leg|foot|toe|wing|tail|wheel|steer|turret|barrel|rotor|prop|flap|rudder|elevator|door|canopy|cloth|cape|hair|skirt/i;
+    const animRoleRx = /head|neck|jaw|mouth|eye|spine|chest|hip|pelvis|arm|hand|finger|leg|foot|toe|wing|tail|wheel|steer|turret|barrel|cannon|canon|1_gun_01|rotor|prop|flap|rudder|elevator|door|canopy|cloth|cape|hair|skirt/i;
     const meshes = [];
     inner.traverse(child => {
         if (child.isSkinnedMesh) Reactor3D.SkeletonUpdates.install(child.skeleton);
@@ -12428,15 +12428,13 @@ Reactor3D.ClothChains = {
      */
     _dress(binding, sim) {
         sim.meshes = [];
-        // ClothChains._dress precomputes 30k-vertex spatial-hash attributes (rrCloth/rrClear/rrLayer/rrCover)
-        // exclusively for WebGL2's GLSL onBeforeCompile hook; WebGPU TSL shaders do not invoke onBeforeCompile,
-        // while CPU cloth bone chain physics still runs in full!
-        if (Reactor3D.isWebGPU && Reactor3D.isWebGPU()) return;
+        const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
         binding.root.traverse(node => {
             if (!node.isSkinnedMesh || !node.geometry || !node.skeleton) return;
             const geometry = node.geometry, cloth = node.skeleton.bones.map(bone => /^Cloth\d+_\d+$/.test(bone.name));
             if (!cloth.some(Boolean)) return;
-            if (!geometry.getAttribute("rrCloth")) {
+            const hasPacked4 = isWebGPU && !!geometry.getAttribute("rrCloth4");
+            if (!hasPacked4 && !geometry.getAttribute("rrCloth")) {
                 const index = geometry.getAttribute("skinIndex"), weight = geometry.getAttribute("skinWeight");
                 if (!index || !weight) return;
                 const share = new Float32Array(index.count);
@@ -12450,7 +12448,7 @@ Reactor3D.ClothChains = {
             // How far each vertex hangs from the body at rest (the nearest collider, the skeleton as it was bound), in
             // the mesh's own units: in any pose it is kept at least that far, so the clothing keeps its own shape over
             // the seat and the thighs whatever their width (owner, 2026-12-05: the hips still came through the coat).
-            if (!geometry.getAttribute("rrClear") && sim.colliders.length) {
+            if (!hasPacked4 && !geometry.getAttribute("rrClear") && sim.colliders.length) {
                 const position = geometry.getAttribute("position"), share = geometry.getAttribute("rrCloth");
                 const restOf = bone => {
                     const at = node.skeleton.bones.indexOf(bone);
@@ -12500,7 +12498,10 @@ Reactor3D.ClothChains = {
             // the height apart, facing the other way): there, only the front of each layer is drawn, so the lining
             // never shows through the outside where a pose brings the layers together (owner, 2026-12-05: "inner parts
             // of the jacket showing up on the outside"). A single sheet (a cape, Fleagus's coat) keeps both sides.
-            if (!geometry.getAttribute("rrLayer")) {
+            // On WebGPU, store in dedicated `rrClothLayer` so LayeredParts meshes (which use `rrLayer` as material row)
+            // still get double-layer lining backface culling with zero attribute name collision!
+            const layerAttrName = isWebGPU ? "rrClothLayer" : "rrLayer";
+            if (!hasPacked4 && !geometry.getAttribute(layerAttrName)) {
                 const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal");
                 const layer = new Float32Array(position.count);
                 if (normal) {
@@ -12585,13 +12586,13 @@ Reactor3D.ClothChains = {
                         }
                     }
                 }
-                geometry.setAttribute("rrLayer", new THREE.BufferAttribute(layer, 1));
+                geometry.setAttribute(layerAttrName, new THREE.BufferAttribute(layer, 1));
             }
             // How deep each vertex of the body lies under the clothing at rest: out from it along its own normal, the
             // nearest clothing within an eighth of the height (0 where nothing covers it: the front of the hips under an
             // open coat, a hand). It is drawn that much deeper, so clothing that a limb has come through draws over the
             // limb (owner, 2026-12-05: "paint the jacket over the top of it"), and nothing uncovered ever hides.
-            if (!geometry.getAttribute("rrCover")) {
+            if (!hasPacked4 && !geometry.getAttribute("rrCover")) {
                 const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal"), share = geometry.getAttribute("rrCloth");
                 const cover = new Float32Array(position.count);
                 if (normal) {
@@ -12679,6 +12680,58 @@ Reactor3D.ClothChains = {
             }
             const hasCover = geometry.userData.rrHasCover !== false;
             const max = this.MAX_CAPSULES;
+            // The colliders are this mesh's own (two copies of a model may share a material): on WebGL2 they are copied
+            // onto the material in onBeforeRender; on WebGPU they pack into a tiny 37x1 RGBA Float DataTexture read by
+            // the shared TSL ClothPush positionNode/depthNode (zero per-character shader compiles!).
+            const own = { _rev: 0, rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
+                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 },
+                rrClothPlane0: { value: new THREE.Vector4() }, rrClothPlane1: { value: new THREE.Vector4() } };
+            if (isWebGPU) {
+                // Pack all 4 float cloth attributes (rrCloth, rrClear, rrCover, rrClothLayer) into ONE single vec4
+                // vertex buffer (`rrCloth4`) so skinned LayeredParts meshes stay at <= 7 vertex buffers (WebGPU max = 8!).
+                if (!geometry.getAttribute("rrCloth4")) {
+                    const cCloth = geometry.getAttribute("rrCloth");
+                    const cClear = geometry.getAttribute("rrClear");
+                    const cCover = geometry.getAttribute("rrCover");
+                    const cLayer = geometry.getAttribute("rrClothLayer");
+                    const vc = cCloth ? cCloth.count : 0;
+                    if (vc > 0) {
+                        const packed = new Float32Array(vc * 4);
+                        const a0 = cCloth.array, a1 = cClear ? cClear.array : null, a2 = cCover ? cCover.array : null, a3 = cLayer ? cLayer.array : null;
+                        for (let vi = 0; vi < vc; vi++) {
+                            const o4 = vi * 4;
+                            packed[o4] = a0[vi];
+                            packed[o4 + 1] = a1 ? a1[vi] : 0;
+                            packed[o4 + 2] = a2 ? a2[vi] : 0;
+                            packed[o4 + 3] = a3 ? a3[vi] : 0;
+                        }
+                        geometry.setAttribute("rrCloth4", new THREE.BufferAttribute(packed, 4));
+                    }
+                    geometry.deleteAttribute("rrCloth");
+                    geometry.deleteAttribute("rrClear");
+                    geometry.deleteAttribute("rrCover");
+                    geometry.deleteAttribute("rrClothLayer");
+                }
+                const wData = new Float32Array(37 * 4);
+                wData[33 * 4 + 1] = 1; // axisU = (0, 1, 0)
+                wData[33 * 4 + 3] = 1; // keep = 1
+                const wTex = new THREE.DataTexture(wData, 37, 1, THREE.RGBAFormat, THREE.FloatType);
+                wTex.magFilter = THREE.NearestFilter;
+                wTex.minFilter = THREE.NearestFilter;
+                wTex.generateMipmaps = false;
+                wTex.flipY = false;
+                wTex.__rrUnbundled = true;
+                wTex.needsUpdate = true;
+                own._wgpuData = wData;
+                own._wgpuTex = wTex;
+                node.userData.rrClothOwn = own;
+                node.userData.rrClothHasCover = hasCover;
+                for (let p = node.parent; p; p = p.parent) {
+                    if (p.name === "character-models") { p.__rrGroupDirty = true; break; }
+                }
+                sim.meshes.push({ mesh: node, uniforms: own });
+                return;
+            }
             const uniforms = { rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
                 rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 },
                 rrClothPlane0: { value: new THREE.Vector4() }, rrClothPlane1: { value: new THREE.Vector4() } };
@@ -12759,11 +12812,6 @@ Reactor3D.ClothChains = {
                 material.customProgramCacheKey = function() { return (key ? key.call(this) : "") + (this.userData.rrClothHasCover !== false ? "|rr-cloth-push" : "|rr-cloth-push-nocover"); };
                 material.needsUpdate = true;
             }
-            // The colliders are this mesh's own (two copies of a model may share a material): set on the material just
-            // before the mesh draws, and sent again.
-            const own = { _rev: 0, rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
-                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 },
-                rrClothPlane0: { value: new THREE.Vector4() }, rrClothPlane1: { value: new THREE.Vector4() } };
             const before = node.onBeforeRender;
             node.onBeforeRender = function(renderer, scene, camera, geometry, material, group) {
                 if (before) before.call(this, renderer, scene, camera, geometry, material, group);
@@ -12837,6 +12885,23 @@ Reactor3D.ClothChains = {
                 uniforms.rrClothAxisU.value.copy(point).sub(uniforms.rrClothAxisP.value).normalize();
             }
             uniforms._rev = (uniforms._rev || 0) + 1;
+            if (uniforms._wgpuData && uniforms._wgpuTex) {
+                const wd = uniforms._wgpuData;
+                for (let i = 0; i < totalCount; i++) {
+                    const a = uniforms.rrClothA.value[i], b = uniforms.rrClothB.value[i];
+                    const oA = i * 4, oB = (16 + i) * 4;
+                    wd[oA] = a.x; wd[oA + 1] = a.y; wd[oA + 2] = a.z; wd[oA + 3] = a.w;
+                    wd[oB] = b.x; wd[oB + 1] = b.y; wd[oB + 2] = b.z; wd[oB + 3] = b.w;
+                }
+                const ap = uniforms.rrClothAxisP.value, au = uniforms.rrClothAxisU.value;
+                wd[128] = ap.x; wd[129] = ap.y; wd[130] = ap.z; wd[131] = totalCount;
+                wd[132] = au.x; wd[133] = au.y; wd[134] = au.z; wd[135] = uniforms.rrClothKeep.value;
+                const p0 = uniforms.rrClothPlane0.value, p1 = uniforms.rrClothPlane1.value;
+                wd[136] = p0.x; wd[137] = p0.y; wd[138] = p0.z; wd[139] = p0.w;
+                wd[140] = p1.x; wd[141] = p1.y; wd[142] = p1.z; wd[143] = p1.w;
+                wd[144] = uniforms.rrClothDepth.value;
+                uniforms._wgpuTex.needsUpdate = true;
+            }
         }
     },
 
@@ -12893,26 +12958,8 @@ Reactor3D.ClothChains = {
             if (steps < stride) { this._reapplyAll(sim); return; }
             steps = 1;
         }
-        // Stationary idle character pacing: when standing completely still (not moving, riding, swimming, or seeking)
-        // and root world position has not shifted, solve gentle idle cloth every 4th logic tick (15 Hz) and re-apply
-        // cached local bone quaternions on intermediate ticks (instant 60 Hz wake-up on any movement or action).
-        const isMovingCloth = !!(state && (state.moving || state.airborne || state.swimming || state.treading || state.climbing || state.action))
-            || !!(binding._rrRide && binding._rrRide.rider);
-        if (!isMovingCloth && !reset && sim._pushedOnce && frame != null) {
-            const hObj = binding.root && (binding.root.parent || binding.root);
-            const he = hObj && hObj.matrixWorld ? hObj.matrixWorld.elements : null;
-            if (he) {
-                const movedH = sim._idleHx === undefined
-                    || Math.abs(he[12] - sim._idleHx) + Math.abs(he[13] - sim._idleHy) + Math.abs(he[14] - sim._idleHz) > 1e-4;
-                if (!movedH) {
-                    if (steps < 4) { this._reapplyAll(sim); return; }
-                    steps = 1;
-                }
-                sim._idleHx = he[12]; sim._idleHy = he[13]; sim._idleHz = he[14];
-            }
-        } else {
-            sim._idleHx = undefined;
-        }
+        // Rely on ClothChains's built-in fast-sleep (`chain._settled`) for zero-cost rest instead of throttling
+        // stationary cloth to 15 Hz slow-motion, so settling coats/scarves and wind sway always run at full 60 Hz!
         sim.frame = frame;
         if (this.FAST_STEP && steps === 0 && !reset && sim._pushedOnce) { this._reapplyAll(sim); return; }
         const root = binding.root;
@@ -13179,8 +13226,7 @@ Reactor3D.ClothChains = {
                         if (point.y > maxY) point.y = maxY;
                     }
                 }
-                const idleCloth = !!(state && !state.moving && !state.dashing && !state.airborne && !ride && !state.seek);
-                const iters = (cpuLevel >= 2 || idleCloth) ? Math.min(2, this.ITERATIONS) : this.ITERATIONS;
+                const iters = cpuLevel >= 2 ? Math.min(2, this.ITERATIONS) : this.ITERATIONS;
                 for (let it = 0; it < iters; it++) {
                     for (let j = 1; j <= n; j++) {
                         const point = chain.points[j], prevPt = chain.points[j - 1];
@@ -13620,7 +13666,12 @@ Reactor3D.actorFaceState = function(actorId) {
             }
             if (block && block.touch) block.touch();
             try {
-                if (sharedVp && sharedVp.isShared?.() && sharedVp.renderer?.()) {
+                if (this.isWebGPU && this.isWebGPU() && this.WebGPU) {
+                    const vp = this.acquireViewport?.();
+                    if (vp && vp.isWebGPU && vp.isWebGPU()) {
+                        this.WebGPU.paintBattler(vp, { scene, camera, size, bitmap: state.bitmap });
+                    }
+                } else if (sharedVp && sharedVp.isShared?.() && sharedVp.renderer?.()) {
                     const renderer = sharedVp.renderer();
                     const rt = new THREE.WebGLRenderTarget(size, size, {
                         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -15686,24 +15737,9 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
     const isPlayer = typeof $gamePlayer !== "undefined" && character === $gamePlayer;
     if (!camera || holder.action || (character && character._rrBoarded)) return true;
     const activelyMoving = !!(character && ((character.isMoving && character.isMoving()) || character._rrFree || (Reactor3D.isAirborne && Reactor3D.isAirborne(character))));
-    // Standing-still idle breathing runs smoothly at 60 Hz (or 30 Hz for followers) without needing 144 Hz
-    // sub-frame bone interpolation or redundant intermediate boneTexture GPU uploads; moving/acting characters
-    // keep full 144 Hz bone SLERP! (Keep holder.blendPose = true so FarParts never hides close-up facial trims.)
-    if (!activelyMoving) holder.skipIdleBlend = true;
-    if (isPlayer) {
-        // When the player is standing completely still (pure subtle idle breathing, no input/turn/action/ride/swim/climb),
-        // step idle breathing at 30 Hz (staggered opposite party followers, keeping FarParts blendPose = true) with
-        // instant 60 Hz wake-up on the very first frame of any movement, turn, jump, climb, swim, ride, or action!
-        const playerStillIdle = !activelyMoving && !(character && (character._rrVehicle > 0 || character._reactorKnockedOut
-            || character._reactorRagdoll || character._reactorMantle || character._reactorGrapple
-            || (Reactor3D.isClimbing && Reactor3D.isClimbing(character))
-            || (Reactor3D.isSwimming && Reactor3D.isSwimming(character))))
-            && holder.posedOnce && holder.stillNow;
-        if (playerStillIdle) {
-            return (holder.sampled = (((typeof Graphics !== "undefined" ? Graphics.frameCount : 0) & 1) === 0));
-        }
-        return true;
-    }
+    // Keep player at full 60 Hz logic + 144 Hz FramePacing bone/cloth SLERP even while standing still so
+    // idle breathing, settling coats/scarves, and wind-blown cloth stay as silky-smooth as the camera!
+    if (isPlayer) return true;
     const span = Reactor3D.instanceSpan(object);
     // Out of view, a body keeps the pose it had: sampling a clip nobody sees was most of a crowd's cost.
     // Its first pose is always taken, and the sphere is generous, so it never steps in frozen mid-stride.
@@ -15717,17 +15753,18 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
     if (holder.posedOnce && !image && camera.isPerspectiveCamera && Reactor3D.InstanceCull.tiny(object, span, camera)) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
     holder.posedOnce = true;
     // A Quality level may animate what is not the party (props, machines, NPCs) every other update or less often.
-    // Moving party followers right behind the player keep stride 1 + pose blending; moving near-camera NPCs cap floor at 2 so legs never freeze while translating.
+    // Visible party members keep full 60 Hz animation/cloth + 144 Hz FramePacing SLERP (never 30 Hz choppy idle!);
+    // stationary non-party NPCs still skip redundant 144 Hz idle bone blending.
     const isParty = !!(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character));
+    if (!activelyMoving && !isParty) holder.skipIdleBlend = true;
     const Q = Reactor3D.Quality;
     const rawFloor = !Q || !Q.animationStride ? 1 : isParty ? (activelyMoving ? 1 : (Q.partyStride ? Q.partyStride() : 1)) : Q.animationStride();
     const floor = !isParty && activelyMoving && rawFloor > 2 ? 2 : rawFloor;
     let stride = Math.max(floor, image ? Reactor3D.animationStride(image.x, image.y, image.z, span, camera)
         : Reactor3D.animationStride(object.position.x, object.position.y + span / 2, object.position.z, span, camera));
-    // Stationary idle party followers step slow idle breathing at 30 Hz (staggered) without hiding FarParts trims!
     let keepBlendFlag = false;
-    if (isParty && !activelyMoving && !(character && character._rrVehicle > 0) && stride < 2) {
-        stride = 2;
+    if (isParty && !(character && character._rrVehicle > 0)) {
+        stride = Math.min(stride, rawFloor);
         keepBlendFlag = true;
     }
     // At the deepest CPU level, standing-still non-party NPCs step idle breathing at a gentler cadence until they move.
@@ -16146,7 +16183,10 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
             if (parent && parent === this.__rrHeldParent && parent.__rrStill && (parent.__rrWorldGen | 0) === this.__rrHeldGen) return;
             const under = this.__rrHeldUnder;
             if (under && parent && !parent.matrixWorld.equals(under)) {
+                const ih = this.__rrInnerHeld;
+                if (ih) ih.__rrPoseHeld = false;
                 update.call(this, true);
+                if (ih) ih.__rrPoseHeld = true;
                 under.copy(parent.matrixWorld);
                 this.__rrHeldStamp = (this.__rrHeldStamp | 0) + 1;
             }
@@ -16427,6 +16467,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 Reactor3D.Shadows.markCaster(object, Reactor3D.modelCasterMoves(character, current.rules));
                 // The shadow budget is measured from the player, not the eye.
                 object.userData.reactorPlayer = typeof $gamePlayer !== "undefined" && character === $gamePlayer;
+                object.userData.reactorParty = !!(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character));
                 this.adoptModelMaterials(object);
             })).finally(() => {
                 holder.settled = true;
@@ -16611,6 +16652,11 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             animState.seek = false;
             Reactor3D.applyModelAnimation(holder.binding, holder.rules, animState);
         }
+        // Re-apply tank turret yaw AFTER applyModelAnimation so wheel/pose rules never overwrite turret aim.
+        if (character._rrVehicle && (Number.isFinite(character._rrTurretYaw) || object.__rrTurretApplied)
+            && Reactor3D.Vehicles && typeof Reactor3D.Vehicles.applyTurretYaw === "function") {
+            Reactor3D.Vehicles.applyTurretYaw(object, Number.isFinite(character._rrTurretYaw) ? character._rrTurretYaw : 0, true);
+        }
         // What the party member wears (Database › Armors' models), kept in step with its equipment.
         if (holder.wornRest) Reactor3D.Worn.update(holder, character, this);
         // After the animation pass: a clip writes every bone each frame, so
@@ -16664,8 +16710,13 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         if (Reactor3D.StaticPropCells && Reactor3D.StaticPropCells.enabled && character && !character._rrVehicle
             && !(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character))) {
             const isSynthProp = character._eventId >= propBase;
-            const baseStillOk = !!(holder.matricesHeld && holder.stillNow && !holder.flash && object.visible
-                && !object.__rrFullyPooled && !character._reactorTransform && !character._erased
+            // Never eject a StillInstances-pooled prop (`object.__rrFullyPooled === true`, which sets `object.visible = false`)
+            // out of its `static-props:cx,cz` cell — ejecting it back to `character-models` forced StillInstances._validatePool
+            // to dispose and rebuild 40+ tree pools mid-flight!
+            const pooledInCell = !!(holder._rrInStaticCell && object.__rrFullyPooled);
+            const baseStillOk = !!(holder.matricesHeld && holder.stillNow && !holder.flash
+                && (pooledInCell || (object.visible && !object.__rrFullyPooled))
+                && !character._reactorTransform && !character._erased
                 && !(character.isMoving && character.isMoving())
                 && !(holder.rules && holder.rules.length) && !(holder.effects && holder.effects.length));
             if (!isSynthProp) {
@@ -17535,7 +17586,7 @@ Reactor3D.StillParts = {
     // Milliseconds of merging an update may spend (one model is always merged when one is due).
     BUDGET: 1.2,
     // The same while a map loads behind its dark screen.
-    UNSEEN_BUDGET: 25,
+    UNSEEN_BUDGET: 10,
     // A model whose groups were made this many times gives up and draws its parts.
     MAX_BUILDS: 12,
     /** On lower CPU quality levels, verify settled still-part groups every few ticks instead of every tick. */
@@ -17622,7 +17673,7 @@ Reactor3D.StillParts = {
         const detail = Reactor3D.GeometryDetail;
         if (!authoredLod && detail && this._detailEligible && this._detailEligible.call(detail, part)) return false;
         // Vehicle turret/cannon parts rotate independently when aiming: never freeze them into the static hull merge.
-        if (part.name && /turret|1_gun_01/i.test(part.name)) {
+        if ((part.userData && part.userData.__rrTurretMount) || (part.name && /turret|1_gun_01|canon|cannon|barrel/i.test(part.name))) {
             for (let p = part.parent; p; p = p.parent) if (p.__reactorVehicle) return false;
         }
         return true;
@@ -18329,7 +18380,7 @@ Reactor3D.StillParts = {
         // (By colour: the update the view last drew it, for `colourReady`.)
         if (group.colour) mesh.onAfterRender = function() { if (self.viewDraw()) group.drawnAt = self._tick; };
         mesh.matrixAutoUpdate = false;
-        mesh.matrixWorldAutoUpdate = false;
+        mesh.matrixWorldAutoUpdate = true;
         mesh.layers.mask = group.mask;
         mesh.castShadow = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
         mesh.receiveShadow = group.receiveShadow;
@@ -18922,7 +18973,7 @@ Reactor3D.StillCrowd = {
     CELL_SIZE: 64,
     // Vertices copied in an update of play (behind a loading screen: capped per tick to avoid 500 ms freezes).
     BUDGET: 12000,
-    UNSEEN_BUDGET: 120000,
+    UNSEEN_BUDGET: 24000,
     // Updates between two looks at who may join.
     EVERY: 12,
     /** Minimum projected bounding-sphere radius/distance ratio for small StillCrowd slots (~1.6 px full, ~2.7 px weak); large trees/buildings (>= 3.5 tiles) are never screen-size culled. */
@@ -19217,12 +19268,61 @@ Reactor3D.StaticPropCells = {
             cell = new THREE.Group();
             cell.name = "static-props:" + cellKey;
             cell.matrixAutoUpdate = false;
-            cell.matrixWorldAutoUpdate = false;
+            cell.matrixWorldAutoUpdate = true;
             cell.__rrStill = true;
             scRoot.add(cell);
             cells.set(cellKey, cell);
         }
         return cell;
+    },
+    /**
+     * Re-publish world matrices and invalidate Dawn GPURenderBundles / static-mesh UBO generations
+     * across `scRoot` whenever a map scene moves between root and `neighbor:*` / `level:*` offsets.
+     * Walks through held static models (`matrixWorldAutoUpdate === false`, `__rrHeld`, `__rrPoseHeld`),
+     * StillParts merged meshes, StillCrowd pools, and StillInstances so parked vehicles (e.g. Shuttle)
+     * and trees NEVER stay behind at their previous map's world coordinates.
+     */
+    syncWorld(scRoot) {
+        if (!scRoot) return;
+        const wasRootAuto = scRoot.matrixWorldAutoUpdate;
+        scRoot.matrixWorldAutoUpdate = true;
+        scRoot.updateWorldMatrix(true, false, true);
+        scRoot.matrixWorldAutoUpdate = wasRootAuto;
+        const walkForce = node => {
+            if (!node) return;
+            const nm = node.name;
+            if (nm && (nm.indexOf("neighbor:") === 0 || nm.indexOf("level:") === 0)) return;
+            if (node.__rrWorldGen !== undefined || node.isMesh || node.isInstancedMesh || node.isPoints || node.isSprite || node.__rrStill) {
+                node.__rrWorldGen = ((node.__rrWorldGen | 0) + 1) | 0;
+            }
+            const wasAuto = node.matrixWorldAutoUpdate;
+            node.matrixWorldAutoUpdate = true;
+            node.updateWorldMatrix(false, false, true);
+            node.matrixWorldAutoUpdate = wasAuto;
+            if (node.__rrHeld && node.parent) {
+                if (node.__rrHeldUnder) node.__rrHeldUnder.copy(node.parent.matrixWorld);
+                node.__rrHeldParent = node.parent;
+                node.__rrHeldGen = node.parent.__rrWorldGen | 0;
+                node.__rrHeldStamp = (node.__rrHeldStamp | 0) + 1;
+            }
+            const ch = node.children;
+            if (ch && ch.length) {
+                for (let i = 0, l = ch.length; i < l; i++) walkForce(ch[i]);
+            }
+        };
+        const kids = scRoot.children;
+        if (kids) {
+            for (let i = 0; i < kids.length; i++) {
+                const ch = kids[i];
+                if (!ch) continue;
+                const nm = ch.name;
+                if (nm && (nm.indexOf("neighbor:") === 0 || nm.indexOf("level:") === 0)) continue;
+                ch.__rrWorldGen = ((ch.__rrWorldGen | 0) + 1) | 0;
+                ch.__rrBundleDirty = true;
+                if (ch.version !== undefined) ch.version = ((ch.version | 0) + 1) | 0;
+                walkForce(ch);
+            }
+        }
     },
     expandBounds(cell, box) {
         if (!cell || !box || box.isEmpty()) return;
@@ -19499,7 +19599,7 @@ Reactor3D.StillInstances = {
         // screens) so streaming 30 submesh pools of parked vehicles NEVER stalls 40-60 ms on a single frame!
         const W = Reactor3D.ShaderWarmup;
         const unseen = !!(W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
-        const maxBuilds = unseen ? Infinity : 6;
+        const maxBuilds = unseen ? 64 : 4;
         let built = 0, deferred = false;
         for (const [key, list] of buckets) {
             const existing = this._pools.get(key);
@@ -19626,7 +19726,18 @@ Reactor3D.StillInstances = {
     const sync = Reactor3D.MapScene.prototype.syncCharacterModels;
     Reactor3D.MapScene.prototype.syncCharacterModels = function() {
         const out = sync.apply(this, arguments);
-        try { S.update(this); Reactor3D.StillCrowd.update(S); Reactor3D.StillInstances.update(S); } catch (error) { console.warn("Reactor3D.StillParts", error); S.enabled = false; try { S.releaseAll(); Reactor3D.StillInstances.releaseAll(); } catch (e) { /* the parts draw themselves */ } }
+        try {
+            const clk = typeof performance !== "undefined" ? performance : Date;
+            const t0 = clk.now();
+            S.update(this);
+            const dtSp = clk.now() - t0;
+            const unseenNow = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > t0);
+            const yieldMs = unseenNow ? 12 : 4;
+            if (dtSp < yieldMs) {
+                Reactor3D.StillCrowd.update(S);
+                if ((clk.now() - t0) < yieldMs + 3) Reactor3D.StillInstances.update(S);
+            }
+        } catch (error) { console.warn("Reactor3D.StillParts", error); S.enabled = false; try { S.releaseAll(); Reactor3D.StillInstances.releaseAll(); } catch (e) { /* the parts draw themselves */ } }
         return out;
     };
     const release = Reactor3D.releaseModelHolder;

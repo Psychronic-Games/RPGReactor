@@ -378,8 +378,16 @@
         if (shape) {
             const up = shape.up, forward = shape.forward;
             for (const entry of rest.meshes) {
-                const mesh = entry.mesh, original = mesh.geometry;
-                if (!original.getAttribute("position")) continue;
+                const mesh = entry.mesh;
+                // Always build synthetic lip morphs from the un-decimated source geometry (never a coarse GeometryDetail LOD!),
+                // and clear LOD tracking so GeometryDetail never swaps a speaking mesh back to an un-morphed LOD!
+                const original = (mesh.userData && mesh.userData.__rrLodSrc) || mesh.geometry;
+                if (!original || !original.getAttribute("position")) continue;
+                if (mesh.userData && mesh.userData.__rrLodSrc) {
+                    mesh.geometry = original;
+                    mesh.userData.__rrLodSrc = null;
+                    mesh.userData.__rrLodIdx = -1;
+                }
                 const blended = new THREE.Matrix4(), vertexToModel = new THREE.Matrix4();
                 const vertexMatrix = (geometry, i) => {
                     const indices = geometry.getAttribute("skinIndex"), weights = geometry.getAttribute("skinWeight");
@@ -425,10 +433,23 @@
                         ? new THREE.BufferAttribute(new Float32Array(base.count * base.itemSize), base.itemSize) : base.clone());
                 }
                 const oldWeights = mesh.morphTargetInfluences, oldNames = mesh.morphTargetDictionary;
+                if (Reactor3D.isWebGPU && Reactor3D.isWebGPU() && geometry.attributes && geometry.attributes.tangent) {
+                    geometry.deleteAttribute("tangent");
+                }
+                geometry.__rrMorphActive = true;
+                mesh.__rrNoWaitPipe = true;
                 mesh.geometry = geometry; mesh.updateMorphTargets();
                 if (oldWeights) oldWeights.forEach((value, i) => { mesh.morphTargetInfluences[i] = value; });
                 const cavity = split && rest.interior !== "none" ? makeMouthInterior(mesh, geometry, index,
                     split.seams, vertexMatrix, forward, shape.insetAt, rest.interiorColor || "#080808") : null;
+                if (cavity) {
+                    cavity.__rrNoWaitPipe = true;
+                    if (cavity.geometry) cavity.geometry.__rrMorphActive = true;
+                }
+                if (object) {
+                    object.__rrBundleDirty = true;
+                    object.version = ((object.version | 0) + 1) | 0;
+                }
                 owned.push({ mesh, original, geometry, oldWeights, oldNames, cavity });
                 morphs.push({ mesh, index, base: 0 });
                 if (cavity) morphs.push({ mesh: cavity, index: 0, base: 0 });
@@ -445,13 +466,20 @@
                 if (morphs.length) for (const entry of morphs) entry.mesh.morphTargetInfluences[entry.index] = entry.base;
                 else if (jaw) jaw.quaternion.copy(rotation);
                 for (const entry of owned) if (entry.cavity) entry.cavity.visible = false;
+                if (object && object.userData) object.userData.__rrSpeaking = false;
                 applied = false;
             },
             apply(value) {
                 this.restore();
+                if (object && object.userData) object.userData.__rrSpeaking = value > 1e-4;
                 if (morphs.length) for (const entry of morphs) {
                     entry.base = entry.mesh.morphTargetInfluences[entry.index] || 0;
-                    entry.mesh.morphTargetInfluences[entry.index] = Math.min(1, entry.base + value);
+                    const nextVal = Math.min(1, entry.base + value);
+                    entry.mesh.morphTargetInfluences[entry.index] = nextVal;
+                    if (nextVal > 1e-4 && entry.mesh.geometry && entry.mesh.geometry.__rrStashedMorphs
+                        && Reactor3D.WebGPU && typeof Reactor3D.WebGPU.syncMorphGuard === "function") {
+                        Reactor3D.WebGPU.syncMorphGuard(entry.mesh, entry.mesh.geometry);
+                    }
                 } else if (jaw) { rotation.copy(jaw.quaternion); jaw.rotation.x += value * 0.28; }
                 for (const entry of owned) if (entry.cavity) entry.cavity.visible = value > 0.0001;
                 applied = true;
@@ -464,6 +492,11 @@
                     entry.mesh.morphTargetDictionary = entry.oldNames;
                     entry.geometry.dispose();
                     if (entry.cavity) { entry.cavity.removeFromParent(); entry.cavity.geometry.dispose(); entry.cavity.material.dispose(); }
+                }
+                if (object) {
+                    if (object.userData) object.userData.__rrSpeaking = false;
+                    object.__rrBundleDirty = true;
+                    object.version = ((object.version | 0) + 1) | 0;
                 }
                 drivers.delete(object);
             }
@@ -780,7 +813,7 @@
             const index = new Int16Array(VISEMES.length + 1).fill(-1);
             VISEMES.forEach((v, k) => { if (d["viseme_" + v] != null) index[k] = d["viseme_" + v]; });
             if (d.blink != null) index[VISEMES.length] = d.blink;
-            meshes.push({ influences: node.morphTargetInfluences, index });
+            meshes.push({ mesh: node, influences: node.morphTargetInfluences, index });
         });
         let rig = meshes.length ? { meshes } : null;
         // No mouth shapes but a jaw (a Character Builder creature, or any rig with one): the letters turn it instead.
@@ -865,16 +898,33 @@
     function restRig(rig) {
         for (const m of rig.meshes) for (let k = 0; k < m.index.length; k++) if (m.index[k] >= 0) m.influences[m.index[k]] = 0;
         if (rig.jaw) rig.jaw.rotation.x = rig.rest;
+        if (talk.object && talk.object.userData) talk.object.userData.__rrSpeaking = false;
     }
 
     /** Writes the talk's weights into its model's morph influences, or turns its jaw. */
     function writeTalk(t) {
+        let anyOpen = false;
         if (t.rig.jaw) {
             let open = 0;
             for (let k = 0; k < VISEMES.length; k++) open += t.weight[k] * JAW_OPEN[k];
+            if (open > 1e-4) anyOpen = true;
             t.rig.jaw.rotation.x = t.rig.rest + Math.min(1, open) * 0.28;
         }
-        for (const m of t.rig.meshes) for (let k = 0; k < m.index.length; k++) if (m.index[k] >= 0) m.influences[m.index[k]] = t.weight[k];
+        for (const m of t.rig.meshes) {
+            let meshActive = false;
+            for (let k = 0; k < m.index.length; k++) {
+                if (m.index[k] >= 0) {
+                    const w = t.weight[k];
+                    m.influences[m.index[k]] = w;
+                    if (w > 1e-4) { meshActive = true; anyOpen = true; }
+                }
+            }
+            if (meshActive && m.mesh && m.mesh.geometry && m.mesh.geometry.__rrStashedMorphs
+                && Reactor3D.WebGPU && typeof Reactor3D.WebGPU.syncMorphGuard === "function") {
+                Reactor3D.WebGPU.syncMorphGuard(m.mesh, m.mesh.geometry);
+            }
+        }
+        if (t.object && t.object.userData) t.object.userData.__rrSpeaking = anyOpen;
     }
 
     function tickTalk(scene) {

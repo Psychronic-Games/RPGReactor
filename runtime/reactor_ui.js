@@ -6928,7 +6928,48 @@
         paint(entry) {
             const R = Reactor3D, size = this.SIZE, drawn = this.DRAWN;
             const viewport = R.acquireViewport();
-            if (!viewport || !viewport.createTarget || !viewport.renderer || (viewport.isShared && !viewport.isShared())) return -1;
+            if (!viewport) return -1;
+            // WebGPU portrait path: render directly via Reactor3D.WebGPU.paintBattler into our scratch 2D canvas
+            // (already sRGB and top-down) and auto-crop into entry.staged/canvas in ~1-2 ms!
+            if (viewport.isWebGPU && viewport.isWebGPU() && R.WebGPU && typeof R.WebGPU.paintBattler === "function") {
+                if (!this.scratch) {
+                    this.scratch = document.createElement("canvas");
+                    this.scratch.width = this.scratch.height = drawn;
+                    this.lut = new Uint8Array(256);
+                    for (let i = 0; i < 256; i++) { const c = i / 255; this.lut[i] = Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }
+                }
+                const scratch = this.scratch.getContext("2d", this.CONTEXT);
+                const ok = R.WebGPU.paintBattler(viewport, { scene: entry.scene, camera: entry.camera, size: drawn, context: scratch });
+                if (!ok) return -1;
+                const data = scratch.getImageData(0, 0, drawn, drawn).data;
+                let filled = 0, left = drawn, top = drawn, right = -1, bottom = -1;
+                for (let y = 0; y < drawn; y++) {
+                    let p = y * drawn * 4;
+                    for (let x = 0; x < drawn; x++, p += 4) {
+                        if (data[p + 3] > 24) {
+                            filled++;
+                            if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y;
+                        }
+                    }
+                }
+                if (!entry.canvas && !entry.staged) {
+                    entry.staged = document.createElement("canvas");
+                    entry.staged.width = entry.staged.height = size;
+                }
+                const context = (entry.canvas || entry.staged).getContext("2d", this.CONTEXT);
+                context.clearRect(0, 0, size, size);
+                if (right < left) return 0;
+                if (entry.head) {
+                    context.drawImage(this.scratch, 0, 0, drawn, drawn, 0, 0, size, size);
+                } else {
+                    const side = Math.min(drawn, Math.ceil(Math.max(right - left + 1, bottom - top + 1) * 1.08));
+                    const sx = Math.round((left + right + 1 - side) / 2), sy = Math.round((top + bottom + 1 - side) / 2);
+                    context.drawImage(this.scratch, sx, sy, side, side, 0, 0, size, size);
+                }
+                entry._wgpuOnce = true;
+                return filled / (drawn * drawn);
+            }
+            if (!viewport.createTarget || !viewport.renderer || (viewport.isShared && !viewport.isShared())) return -1;
             const renderer = viewport.renderer();
             if (!this.target || this.targetGeneration !== R.contextGeneration) {
                 if (this.target) { try { this.target.dispose(); } catch (e) { /* already gone */ } }
@@ -7063,8 +7104,9 @@
         settle(entry, coverage) {
             const queue = this.queue;
             entry.tries++;
-            // Shown once something is in the picture; done when two drawings in a row fill the same share of it.
-            const settled = coverage > 0.02 && Math.abs(coverage - entry.coverage) < 0.004;
+            // Shown once something is in the picture; done when two drawings in a row fill the same share of it
+            // (or immediately on WebGPU where paintBattler renders the full portrait synchronously in one pass).
+            const settled = coverage > 0.02 && (entry._wgpuOnce || Math.abs(coverage - entry.coverage) < 0.004);
             if (coverage > 0.02) {
                 if (!entry.canvas) entry.canvas = entry.staged;
                 this.version++;

@@ -38,6 +38,20 @@
             // A new MapScene switches reflections off until something in it shines; a view that
             // keeps drawing behind the room (the editor's map) has its switch back on dispose.
             this.hostReflections = !!R.Reflections?.wanted;
+            // Compute battle arena center to avoid building unseen distant surround rings and 100+ far-away props
+            // synchronously on huge in-place outdoor maps (e.g. 120x120 Forest Road).
+            let arenaX = (this.map.width || 20) * 0.5, arenaZ = (this.map.height || 20) * 0.5;
+            const pts = [];
+            for (const arr of [this.settings.actors, this.settings.enemies]) {
+                if (Array.isArray(arr)) for (const p of arr) if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) pts.push(p);
+            }
+            if (pts.length) {
+                let sx = 0, sz = 0;
+                for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sz += pts[i].y; }
+                arenaX = sx / pts.length; arenaZ = sz / pts.length;
+            } else if (this.settings.camera && Number.isFinite(this.settings.camera.x) && Number.isFinite(this.settings.camera.z)) {
+                arenaX = this.settings.camera.x; arenaZ = this.settings.camera.z;
+            }
             try {
                 this.world = new R.MapScene(this.map, sheets, { flags: this.tileset.flags, tilesetId: this.tileset.id,
                     tileSize: this.assets.tileSize || 48, loadParallax: name => parallaxes.get(name),
@@ -75,7 +89,30 @@
             // Lit from these and not the map's: the map's light split has no part in this scene (HalfLight.begin).
             this.scene.userData.rrOwnLights = true;
             this.light(this.scene);
-            await Promise.all(R.mapProps(this.map).map(prop => this.addModel('prop:'+prop.id, prop, prop)));
+            let props = R.mapProps(this.map);
+            if (props.length > 24) {
+                const dist2 = p => {
+                    const dx = (Number(p.x) || 0) - arenaX, dz = (Number(p.y) || 0) - arenaZ;
+                    return dx * dx + dz * dz;
+                };
+                if (this.settings.here) {
+                    const maxD2 = 68 * 68;
+                    props = props.filter(p => dist2(p) <= maxD2);
+                }
+                props = props.slice().sort((a, b) => dist2(a) - dist2(b));
+            }
+            // Time-slice prop mounting in small batches so huge outdoor maps never block the main thread for 2+ seconds!
+            const BATCH = 8;
+            let batchStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+            for (let pi = 0; pi < props.length; pi += BATCH) {
+                if (this.disposed) return false;
+                await Promise.all(props.slice(pi, pi + BATCH).map(prop => this.addModel('prop:'+prop.id, prop, prop)));
+                const nowP = typeof performance !== "undefined" ? performance.now() : Date.now();
+                if (pi + BATCH < props.length && (nowP - batchStart) >= 14) {
+                    await new Promise(r => setTimeout(r, 0));
+                    batchStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+                }
+            }
             this.buildMapMedia();
             if (this.view && this.view.isWebGPU && this.view.isWebGPU() && R.WebGPU && R.WebGPU.Materials) {
                 R.WebGPU.Materials.prepareScene(this.scene);

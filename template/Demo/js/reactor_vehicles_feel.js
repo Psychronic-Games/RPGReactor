@@ -588,7 +588,15 @@
         // (The flight's sights go with it: a Tactical battle fought from a flying vehicle has its own cursor.)
         if (battleHere() || (typeof api.isMoving === "function" && api.isMoving())) { showSights(false); return unclear(); }
         const mode = current.mode, third = mode === "thirdPerson";
-        if (!third && mode !== "fixed" && mode !== "topDown" && mode !== "isometric") return unclear();
+        if (!third && mode !== "fixed" && mode !== "topDown" && mode !== "isometric") {
+            if (mode === "firstPerson") {
+                const riddenFp = aboard && player && player._rrRide ? riddenEvent(player, player._rrRide.id) : null;
+                const fpArmed = !!(aboard && riddenFp && ReactorVehicles.Combat && typeof ReactorVehicles.Combat.isArmed === "function" && ReactorVehicles.Combat.isArmed(riddenFp));
+                if (fpArmed) { camera.updateMatrixWorld(); aimGroundGuns(camera); showGroundSights(true); }
+                else { showSights(false); if (ReactorVehicles.Combat && ReactorVehicles.Combat.aim) ReactorVehicles.Combat.aim.on = false; }
+            }
+            return unclear();
+        }
         const saved = mapCamera();
         const focus = saved && saved.focus ? saved.focus : "auto";
         // Third person on anything but the player (a command's event, the display) is not this view.
@@ -616,7 +624,11 @@
         if (third) {
             fov += cam.kFov * cam.fov;
             // Looking up past the horizon the map camera sits over the shoulder: only the field of view is this file's.
-            if (current.pitch < 0) { setFov(camera, fov); return unclear(); }
+            if (current.pitch < 0) {
+                setFov(camera, fov);
+                if (groundArmed) { camera.updateMatrixWorld(); aimGroundGuns(camera); showGroundSights(true); }
+                return unclear();
+            }
             if (cam.min > distance) distance += (cam.min - distance) * cam.floor;
             // Aboard the yaw is the view's own (and the map camera's turn on top of the look); running out on foot, the map's.
             if (aboard) yaw = cam.yaw + (saved && finite(saved.yaw) ? saved.yaw : 0);
@@ -758,8 +770,10 @@
     function aimGroundGuns(camera) {
         const C = ReactorVehicles.Combat, aim = C && C.aim;
         if (!aim || !camera) return;
+        // Exact Three.js camera forward vector (-Z rotated by camera.quaternion):
+        // t = 2 * (q_xyz x (0, 0, -1)) = (-2*qy, 2*qx, 0)
         const q = camera.quaternion, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
-        const tx = 2 * qy, ty = -2 * qx, tz = 0;
+        const tx = -2 * qy, ty = 2 * qx;
         const dx = qw * tx - qz * ty, dy = qw * ty + qz * tx, dz = -1 + (qx * ty - qy * tx);
         const n = Math.hypot(dx, dy, dz) || 1, ux = dx / n, uy = dy / n, uz = dz / n;
         const p = camera.position, dist = T.gunsAt;

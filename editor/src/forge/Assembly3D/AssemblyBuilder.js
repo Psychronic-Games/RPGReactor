@@ -42,12 +42,15 @@ class AssemblyBuilder {
         this._saving = false;
         this._lastExportDir = null;
         this._partThumbs = AssemblyBuilder.partThumbs || (AssemblyBuilder.partThumbs = new Map()); // kept while the editor runs
-        this._tplThumbs = new Map();
+        this._tplThumbs = AssemblyBuilder.tplThumbs || (AssemblyBuilder.tplThumbs = new Map());
         this._tplMenuOpen = false;
         this._matPreviews = new Map();
         this._matMenuOpen = false;
         this._thumbQueue = [];
         this._thumbTimer = 0;
+        this._thumbStage = null;
+        this._tplThumbTimer = 0;
+        this._tplThumbStage = null;
         this._keyHandler = null;
         this._animClip = '';
         this._animPlaying = false;
@@ -112,6 +115,7 @@ class AssemblyBuilder {
             this.root.innerHTML = `<div class="rr-c3d-empty">${this._t('Open a project to use Forge tools.')}</div>`;
             return;
         }
+        this._preloadThumbCache();
         this._renderPage();
         this._startViewport();
         this._bindShortcuts();
@@ -123,7 +127,8 @@ class AssemblyBuilder {
         if (this._drawRaf) { cancelAnimationFrame(this._drawRaf); this._drawRaf = 0; }
         if (this._hoverRaf) { cancelAnimationFrame(this._hoverRaf); this._hoverRaf = 0; }
         if (this._colorTimer) { clearTimeout(this._colorTimer); this._colorTimer = 0; }
-        if (this._thumbTimer) { clearTimeout(this._thumbTimer); this._thumbTimer = 0; }
+        this._stopThumbStage();
+        this._stopTplThumbStage();
         if (this._keyHandler) { document.removeEventListener('keydown', this._keyHandler, true); this._keyHandler = null; }
         if (this._docClickHandler) { document.removeEventListener('click', this._docClickHandler); this._docClickHandler = null; }
         this._closeGallery?.();
@@ -384,7 +389,20 @@ class AssemblyBuilder {
         const pal = q('.rr-asm-palette-list');
         pal.addEventListener('click', e => {
             const head = e.target.closest('[data-cat]');
-            if (head) { this.folded[head.dataset.cat] = !this.folded[head.dataset.cat]; this._renderPalette(); return; }
+            if (head) {
+                const catId = head.dataset.cat;
+                this.folded[catId] = !this.folded[catId];
+                if (!this.folded[catId] && this._thumbQueue && this._thumbQueue.length > 1) {
+                    const front = [], rest = [];
+                    for (const id of this._thumbQueue) {
+                        const sp = RRAssemblyBlocks.BLOCK_MAP.get(id);
+                        if (sp && sp.cat === catId) front.push(id); else rest.push(id);
+                    }
+                    if (front.length) this._thumbQueue = front.concat(rest);
+                }
+                this._renderPalette();
+                return;
+            }
             const tile = e.target.closest('[data-block]');
             if (tile) this._addBlock(tile.dataset.block);
         });
@@ -624,12 +642,15 @@ class AssemblyBuilder {
         const listRows = orderedList.map(({ part: p, depth }) => {
             const spec = RRAssemblyBlocks.BLOCK_MAP.get(p.block);
             const isRigPart = !!(this._result && this._result.rigOwnerId === p.id);
-            const ico = isRigPart ? '🦴' : p.block === 'glb' ? '📦' : p.block === 'ai3d' ? '✨' : RRAssemblyBlocks.iconSvg(spec?.icon || 'cube', 14);
+            const rowThumb = (!isRigPart && p.block !== 'glb' && p.block !== 'ai3d') ? this._partThumbs.get(p.block) : '';
+            const ico = isRigPart ? '🦴' : p.block === 'glb' ? '📦' : p.block === 'ai3d' ? '✨'
+                : rowThumb ? `<img class="rr-asm-partico-img" src="${rowThumb}" alt="">`
+                : RRAssemblyBlocks.iconSvg(spec?.icon || 'cube', 14);
             const parPart = p.parentId ? byId.get(p.parentId) : null;
             const indent = depth > 0 ? ` style="padding-left:${6 + Math.min(depth, 4) * 14}px"` : '';
             return `<div class="rr-asm-partrow${p.id === this.selectedId ? ' is-active' : ''}${p.visible ? '' : ' is-hidden'}${depth > 0 ? ' is-child' : ''}" data-pid="${rrEscapeHtml(p.id)}" draggable="true"${indent}>
                 ${depth > 0 ? `<span class="rr-asm-tree-branch" aria-hidden="true">↳</span>` : ''}
-                <span class="rr-asm-partico">${ico}</span>
+                <span class="rr-asm-partico" data-row-block="${rrEscapeHtml(p.block || '')}">${ico}</span>
                 <span class="rr-asm-partname">${rrEscapeHtml(p.name)}</span>
                 ${parPart ? `<span class="rr-asm-badge rr-asm-badge-link" title="${rrEscapeHtml(this._t('Linked to {name}', { name: parPart.name }))}">⛓</span>` : ''}
                 ${p.motion && p.motion !== 'none' ? `<span class="rr-asm-badge rr-asm-badge-mot" title="${this._t('Part Motion')}">⟳</span>` : ''}
@@ -2248,97 +2269,309 @@ class AssemblyBuilder {
         view.renderer.render(view.scene, view.camera);
     }
 
-    // ── Live Miniature 3D Thumbnails for Parts Palette (GalCiv Style!) ──────
+    // ── Persistent Disk Cache + Real PBR 3D Thumbnails for Parts & Templates ──
+    _thumbCacheInfo() {
+        if (AssemblyBuilder._thumbCacheInfoValue !== undefined) return AssemblyBuilder._thumbCacheInfoValue;
+        try {
+            if (typeof require !== 'function') { AssemblyBuilder._thumbCacheInfoValue = null; return null; }
+            const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
+            const base = (typeof nw !== 'undefined' && nw.App?.dataPath)
+                ? nw.App.dataPath
+                : path.join(os.homedir(), '.config', 'rpg-reactor');
+            const rootDir = path.join(base, 'assembly-thumbs');
+            const hash = crypto.createHash('sha1');
+            hash.update('pbr-112-v2|');
+            if (typeof RRAssemblyBlocks !== 'undefined') {
+                for (const b of RRAssemblyBlocks.BLOCKS) {
+                    const sc = b.defScale || [1, 1, 1];
+                    hash.update(`${b.id}:${b.defMat || ''}:${b.defColor || ''}:${sc[0]},${sc[1]},${sc[2]}|`);
+                }
+                for (const t of RRAssemblyBlocks.TEMPLATES) {
+                    hash.update(`tpl:${t.id}:${(t.parts || []).length}|`);
+                }
+            }
+            // Include Assembly*.js source mtimes/sizes when running from disk so geometry/material updates auto-invalidate cache
+            try {
+                const startDir = (typeof nw !== 'undefined' && nw.App?.startPath) || process.cwd();
+                const asmDir = path.join(startDir, 'src', 'forge', 'Assembly3D');
+                if (fs.existsSync(asmDir)) {
+                    for (const f of fs.readdirSync(asmDir).sort()) {
+                        if (!f.endsWith('.js') || f === 'AssemblyBuilder.js') continue;
+                        const st = fs.statSync(path.join(asmDir, f));
+                        hash.update(`${f}:${st.size}:${Math.floor(st.mtimeMs)}|`);
+                    }
+                }
+            } catch (_) {}
+            const ver = 'v2-' + hash.digest('hex').slice(0, 12);
+            const dir = path.join(rootDir, ver);
+            AssemblyBuilder._thumbCacheInfoValue = { rootDir, dir, ver };
+            return AssemblyBuilder._thumbCacheInfoValue;
+        } catch (_) {
+            AssemblyBuilder._thumbCacheInfoValue = null;
+            return null;
+        }
+    }
+
+    _thumbFileToUrl(file) {
+        if (typeof RRAssetFiles !== 'undefined' && typeof RRAssetFiles.toUrl === 'function') {
+            return RRAssetFiles.toUrl(file);
+        }
+        return 'file:///' + String(file).replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(s => encodeURIComponent(s).replace(/%3A/gi, ':')).join('/');
+    }
+
+    _preloadThumbCache() {
+        if (AssemblyBuilder._thumbCacheLoaded) return;
+        const info = this._thumbCacheInfo();
+        if (!info) return;
+        AssemblyBuilder._thumbCacheLoaded = true;
+        try {
+            const fs = require('fs'), path = require('path');
+            if (!fs.existsSync(info.dir)) {
+                // Prune older version folders asynchronously when cache version changes
+                fs.promises.readdir(info.rootDir, { withFileTypes: true }).then(entries => {
+                    for (const e of entries) {
+                        if (e.isDirectory() && e.name !== info.ver && /^v\d+-/.test(e.name)) {
+                            fs.promises.rm(path.join(info.rootDir, e.name), { recursive: true, force: true }).catch(() => {});
+                        }
+                    }
+                }).catch(() => {});
+                return;
+            }
+            const files = fs.readdirSync(info.dir);
+            const present = new Set(files);
+            for (const b of RRAssemblyBlocks.BLOCKS) {
+                const name = b.id + '.png';
+                if (!this._partThumbs.has(b.id) && present.has(name)) {
+                    this._partThumbs.set(b.id, this._thumbFileToUrl(path.join(info.dir, name)));
+                }
+            }
+            for (const t of RRAssemblyBlocks.TEMPLATES) {
+                if (t.id === 'blank') continue;
+                const name = 'tpl_' + t.id + '.png';
+                if (!this._tplThumbs.has(t.id) && present.has(name)) {
+                    this._tplThumbs.set(t.id, this._thumbFileToUrl(path.join(info.dir, name)));
+                }
+            }
+        } catch (err) {
+            console.warn('[AssemblyBuilder] thumb cache preload skipped:', err);
+        }
+    }
+
+    _saveThumbToDisk(filename, dataUrl) {
+        const info = this._thumbCacheInfo();
+        if (!info || !dataUrl || !dataUrl.startsWith('data:image/png;base64,')) return;
+        try {
+            const fs = require('fs'), path = require('path');
+            const target = path.join(info.dir, filename);
+            const tmp = target + '.' + process.pid + '.tmp';
+            const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+            fs.promises.mkdir(info.dir, { recursive: true })
+                .then(() => fs.promises.writeFile(tmp, buf))
+                .then(() => fs.promises.rename(tmp, target))
+                .catch(() => { fs.promises.unlink(tmp).catch(() => {}); });
+        } catch (_) {}
+    }
+
+    _makeThumbStudio(w, h) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        let renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+        } catch (_) { return null; }
+        renderer.setSize(w, h, false);
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.14;
+        let envTex = null, envTarget = null;
+        if (THREE.PMREMGenerator) {
+            const pmrem = new THREE.PMREMGenerator(renderer);
+            const studio = new THREE.Scene();
+            studio.background = new THREE.Color(0x283244);
+            const addP = (col, pos, rot, sz) => {
+                const m = new THREE.Mesh(new THREE.PlaneGeometry(sz[0], sz[1]), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+                m.position.set(pos[0], pos[1], pos[2]); m.rotation.set(rot[0], rot[1], rot[2]); studio.add(m);
+            };
+            addP(0xfffaf0, [0, 8, 0], [Math.PI / 2, 0, 0], [12, 12]);
+            addP(0xdcecff, [8, 3, 5], [0, -Math.PI / 2.6, 0], [9, 6]);
+            addP(0x88b4e8, [-8, 2, -4], [0, Math.PI / 2.4, 0], [9, 6]);
+            addP(0xffe0b2, [0, 2, -9], [0, 0, 0], [8, 4]);
+            addP(0x303a48, [0, -6, 0], [-Math.PI / 2, 0, 0], [16, 16]);
+            envTarget = pmrem.fromScene(studio, 0.05);
+            envTex = envTarget.texture;
+            pmrem.dispose();
+        }
+        const scene = new THREE.Scene();
+        if (envTex) scene.environment = envTex;
+        scene.add(new THREE.HemisphereLight(0xdceaff, 0x26303d, 0.92));
+        const key = new THREE.DirectionalLight(0xfff5e6, 2.15); key.position.set(4, 7, 5); scene.add(key);
+        const fill = new THREE.DirectionalLight(0x86c4ff, 0.95); fill.position.set(-5, 3, -3); scene.add(fill);
+        return { canvas, renderer, scene, envTarget, w, h, textures: new Map(), modelCache: {} };
+    }
+
+    _disposeThumbStage(stage) {
+        if (!stage) return;
+        try {
+            if (stage.textures) { stage.textures.forEach(t => t.dispose()); stage.textures.clear(); }
+            if (stage.envTarget) stage.envTarget.dispose();
+            stage.renderer.dispose();
+            stage.renderer.forceContextLoss?.();
+        } catch (_) {}
+    }
+
+    _stopThumbStage() {
+        if (this._thumbTimer) { (this._thumbTimerWin || window).clearTimeout(this._thumbTimer); this._thumbTimer = 0; this._thumbTimerWin = null; }
+        this._thumbQueue = [];
+        if (this._thumbStage) {
+            this._disposeThumbStage(this._thumbStage);
+            this._thumbStage = null;
+        }
+    }
+
+    _stopTplThumbStage() {
+        if (this._tplThumbTimer) { (this._tplThumbTimerWin || window).clearTimeout(this._tplThumbTimer); this._tplThumbTimer = 0; this._tplThumbTimerWin = null; }
+        if (this._tplThumbStage) {
+            this._disposeThumbStage(this._tplThumbStage);
+            this._tplThumbStage = null;
+        }
+    }
+
+    _renderModelToStage(stage, res, yaw, pitch, zoom) {
+        const group = new THREE.Group();
+        const getT = (k, isC) => {
+            if (!k || !res.textures[k]) return null;
+            const ck = k + (isC ? '_c' : '_n');
+            if (!stage.textures.has(ck)) {
+                const src = res.textures[k];
+                const t = new THREE.DataTexture(src.data, src.width, src.height, THREE.RGBAFormat);
+                t.colorSpace = isC ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+                t.flipY = false;
+                if (src.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.generateMipmaps = true;
+                t.needsUpdate = true;
+                stage.textures.set(ck, t);
+            }
+            return stage.textures.get(ck);
+        };
+        for (const part of res.parts) {
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
+            g.setAttribute('normal', new THREE.BufferAttribute(part.normals, 3));
+            g.setAttribute('uv', new THREE.BufferAttribute(part.uvs, 2));
+            g.setIndex(new THREE.BufferAttribute(part.index, 1));
+            const map = getT(part.texture, true);
+            const mat = new THREE.MeshStandardMaterial({
+                color: map ? 0xffffff : new THREE.Color(part.color || '#888888'),
+                map,
+                normalMap: getT(part.normalTexture, false),
+                roughnessMap: getT(part.metallicRoughnessTexture, false),
+                metalnessMap: getT(part.metallicRoughnessTexture, false),
+                roughness: part.roughness ?? 0.5,
+                metalness: part.metalness ?? 0.3,
+                transparent: (part.opacity ?? 1) < 1,
+                opacity: part.opacity ?? 1,
+                side: part.doubleSided ? THREE.DoubleSide : THREE.FrontSide
+            });
+            if (part.emissive) {
+                mat.emissive = new THREE.Color(part.emissive);
+                mat.emissiveMap = getT(part.emissiveTexture, true);
+                mat.emissiveIntensity = part.emissiveIntensity ?? 1.2;
+            }
+            group.add(new THREE.Mesh(g, mat));
+        }
+        stage.scene.add(group);
+        const box = new THREE.Box3().setFromObject(group);
+        const ctr = box.getCenter(new THREE.Vector3());
+        const sizeVec = box.getSize(new THREE.Vector3());
+        const rad = Math.max(0.25, sizeVec.length() * 0.5);
+        const cam = new THREE.PerspectiveCamera(34, stage.w / stage.h, Math.max(0.02, rad * 0.02), Math.max(40, rad * 20));
+        const dist = rad * zoom;
+        cam.position.set(
+            ctr.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+            ctr.y + Math.sin(pitch) * dist,
+            ctr.z + Math.cos(yaw) * Math.cos(pitch) * dist
+        );
+        cam.lookAt(ctr);
+        stage.renderer.render(stage.scene, cam);
+        const url = stage.canvas.toDataURL('image/png');
+        stage.scene.remove(group);
+        group.traverse(c => { c.geometry?.dispose?.(); c.material?.dispose?.(); });
+        return url;
+    }
+
+    // ── Live Miniature 3D PBR Thumbnails for Parts Palette (Disk-Cached) ─────
     _schedulePartThumbs() {
         if (typeof THREE === 'undefined' || !this._view) return;
-        this._thumbQueue = RRAssemblyBlocks.BLOCKS.map(b => b.id).filter(id => !this._partThumbs.has(id));
-        if (!this._thumbQueue.length) return;
+        this._preloadThumbCache();
+        this._stopThumbStage();
+        // Prioritize expanded/visible categories first so on-screen parts appear immediately on cold cache
+        const missing = RRAssemblyBlocks.BLOCKS.filter(b => !this._partThumbs.has(b.id));
+        if (!missing.length) return;
+        missing.sort((a, b) => (this.folded[a.cat] ? 1 : 0) - (this.folded[b.cat] ? 1 : 0));
+        this._thumbQueue = missing.map(b => b.id);
 
-        const size = 76;
-        const miniCanvas = document.createElement('canvas');
-        miniCanvas.width = size; miniCanvas.height = size;
-        let miniRenderer;
-        try {
-            miniRenderer = new THREE.WebGLRenderer({ canvas: miniCanvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-        } catch (_) { return; }
-        miniRenderer.setSize(size, size, false);
-        miniRenderer.outputColorSpace = THREE.SRGBColorSpace;
-        miniRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-        miniRenderer.toneMappingExposure = 1.15;
-
-        const miniScene = new THREE.Scene();
-        const kLight = new THREE.DirectionalLight(0xfff6ea, 2.5); kLight.position.set(3, 5, 4);
-        const fLight = new THREE.DirectionalLight(0x8bc2ff, 1.1); fLight.position.set(-4, 2, -3);
-        miniScene.add(kLight, fLight, new THREE.HemisphereLight(0xdcebff, 0x1b2330, 0.75));
-        const miniCam = new THREE.PerspectiveCamera(34, 1, 0.05, 30);
-        miniCam.position.set(1.85, 1.35, 2.05);
-        miniCam.lookAt(0, 0, 0);
+        const stage = this._makeThumbStudio(112, 112);
+        if (!stage) return;
+        this._thumbStage = stage;
 
         const step = () => {
-            if (!this._view || !this.root) { miniRenderer.dispose(); return; }
-            // A few milliseconds of pictures at a time, so the page answers while the list fills.
-            const until = performance.now() + 10;
+            this._thumbTimer = 0;
+            this._thumbTimerWin = null;
+            if (!this._view || !this.root || this._thumbStage !== stage) {
+                this._disposeThumbStage(stage);
+                if (this._thumbStage === stage) this._thumbStage = null;
+                return;
+            }
+            // Schedule on the active host window (foreground Forge popup when detached!) so Chromium never
+            // throttles background-window setTimeout to 1000ms/tick while the Forge covers the main Editor!
+            const hostWin = this.root.ownerDocument?.defaultView || window;
+            const until = performance.now() + 28;
             do {
                 const id = this._thumbQueue.shift();
                 const spec = RRAssemblyBlocks.BLOCK_MAP.get(id);
                 if (!spec) continue;
-                const unit = RRAssemblyBlocks.buildUnit(id);
-                const holder = new THREE.Group();
-                const sc = spec.defScale || [1, 1, 1];
-                const maxS = Math.max(sc[0], sc[1], sc[2], 0.5);
-                const slotColors = {
-                    main: spec.defColor || '#7892ad',
-                    trim: (spec.defMat === 'wood' || spec.defMat === 'stone') ? '#4a3d33' : '#3a4756',
-                    glass: '#48b8f0',
-                    glow: unit.glowColor || '#4ff2ff'
-                };
-                const isOrganic = spec.defMat === 'wood' || spec.defMat === 'stone' || spec.defMat === 'smooth' || spec.defMat === 'concrete';
-                for (const slot of RRAssemblyBlocks.SLOTS) {
-                    const finish = RRAssemblyBlocks.FINISHES[slot];
-                    for (const m of unit[slot] || []) {
-                        const g = new THREE.BufferGeometry();
-                        g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
-                        g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.normals), 3));
-                        g.setIndex(new THREE.BufferAttribute(Uint32Array.from(m.index), 1));
-                        const isGlow = slot === 'glow' || spec.defMat === 'glow';
-                        const isGlass = slot === 'glass' || spec.defMat === 'glass';
-                        const mat = finish ? new THREE.MeshStandardMaterial({ color: finish.color, roughness: finish.roughness, metalness: Math.min(0.5, finish.metalness), transparent: !!finish.opacity, opacity: finish.opacity || 1, emissive: finish.emissive || '#000000', emissiveIntensity: finish.emissiveIntensity || 0 }) : new THREE.MeshStandardMaterial({
-                            color: new THREE.Color(slotColors[slot]),
-                            roughness: isGlass ? 0.15 : isOrganic ? 0.62 : slot === 'trim' ? 0.42 : 0.36,
-                            metalness: isGlass ? 0.18 : isOrganic ? 0.10 : 0.42,
-                            transparent: isGlass,
-                            opacity: isGlass ? 0.62 : 1,
-                            emissive: isGlow ? new THREE.Color(slot === 'main' ? spec.defColor : slotColors.glow) : new THREE.Color(0x000000),
-                            emissiveIntensity: isGlow ? 1.25 : 0
-                        });
-                        const mesh = new THREE.Mesh(g, mat);
-                        mesh.scale.set(sc[0] / maxS, sc[1] / maxS, sc[2] / maxS);
-                        holder.add(mesh);
-                    }
-                }
-                miniScene.add(holder);
-                miniRenderer.render(miniScene, miniCam);
-                const url = miniCanvas.toDataURL('image/png');
-                this._partThumbs.set(id, url);
-                miniScene.remove(holder);
-                holder.traverse(c => { c.geometry?.dispose?.(); c.material?.dispose?.(); });
+                try {
+                    const rec = RRAssemblyModel.normalize({
+                        parts: [{
+                            id: 'p1',
+                            block: id,
+                            color: spec.defColor || '#7892ad',
+                            mat: spec.defMat || 'metal',
+                            scale: Array.isArray(spec.defScale) ? spec.defScale.slice() : [1, 1, 1]
+                        }]
+                    });
+                    const res = RRAssemblyModel.build(rec, stage.modelCache, { textureSize: 64, ground: false });
+                    const url = this._renderModelToStage(stage, res, 0.66, 0.38, 2.22);
+                    this._partThumbs.set(id, url);
+                    this._saveThumbToDisk(id + '.png', url);
 
-                const btn = this.root.querySelector(`.rr-asm-ptile[data-block="${CSS.escape(id)}"]`);
-                if (btn) {
-                    const ico = btn.querySelector('.rr-asm-ptile-ico');
-                    if (ico) ico.outerHTML = `<img class="rr-asm-ptile-img" src="${url}" alt="">`;
+                    const escId = CSS.escape(id);
+                    const btn = this.root.querySelector(`.rr-asm-ptile[data-block="${escId}"]`);
+                    if (btn) {
+                        const ico = btn.querySelector('.rr-asm-ptile-ico');
+                        if (ico) ico.outerHTML = `<img class="rr-asm-ptile-img" src="${url}" alt="">`;
+                    }
+                    this.root.querySelectorAll(`.rr-asm-partico[data-row-block="${escId}"]`).forEach(el => {
+                        if (!el.querySelector('img')) el.innerHTML = `<img class="rr-asm-partico-img" src="${url}" alt="">`;
+                    });
+                } catch (err) {
+                    console.warn(`[AssemblyBuilder] part thumb failed for ${id}:`, err);
                 }
             } while (this._thumbQueue.length && performance.now() < until);
             if (this._thumbQueue.length) {
-                this._thumbTimer = setTimeout(step, 8);
+                this._thumbTimerWin = hostWin;
+                this._thumbTimer = hostWin.setTimeout(step, 4);
             } else {
-                miniRenderer.dispose();
+                this._disposeThumbStage(stage);
+                if (this._thumbStage === stage) this._thumbStage = null;
             }
         };
-        this._thumbTimer = setTimeout(step, 40);
+        const initWin = this.root?.ownerDocument?.defaultView || window;
+        this._thumbTimerWin = initWin;
+        this._thumbTimer = initWin.setTimeout(step, 16);
     }
 
-    // ── Visual Template Picker with 3D Studio Previews ──────────────────────
+    // ── Visual Template Picker with 3D Studio Previews (Disk-Cached) ─────────
     _blankTemplateThumb() {
         if (this._tplThumbs.has('blank')) return this._tplThumbs.get('blank');
         const c = document.createElement('canvas'); c.width = 152; c.height = 96;
@@ -2395,112 +2628,44 @@ class AssemblyBuilder {
 
     _ensureTemplateThumbs() {
         if (typeof THREE === 'undefined') return;
+        this._preloadThumbCache();
         const missing = RRAssemblyBlocks.TEMPLATES.filter(t => t.id !== 'blank' && !this._tplThumbs.has(t.id));
         if (!missing.length) return;
-        const w = 152, h = 96;
-        const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-        let renderer;
-        try {
-            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-        } catch (_) { return; }
-        renderer.setSize(w, h, false);
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.14;
-        let envTex = null, envTarget = null;
-        if (THREE.PMREMGenerator) {
-            const pmrem = new THREE.PMREMGenerator(renderer);
-            const studio = new THREE.Scene();
-            studio.background = new THREE.Color(0x283244);
-            const addP = (col, pos, rot, sz) => {
-                const m = new THREE.Mesh(new THREE.PlaneGeometry(sz[0], sz[1]), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
-                m.position.set(pos[0], pos[1], pos[2]); m.rotation.set(rot[0], rot[1], rot[2]); studio.add(m);
-            };
-            addP(0xfffaf0, [0, 8, 0], [Math.PI / 2, 0, 0], [12, 12]);
-            addP(0xdcecff, [8, 3, 5], [0, -Math.PI / 2.6, 0], [9, 6]);
-            addP(0x88b4e8, [-8, 2, -4], [0, Math.PI / 2.4, 0], [9, 6]);
-            envTarget = pmrem.fromScene(studio, 0.05);
-            envTex = envTarget.texture;
-            pmrem.dispose();
-        }
-        const localCache = {};
-        const renderOne = tpl => {
-            const res = RRAssemblyModel.build(RRAssemblyModel.fromTemplate(tpl.id), localCache, { textureSize: 128, ground: true });
-            const scene = new THREE.Scene();
-            if (envTex) scene.environment = envTex;
-            scene.add(new THREE.HemisphereLight(0xdceaff, 0x26303d, 0.9));
-            const key = new THREE.DirectionalLight(0xfff5e6, 2.0); key.position.set(4, 7, 5); scene.add(key);
-            const fill = new THREE.DirectionalLight(0x86c4ff, 0.85); fill.position.set(-5, 3, -3); scene.add(fill);
-            const group = new THREE.Group();
-            const tMap = new Map();
-            const getT = (k, isC) => {
-                if (!k || !res.textures[k]) return null;
-                const ck = k + (isC ? '_c' : '_n');
-                if (!tMap.has(ck)) {
-                    const src = res.textures[k];
-                    const t = new THREE.DataTexture(src.data, src.width, src.height, THREE.RGBAFormat);
-                    t.colorSpace = isC ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-                    t.flipY = false;
-                    if (src.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-                    t.generateMipmaps = true;
-                    t.needsUpdate = true;
-                    tMap.set(ck, t);
-                }
-                return tMap.get(ck);
-            };
-            for (const part of res.parts) {
-                const g = new THREE.BufferGeometry();
-                g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
-                g.setAttribute('normal', new THREE.BufferAttribute(part.normals, 3));
-                g.setAttribute('uv', new THREE.BufferAttribute(part.uvs, 2));
-                g.setIndex(new THREE.BufferAttribute(part.index, 1));
-                const map = getT(part.texture, true);
-                const mat = new THREE.MeshStandardMaterial({
-                    color: map ? 0xffffff : new THREE.Color(part.color || '#888888'),
-                    map,
-                    normalMap: getT(part.normalTexture, false),
-                    roughnessMap: getT(part.metallicRoughnessTexture, false),
-                    metalnessMap: getT(part.metallicRoughnessTexture, false),
-                    roughness: part.roughness ?? 0.5,
-                    metalness: part.metalness ?? 0.3,
-                    transparent: (part.opacity ?? 1) < 1,
-                    opacity: part.opacity ?? 1,
-                    side: part.doubleSided ? THREE.DoubleSide : THREE.FrontSide
-                });
-                if (part.emissive) { mat.emissive = new THREE.Color(part.emissive); mat.emissiveMap = getT(part.emissiveTexture, true); mat.emissiveIntensity = part.emissiveIntensity ?? 1.2; }
-                group.add(new THREE.Mesh(g, mat));
-            }
-            scene.add(group);
-            const box = new THREE.Box3().setFromObject(group);
-            const ctr = box.getCenter(new THREE.Vector3());
-            const rad = Math.max(0.5, box.getSize(new THREE.Vector3()).length() * 0.5);
-            const cam = new THREE.PerspectiveCamera(34, w / h, 0.05, 80);
-            const dist = rad * 2.2;
-            cam.position.set(ctr.x + Math.sin(0.62) * Math.cos(0.30) * dist, ctr.y + Math.sin(0.30) * dist, ctr.z + Math.cos(0.62) * Math.cos(0.30) * dist);
-            cam.lookAt(ctr);
-            renderer.render(scene, cam);
-            const url = canvas.toDataURL('image/png');
-            this._tplThumbs.set(tpl.id, url);
-            group.traverse(c => { c.geometry?.dispose?.(); c.material?.dispose?.(); });
-            tMap.forEach(t => t.dispose());
-            const slot = this.root?.querySelector(`[data-tpl-thumb="${CSS.escape(tpl.id)}"]`);
-            if (slot) {
-                if (slot.tagName === 'IMG') slot.src = url;
-                else slot.outerHTML = `<img class="rr-asm-tplopt-img" data-tpl-thumb="${rrEscapeHtml(tpl.id)}" src="${url}" alt="">`;
-            }
-            if (this.activeTemplateId === tpl.id) this._syncTemplateButton();
-        };
+        this._stopTplThumbStage();
+        const stage = this._makeThumbStudio(152, 96);
+        if (!stage) return;
+        this._tplThumbStage = stage;
         let idx = 0;
         const next = () => {
-            if (!this.root || idx >= missing.length) {
-                if (envTarget) envTarget.dispose();
-                renderer.dispose();
+            this._tplThumbTimer = 0;
+            this._tplThumbTimerWin = null;
+            if (!this.root || this._tplThumbStage !== stage || idx >= missing.length) {
+                this._disposeThumbStage(stage);
+                if (this._tplThumbStage === stage) this._tplThumbStage = null;
                 return;
             }
-            renderOne(missing[idx++]);
-            setTimeout(next, 10);
+            const tpl = missing[idx++];
+            try {
+                const res = RRAssemblyModel.build(RRAssemblyModel.fromTemplate(tpl.id), stage.modelCache, { textureSize: 128, ground: true });
+                const url = this._renderModelToStage(stage, res, 0.62, 0.30, 2.2);
+                this._tplThumbs.set(tpl.id, url);
+                this._saveThumbToDisk('tpl_' + tpl.id + '.png', url);
+                const slot = this.root?.querySelector(`[data-tpl-thumb="${CSS.escape(tpl.id)}"]`);
+                if (slot) {
+                    if (slot.tagName === 'IMG') slot.src = url;
+                    else slot.outerHTML = `<img class="rr-asm-tplopt-img" data-tpl-thumb="${rrEscapeHtml(tpl.id)}" src="${url}" alt="">`;
+                }
+                if (this.activeTemplateId === tpl.id) this._syncTemplateButton();
+            } catch (err) {
+                console.warn(`[AssemblyBuilder] template thumb failed for ${tpl.id}:`, err);
+            }
+            const hostWin = this.root?.ownerDocument?.defaultView || window;
+            this._tplThumbTimerWin = hostWin;
+            this._tplThumbTimer = hostWin.setTimeout(next, 4);
         };
-        setTimeout(next, 0);
+        const initTplWin = this.root?.ownerDocument?.defaultView || window;
+        this._tplThumbTimerWin = initTplWin;
+        this._tplThumbTimer = initTplWin.setTimeout(next, 0);
     }
 
     _loadCharEyeSource() {

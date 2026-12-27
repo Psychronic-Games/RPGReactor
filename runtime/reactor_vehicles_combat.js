@@ -225,8 +225,9 @@
     // Where the guns aim, and a lead point.
     const AIM = { x: 0, y: 0, z: 0 };
     const LEAD = { x: 0, y: 0, z: 0, dist: 0 };
-    // The point on the aim cursor's ray at a craft it passes through (`underCursor`).
+    // The point on the aim cursor's ray at a craft it passes through (`underCursor`), and resolved ground aim point.
     const UNDER = { x: 0, y: 0, z: 0, craft: null };
+    const GAIM = { x: 0, y: 0, z: 0 };
     const ATT = { yaw: 0, pitch: 0, roll: 0 };
     const SE = { name: "", volume: 90, pitch: 100, pan: 0 };
     const PROJ = { x: 0, y: 0, visible: false };
@@ -475,8 +476,13 @@
         if (!R || !object || typeof object.updateMatrixWorld !== "function" || typeof THREE === "undefined" || !R.databaseModelSpec || !R.loadModel || !R.MapHeld || craft.mounted) return;
         craft.mounted = true; craft.mountedOn = object;
         const block = object.__reactorVehicle, f = block && block.f ? block.f : [0, 0, 1];
+        const isTank = !!((craft.type && craft.type.kind === "tank") || (block && block.kind === "tank"));
         object.updateMatrixWorld(true);
         list.forEach((point, h) => {
+            if (!point || point.mount === false || point.visible === false) return;
+            // A tank's primary hardpoint (slot 0 / h === 0) sits at the tip of its built-in main cannon barrel:
+            // never glue a redundant second rifle/railgun model onto the end of the tank barrel.
+            if (isTank && h === 0) return;
             const weapon = weaponAt(craft, h, Number.isInteger(point.slot) ? point.slot : -1);
             const spec = weapon ? R.databaseModelSpec("weapons", weapon.id) : null;
             if (!spec) return;
@@ -504,6 +510,9 @@
                 // (Its meshes are not the craft's: the craft's distance levels swapped into them, each gun was drawn as its hull.)
                 gun.traverse(node => { if (node.userData) delete node.userData.lodIndex; });
                 object.add(gun);
+                if (isTank && V2 && typeof V2.registerTurretMount === "function") V2.registerTurretMount(object, gun);
+                object.__rrBundleDirty = true;
+                if (object.parent) object.parent._rrSigGen = (object.parent._rrSigGen | 0) + 1;
                 craft.mounts.push(gun);
             }).catch(() => null);
         });
@@ -1109,6 +1118,92 @@
     }
 
     /**
+     * Resolves the 3D world point a ground vehicle's guns should fire at from the camera's look ray:
+     * 1. Any craft directly under the crosshair ahead of our vehicle (`under`).
+     * 2. The first terrain or SolidField wall hit along the ray past the front muzzle.
+     * 3. Far along the ray if aiming level/up into open sky.
+     * 4. If steep downward third-person camera pitch hits the ground before clearing the muzzle,
+     *    projects level along the camera's horizontal aim direction at muzzle height instead of firing into the dirt.
+     */
+    function groundAimPoint(craft, sh, aim, under) {
+        if (under) return under;
+        if (!aim || !aim.on) return null;
+        if (!aim.ray) { GAIM.x = aim.x; GAIM.y = aim.y; GAIM.z = aim.z; return GAIM; }
+        const tVeh = (sh.mx - aim.ox) * aim.dx + (sh.my - aim.oy) * aim.dy + (sh.mz - aim.oz) * aim.dz;
+        const clear = Math.max(2, craft.size * 0.65 + 1.5);
+        const tStart = (tVeh > 0 ? tVeh : 0) + clear;
+        const range = craft.gun && craft.gun.range > 0 ? craft.gun.range : Combat.RANGE;
+        const maxT = Math.max(tStart + 30, Math.min(range * 1.25, tStart + range));
+        const R = world(), data = root.$dataMap;
+        const deep = !!(R && R.groundHeightAt && data && (!R.isMap3D || R.isMap3D(data))) && !groundless(data);
+        if (!deep) {
+            GAIM.x = aim.ox + aim.dx * maxT; GAIM.y = aim.oy + aim.dy * maxT; GAIM.z = aim.oz + aim.dz * maxT;
+            return GAIM;
+        }
+        const solid = R.SolidField && R.SolidField.data === data && R.SolidField.w ? R.SolidField : null;
+        const rx0 = aim.ox + aim.dx * tStart, ry0 = aim.oy + aim.dy * tStart, rz0 = aim.oz + aim.dz * tStart;
+        const g0 = R.groundHeightAt(data, rx0, rz0, ry0);
+        if (ry0 <= g0) {
+            const hn = Math.hypot(aim.dx, aim.dz);
+            if (hn > 1e-4) {
+                const hx = aim.dx / hn, hz = aim.dz / hn;
+                const ahead = Math.min(Combat.CONVERGE, range);
+                GAIM.x = sh.mx + hx * ahead;
+                GAIM.y = sh.my > g0 + 0.5 ? sh.my : g0 + 0.5;
+                GAIM.z = sh.mz + hz * ahead;
+                return GAIM;
+            }
+            GAIM.x = rx0; GAIM.y = g0; GAIM.z = rz0;
+            return GAIM;
+        }
+        let prevT = tStart;
+        for (let t = tStart + 2.5; t <= maxT; t += 2.5) {
+            const rx = aim.ox + aim.dx * t, ry = aim.oy + aim.dy * t, rz = aim.oz + aim.dz * t;
+            const g = R.groundHeightAt(data, rx, rz, ry);
+            if (ry <= g || (solid && solid.inside(rx, ry, rz))) {
+                let lo = prevT, hi = t;
+                for (let k = 0; k < 4; k++) {
+                    const mid = (lo + hi) * 0.5;
+                    const mx = aim.ox + aim.dx * mid, my = aim.oy + aim.dy * mid, mz = aim.oz + aim.dz * mid;
+                    const mg = R.groundHeightAt(data, mx, mz, my);
+                    if (my <= mg || (solid && solid.inside(mx, my, mz))) hi = mid; else lo = mid;
+                }
+                GAIM.x = aim.ox + aim.dx * hi; GAIM.y = aim.oy + aim.dy * hi; GAIM.z = aim.oz + aim.dz * hi;
+                return GAIM;
+            }
+            prevT = t;
+        }
+        GAIM.x = aim.ox + aim.dx * maxT; GAIM.y = aim.oy + aim.dy * maxT; GAIM.z = aim.oz + aim.dz * maxT;
+        return GAIM;
+    }
+
+    /** Aims ground vehicle guns toward (x, y, z) with independent horizontal yaw and vertical elevation limits. */
+    function aimAtGround(sh, on, x, y, z, maxYawOff, minPitch, maxPitch) {
+        if (!on) {
+            AIM.x = sh.mx + sh.fx * Combat.CONVERGE; AIM.y = sh.my + sh.fy * Combat.CONVERGE; AIM.z = sh.mz + sh.fz * Combat.CONVERGE;
+            return AIM;
+        }
+        const dx = x - sh.mx, dy = y - sh.my, dz = z - sh.mz, dist = Math.hypot(dx, dy, dz);
+        if (!(dist > 1e-6)) {
+            AIM.x = sh.mx + sh.fx * Combat.CONVERGE; AIM.y = sh.my + sh.fy * Combat.CONVERGE; AIM.z = sh.mz + sh.fz * Combat.CONVERGE;
+            return AIM;
+        }
+        const lx = dx * sh.rx + dy * sh.ry + dz * sh.rz;
+        const ly = dx * sh.ux + dy * sh.uy + dz * sh.uz;
+        const lz = dx * sh.fx + dy * sh.fy + dz * sh.fz;
+        let yawOff = Math.atan2(lx, lz);
+        if (yawOff > maxYawOff) yawOff = maxYawOff; else if (yawOff < -maxYawOff) yawOff = -maxYawOff;
+        let elev = Math.atan2(ly, Math.hypot(lx, lz));
+        if (elev > maxPitch) elev = maxPitch; else if (elev < minPitch) elev = minPitch;
+        const ce = Math.cos(elev), se = Math.sin(elev), sy = Math.sin(yawOff) * ce, cy = Math.cos(yawOff) * ce;
+        const wx = sh.rx * sy + sh.ux * se + sh.fx * cy;
+        const wy = sh.ry * sy + sh.uy * se + sh.fy * cy;
+        const wz = sh.rz * sy + sh.uz * se + sh.fz * cy;
+        AIM.x = sh.mx + wx * dist; AIM.y = sh.my + wy * dist; AIM.z = sh.mz + wz * dist;
+        return AIM;
+    }
+
+    /**
      * After the ride's own tick: the guns of the ridden craft, or, its HP gone, no power: the throttle shut, no
      * climbing, and down it comes where it is.
      */
@@ -1128,17 +1223,26 @@
             if (craft.battler && craft.battler.isDead()) return;
             coolDown(craft);
             // Tanks track their turret smoothly toward the camera's horizontal aim direction.
-            const aim = Combat.aim;
+            const aim = Combat.aim, on = !!(aim && aim.on);
             const isTank = craft.type && craft.type.kind === "tank";
+            const vx = event._realX + 0.5, vz = event._realY + 0.5;
+            const vy = (finite(d.alt) ? d.alt : finite(event._reactorAlt) ? event._reactorAlt : craft.restY) + liftOf(craft);
+            const tSelf = on && aim.ray ? Math.max(0, (vx - aim.ox) * aim.dx + (vy - aim.oy) * aim.dy + (vz - aim.oz) * aim.dz) : 0;
+            const under = on && aim.ray ? underCursor(craft, aim, tSelf) : null;
             if (isTank) {
                 const hullYaw = finite(event._rrYaw) ? event._rrYaw : finite(d.yaw) ? d.yaw : 0;
                 let wantRel = 0;
-                if (aim && aim.on) {
-                    const adx = aim.x - (event._realX + 0.5), adz = aim.z - (event._realY + 0.5);
+                if (under) {
+                    const adx = under.x - vx, adz = under.z - vz;
+                    if (adx * adx + adz * adz > 1e-4) wantRel = angleDelta(hullYaw, Math.atan2(adx, -adz));
+                } else if (on && aim.ray && (aim.dx * aim.dx + aim.dz * aim.dz > 1e-4)) {
+                    wantRel = angleDelta(hullYaw, Math.atan2(aim.dx, -aim.dz));
+                } else if (on) {
+                    const adx = aim.x - vx, adz = aim.z - vz;
                     if (adx * adx + adz * adz > 1) wantRel = angleDelta(hullYaw, Math.atan2(adx, -adz));
                 }
                 const cur = finite(event._rrTurretYaw) ? event._rrTurretYaw : 0;
-                const diff = angleDelta(cur, wantRel), step = 100 * DEG * DT;
+                const diff = angleDelta(cur, wantRel), step = 150 * DEG * DT;
                 const next = cur + (Math.abs(diff) <= step ? diff : (diff > 0 ? step : -step));
                 if (Math.abs(next - cur) > 1e-5) {
                     event._rrTurretYaw = next;
@@ -1148,10 +1252,9 @@
             const busy = (root.$gameMessage && root.$gameMessage.isBusy()) || (typeof map.isEventRunning === "function" && map.isEventRunning());
             if (!sceneActive || busy || (fightHere() && !airFight()) || (typeof p.canMove === "function" && !p.canMove()) || !Combat.firing(true)) return;
             fromGround(craft, d);
-            const on = !!(aim && aim.on), under = on && aim.ray ? underCursor(craft, aim) : null;
-            const gimbal = isTank ? 28 * DEG : 18 * DEG;
-            if (under) aimAt(SH, true, under.x, under.y, under.z, gimbal);
-            else aimAt(SH, on, aim.x, aim.y, aim.z, gimbal);
+            const target = groundAimPoint(craft, SH, aim, under);
+            if (isTank) aimAtGround(SH, !!target, target ? target.x : 0, target ? target.y : 0, target ? target.z : 0, 18 * DEG, -18 * DEG, 50 * DEG);
+            else aimAtGround(SH, !!target, target ? target.x : 0, target ? target.y : 0, target ? target.z : 0, 45 * DEG, -20 * DEG, 45 * DEG);
             const fired = fireReady(craft, SH, PLAYER, 0);
             if (fired > 0 && isTank && V.Feel && typeof V.Feel.kick === "function") V.Feel.kick(0.28, true);
             return;
@@ -1185,8 +1288,9 @@
      * middle, ahead and within the guns' reach): the ray's point beside its middle, so the guns' streams meet there
      * and not at the fixed distance past it or short of it. Null: none.
      */
-    function underCursor(craft, aim) {
+    function underCursor(craft, aim, minT) {
         const range = craft.gun && craft.gun.range > 0 ? craft.gun.range : Combat.RANGE;
+        const floorT = minT > 0 ? minT : 0;
         let best = Infinity, hit = null;
         for (let j = 0; j < crafts.length; j++) {
             const c = crafts[j], e = c.event;
@@ -1194,7 +1298,7 @@
             const alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
             const cx = e._realX + 0.5 - aim.ox, cy = alt + liftOf(c) - aim.oy, cz = e._realY + 0.5 - aim.oz;
             const t = cx * aim.dx + cy * aim.dy + cz * aim.dz;
-            if (!(t > 0) || t >= best || t > range * 1.5) continue;
+            if (!(t > floorT) || t >= best || t > range * 1.5) continue;
             const miss = Math.hypot(cx - aim.dx * t, cy - aim.dy * t, cz - aim.dz * t);
             if (miss > (c.half || 0) + (c.radius || 0.5)) continue;
             best = t; hit = c;

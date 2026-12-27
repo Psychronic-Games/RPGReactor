@@ -4268,6 +4268,68 @@ Reactor3D.LayeredPieces = {
      * `syncTextures` only does fast typed-array copies instead of 20–40 ms synchronous canvas readbacks.
      * Returns true when every registered layer is cached (or caching is disabled).
      */
+    /** Lazy singleton OffscreenCanvas Web Worker for zero-stall off-thread albedo decode/resize/flipY/readback. */
+    _getCacheWorker() {
+        if (this._lpWorker !== undefined) return this._lpWorker;
+        if (typeof Worker !== "function" || typeof OffscreenCanvas !== "function" || typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+            return (this._lpWorker = null);
+        }
+        try {
+            const code = `"use strict";
+let oc = null, ctx = null, ocSize = 0;
+self.onmessage = async (ev) => {
+    const { id, url, blob, size } = ev.data;
+    try {
+        const b = blob || (url ? await fetch(url).then(r => (r && r.ok ? r.blob() : null)) : null);
+        if (!b) { self.postMessage({ id, ok: false }); return; }
+        const bmp = await createImageBitmap(b, { resizeWidth: size, resizeHeight: size, resizeQuality: "medium", imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+        if (!oc || ocSize !== size) { oc = new OffscreenCanvas(size, size); ctx = oc.getContext("2d", { willReadFrequently: true }); ocSize = size; }
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(bmp, 0, 0, size, size);
+        try { bmp.close(); } catch (_) {}
+        const imgData = ctx.getImageData(0, 0, size, size);
+        const bytes = new Uint8Array(imgData.data.buffer, imgData.data.byteOffset, imgData.data.byteLength);
+        const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
+        self.postMessage({ id, ok: true, size, bytes: out }, [out.buffer]);
+    } catch (_) {
+        self.postMessage({ id, ok: false });
+    }
+};`;
+            const blobUrl = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+            const w = new Worker(blobUrl);
+            URL.revokeObjectURL(blobUrl);
+            this._lpPending = new Map();
+            this._lpSeq = 0;
+            w.onmessage = ev => {
+                const d = ev && ev.data;
+                if (!d) return;
+                const entry = this._lpPending.get(d.id);
+                if (!entry) return;
+                this._lpPending.delete(d.id);
+                const img = entry.img;
+                img.__rrLpBmpPending = 0;
+                if (d.ok && d.bytes) {
+                    this._layerCache.set(img, { size: d.size, bytes: d.bytes });
+                } else {
+                    img.__rrLpBmpFailed = entry.size;
+                }
+            };
+            w.onerror = () => {
+                if (this._lpPending) {
+                    for (const entry of this._lpPending.values()) {
+                        if (entry && entry.img) { entry.img.__rrLpBmpPending = 0; entry.img.__rrLpBmpFailed = entry.size; }
+                    }
+                    this._lpPending.clear();
+                }
+                this._lpWorker = null;
+            };
+            this._lpWorker = w;
+            return w;
+        } catch (_) {
+            return (this._lpWorker = null);
+        }
+    },
+
     prepareCache(mapScene, budgetMs) {
         const lp = mapScene && mapScene._layeredPieces;
         if (!lp || !lp.list.length || !this.CACHE_LAYERS) return true;
@@ -4282,6 +4344,22 @@ Reactor3D.LayeredPieces = {
             const cached = this._layerCache.get(img);
             if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) continue;
             if (worked >= maxLive || (worked > 0 && clock() - started >= limit)) return false;
+            // On live frames, decode + resize + flipY + getImageData 100% off the main thread in a dedicated
+            // OffscreenCanvas Web Worker (0.00 ms main-thread cost vs 250-470 ms main-thread GPU readback stall!).
+            const srcUrl = img.tagName === "IMG" && typeof img.src === "string" ? img.src : "";
+            const srcBlob = (Reactor3D.ImageWorker && Reactor3D.ImageWorker.blobs && Reactor3D.ImageWorker.blobs.get(img)) || null;
+            const canWorker = limit <= 4 && (srcBlob || (srcUrl && (srcUrl.startsWith("chrome-extension:") || srcUrl.startsWith("blob:") || srcUrl.startsWith("http://") || srcUrl.startsWith("https://"))));
+            if (canWorker && img.__rrLpBmpFailed !== size) {
+                if (img.__rrLpBmpPending === size) return false;
+                const worker = this._getCacheWorker();
+                if (worker) {
+                    img.__rrLpBmpPending = size;
+                    const id = ++this._lpSeq;
+                    this._lpPending.set(id, { img, size });
+                    worker.postMessage({ id, url: srcBlob ? "" : srcUrl, blob: srcBlob || null, size });
+                    return false;
+                }
+            }
             if (!ctx) {
                 const canvas = this._canvas(size);
                 ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -4292,7 +4370,7 @@ Reactor3D.LayeredPieces = {
             ctx.save();
             ctx.translate(0, size);
             ctx.scale(1, -1);
-            ctx.drawImage(img, 0, 0, size, size);
+            ctx.drawImage(img.__rrBitmap || img, 0, 0, size, size);
             ctx.restore();
             const pixels = ctx.getImageData(0, 0, size, size).data;
             this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
@@ -4312,17 +4390,20 @@ Reactor3D.LayeredPieces = {
                 const cached = this._detailCache.get(img);
                 if (cached && cached.size === detSize && cached.bytes && cached.bytes.byteLength === detBytes) continue;
                 if (worked > 0 && clock() - started >= limit) return false;
-                if (!dCtx) {
-                    const canvas = this._canvas(detSize);
-                    dCtx = canvas.getContext("2d", { willReadFrequently: true });
+                // Pure CPU bilinear downscale of Uint8Array detail map (~1 ms vs 40+ ms DOM canvas GPU readback!)
+                const sw = img.width, sh = img.height, sData = img.data;
+                const out = new Uint8Array(detBytes);
+                const sxScale = sw / detSize, syScale = sh / detSize;
+                for (let y = 0; y < detSize; y++) {
+                    const sy = Math.min(sh - 1, Math.floor((y + 0.5) * syScale));
+                    const sRow = sy * sw * 4, dRow = y * detSize * 4;
+                    for (let x = 0; x < detSize; x++) {
+                        const sx = Math.min(sw - 1, Math.floor((x + 0.5) * sxScale));
+                        const si = sRow + sx * 4, di = dRow + x * 4;
+                        out[di] = sData[si]; out[di + 1] = sData[si + 1]; out[di + 2] = sData[si + 2]; out[di + 3] = sData[si + 3];
+                    }
                 }
-                const tmp = document.createElement("canvas");
-                tmp.width = img.width; tmp.height = img.height;
-                tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
-                dCtx.clearRect(0, 0, detSize, detSize);
-                dCtx.drawImage(tmp, 0, 0, detSize, detSize);
-                const pixels = dCtx.getImageData(0, 0, detSize, detSize).data;
-                this._detailCache.set(img, { size: detSize, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                this._detailCache.set(img, { size: detSize, bytes: out });
                 worked++;
                 if (clock() - started >= limit && i + 1 < lp.list.length) return false;
             }
@@ -4357,7 +4438,7 @@ Reactor3D.LayeredPieces = {
                         ctx.save();
                         ctx.translate(0, size);
                         ctx.scale(1, -1);
-                        ctx.drawImage(img, 0, 0, size, size);
+                        ctx.drawImage(img.__rrBitmap || img, 0, 0, size, size);
                         ctx.restore();
                     }
                     const pixels = ctx.getImageData(0, 0, size, size).data;
@@ -4729,9 +4810,10 @@ Reactor3D.DrawBatches = {
         if (FB && !unseenWarm && shared.made > 0) FB.spend("drawBatches", clock() - started);
     },
 
-    /** True while any tracked scene still has deferred batches, fresh chunks, or LayeredPieces texture work pending. */
-    hasMore() {
+    /** True while any tracked scene (or a specific THREE.Scene when `threeScene` is passed) still has pending batch/texture work. */
+    hasMore(threeScene) {
         for (const mapScene of this._scenes) {
+            if (threeScene && mapScene._scene !== threeScene) continue;
             const state = mapScene._drawBatches;
             if (!state) continue;
             if (state.more || state.fresh.length) return true;

@@ -327,6 +327,12 @@ class OptionsManager {
         catch (error) { /* written at the next start */ }
         return next;
     }
+    static graphicsCompatibilityWarning(renderer3d, backend) {
+        if (renderer3d === 'webgl') return '';
+        if (backend === 'vulkan') return 'Vulkan disables WebGPU on Windows (falls back to WebGL2). Use Auto or Direct3D 11 for WebGPU.';
+        if (backend === 'gl') return 'OpenGL disables WebGPU on Windows (falls back to WebGL2). Use Auto or Direct3D 11 for WebGPU.';
+        return '';
+    }
     /** Whether this editor can choose its backend at all: the desktop editor under Windows. */
     editorBackendOffered() {
         return typeof process !== 'undefined' && process.platform === 'win32' && typeof nw !== 'undefined';
@@ -390,6 +396,9 @@ class OptionsManager {
         const moonIcon = icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>');
         const sunIcon = icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
         const infoIcon = icon('<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/>');
+        const editorGraphicsWarn = this.editorBackendOffered()
+            ? OptionsManager.graphicsCompatibilityWarning(editorRenderer3d, editorBackend)
+            : '';
         const editorBackendBlock = (!this.editorBackendOffered() ? '' : `
                             <label class="rr-opt-label" for="rr-opt-editor-backend">${tt('Graphics Backend')}</label>
                             <select id="rr-opt-editor-backend" class="rr-opt-editor-backend database-field-value">
@@ -402,7 +411,8 @@ class OptionsManager {
                                 ${[['webgpu', 'WebGPU (Default, WebGL2 fallback)'], ['webgl', 'WebGL2']]
                                     .map(([value, label]) => `<option value="${value}"${value === editorRenderer3d ? ' selected' : ''}>${tt(label)}</option>`).join('')}
                             </select>
-                            <div class="rr-opt-note">${tt('WebGPU renders the 3D map editor directly on modern graphics hardware with automatic WebGL2 fallback. Takes effect on the next editor restart.')}</div>`;
+                            <div class="rr-opt-note">${tt('WebGPU renders the 3D map editor directly on modern graphics hardware with automatic WebGL2 fallback. Takes effect on the next editor restart.')}</div>${this.editorBackendOffered() ? `
+                            <div class="rr-opt-note rr-opt-graphics-warning" role="status" style="display: ${editorGraphicsWarn ? 'block' : 'none'}; padding: 6px 8px; border: 1px solid var(--color-warning-border); border-radius: 4px; background: color-mix(in srgb, var(--color-warning) 14%, transparent); color: var(--color-warning-text);">${editorGraphicsWarn ? tt(editorGraphicsWarn) : ''}</div>` : ''}`;
 
         this.modal.innerHTML = `
             <div class="rr-modal rr-options">
@@ -603,10 +613,18 @@ ${editorBackendBlock}
         const undoStepsInput = this.modal.querySelector('.rr-opt-undo-steps');
         if (undoStepsInput) undoStepsInput.addEventListener('change', () => { undoStepsInput.value = String(this.setUndoSteps(undoStepsInput.value)); });
 
+        const syncEditorGraphicsWarning = () => {
+            const warnEl = this.modal.querySelector('.rr-opt-graphics-warning');
+            if (!warnEl) return;
+            const tt = text => (window.I18n && typeof window.I18n.tText === 'function' ? window.I18n.tText(text) : text);
+            const msg = OptionsManager.graphicsCompatibilityWarning(this.getEditorRenderer3D(), this.getEditorBackend());
+            warnEl.textContent = msg ? tt(msg) : '';
+            warnEl.style.display = msg ? 'block' : 'none';
+        };
         const editorBackendSelect = this.modal.querySelector('.rr-opt-editor-backend');
-        if (editorBackendSelect) editorBackendSelect.addEventListener('change', () => { editorBackendSelect.value = this.setEditorBackend(editorBackendSelect.value); });
+        if (editorBackendSelect) editorBackendSelect.addEventListener('change', () => { editorBackendSelect.value = this.setEditorBackend(editorBackendSelect.value); syncEditorGraphicsWarning(); });
         const editorRenderer3dSelect = this.modal.querySelector('.rr-opt-editor-renderer3d');
-        if (editorRenderer3dSelect) editorRenderer3dSelect.addEventListener('change', () => { editorRenderer3dSelect.value = this.setEditorRenderer3D(editorRenderer3dSelect.value); });
+        if (editorRenderer3dSelect) editorRenderer3dSelect.addEventListener('change', () => { editorRenderer3dSelect.value = this.setEditorRenderer3D(editorRenderer3dSelect.value); syncEditorGraphicsWarning(); });
 
         databaseListLabelButtons.forEach(btn => {
             btn.addEventListener('click', () => {

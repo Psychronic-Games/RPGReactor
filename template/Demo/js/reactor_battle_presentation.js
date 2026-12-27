@@ -1321,19 +1321,19 @@
      * every skill and item the party can use; the loader caches templates,
      * so a model is read once for the whole game.
      */
-    P.preloadBattleModels=function(){
+    P.preloadBattleModels=function(priorityOnly){
         const R=root.Reactor3D;if(!R?.loadModel)return;
-        const specs=[],seen=new Set();
-        const add=spec=>{if(!spec?.name)return;const key=[spec.name,spec.ext,spec.file].join('|');if(seen.has(key))return;seen.add(key);specs.push(spec);};
-        // Prioritize troop enemy models and party battler/weapon models first so the worker pool isn't blocked by unused sequence models (e.g. Black Hole).
+        const prioritySpecs=[],deferredSpecs=[],seen=new Set();
+        const add=(spec,urgent)=>{if(!spec?.name)return;const key=[spec.name,spec.ext,spec.file].join('|');if(seen.has(key))return;seen.add(key);(urgent?prioritySpecs:deferredSpecs).push(spec);};
+        // Prioritize troop enemy models and party battler/weapon models first so the worker pool isn't blocked by unused sequence models (e.g. 10 MB Black Hole).
         const troopMembers=typeof $gameTroop!=='undefined'&&$gameTroop?.members?$gameTroop.members():[];
         if(R.databaseModelSpec){
-            for(const enemy of troopMembers)add(R.databaseModelSpec('enemies',enemy.enemyId()));
+            for(const enemy of troopMembers)add(R.databaseModelSpec('enemies',enemy.enemyId()),true);
         }
         const actorList=typeof $gameParty!=='undefined'&&$gameParty?.battleMembers?$gameParty.battleMembers():[];
         for(const actor of actorList){
-            if(R.actorSlotSpec&&typeof actor.actorId==='function')add(R.actorSlotSpec(actor.actorId(),'battler'));
-            if(R.databaseModelSpec)for(const weapon of actor.weapons?.()||[])add(R.databaseModelSpec('weapons',weapon.id));
+            if(R.actorSlotSpec&&typeof actor.actorId==='function')add(R.actorSlotSpec(actor.actorId(),'battler'),true);
+            if(R.databaseModelSpec)for(const weapon of actor.weapons?.()||[])add(R.databaseModelSpec('weapons',weapon.id),true);
         }
         // Only preload sequence models referenced by sequences reachable from the active party, troop, or defaults (fallback to all when settings are absent).
         const st=P.settings;
@@ -1363,19 +1363,33 @@
                 const sequence=(P.sequences||[]).find(s=>s&&Number(s.id)===id);
                 for(const step of sequence?.steps||[]){
                     if(!step)continue;
-                    if(['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model);
+                    if(['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model,false);
                     if(step.type==='call'&&Number(step.sequenceId)>0)walkSeq(Number(step.sequenceId));
                 }
             };
             for(const id of seqIds)walkSeq(id);
         }else{
-            for(const sequence of P.sequences||[])for(const step of sequence?.steps||[])if(step&&['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model);
+            for(const sequence of P.sequences||[])for(const step of sequence?.steps||[])if(step&&['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model,false);
         }
         if(R.databaseModelSpec){
-            for(const actor of actorList)for(const skill of actor.skills?.()||[])add(R.databaseModelSpec('skills',skill.id));
-            for(const item of (typeof $gameParty!=='undefined'&&$gameParty?.items?$gameParty.items():[]))add(R.databaseModelSpec('items',item.id));
+            for(const actor of actorList)for(const skill of actor.skills?.()||[])add(R.databaseModelSpec('skills',skill.id),false);
+            for(const item of (typeof $gameParty!=='undefined'&&$gameParty?.items?$gameParty.items():[]))add(R.databaseModelSpec('items',item.id),false);
         }
-        for(const spec of specs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
+        for(const spec of prioritySpecs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
+        if(!priorityOnly&&deferredSpecs.length){
+            if(P._deferredPreloadTimer){clearTimeout(P._deferredPreloadTimer);P._deferredPreloadTimer=null;}
+            let di=0;
+            const loadNextDeferred=()=>{
+                P._deferredPreloadTimer=null;
+                if(typeof SceneManager==='undefined'||!(SceneManager._scene instanceof Scene_Battle))return;
+                if(di>=deferredSpecs.length)return;
+                const spec=deferredSpecs[di++];
+                Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn).finally(()=>{
+                    if(di<deferredSpecs.length)P._deferredPreloadTimer=setTimeout(loadNextDeferred,500);
+                });
+            };
+            P._deferredPreloadTimer=setTimeout(loadNextDeferred,4000);
+        }
     };
     /**
      * A troop's Battle Room on the map the battle starts on (`mapId` -1; owner, 2026-12-11: "an option for a classic
@@ -1425,6 +1439,10 @@
                     Reactor3D.WebGPU.ensureDirectComposite(room.view,Reactor3D.GUEST_SLOT);
                     // Pre-mount battler models and warm battle-room + battler pipelines & off-thread ImageBitmaps
                     // asynchronously behind the dark battle fade so battle Frame 1 renders smoothly with zero freeze!
+                    // Bind Sprite_Actor._actor/_battler before pre-mounting (RPG Maker MZ normally defers updateActors()
+                    // until the first live Spriteset_Battle.update(), which left all 7 party actors & carried weapons
+                    // unmounted until after Scene_Battle.start!).
+                    try{ss.updateActors?.();}catch(_){}
                     const battlerLoads=[];
                     for(const bSprite of ss.battlerSprites?.()||[]){
                         const battler=bSprite._battler;if(!battler)continue;
@@ -1439,13 +1457,39 @@
                         await Promise.race([Promise.all(battlerLoads),new Promise(r=>setTimeout(r,2200))]);
                     }
                     if(scene._reactorRoomToken!==token||room.disposed)return;
+                    // Also pre-mount carried weapons and solve initial hand grips behind the dark battle fade
+                    // so Frame 1 doesn't mount 8 weapons + solve 8 voxel hand grips + compile weapon shaders live!
+                    try{
+                        P.updateCarried(ss);
+                        const wWaitStart=performance.now();
+                        while((performance.now()-wWaitStart)<1000&&scene._reactorRoomToken===token&&!room.disposed){
+                            let pendingW=false;
+                            for(const r of room.models.values())if(r&&!r.object){pendingW=true;break;}
+                            if(!pendingW)break;
+                            await new Promise(r=>setTimeout(r,16));
+                        }
+                        P.updateCarried(ss);
+                    }catch(_){}
+                    if(scene._reactorRoomToken!==token||room.disposed)return;
                     if(Reactor3D.WebGPU.Warmup&&room.renderer&&room.scene&&room.camera){
                         try{room.aim?.();}catch(_){}
                         const wStart=performance.now();
                         while((performance.now()-wStart)<2200&&scene._reactorRoomToken===token&&!room.disposed){
-                            const done=Reactor3D.WebGPU.Warmup.warmArrival(room.renderer,room.scene,room.camera,24.0);
+                            const done=Reactor3D.WebGPU.Warmup.warmArrival(room.renderer,room.scene,room.camera,36.0);
                             if(done)break;
                             await new Promise(r=>setTimeout(r,16));
+                        }
+                        // Perform one hidden warm render behind the dark battle fade and wait briefly for Dawn's GPU queue
+                        // to finish flushing so all battle textures, uniform buffers, and GPURenderBundles settle BEFORE
+                        // Scene_Battle.start fades in (0 ms Frame 1 SwapBuffers stall!).
+                        if(scene._reactorRoomToken===token&&!room.disposed){
+                            try{
+                                room.render();
+                                const q=room.renderer&&room.renderer.backend&&room.renderer.backend.device&&room.renderer.backend.device.queue;
+                                if(q&&typeof q.onSubmittedWorkDone==='function'){
+                                    await Promise.race([q.onSubmittedWorkDone(),new Promise(r=>setTimeout(r,400))]);
+                                }
+                            }catch(_){}
                         }
                     }
                 }
@@ -1528,7 +1572,7 @@
             const main=sprite._mainSprite||sprite;
             // One that dissolved as it fell (Ash, Ember, Wisp, Shatter) and is alive again is built anew: its model stayed hidden for the rest of the battle.
             if(spec&&room.models.get(key)?.dissolve&&battler.isAlive?.())room.remove(key);
-            if(spec){if(room.billboards.has(key))room.remove(key);room.addModel(key,spec,p);room.place(key,p);if(actor)P.fallPose(room,key,battler);else P.liePose(room,key,sprite._corpse);}
+            if(spec){if(room.billboards.has(key))room.remove(key);const ex=room.models.get(key);if(!ex||!['name','ext','file','texture','size','scale','variant'].every(k=>ex.spec[k]===spec[k]))room.addModel(key,spec,p);room.place(key,p);if(actor)P.fallPose(room,key,battler);else P.liePose(room,key,sprite._corpse);}
             else {if(room.models.has(key))room.remove(key);}
             // A battler's Scale and Mirror (Battler Options) hold in a room as in a flat battle; the editor's sequence preview draws them the same way.
             if(!spec&&main.bitmap?.isReady()){const graphic=P.graphicFor(battler),tall=Math.max(.5,main._frame.height/48)*Math.max(.1,Math.min(10,graphic?.scale||1));room.billboard(key,main.bitmap.canvas,main._frame,{...P.lieBillboard(p,main._frame,tall,actor?0:sprite._corpse),flipX:(actor?p.facing>0:p.facing<0)!==!!graphic?.mirror},tall,main.bitmap);}

@@ -1737,6 +1737,7 @@ class MapEditor3D {
         if (!this.rebuildIsCurrent(request) || mapScene !== this.mapScene) return false;
 
         this.eventGroup = new THREE.Group();
+        this.eventGroup.name = 'editor-events';
         this.billboards = [];
         this.labels = [];
         this.pickables = [];
@@ -2378,6 +2379,7 @@ class MapEditor3D {
             color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false, fog: false
         });
         this.grid = new THREE.LineSegments(geometry, material);
+        this.grid.name = 'editor-grid';
         this.grid.visible = this.gridVisible === true || !!mapData.rrWorkshop;
         this.grid.matrixAutoUpdate = false;
         this.grid.updateMatrix();
@@ -2407,6 +2409,7 @@ class MapEditor3D {
         edge.updateMatrix();
         edge.matrixAutoUpdate = false;
         this.plot = new THREE.Group();
+        this.plot.name = 'editor-plot';
         this.plot.add(ground, edge);
         this.plot.updateMatrix();
         this.plot.matrixAutoUpdate = false;
@@ -2508,6 +2511,7 @@ class MapEditor3D {
         this.hoverCell = new THREE.Line(geometry, new THREE.LineBasicMaterial({
             color: 0xfff2a0, transparent: true, opacity: 0.9, depthTest: false, fog: false
         }));
+        this.hoverCell.name = 'editor-hover';
         // Under the labels, over everything else.
         this.hoverCell.renderOrder = 998;
         this.hoverCell.visible = false;
@@ -5778,6 +5782,9 @@ class MapEditor3D {
             pitch: this.view.pitch,
             distance: this.view.distance
         });
+        if (Reactor3D.fitCameraDepth) {
+            Reactor3D.fitCameraDepth(this.camera, this.view.distance, this.currentMap());
+        }
     }
 
     attachInput() {

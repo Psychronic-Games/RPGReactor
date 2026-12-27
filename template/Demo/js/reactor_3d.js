@@ -2796,24 +2796,26 @@ Reactor3D.GeometryDetail = {
      * RenderObject / GPUBindGroup churn while cutting 2x-6x triangles on high-poly vehicles, props, & NPCs!
      */
     WGPU_EVERY: 15,
-    WGPU_MAX_SWAPS: 16,
+    WGPU_MAX_SWAPS: 24,
     _wgpuTick: 0,
     _wgpuScene: null,
     updatePersistent(scene, camera, height) {
         if (!this.enabled || this._failed || !scene || !camera || scene.overrideMaterial || typeof Worker === "undefined") return;
         const sceneChanged = this._wgpuScene !== scene;
-        if (!sceneChanged && (++this._wgpuTick % (this.WGPU_EVERY || 15)) !== 0) return;
+        const weakGpu = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        const stride = weakGpu ? Math.min(8, this.WGPU_EVERY || 15) : (this.WGPU_EVERY || 15);
+        if (!sceneChanged && (++this._wgpuTick % stride) !== 0) return;
         this._wgpuScene = scene;
         this.pumpCompact();
         const allowed = this.pixelError * (Reactor3D.Quality && Reactor3D.Quality.detail ? Reactor3D.Quality.detail() : 1);
         const looseAllowed = Math.min(allowed, this.pixelError * this.LOOSE_DETAIL);
-        const weakGpu = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
         const tierWeak = !!(Reactor3D.tier && Reactor3D.tier() === "weak");
         const qDetail = Reactor3D.Quality && Reactor3D.Quality.detail ? Reactor3D.Quality.detail() : 1;
-        const maxSwaps = this.WGPU_MAX_SWAPS || 16;
+        const fightActive = !!(typeof $gameFight !== "undefined" && $gameFight && $gameFight.isActive && $gameFight.isActive());
+        const maxSwaps = (weakGpu || fightActive) ? Math.max(64, this.WGPU_MAX_SWAPS || 24) : (this.WGPU_MAX_SWAPS || 24);
         const W = Reactor3D.ShaderWarmup;
         const unseen = !!(W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
-        const maxEnqueue = unseen ? 32 : 16;
+        const maxEnqueue = unseen ? 64 : ((weakGpu || fightActive) ? 64 : 16);
         let swaps = 0, enqueued = 0;
 
         const visit = object => {
@@ -2895,27 +2897,29 @@ Reactor3D.GeometryDetail = {
             let hairBoost = this.WEAK_HAIR_MULTIPLIER > 1 && object.isSkinnedMesh && alphaTest > 0
                 && tierWeak && qDetail >= 3 ? this.WEAK_HAIR_MULTIPLIER : 1;
             const isRigidCutout = !object.isSkinnedMesh && !!(mat && alphaTest > 0 && !mat.transparent);
-            if (weakGpu && idxCount >= this.WEAK_DENSE_MIN_INDICES) {
-                if (this.WEAK_DENSE_FLOOR > 1 && !isCutoutOrBlend) {
-                    hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_DENSE_FLOOR) / Math.max(1e-6, allowed));
-                } else if (this.WEAK_FOLIAGE_PROP_FLOOR > 1 && isRigidCutout) {
-                    hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_FOLIAGE_PROP_FLOOR) / Math.max(1e-6, allowed));
-                }
-            } else if (!weakGpu && idxCount >= (this.FULL_DENSE_MIN_INDICES || 12000)) {
+            const denseMin = weakGpu ? this.WEAK_DENSE_MIN_INDICES : (this.FULL_DENSE_MIN_INDICES || 12000);
+            if (idxCount >= denseMin) {
+                const denseFloor = weakGpu ? Math.max(this.WEAK_DENSE_FLOOR || 1, this.FULL_DENSE_FLOOR || 1) : (this.FULL_DENSE_FLOOR || 1);
+                const folFloor = weakGpu ? Math.max(this.WEAK_FOLIAGE_PROP_FLOOR || 1, this.FULL_FOLIAGE_PROP_FLOOR || 1) : (this.FULL_FOLIAGE_PROP_FLOOR || 1);
                 if ((isInst || (!object.isSkinnedMesh && objDepth >= 10)) && idxCount >= 72000 && this.FULL_INST_ULTRA_FLOOR > 1 && !isCutoutOrBlend) {
-                    const distBoost = objDepth >= 20 ? Math.min(2.5, objDepth / 20) : 1;
+                    const distBoost = objDepth >= 18 ? Math.min(2.8, objDepth / 18) : 1;
                     hairBoost = Math.max(hairBoost, (this.pixelError * this.FULL_INST_ULTRA_FLOOR * distBoost) / Math.max(1e-6, allowed));
+                } else if (weakGpu && !object.isSkinnedMesh && idxCount >= 90000 && !isCutoutOrBlend) {
+                    // Ultra-dense close rigid models (>= 30k tris/submesh, e.g. 48k-tri motorcycles): gentle seam-preserving LOD
+                    hairBoost = Math.max(hairBoost, (this.pixelError * 4.0) / Math.max(1e-6, allowed));
                 } else if (isInst && this.FULL_INST_FLOOR > 1 && !isCutoutOrBlend) {
-                    const distBoost = objDepth >= 20 ? Math.min(2.5, objDepth / 20) : 1;
+                    const distBoost = objDepth >= 18 ? Math.min(2.8, objDepth / 18) : 1;
                     hairBoost = Math.max(hairBoost, (this.pixelError * this.FULL_INST_FLOOR * distBoost) / Math.max(1e-6, allowed));
-                } else if (this.FULL_DENSE_FLOOR > 1 && !isCutoutOrBlend) {
-                    hairBoost = Math.max(hairBoost, (this.pixelError * this.FULL_DENSE_FLOOR) / Math.max(1e-6, allowed));
-                } else if (this.FULL_FOLIAGE_PROP_FLOOR > 1 && isRigidCutout) {
-                    hairBoost = Math.max(hairBoost, (this.pixelError * this.FULL_FOLIAGE_PROP_FLOOR) / Math.max(1e-6, allowed));
+                } else if (denseFloor > 1 && !isCutoutOrBlend) {
+                    const distBoost = (weakGpu && objDepth >= 18) ? Math.min(2.2, objDepth / 18) : 1;
+                    hairBoost = Math.max(hairBoost, (this.pixelError * denseFloor * distBoost) / Math.max(1e-6, allowed));
+                } else if (folFloor > 1 && isRigidCutout) {
+                    const distBoost = (isInst && objDepth >= 22) ? Math.min(2.8, objDepth / 22) : 1;
+                    hairBoost = Math.max(hairBoost, (this.pixelError * folFloor * distBoost) / Math.max(1e-6, allowed));
                 }
             }
             const distantCutout = isRigidCutout && objDepth >= (this.CUTOUT_LOOSE_DIST || 16);
-            const distantInst = isInst && !isCutoutOrBlend && idxCount >= (this.FULL_DENSE_MIN_INDICES || 12000) && objDepth >= 10;
+            const distantInst = isInst && !isCutoutOrBlend && idxCount >= denseMin && objDepth >= 10;
             const aMax = allowed * hairBoost;
             const lMax = distantCutout
                 ? (objDepth >= 24 ? Math.max(looseAllowed, aMax * 0.8) : Math.max(looseAllowed, Math.min(aMax, weakGpu ? 2.5 : 2.0)))
@@ -2952,10 +2956,22 @@ Reactor3D.GeometryDetail = {
             // the index buffer -> 100% immune to Three.js r188 RenderObject.setGeometry not clearing cached vertexBuffers!).
             const targetGeo = bestIdx >= 0 ? state.levels[bestIdx].geometry : srcGeo;
             if (!targetGeo || !targetGeo.attributes || !targetGeo.attributes.position) return;
+            // Keep LOD vertex attribute layout aligned with WebGPU NodeMaterials (which strip unused `tangent`)
+            // so swapping to an LOD never changes Warmup.pipeKeyOf(object) and triggers a mid-flight pipeline stall/gate!
+            if (targetGeo.attributes.tangent && srcGeo && (!srcGeo.attributes || !srcGeo.attributes.tangent)) {
+                targetGeo.deleteAttribute("tangent");
+            }
             if (object.geometry !== targetGeo) {
                 if (!ud.__rrLodSrc) ud.__rrLodSrc = srcGeo;
                 object.geometry = targetGeo;
                 ud.__rrLodIdx = bestIdx;
+                // Mark owning spatial cell / bundle group dirty so WebGPU GPURenderBundles re-record cleanly with the new index buffer.
+                for (let p = object.parent; p; p = p.parent) {
+                    if (p.parent === scene || (p.parent && p.parent.name === "character-models")) {
+                        p.__rrBundleDirty = true;
+                        break;
+                    }
+                }
                 swaps++;
             }
         };
@@ -2965,9 +2981,23 @@ Reactor3D.GeometryDetail = {
             const ch = scene.children;
             for (let i = 0; i < ch.length; i++) {
                 const child = ch[i];
-                if (child !== mg && child.visible && child.name && child.name.startsWith("neighbor:")) {
+                if (!child || child === mg || !child.visible || !child.name) continue;
+                const cn = child.name;
+                if (cn.indexOf("static-props:") === 0 || cn.indexOf("still-instances:") === 0 || cn === "still-instances") {
+                    Reactor3D.SceneWalk.each(child, visit);
+                } else if (cn.indexOf("neighbor:") === 0) {
                     const nmg = child._rrModelsGroup || (child._rrModelsGroup = child.getObjectByName("character-models"));
                     if (nmg && nmg.visible) Reactor3D.SceneWalk.each(nmg, visit);
+                    const nRoot = child.children && child.children[0];
+                    const nKids = nRoot && nRoot.children;
+                    if (nKids) {
+                        for (let ni = 0; ni < nKids.length; ni++) {
+                            const nc = nKids[ni];
+                            if (nc && nc.visible && nc.name && (nc.name.indexOf("static-props:") === 0 || nc.name.indexOf("still-instances:") === 0 || nc.name === "still-instances")) {
+                                Reactor3D.SceneWalk.each(nc, visit);
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -5543,8 +5573,12 @@ Reactor3D.SmallCull = {
         const focal = height * 0.5 * Math.abs(camera.projectionMatrix.elements[5]);
         const view = camera.matrixWorldInverse.elements, center = this._center || (this._center = new THREE.Vector3());
         let count = 0;
+        const isWebGPU = !!(renderer && renderer.isWebGPURenderer);
         const visit = object => {
             if (object.name === "pieces" || object.name === "foliage" || object.name === "doors") return true;
+            // Never hide children inside an active WebGPU GPURenderBundle during projection, or Three.js can bake
+            // a temporarily distant mesh as permanently omitted from the recorded bundle!
+            if (isWebGPU && object.isBundleGroup) return true;
             if (!object.isMesh || object.isSkinnedMesh || object.isInstancedMesh || !object.visible || !(object.layers.mask & 1)) return;
             const material = Array.isArray(object.material) ? object.material[0] : object.material;
             if (!material || !material.__reactorModel) return;
@@ -5813,7 +5847,8 @@ Reactor3D.FrustumCullHolders = {
             } else if (ch0 === 115 && (nb.name.indexOf("still-instances:") === 0 || nb.name.indexOf("static-props:") === 0)) {
                 const sp = nb.userData && nb.userData.rrCellSphere;
                 if (!sp) continue;
-                const cx = sp.center.x, cy = sp.center.y, cz = sp.center.z, negR = -(sp.radius + margin);
+                const me = nb.matrixWorld ? nb.matrixWorld.elements : null;
+                const cx = sp.center.x + (me ? me[12] : 0), cy = sp.center.y + (me ? me[13] : 0), cz = sp.center.z + (me ? me[14] : 0), negR = -(sp.radius + margin);
                 if (p0x * cx + p0y * cy + p0z * cz + p0d < negR
                     || p1x * cx + p1y * cy + p1z * cz + p1d < negR
                     || p2x * cx + p2y * cy + p2z * cz + p2d < negR
@@ -6227,10 +6262,13 @@ Reactor3D.Viewport.prototype.resize = function() {
             this._canvas.height = bh;
             this._renderer.setSize(bw, bh, false);
         }
-        this._canvas.style.width = width + "px";
-        this._canvas.style.height = height + "px";
+        // Keep the CSS display box locked to full logical game dimensions (scaled by Graphics._realScale)
+        // even when the WebGPU backing buffer renders at a reduced internal scale (e.g. 75% on weak GPUs).
+        this._canvas._rrLogicalWidth = width;
+        this._canvas._rrLogicalHeight = height;
         Graphics._centerElement(this._canvas);
         if (Graphics._applyUpscaleFilter) Graphics._applyUpscaleFilter(this._canvas);
+        if (scale < 1) this._canvas.style.imageRendering = "auto";
         if (this._camera && this._camera.isPerspectiveCamera) {
             this._camera.aspect = width / height;
             this._camera.updateProjectionMatrix();
@@ -8162,6 +8200,48 @@ Reactor3D.Geometry.build = function(mapData, options) {
         group.vertexCount += 4;
     };
 
+    // A flat tile quad stitched along any N/E/S/W edge shared with an adjacent 2x2
+    // autotile at the same surface height, eliminating subpixel T-junction cracks
+    // (e.g. A5 road tiles bordering A2 autotile ground) while zooming in and out.
+    const stitchedFlatQuad = (group, x, y, surface, rect, size, splitN, splitE, splitS, splitW) => {
+        const base = group.vertexCount;
+        const { u0, u1, v0, v1 } = Reactor3D.Geometry.uvRect(rect, size);
+        const um = (u0 + u1) * 0.5, vm = (v0 + v1) * 0.5;
+        const du = (rect.animU || 0) / size.width;
+        const dv = -(rect.animV || 0) / size.height;
+        const ring = [
+            [x, surface, y, u0, v1]
+        ];
+        if (splitN) ring.push([x + 0.5, surface, y, um, v1]);
+        ring.push([x + 1, surface, y, u1, v1]);
+        if (splitE) ring.push([x + 1, surface, y + 0.5, u1, vm]);
+        ring.push([x + 1, surface, y + 1, u1, v0]);
+        if (splitS) ring.push([x + 0.5, surface, y + 1, um, v0]);
+        ring.push([x, surface, y + 1, u0, v0]);
+        if (splitW) ring.push([x, surface, y + 0.5, u0, vm]);
+
+        // Center vertex first, then perimeter ring in identical winding to `quad`.
+        group.positions.push(x + 0.5, surface, y + 0.5);
+        if (group.billboard) group.offsets.push(0, 0);
+        group.uvs.push(um, vm);
+        group.bounds.push(u0, v0, u1, v1);
+        group.anim.push(du, dv);
+        for (let i = 0; i < ring.length; i++) {
+            const p = ring[i];
+            group.positions.push(p[0], p[1], p[2]);
+            if (group.billboard) group.offsets.push(0, 0);
+            group.uvs.push(p[3], p[4]);
+            group.bounds.push(u0, v0, u1, v1);
+            group.anim.push(du, dv);
+        }
+        if (du || dv) group.animated = true;
+        const n = ring.length;
+        for (let i = 0; i < n; i++) {
+            group.indices.push(base, base + 1 + i, base + 1 + ((i + 1) % n));
+        }
+        group.vertexCount += 1 + n;
+    };
+
     /**
      * A quad that turns to face the camera about the world's up axis.
      *
@@ -9414,16 +9494,31 @@ Reactor3D.Geometry.build = function(mapData, options) {
                         quadCount++;
                     }
                 } else {
-                    // North-west first: the quad's first corner takes the
-                    // image's top-left texel, and a tile's top row belongs at
-                    // the cell's north edge — winding it from the south flips
-                    // every tile front-to-back on the ground.
-                    quad(group, [
-                        [x, surface, y],
-                        [x + 1, surface, y],
-                        [x + 1, surface, y + 1],
-                        [x, surface, y + 1]
-                    ], rect, size);
+                    const plane = width * height;
+                    const layerInt = Number.isInteger(mapLayer) && mapLayer >= 0 && mapLayer < 4 ? mapLayer : -1;
+                    const autotileAt = (nx, ny) => {
+                        if (layerInt < 0 || nx < 0 || ny < 0 || nx >= width || ny >= height) return false;
+                        if (surfaceAt(nx, ny) !== top) return false;
+                        return (mapData.data[layerInt * plane + ny * width + nx] || 0) >= 2048;
+                    };
+                    const splitN = autotileAt(x, y - 1);
+                    const splitE = autotileAt(x + 1, y);
+                    const splitS = autotileAt(x, y + 1);
+                    const splitW = autotileAt(x - 1, y);
+                    if (splitN || splitE || splitS || splitW) {
+                        stitchedFlatQuad(group, x, y, surface, rect, size, splitN, splitE, splitS, splitW);
+                    } else {
+                        // North-west first: the quad's first corner takes the
+                        // image's top-left texel, and a tile's top row belongs at
+                        // the cell's north edge — winding it from the south flips
+                        // every tile front-to-back on the ground.
+                        quad(group, [
+                            [x, surface, y],
+                            [x + 1, surface, y],
+                            [x + 1, surface, y + 1],
+                            [x, surface, y + 1]
+                        ], rect, size);
+                    }
                     quadCount++;
                 }
             }
@@ -12069,6 +12164,7 @@ Reactor3D.CoveredFloor = {
 Reactor3D.MapScene.prototype.belowGroup = function() {
     if (!this._belowGroup) {
         this._belowGroup = new THREE.Group();
+        this._belowGroup.userData.rrBelowGroup = true;
         Reactor3D.StillGroup.holdStatic(this._belowGroup);
         this._scene.add(this._belowGroup);
     }
@@ -12536,6 +12632,7 @@ Reactor3D.billboardMaterial = function(texture, edgeHinged) {
     // Tagged so the ambient level can dim cut-outs, which are not shaded by
     // their normals — see `syncLights`.
     material.__reactorBillboard = true;
+    material.__reactorEdgeHinged = !!edgeHinged;
     // Without this every billboard material compiles its own program, since
     // three.js keys the cache on the material's own properties and cannot see
     // the injected code.
@@ -12885,6 +12982,7 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
                 }
             }
             if (group.anim) {
+                geometry.userData.__rrAnimatedUv = true;
                 // Keep the frame-0 UVs; every later frame is computed from them
                 // rather than accumulated, so rounding cannot drift over an hour.
                 this._animated.push({
@@ -12960,6 +13058,15 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
             opaqueCore.alphaTest = 1.0;
             opaqueCore.colorWrite = true;
             opaqueCore.__reactorShaded = true;
+            // Stacked flat ground layers (e.g. roads/decor on layer 1+ over layer 0) sit
+            // only LAYER_LIFT (0.001) apart. Matching hardware polygonOffset on both passes
+            // keeps upper layers cleanly ahead of lower layers at every zoom & pitch angle.
+            if (!group.billboard && (group.layer || 0) > 0) {
+                const layerBias = Math.max(1, Math.round(group.layer));
+                material.polygonOffset = opaqueCore.polygonOffset = true;
+                material.polygonOffsetFactor = opaqueCore.polygonOffsetFactor = -layerBias;
+                material.polygonOffsetUnits = opaqueCore.polygonOffsetUnits = -layerBias * 2;
+            }
             Reactor3D.clampToTile(opaqueCore,
                 group.billboard ? "reactor3d-billboard-clamped" : "reactor3d-tile-clamped");
             Reactor3D.litMaterial(opaqueCore);
@@ -15476,11 +15583,11 @@ Reactor3D.CAMERA_NEAR_SHARE = 0.02;
  * view zoomed out some 300 tiles away, a wall's top a hair under its roof fought it and showed through in stripes
  * (the owner, 2026-11-29). Projection rebuilt only when the range moves by more than a twentieth.
  */
-Reactor3D.fitCameraDepth = function(camera, distance) {
+Reactor3D.fitCameraDepth = function(camera, distance, mapData) {
     if (!camera || !camera.isPerspectiveCamera) return;
     const d = Number.isFinite(distance) && distance > 0 ? distance : 0;
     // (As far as the map reaches from corner to corner, on one wider than the usual range.)
-    const map = typeof $dataMap !== "undefined" ? $dataMap : null, across = map && map.width > 0 ? Math.min(900, Math.hypot(map.width, map.height) * 1.1) : 0;
+    const map = mapData || (typeof $dataMap !== "undefined" ? $dataMap : null), across = map && map.width > 0 ? Math.min(900, Math.hypot(map.width, map.height) * 1.1) : 0;
     const near = Math.max(Reactor3D.CAMERA_NEAR, d * Reactor3D.CAMERA_NEAR_SHARE), far = Math.max(Reactor3D.CAMERA_FAR, d * 1.6, across);
     if (Math.abs(camera.near - near) <= near * 0.05 && Math.abs(camera.far - far) <= far * 0.05) return;
     camera.near = near; camera.far = far;

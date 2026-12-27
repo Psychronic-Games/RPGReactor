@@ -4198,6 +4198,11 @@ Sprite_AnimationMV.prototype._rrPrimeFirstFrame = function() {
     if (!this.isReady()) return;
     try {
         this.updatePosition();
+        if (typeof this.reactor3DScale === "function" && typeof this.reactorFitScale === "function") {
+            const scale = this.reactor3DScale() * this.reactorFitScale();
+            this.scale.x = scale;
+            this.scale.y = scale;
+        }
         this.updateAllCellSprites(frames[0]);
     } catch (e) { /* first update draws it instead */ }
 };
@@ -6241,6 +6246,15 @@ Spriteset_Base.prototype.updateAnimations = function() {
         }
     }
     this.processAnimationRequests();
+    // Re-sync playing MV animation positions AFTER the display-tree child cascade has
+    // updated every target Sprite_Character: an animation sorted ahead of its target
+    // (e.g. `<animation z: 4>` on an Above-Characters `z = 5` event) otherwise reads
+    // last frame's target position and drifts in the player's walking direction.
+    for (const sprite of this._animationSprites) {
+        if (sprite && sprite.isPlaying() && typeof sprite.updatePosition === "function") {
+            try { sprite.updatePosition(); } catch (e) { /* keep last position */ }
+        }
+    }
 };
 
 Spriteset_Base.prototype.processAnimationRequests = function() {
@@ -7281,7 +7295,15 @@ Spriteset_Map.prototype.updateReactor3DArrival = function() {
         Reactor3D.Arrival.abandon(state.scene);
         done = true;
     }
-    if (done) state.arrival = null;
+    if (done) {
+        state.arrival = null;
+        // Reset catch-up tick accumulator right as arrival finishes so frame 1 of the new map never
+        // runs 4x catch-up updates (`upd_n=4`) for the dark loading frame that just completed!
+        if (typeof SceneManager !== "undefined" && SceneManager) {
+            SceneManager._elapsedTime = 0;
+            SceneManager._smoothDeltaTime = 1;
+        }
+    }
     return done;
 };
 
@@ -7297,6 +7319,7 @@ Spriteset_Map.prototype.finishReactor3DArrival = function() {
         A.abandon(state.scene);
     }
     A.pacing = false;
+    if (Reactor3D.ShaderWarmup) Reactor3D.ShaderWarmup.unseenUntil = 0;
 };
 
 /** One unseen draw of a map still loading (updateReactor3DArrival). True once nothing waits to be drawn, or the wait is spent. */
@@ -7317,16 +7340,31 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
             try { joins.drain(); } finally { A.pacing = false; }
             if (joins.queue.length > 0 && (nowW - job.wgpuStart) < 500) return false;
         }
-        // Sync lights, sky, water, foliage, & character models once before batching/warming so warmArrival sees 100% of visible meshes!
-        if (!job.wgpuSynced) {
-            job.wgpuSynced = true;
+        // Sync lights, sky, water, & character models on tick 0, and re-sync character models whenever
+        // async GLB loads finish (ModelJoins) or every 12 arrival ticks — avoids burning 700+ ms re-running
+        // syncCharacterModels on all 200+ arrival ticks while still mounting late party/NPC GLBs before reveal!
+        job.wgpuTick = (job.wgpuTick || 0) + 1;
+        const needCmSync = !job.wgpuSynced || (joins && joins.queue && joins.queue.length > 0) || (job.wgpuTick % 12) === 0;
+        if (needCmSync) {
             state.warming = true;
             try {
+                if (!job.wgpuSynced) {
+                    job.wgpuSynced = true;
+                    // Kick off async JSON/tileset prefetch for linked above/below levels in parallel during arrival
+                    // so multi-level worlds don't start cold-loading from disk on live frame 1!
+                    if (Reactor3D.levelsOf && Reactor3D.Neighbors && Reactor3D.Neighbors.request && typeof $dataMap !== "undefined" && $dataMap) {
+                        const lvPre = Reactor3D.levelsOf($dataMap);
+                        if (lvPre && lvPre !== Reactor3D.NO_LEVELS) {
+                            if (lvPre.above && lvPre.above.map) { try { Reactor3D.Neighbors.request(lvPre.above.map); } catch (_) {} }
+                            if (lvPre.below && lvPre.below.map) { try { Reactor3D.Neighbors.request(lvPre.below.map); } catch (_) {} }
+                        }
+                    }
+                    if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
+                    if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
+                    this.updateReactor3DLights(state);
+                }
                 if (job.models) { try { job.models(); } catch (_) {} }
-                if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
-                if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
-                this.updateReactor3DLights(state);
-                if (state.scene.syncCharacterModels && typeof $gameMap !== "undefined" && $gameMap) {
+                else if (state.scene.syncCharacterModels && typeof $gameMap !== "undefined" && $gameMap) {
                     state.scene.syncCharacterModels(this.reactor3DModelCharacters());
                 }
             } finally {
@@ -7365,8 +7403,11 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
         const wScene = state.scene.scene();
         const wCam = state.viewport.camera ? state.viewport.camera() : null;
         if (wScene && wCam && !job.wgpuPreDone) {
-            const donePre = Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene, wCam, 24.0);
-            if (!donePre && (nowW - job.wgpuStart) < 5500) return false;
+            const donePre = Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene, wCam, 28.0);
+            const stPre = Reactor3D.WebGPU.Materials._sceneState.get(wScene);
+            const pipesLeft = !!(Reactor3D.WebGPU.Warmup._inFlight > 0 || (stPre && stPre.warmPriority && stPre.warmPriority.length > 0));
+            const maxWarmMs = pipesLeft ? 8500 : 5500;
+            if (!donePre && (nowW - job.wgpuStart) < maxWarmMs) return false;
             job.wgpuPreDone = true;
         }
     }
@@ -7392,9 +7433,27 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     // (The wait is counted from the end of the first draw, which builds what cannot be built in the background.)
     const now = performance.now();
     if (!job.drawn++) job.warmFrom = now;
-    // On WebGPU, warmArrival already pre-batched, uploaded, compiled, and rendered shadows/EnvProbe behind the fade;
-    // open the map immediately after 1 clean unseen render pass instead of spinning through WebGL2's ShaderWarmup wait!
-    if (isWebGPU && job.wgpuPreDone) return true;
+    // On WebGPU, warmArrival already pre-batched, uploaded, compiled, and rendered shadows/EnvProbe behind the fade.
+    // On the first unseen draw (`!job.wgpuFirstDrawDone`), custom-openings / Effekseer quads / late character meshes
+    // may enqueue 1-3 additional pipelines; let those finish compiling behind the dark fade screen (capped at +800 ms)
+    // before lifting the curtain so live frame 1 starts immediately at full speed!
+    if (isWebGPU && job.wgpuPreDone) {
+        const wScene2 = state && state.scene && state.scene.scene ? state.scene.scene() : null;
+        const wCam2 = state && state.viewport && state.viewport.camera ? state.viewport.camera() : null;
+        if (!job.wgpuFirstDrawDone) {
+            job.wgpuFirstDrawDone = true;
+            job.wgpuFirstDrawAt = now;
+            if (wScene2 && wCam2 && Reactor3D.WebGPU.Warmup.pending(wScene2)) {
+                Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene2, wCam2, 20.0);
+                return false;
+            }
+        } else if (wScene2 && wCam2 && Reactor3D.WebGPU.Warmup.pending(wScene2) && (now - (job.wgpuFirstDrawAt || now)) < 800) {
+            Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene2, wCam2, 20.0);
+            return false;
+        }
+        if (warmup) warmup.unseenUntil = 0;
+        return true;
+    }
     if (job.drawn <= 1) return false;
     const joins = Reactor3D.ModelJoins;
     if (joins && joins.queue && joins.queue.length > 0 && now - job.warmFrom < A.WARM_MS) {
@@ -7533,6 +7592,11 @@ Spriteset_Map.prototype.reactor3DKeepsLastPicture = function(state) {
 
 /** The passes of this frame's world, from the camera as it stands. */
 Spriteset_Map.prototype.drawReactor3D = function(state) {
+    // Skip redundant 3D map renders while an opaque full-screen encounter shatter layer covers 100% of the screen.
+    if (!state.warming && typeof SceneManager !== "undefined" && SceneManager._scene
+        && SceneManager._scene._shatterLayer && SceneManager._scene._shatterLayer.visible) {
+        return;
+    }
     // Count actual world pictures, including the refreshes between game updates.
     if (!state.warming) {
         Reactor3D.Quality.mapOpened($gameMap.mapId());

@@ -8360,6 +8360,23 @@
         return n + 1;
     }
 
+    /** Dedicated unbundled container for dynamic tactical battle overlays (tile marks, path cursor, unit rings, facing arrow)
+     *  so WebGPU never traps changing InstancedMesh counts inside static `belowGroup` GPURenderBundles (60-tick cache). */
+    function tacticalOverlayGroup(scene) {
+        if (!scene) return null;
+        const rootScene = typeof scene.scene === "function" ? scene.scene() : null;
+        if (!rootScene) return typeof scene.belowGroup === "function" ? scene.belowGroup() : null;
+        let grp = rootScene._rrTacticalOverlays;
+        if (!grp || grp.parent !== rootScene) {
+            grp = new THREE.Group();
+            grp.name = "tactical-overlays";
+            grp.userData.__reactorOverlay = true;
+            rootScene.add(grp);
+            rootScene._rrTacticalOverlays = grp;
+        }
+        return grp;
+    }
+
     M.drawWay3D = function(live) {
         const scene = live && live.scene;
         if (!scene || typeof THREE === "undefined" || !scene.belowGroup || M.wayCount < 2) { if (way.mesh) { way.mesh.count = 0; way.mesh.visible = false; } way.squares = 0; return; }
@@ -8376,11 +8393,12 @@
             way.mesh.frustumCulled = false;
             way.mesh.count = 0;
             way.mesh.renderOrder = 6;
+            way.mesh.userData.__reactorOverlay = true;
             way.matrix = new THREE.Matrix4();
             way.color = new THREE.Color();
             way.white = new THREE.Color(WAY_BRIGHT);
             way.scene = scene;
-            scene.belowGroup().add(way.mesh);
+            tacticalOverlayGroup(scene).add(way.mesh);
             if (scene._meshes) scene._meshes.push(way.mesh);
             if (scene._materials) scene._materials.push(material);
         }
@@ -8720,7 +8738,8 @@
         mesh.frustumCulled = false;
         mesh.count = 0;
         mesh.renderOrder = order;
-        scene.belowGroup().add(mesh);
+        mesh.userData.__reactorOverlay = true;
+        tacticalOverlayGroup(scene).add(mesh);
         if (scene._meshes) scene._meshes.push(mesh);
         if (scene._materials) scene._materials.push(material);
         return mesh;
@@ -9077,11 +9096,12 @@
             M.mesh = new THREE.InstancedMesh(geometry, material, M.CAPACITY);
             M.mesh.frustumCulled = false;
             M.mesh.count = 0;
+            M.mesh.userData.__reactorOverlay = true;
             M.matrix = new THREE.Matrix4();
             M.color = new THREE.Color();
             M.scene = scene;
             M.ghost = null;
-            scene.belowGroup().add(M.mesh);
+            tacticalOverlayGroup(scene).add(M.mesh);
             // The map scene disposes what it lists when the map goes.
             if (scene._meshes) scene._meshes.push(M.mesh);
             if (scene._materials) scene._materials.push(material);
@@ -9094,7 +9114,8 @@
             M.ghost.frustumCulled = false;
             M.ghost.count = 0;
             M.ghost.renderOrder = 5;
-            scene.belowGroup().add(M.ghost);
+            M.ghost.userData.__reactorOverlay = true;
+            tacticalOverlayGroup(scene).add(M.ghost);
             if (scene._meshes) scene._meshes.push(M.ghost);
             if (scene._materials) scene._materials.push(material);
         }
@@ -9161,11 +9182,12 @@
     /** The arrow where `M.facing` (from `collect`) puts it, on a 3D map or a 2D one; none outside the facing step. */
     M.drawFacing = function(spriteset, live) {
         const facing = M.facing, scene = live && live.scene;
-        if (M.arrow3D && (!facing || !scene || M.arrow3D.parent !== (scene.belowGroup && scene.belowGroup()))) M.arrow3D.visible = false;
+        const oGrp = scene && typeof THREE !== "undefined" ? tacticalOverlayGroup(scene) : null;
+        if (M.arrow3D && (!facing || !oGrp || M.arrow3D.parent !== oGrp)) M.arrow3D.visible = false;
         if (M.arrow2D && (!facing || live)) M.arrow2D.visible = false;
         if (!facing) return;
-        if (scene && typeof THREE !== "undefined" && scene.belowGroup) {
-            if (!M.arrow3D || M.arrowScene !== scene || !M.arrow3D.parent) {
+        if (oGrp) {
+            if (!M.arrow3D || M.arrowScene !== scene || M.arrow3D.parent !== oGrp) {
                 const p = M.ARROW_POINTS, shape = grow => {
                     const geometry = new THREE.BufferGeometry();
                     geometry.setAttribute("position", new THREE.Float32BufferAttribute([p[0] * grow, 0, p[1] * grow, p[2] * grow, 0, p[3] * grow, p[4] * grow, 0, p[5] * grow], 3));
@@ -9175,10 +9197,12 @@
                 const material = color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false });
                 const group = new THREE.Group(), rim = new THREE.Mesh(shape(1.18), material(M.ARROW_RIM)), body = new THREE.Mesh(shape(1), material(M.ARROW_COLOR));
                 rim.renderOrder = 7; body.renderOrder = 8;
+                rim.userData.__reactorOverlay = true; body.userData.__reactorOverlay = true;
                 body.position.y = 0.002;
                 group.add(rim, body);
                 group.frustumCulled = false;
-                scene.belowGroup().add(group);
+                group.userData.__reactorOverlay = true;
+                oGrp.add(group);
                 if (scene._meshes) scene._meshes.push(rim, body);
                 if (scene._materials) scene._materials.push(rim.material, body.material);
                 M.arrow3D = group; M.arrowScene = scene;
@@ -9429,6 +9453,16 @@
         }
         P.needsUpdate = true; N.needsUpdate = true;
         mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1);
+    };
+
+    /** Re-project 2D tactical lifebars, hit forecast, and path cost against the live/eased 3D camera on every rendered refresh. */
+    F.refreshScreenOverlays = function(spriteset) {
+        if (!spriteset) return;
+        const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        if (!fight || !fight.isTactical || !fight.isTactical() || !fight.isHere || !fight.isHere() || fight._ending) return;
+        U.placeBars(spriteset, true);
+        U.placeForecast(spriteset, true);
+        M.placeCost(spriteset);
     };
 
     if (typeof Spriteset_Map !== "undefined") {

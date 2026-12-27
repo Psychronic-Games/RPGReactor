@@ -487,3 +487,15 @@ test('splitMirror viewport mode separates mirrored halves with identical triangl
     assert.ok(split.parts.some(p => p.partId === 'w1' && p.partSide === 1), 'has primary side mesh');
     assert.ok(split.parts.some(p => p.partId === 'w1' && p.partSide === -1), 'has mirrored side mesh');
 });
+
+test('AssemblyBuilder renders real PBR 3D part & template previews with persistent disk caching and clean WebGL disposal', () => {
+    const src = fs.readFileSync(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyBuilder.js'), 'utf8');
+    assert.match(src, /_preloadThumbCache\(\)/, 'preloads disk-cached thumbnails before rendering the palette');
+    assert.match(src, /_saveThumbToDisk\(id \+ '\.png', url\)/, 'persists rendered 3D part thumbnails to disk cache');
+    assert.match(src, /_saveThumbToDisk\('tpl_' \+ tpl\.id \+ '\.png', url\)/, 'persists rendered 3D template thumbnails to disk cache');
+    assert.match(src, /AssemblyBuilder\.tplThumbs \|\| \(AssemblyBuilder\.tplThumbs = new Map\(\)\)/, 'keeps template thumbnails cached statically across opens');
+    assert.match(src, /RRAssemblyModel\.build\(rec, stage\.modelCache, \{ textureSize: 64, ground: false \}\)/, 'renders part thumbnails through RRAssemblyModel.build with real PBR materials/textures');
+    assert.match(src, /const box = new THREE\.Box3\(\)\.setFromObject\(group\);/, 'auto-frames every part thumbnail by Box3 bounds');
+    assert.match(src, /this\._stopThumbStage\(\);\s*this\._stopTplThumbStage\(\);/, 'disposes thumbnail WebGL renderers cleanly on detach without leaking contexts');
+    assert.match(src, /stage\.renderer\.forceContextLoss\?\.\(\);/, 'releases thumbnail WebGL context on completion and detach');
+});

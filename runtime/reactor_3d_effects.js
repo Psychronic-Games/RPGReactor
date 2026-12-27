@@ -2144,72 +2144,102 @@ Reactor3D.EffekseerScene = {
                         Reactor3D.GpuEffects.measure(play, entry, target, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
                     }
                 } else {
-                    efx._makeContextCurrent?.();
-                    // Drawn on the overlay's own buffer: the frame's overlay pass clears it.
-                    Graphics._effekseerOverlayDirty = true;
-                    gl.viewport(0, 0, Math.round(screenW * s), Math.round(screenH * s));
-                    gl.enable(gl.SCISSOR_TEST);
-                    gl.scissor(drawX, drawY, drawW, drawH);
-                    gl.clearColor(0, 0, 0, 0);
-                    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-                    // Three.js WebGPURenderer sets camera.projectionMatrix to WebGPU NDC Z [0, 1], while Effekseer
-                    // renders on a WebGL1 context expecting OpenGL NDC Z [-1, +1]: convert row 2 (z_gl = 2*z_gpu - w)!
-                    let efxProj = camera.projectionMatrix.elements;
-                    if (camera.coordinateSystem === 2001) {
-                        const pGl = this._glProj || (this._glProj = new Float32Array(16));
-                        pGl.set(efxProj);
-                        pGl[2] = 2 * efxProj[2] - efxProj[3];
-                        pGl[6] = 2 * efxProj[6] - efxProj[7];
-                        pGl[10] = 2 * efxProj[10] - efxProj[11];
-                        pGl[14] = 2 * efxProj[14] - efxProj[15];
-                        efxProj = pGl;
+                    const isWgpu = !!renderer.isWebGPURenderer;
+                    const weakWgpu = isWgpu && !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+                    const camEl = camera.matrixWorldInverse.elements, projEl = camera.projectionMatrix.elements;
+                    const lp = play._lastPose || (play._lastPose = new Float64Array(19));
+                    const camSame = lp[1] === drawX && lp[2] === drawY && lp[3] === drawW && lp[4] === drawH
+                        && Math.abs(lp[5] - play.world.x) < 1e-3 && Math.abs(lp[6] - play.world.y) < 1e-3 && Math.abs(lp[7] - play.world.z) < 1e-3
+                        && Math.abs(lp[8] - camEl[12]) < 1e-3 && Math.abs(lp[9] - camEl[13]) < 1e-3 && Math.abs(lp[10] - camEl[14]) < 1e-3
+                        && Math.abs(lp[11] - camEl[0]) < 1e-4 && Math.abs(lp[12] - camEl[5]) < 1e-4
+                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4
+                        && Math.abs(lp[15] - camEl[2]) < 1e-4 && Math.abs(lp[16] - camEl[8]) < 1e-4
+                        && Math.abs(lp[17] - camEl[9]) < 1e-4 && Math.abs(lp[18] - camEl[10]) < 1e-4;
+                    // Skip redundant WebGL1->2D->WebGPU redraws on intermediate FramePacing refreshes (same simFrame),
+                    // and on weak-GPU WebGPU pace looping world effects to 30 Hz when the camera hasn't shifted far.
+                    let samePose = simFrame > 0 && simFrame === play._lastSimFrame && !measureDue && !!play.quad._texInited && lp[0] === simFrame && camSame;
+                    if (!samePose && weakWgpu && !play.rrPlane && play.frames > 4 && !measureDue && !!play.quad._texInited
+                        && simFrame > 0 && lp[0] > 0 && (simFrame - lp[0]) === 1
+                        && Math.abs(lp[1] - drawX) <= 4 && Math.abs(lp[2] - drawY) <= 4 && Math.abs(lp[3] - drawW) <= 4 && Math.abs(lp[4] - drawH) <= 4
+                        && Math.abs(lp[8] - camEl[12]) < 0.25 && Math.abs(lp[9] - camEl[13]) < 0.25 && Math.abs(lp[10] - camEl[14]) < 0.25
+                        && Math.abs(lp[11] - camEl[0]) < 0.02 && Math.abs(lp[12] - camEl[5]) < 0.02) {
+                        samePose = true;
                     }
-                    efx.setProjectionMatrix(efxProj);
-                    efx.setCameraMatrix(camera.matrixWorldInverse.elements);
-                    efx.beginDraw();
-                    efx.drawHandle(handle);
-                    efx.endDraw();
-                    if (typeof Graphics !== "undefined" && Graphics.settleEffekseerState) Graphics.settleEffekseerState();
-                    gl.disable(gl.SCISSOR_TEST);
-                    // Grow-only 256px-bucketed scratch canvas + uvScale: eliminates per-frame GPUTexture & GPUBindGroup
-                    // destruction/recreation when walking and orbiting the camera around anchored Effekseer effects!
-                    const scratch = play.scratch;
-                    const needW = Math.min(screenW, Math.max(256, Math.ceil(drawW / 256) * 256));
-                    const needH = Math.min(screenH, Math.max(256, Math.ceil(drawH / 256) * 256));
-                    let resized = false;
-                    if (scratch.width < needW || scratch.height < needH) {
-                        scratch.width = Math.max(scratch.width, needW);
-                        scratch.height = Math.max(scratch.height, needH);
-                        if (play.animation && play.animation.effectName) {
-                            const sizes = this._scratchSizes || (this._scratchSizes = new Map());
-                            sizes.set(play.animation.effectName, { w: scratch.width, h: scratch.height });
+                    if (!samePose) {
+                        efx._makeContextCurrent?.();
+                        // Drawn on the overlay's own buffer: the frame's overlay pass clears it.
+                        Graphics._effekseerOverlayDirty = true;
+                        gl.viewport(0, 0, Math.round(screenW * s), Math.round(screenH * s));
+                        gl.enable(gl.SCISSOR_TEST);
+                        gl.scissor(drawX, drawY, drawW, drawH);
+                        gl.clearColor(0, 0, 0, 0);
+                        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+                        // Three.js WebGPURenderer sets camera.projectionMatrix to WebGPU NDC Z [0, 1], while Effekseer
+                        // renders on a WebGL1 context expecting OpenGL NDC Z [-1, +1]: convert row 2 (z_gl = 2*z_gpu - w)!
+                        let efxProj = camera.projectionMatrix.elements;
+                        if (camera.coordinateSystem === 2001) {
+                            const pGl = this._glProj || (this._glProj = new Float32Array(16));
+                            pGl.set(efxProj);
+                            pGl[2] = 2 * efxProj[2] - efxProj[3];
+                            pGl[6] = 2 * efxProj[6] - efxProj[7];
+                            pGl[10] = 2 * efxProj[10] - efxProj[11];
+                            pGl[14] = 2 * efxProj[14] - efxProj[15];
+                            efxProj = pGl;
                         }
-                        play.quad.texture.dispose();
-                        resized = true;
+                        efx.setProjectionMatrix(efxProj);
+                        efx.setCameraMatrix(camera.matrixWorldInverse.elements);
+                        efx.beginDraw();
+                        efx.drawHandle(handle);
+                        efx.endDraw();
+                        if (typeof Graphics !== "undefined" && Graphics.settleEffekseerState) Graphics.settleEffekseerState();
+                        gl.disable(gl.SCISSOR_TEST);
+                        // Grow-only bucketed scratch canvas + uvScale (64px buckets on weak-GPU WebGPU to avoid
+                        // uploading 2-3x excess dead pixels per frame; 256px otherwise): eliminates per-frame GPUTexture
+                        // & GPUBindGroup destruction/recreation when walking and orbiting around anchored effects!
+                        const scratch = play.scratch;
+                        const bucket = weakWgpu ? 64 : 256;
+                        const needW = Math.min(screenW, Math.max(bucket, Math.ceil(drawW / bucket) * bucket));
+                        const needH = Math.min(screenH, Math.max(bucket, Math.ceil(drawH / bucket) * bucket));
+                        let resized = false;
+                        if (scratch.width < needW || scratch.height < needH) {
+                            scratch.width = Math.max(scratch.width, needW);
+                            scratch.height = Math.max(scratch.height, needH);
+                            if (play.animation && play.animation.effectName) {
+                                const sizes = this._scratchSizes || (this._scratchSizes = new Map());
+                                sizes.set(play.animation.effectName, { w: scratch.width, h: scratch.height });
+                            }
+                            play.quad.texture.dispose();
+                            resized = true;
+                        }
+                        // Draw at bottom-left of scratch so flipY=true texture maps v=[0..drawH/H] via uvScale identically on WebGL2 & WebGPU.
+                        const dstY = scratch.height - drawH;
+                        const ctx = scratch.getContext("2d");
+                        ctx.clearRect(0, 0, scratch.width, scratch.height);
+                        ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, dstY, drawW, drawH);
+                        play.quad.material.uniforms.uvScale.value.set(drawW / scratch.width, drawH / scratch.height);
+                        lp[0] = simFrame; lp[1] = drawX; lp[2] = drawY; lp[3] = drawW; lp[4] = drawH;
+                        lp[5] = play.world.x; lp[6] = play.world.y; lp[7] = play.world.z;
+                        lp[8] = camEl[12]; lp[9] = camEl[13]; lp[10] = camEl[14];
+                        lp[11] = camEl[0]; lp[12] = camEl[5]; lp[13] = projEl[0]; lp[14] = projEl[5];
+                        lp[15] = camEl[2]; lp[16] = camEl[8]; lp[17] = camEl[9]; lp[18] = camEl[10];
+                        if (measureDue) {
+                            const anchor = { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
+                            const pxPerUnit = camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
+                            const crop = { x: 0, y: dstY, w: drawW, h: drawH };
+                            const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
+                            if (!queued) {
+                                const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
+                                this.noteLit(play, play.frames, lit, !!rect.clipped);
+                            }
+                        }
+                        play.quad.texture.needsUpdate = true;
+                        if (resized || !play.quad._texInited) {
+                            play.quad._texInited = true;
+                            renderer.initTexture(play.quad.texture);
+                        }
                     }
-                    // Draw at bottom-left of scratch so flipY=true texture maps v=[0..drawH/H] via uvScale identically on WebGL2 & WebGPU.
-                    const dstY = scratch.height - drawH;
-                    const ctx = scratch.getContext("2d");
-                    ctx.clearRect(0, 0, scratch.width, scratch.height);
-                    ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, dstY, drawW, drawH);
-                    play.quad.material.uniforms.uvScale.value.set(drawW / scratch.width, drawH / scratch.height);
                     play.frames = nextFrames;
                     play._lastSimFrame = simFrame;
-                    if (measureDue) {
-                        const anchor = { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
-                        const pxPerUnit = camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
-                        const crop = { x: 0, y: dstY, w: drawW, h: drawH };
-                        const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
-                        if (!queued) {
-                            const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5], crop);
-                            this.noteLit(play, play.frames, lit, !!rect.clipped);
-                        }
-                    }
-                    play.quad.texture.needsUpdate = true;
-                    if (resized || !play.quad._texInited) {
-                        play.quad._texInited = true;
-                        renderer.initTexture(play.quad.texture);
-                    }
                 }
                 // A play lying on a surface (a custom opening's portal effect: `rrPlane`, a pose a little in front of it) has
                 // its quad in that surface's plane: turned to the camera, a quad on a wall went into the wall seen from aside,

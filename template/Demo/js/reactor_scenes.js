@@ -1265,6 +1265,11 @@ Scene_Map.prototype.launchBattle = function() {
     BattleManager.saveBgmAndBgs();
     this.stopAudioOnBattleStart();
     SoundManager.playBattleStart();
+    // Kick off priority battle model loading (troop enemies, party battlers, carried weapons) right as the
+    // 1-second encounter transition begins so GLB fetches and worker parses overlap with the shatter animation!
+    if (typeof ReactorBattlePresentation !== "undefined" && typeof ReactorBattlePresentation.preloadBattleModels === "function") {
+        try { ReactorBattlePresentation.preloadBattleModels(true); } catch (_) {}
+    }
     this.startEncounterEffect();
     this._mapNameWindow.hide();
 };
@@ -1299,8 +1304,7 @@ Scene_Map.prototype.startShatterEffect = function() {
     const width = Graphics.width, height = Graphics.height;
     const cx = Math.max(0, Math.min(width, $gamePlayer.screenX())), cy = Math.max(0, Math.min(height, $gamePlayer.screenY() - 24));
     const layer = new Sprite();
-    const black = new Sprite(new Bitmap(width, height));
-    black.bitmap.fillAll("#000000");
+    const black = new PIXI.Graphics().rect(0, 0, width, height).fill(0x000000);
     layer.addChild(black);
     // Rings round the impact crossed by rays, every vertex nudged, each cell split along one of its diagonals into
     // two triangles (owner, 2026-12-13: more triangles): small splinters at the impact, larger plates further out.
@@ -1357,8 +1361,9 @@ Scene_Map.prototype.startShatterEffect = function() {
                 spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
                 gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
             });
-            cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+            cracks.poly(corners.flatMap(p => p));
         }
+        cracks.stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
         const geometry = new PIXI.MeshGeometry({ positions, uvs, indices });
         const tex = new PIXI.Texture({ source: bitmap.baseTexture });
         const mesh = new PIXI.Mesh({ geometry, texture: tex });
@@ -1386,8 +1391,9 @@ Scene_Map.prototype.startShatterEffect = function() {
                 spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
                 gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
             });
-            cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+            cracks.poly(corners.flatMap(p => p));
         }
+        cracks.stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
         // Small pieces drawn above large ones, so the splinters fly over the plates.
         for (const shard of this._shards.slice().reverse()) layer.addChild(shard.sprite);
     }

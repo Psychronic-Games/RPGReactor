@@ -120,5 +120,92 @@
       "x": 40,
       "y": 47
     }
-  ]
+  ],
+  "_rrOpeningsOf": {
+    "raw": [
+      {
+        "id": "arena-tunnel",
+        "x": 32,
+        "y": 55,
+        "z": 0.2,
+        "side": "south",
+        "w": 8,
+        "h": 6.5,
+        "color": "#ffd9a0",
+        "shape": "square",
+        "plain": true,
+        "name": "To Open Road: Forest",
+        "to": {
+          "map": 17,
+          "x": 3,
+          "y": 0,
+          "z": 0,
+          "side": "north"
+        }
+      },
+      {
+        "id": "arena-door",
+        "x": 34,
+        "y": 45,
+        "z": 0,
+        "side": "north",
+        "w": 4,
+        "h": 5.5,
+        "color": "#ffd23a",
+        "name": "Out to the Neon Dome",
+        "shape": "square",
+        "plain": true,
+        "to": {
+          "map": 16,
+          "x": 30,
+          "y": 55,
+          "z": 0,
+          "side": "south"
+        }
+      }
+    ],
+    "length": 2,
+    "list": [
+      {
+        "id": "arena-tunnel",
+        "x": 32,
+        "y": 55,
+        "z": 0.2,
+        "side": "south",
+        "w": 8,
+        "h": 6.5,
+        "color": "#ffd9a0",
+        "name": "To Open Road: Forest",
+        "shape": "square",
+        "plain": true,
+        "to": {
+          "x": 3,
+          "y": 0,
+          "side": "north",
+          "z": 0,
+          "map": 17
+        }
+      },
+      {
+        "id": "arena-door",
+        "x": 34,
+        "y": 45,
+        "z": 0,
+        "side": "north",
+        "w": 4,
+        "h": 5.5,
+        "color": "#ffd23a",
+        "name": "Out to the Neon Dome",
+        "shape": "square",
+        "plain": true,
+        "to": {
+          "x": 30,
+          "y": 55,
+          "side": "south",
+          "z": 0,
+          "map": 16
+        }
+      }
+    ]
+  }
 }

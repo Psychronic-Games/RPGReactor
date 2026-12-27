@@ -48317,7 +48317,7 @@ ${parts.join("\n")}
        * The maximum idle frames before a texture is destroyed by garbage collection.
        * @default 60 * 60
        */
-      textureGCMaxIdle: 60 * 60,
+      textureGCMaxIdle: 3600,
       /**
        * Frames between two garbage collections.
        * @default 600

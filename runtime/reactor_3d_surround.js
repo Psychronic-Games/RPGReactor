@@ -1775,6 +1775,7 @@
         group.add(scene._scene);
         main._scene.add(group);
         group.updateMatrixWorld(true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(scene._scene);
         const bodies = main._neighborBodies || (main._neighborBodies = {});
         // `offset` is from the scene it stands in; `at` from the map being played (`base`: where `main` itself stands).
         const at = { x: (base ? base.x : 0) + offset.x, z: (base ? base.z : 0) + offset.z };
@@ -1800,6 +1801,18 @@
             const body = bodies[side];
             body.at = { x: base.x + body.offset.x, z: base.z + body.offset.z };
             body.reseated = true;
+            if (body.group) {
+                // Three.js r188 updateWorldMatrix skips updating matrixWorld when matrixWorldAutoUpdate === false
+                // (set by N.still on stilled neighbor groups!). Temporarily enable it with force=true so 2-hop
+                // neighbors (e.g. Map 9 moving from -240 -> -120) always publish their new world transform!
+                const wasAuto = body.group.matrixWorldAutoUpdate;
+                body.group.matrixWorldAutoUpdate = true;
+                body.group.updateWorldMatrix(true, true, true);
+                body.group.matrixWorldAutoUpdate = wasAuto;
+            }
+            if (body.scene && body.scene._scene && R.StaticPropCells && R.StaticPropCells.syncWorld) {
+                R.StaticPropCells.syncWorld(body.scene._scene);
+            }
             if (body.scene._groundFrame) body.scene._groundFrame.shift.set(body.at.x, 0, body.at.z);
             if (body.scene._sky) body.scene._sky.visible = false;
             N.reseat(body.scene, body.at);
@@ -1816,7 +1829,9 @@
         body.group.remove(body.scene._scene);
         if (body.scene._groundFrame) body.scene._groundFrame.shift.set(0, 0, 0);
         if (body.group.parent) body.group.parent.remove(body.group);
-        body.scene._scene.updateMatrixWorld(true);
+        body.scene._scene.matrixWorldAutoUpdate = true;
+        body.scene._scene.updateWorldMatrix(true, true, true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(body.scene._scene);
         N.reseat(body.scene, ZERO);
         return body;
     };
@@ -2036,6 +2051,7 @@
         body.group.position.set(offset.x, 0, offset.z);
         if (map && map.width > 0 && map.height > 0) body.group.userData.rrNeighborBounds = { w: map.width, h: map.height };
         body.group.updateMatrixWorld(true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(scene._scene);
         N.reseat(scene, body.at);
         scene._surroundOrigin = { x: base.x + offset.x, z: base.z + offset.z };
         if (scene._groundFrame) { scene._groundFrame.shift.set(offset.x, 0, offset.z); scene._groundFrame.place.set(scene._surroundOrigin.x, 0, scene._surroundOrigin.z); }
@@ -2054,8 +2070,8 @@
     N.settle = function(body) {
         const map = body.record && body.record.map;
         if (!map || typeof root.Game_Event === "undefined" || !body.scene.syncCharacterModels) { body.settle = 0; return; }
-        const frame = root.Graphics ? root.Graphics.frameCount : 0;
-        if (!N._dark && frame > 0 && (N._builtAt === frame || N._upkeptAt === frame)) return;
+        // Callers (N.keep via N.spend / N.upkeep) already pace N.settle per frame; do NOT reject on N._builtAt === frame
+        // (N.spend sets N._builtAt = frame right before calling N.settle, which previously deadlocked settle at 240!).
         const FB = R.FrameBudget;
         const live = !(R.ShaderWarmup && R.ShaderWarmup.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now()));
         if (live && FB && !FB.canRun("neighbors", 0.5)) return;
@@ -2069,14 +2085,18 @@
                 body._propScan = 0;
             }
             if (body._propScan >= 0 && body._propScan < map.events.length) {
-                const limit = N._dark ? map.events.length : Math.min(map.events.length, body._propScan + 12);
-                for (; body._propScan < limit; body._propScan++) {
+                // Count actual created prop events (not sparse undefined holes below PROP_EVENT_BASE) so a sparse
+                // map.events array never burns 50+ seconds scanning empty slots 12 at a time!
+                const maxMake = N._dark ? 1e9 : 16;
+                let made = 0;
+                for (; body._propScan < map.events.length && made < maxMake; body._propScan++) {
                     const event = map.events[body._propScan];
                     if (!event || !(event.id >= R.PROP_EVENT_BASE)) continue;
                     // A map above keeps what hangs past its crossing down (a planet under an orbit) to itself: from beneath it would show under this one.
                     if (body.side === "above" && event.reactorProp && L.pastCrossing(map, event.reactorProp)) continue;
                     if (fromSpace) continue;
-                    try { body.props.push(new root.Game_Event(body.mapId, event.id)); } catch (error) { /* a placed model the game cannot stand */ }
+                    try { body.props.push(new root.Game_Event(body.mapId, event.id)); made++; } catch (error) { /* a placed model the game cannot stand */ }
+                    if (!N._dark && made > 0 && settleStart && (performance.now() - settleStart) >= 3.0) { body._propScan++; break; }
                 }
                 if (body._propScan < map.events.length) {
                     if (live && FB && settleStart) FB.spend("neighbors", performance.now() - settleStart);
@@ -2785,6 +2805,7 @@
         group.add(scene._scene);
         main._scene.add(group);
         group.updateMatrixWorld(true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(scene._scene);
         if (scene._groundFrame) scene._groundFrame.shift.set(at.x, 0, at.z);
         if (scene._sky) scene._sky.visible = false;
         const body = { mapId: record.mapId, side, scene, group, offset: at, at, rise: offset.y, record, props: null, ahead: null, settle: N.SETTLE, stage: 1, masks: 0, key: levelKey(level, rise) };
@@ -2873,9 +2894,11 @@
         if (body.group.parent) body.group.parent.remove(body.group);
         body.group.remove(scene._scene);
         if (scene._groundFrame) scene._groundFrame.shift.set(0, 0, 0);
-        // The worlds past its borders stand where it does now: stilled, they are worked out again only when told (N.reseat).
+        // The worlds past its borders stand where it does now: update adopted root BEFORE reseating child neighbors!
+        scene._scene.matrixWorldAutoUpdate = true;
+        scene._scene.updateWorldMatrix(true, true, true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(scene._scene);
         N.reseat(scene, ZERO);
-        scene._scene.updateMatrixWorld(true);
         // What is ridden through the opening goes with its rider, as over a border.
         const [rideNow, convoy] = N.rideNow(cross);
         N.carryParty(old.scene, scene, cross.ride || null, rideNow, convoy, { x: -o.x, y: -o.y, z: -o.z });
@@ -2937,8 +2960,9 @@
         scene._scene.add(group);
         // And the worlds past the map left's borders go down (or up) with it: stilled, they stood where it had stood,
         // at the height of the map entered (owner, 2026-12-06: from the Sky, the Pass and the Hills far off over the clouds).
+        group.updateWorldMatrix(true, true, true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(old.scene._scene);
         N.reseat(old.scene, at);
-        group.updateMatrixWorld(true);
         if (old.scene._groundFrame) old.scene._groundFrame.shift.set(at.x, 0, at.z);
         if (old.scene._sky) old.scene._sky.visible = false;
         const backEntry = root.$dataMap ? R.levelsOf(root.$dataMap)[back] : null;
@@ -3306,6 +3330,7 @@
                 const sheets = tilesetBitmaps(record.map);
                 if (!inView && sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
                 body = L.add(scene, mapData, side, level, record);
+                if (body && !N._dark) N._builtAt = frame;
             }
             if (!body) continue;
             // The world of the map over this one as it was played: the light one is built and takes its place.
@@ -3313,7 +3338,7 @@
             else if (L.fresh && L.fresh.side === side) L.unfresh();
             if (body.stage && !deferBuild && N.spend(frame)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
             if (!body.stage && !deferBuild && !sky) {
-                if (body.settle > 0) N.settle(body);
+                if (body.settle > 0) { if (N.spend(frame)) N.settle(body); }
                 else if (body.masks >= 0 && body.record && N.upkeep(frame)) N.mask(body);
             }
             // Open sky: the whole map there, seen from anywhere, with no cut, no lining and no sky of its own.
@@ -3799,8 +3824,11 @@
             if (targetsReady && canSkip && sameIds && prev.skipLeft > 0) {
                 prev.skipLeft--;
                 for (let i = 0; i < limit; i++) {
-                    const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
+                    const wm = wanted[i].mesh, u = wm.material.uniforms, t = O._viewTargets.get(i);
                     u.rrView.value = t.texture; u.rrViewOn.value = 1;
+                    if (R.WebGPU && R.WebGPU.Materials && wm.material && wm.material.__rrOpeningUniforms) {
+                        R.WebGPU.Materials.syncDynamicProps(wm.__rrOrigMat || wm.material, wm.material);
+                    }
                 }
                 return;
             }
@@ -3825,8 +3853,11 @@
             const unchanged = sig === O._edViewSig;
             if (allReady && (unchanged || (weak && (O._edViewTick++ & 1)))) {
                 for (let i = 0; i < limit; i++) {
-                    const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
+                    const wm = wanted[i].mesh, u = wm.material.uniforms, t = O._viewTargets.get(i);
                     u.rrView.value = t.texture; u.rrViewOn.value = 1;
+                    if (R.WebGPU && R.WebGPU.Materials && wm.material && wm.material.__rrOpeningUniforms) {
+                        R.WebGPU.Materials.syncDynamicProps(wm.__rrOrigMat || wm.material, wm.material);
+                    }
                 }
                 return;
             }
@@ -3855,6 +3886,9 @@
                     if (cached) {
                         const u = mesh.material.uniforms;
                         u.rrView.value = cached.texture; u.rrViewOn.value = 1;
+                        if (isWebGPU && R.WebGPU && R.WebGPU.Materials && mesh.material && mesh.material.__rrOpeningUniforms) {
+                            R.WebGPU.Materials.syncDynamicProps(mesh.__rrOrigMat || mesh.material, mesh.material);
+                        }
                         if (frustums[used]) used++;
                         continue;
                     }
@@ -3866,10 +3900,11 @@
                 const carried = m.copy(B).multiply(turn).multiply(A.invert()).multiply(camera.matrixWorld);
                 carried.decompose(view.position, view.quaternion, view.scale);
                 view.fov = camera.fov; view.aspect = camera.aspect; view.near = camera.near; view.far = camera.far;
+                if (isWebGPU && THREE.WebGPUCoordinateSystem !== undefined) view.coordinateSystem = THREE.WebGPUCoordinateSystem;
                 view.updateMatrixWorld(true);
                 const plain = (camera.userData && camera.userData.rrPlainProjection) || camera.projectionMatrix;
                 view.projectionMatrix.copy(plain);
-                // The far end's surface as the near plane: what stands behind it (its wall) is not drawn.
+                // The far end's surface as the near plane: what stands behind it (its wall / cliff) is not drawn.
                 const rotB = (O._viewRotB || (O._viewRotB = new THREE.Matrix4())).extractRotation(B);
                 const n = (O._viewFarN || (O._viewFarN = new THREE.Vector3())).set(0, 0, 1).applyMatrix4(rotB);
                 const p = (O._viewFarP || (O._viewFarP = new THREE.Vector3())).setFromMatrixPosition(B);
@@ -3877,8 +3912,19 @@
                 const clip = (O._viewClip || (O._viewClip = new THREE.Vector4())).set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
                 const e = view.projectionMatrix.elements;
                 const q = (O._viewQ4 || (O._viewQ4 = new THREE.Vector4())).set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
-                clip.multiplyScalar(2 / clip.dot(q));
-                if (!O._viewNoClip && !isWebGPU) { e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w; }
+                if (!O._viewNoClip) {
+                    const denom = clip.dot(q);
+                    if (isWebGPU) {
+                        // WebGPU clip depth z_ndc in [0, 1]: z_clip = 0 on the portal plane and z_clip = w_clip at far corner q.
+                        if (Math.abs(denom) > 1e-6) {
+                            clip.multiplyScalar(1 / denom);
+                            e[2] = clip.x; e[6] = clip.y; e[10] = clip.z - 0.0015; e[14] = clip.w;
+                        }
+                    } else if (Math.abs(denom) > 1e-6) {
+                        clip.multiplyScalar(2 / denom);
+                        e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w;
+                    }
+                }
                 view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
                 let target = O._viewTargets.get(i);
                 if (!target) {
@@ -3940,6 +3986,9 @@
                 }
                 const u = mesh.material.uniforms;
                 u.rrView.value = target.texture; u.rrViewOn.value = 1;
+                if (isWebGPU && R.WebGPU && R.WebGPU.Materials && mesh.material && mesh.material.__rrOpeningUniforms) {
+                    R.WebGPU.Materials.syncDynamicProps(mesh.__rrOrigMat || mesh.material, mesh.material);
+                }
                 const kept = frustums[used] || (frustums[used] = new THREE.Frustum());
                 kept.setFromProjectionMatrix(m.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
                 used++;
@@ -4106,8 +4155,10 @@
         if (body.group.parent) body.group.parent.remove(body.group);
         body.group.remove(scene._scene);
         if (scene._groundFrame) scene._groundFrame.shift.set(0, 0, 0);
+        scene._scene.matrixWorldAutoUpdate = true;
+        scene._scene.updateWorldMatrix(true, true, true);
+        if (R.StaticPropCells && R.StaticPropCells.syncWorld) R.StaticPropCells.syncWorld(scene._scene);
         N.reseat(scene, ZERO);
-        scene._scene.updateMatrixWorld(false);
         const [rideNow, convoy] = N.rideNow(cross);
         N.carryParty(old.scene, scene, cross.ride || null, rideNow, convoy, { x: 0, y: 0, z: 0 });
         N.keepAhead(scene);

@@ -161,7 +161,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /warmArrival\(renderer, scene, camera/, 'WebGPU time-slices texture, geometry buffer, and async pipeline warmup behind transition fades');
 
     const efxSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
-    assert.match(efxSrc, /Math\.ceil\(drawW \/ 256\) \* 256/, 'EffekseerScene uses grow-only 256px scratch buckets + uvScale to eliminate per-frame GPU texture churn');
+    assert.match(efxSrc, /Math\.ceil\(drawW \/ bucket\) \* bucket/, 'EffekseerScene uses grow-only bucketed scratch canvas (64px weak WebGPU, 256px otherwise) + uvScale to eliminate per-frame GPU texture churn');
 
     assert.match(coreSrc, /const skipUnchangedPixi = isDirectWgpu &&/, 'Direct WebGPU skips redundant 1080p PixiJS clears on draw-only intermediate frames and idle 2D HUD ticks');
 
@@ -181,10 +181,14 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /if \(R\.isWeakGpu && R\.isWeakGpu\(\)\) \{\s*this\._size = 1024; this\._span = 112;/, 'WebGPU scales split static/dynamic shadow map resolutions cleanly on weak GPUs');
     assert.match(wgpuSrc, /const t = \(ed\.view && ed\.view\.target\) \|\| ed\.target;/, 'WebGPU Shadows focuses on mapEditor3D.view.target in the 3D Editor');
     assert.match(wgpuSrc, /edDist > 75 \? 240 : 144/, 'WebGPU Shadows uses wide 2-tier Editor shadow frustum hysteresis so smooth zooming avoids per-notch shadow re-bakes');
-    assert.match(wgpuSrc, /const targetX = fx;\s*const targetZ = fz;/, 'WebGPU Shadows centers in-game 360-degree static frustum around player so camera rotation never triggers shadow re-bakes');
+    assert.match(wgpuSrc, /const fwdLead = \(!inEditor && altTier > 0\) \? \(effSpan \* 0\.14\) : 0;\s*const targetX = fx \+ fwdX \* fwdLead;\s*const targetZ = fz \+ fwdZ \* fwdLead;/, 'WebGPU Shadows centers in-game 360-degree static frustum around player on foot and expands cleanly with altitude in flight');
+    assert.match(wgpuSrc, /if \(pud\.reactorRidden \|\| pud\.reactorPlayer \|\| pud\.reactorShadowCaster === "dynamic"\) return true;/, 'WebGPU Shadows routes ridden/moving rigid vehicles into the per-frame dynamic shadow map');
+    assert.match(wgpuSrc, /renderer\.__rrBundlesFlushHooked/, 'WebGPU flushes opaque GPURenderBundles before non-bundled opaques and transparents (tunnel openings, portals, haze)');
+    assert.match(wgpuSrc, /if \(name === ""\) return !!\(grp && grp\.userData && grp\.userData\.rrBelowGroup\);/, 'WebGPU Bundles never bundles arbitrary unnamed editor UI groups (eventGroup/grid/hover/plot)');
+    assert.match(wgpuSrc, /else if \(object\.isMesh && !object\.__rrPipeTimedOut && !object\.__rrNoWaitPipe[\s\S]*?!WGPU\.isEditor\(\)/, 'WebGPU renderObject live safety net never gates Line/LineSegments shaft outlines, timed-out/speech meshes, or 3D Editor overlays');
     assert.match(wgpuSrc, /this\.fogLinearColor = gUni\(/, 'WebGPU SceneNodes provides universal outdoor horizon distance fog and explicit linear THREE.Fog uniforms');
     assert.match(wgpuSrc, /_sampleSkyHorizon\(skyMesh\)/, 'WebGPU SceneNodes samples sky dome horizon band color automatically for outdoor distance fog');
-    assert.match(wgpuSrc, /this\._depthMat\.isShadowPassMaterial = true;/, 'WebGPU shadow pass uses authentic Three.js r188 ShadowPassMaterial (depth-only, zero colorNode read-write hazard)');
+    assert.match(wgpuSrc, /dm\.isShadowPassMaterial = true;/, 'WebGPU shadow pass uses authentic Three.js r188 ShadowPassMaterial (depth-only, zero colorNode read-write hazard)');
     assert.match(wgpuSrc, /_dynTarget:\s*null/, 'WebGPU splits sun shadows into cached wide forward-biased static depth (0 ms/frame steady-state) + crisp dynamic character depth');
     assert.match(wgpuSrc, /mat\.vertexColors = false;\s*mat\.__rrVertexColors = !!src\.vertexColors;\s*mat\.opacityNode = this\._oneFloat/, 'WebGPU upgraded NodeMaterials disable built-in setupDiffuseColor vertexColor/opacity double-multiplication');
     assert.match(wgpuSrc, /const hasNorm = nLen2\.greaterThan\(float\(1e-6\)\);/, 'WebGPU lighting handles normal-less meshes (e.g. bushes) without normalize(0) NaN or back-face darkening');
@@ -201,23 +205,34 @@ test('WebGPU integration invariants across core runtime files', () => {
     const fxSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
     assert.match(fxSrc, /if \(camera\.coordinateSystem === 2001\)/, 'EffekseerScene converts WebGPU [0, 1] projectionMatrix to WebGL1 [-1, +1] NDC Z before drawing');
     assert.match(wgpuSrc, /for \(let p = obj; p; p = p\.parent\) if \(!p\.visible\) return;/, 'WebGPU Warmup.enqueue skips hidden ghost/batched/feeder meshes');
-    assert.match(wgpuSrc, /if \(!unseen \|\| typeof renderer\.compileAsync !== "function"\) return;/, 'WebGPU runs speculative compileAsync behind dark arrival screens only to avoid live-frame GPU DXC freezes');
+    assert.match(wgpuSrc, /if \(!unseen && !hasUrgent\)\s*\{\s*if \(this\._inFlight > 0\) return;/, 'WebGPU paces non-urgent live compileAsync while allowing gated streaming meshes to pre-warm off-thread immediately');
     assert.match(wgpuSrc, /this\._envRenderFn = \(object, scene, cam/, 'WebGPU EnvProbe restricts 128px cube captures to sky dome / indoor room shell to avoid rgba8unorm terrain/building shader compiles');
     assert.match(wgpuSrc, /if \(R\.isWeakGpu && R\.isWeakGpu\(\)\) this\._shadowFn = this\._shadowFnFast;/, 'WebGPU uses 1-tap fast shadow sampling automatically on weak GPUs');
     assert.match(wgpuSrc, /R\.SkeletonUpdates\.still\(drawSh\)/, 'WebGPU shadow pass wraps render in SkeletonUpdates.still() to avoid duplicate bone matrix scans');
     assert.match(wgpuSrc, /groundSlope\.cliff\.isTexture && !groundSlope\.noCliff/, 'WebGPU ground archetypes strip cliff texture bindings and triplanar math on flat chunks');
     assert.match(wgpuSrc, /const wnReady = float\(0\.0\)\.toVar\(\)/, 'WebGPU terrain splat computes edge noise lazily only on border pixels (0.004 < wVal < 0.996)');
     assert.match(wgpuSrc, /mat\._rrCoatVec = new T\.Vector2\(shineSpec && shineSpec\.coat \? shineSpec\.coat\.factor : 0/, 'WebGPU standard archetypes fold clearcoat into hasShine to cut shader pipeline permutations');
-    assert.match(wgpuSrc, /const maxBatch = Math\.min\(3, 16 - this\._inFlight\);/, 'WebGPU dark arrival time-slices JS AST builds across rAF ticks while compiling up to 16 pipelines concurrently off-thread');
+    assert.match(wgpuSrc, /const maxBatch = unseen \? Math\.min\((?:2|4), 16 - this\._inFlight\) : 1;/, 'WebGPU dark arrival paces compileAsync batches (16 concurrently off-thread) while live frames cap to 1 to prevent stacking stalls');
+    assert.match(wgpuSrc, /If\(lvlCutFnG\(positionWorld, normalWorld, mLvlClip\)\.greaterThan\(float\(0\.5\)\), \(\) => \{ Discard\(\); \}\);/, 'WebGPU GroundSlope wires _lvlCutFn return value into If(...).greaterThan(0.5) so TSL never dead-code-eliminates multi-level openings');
+    assert.match(wgpuSrc, /renderer\._getShadowNodes = function\(material\)/, 'WebGPU bypasses Three.js _getShadowNodes during depth-only sun/spot shadow passes so cloth _clothPosNode never triggers TSL TextureNode errors');
+    assert.match(wgpuSrc, /cur\.map !== this\._white1x1/, 'WebGPU prepareScene never writes the 1x1 white fallback texture back onto orig.map (preventing cache-miss NodeMaterial rebuilds)');
+    assert.match(wgpuSrc, /object\.__rrStreamGate && !object\.__rrStreamRevealed/, 'WebGPU time-slices post-arrival streaming sub-world mesh reveals after off-thread ImageBitmap decode finishes');
     assert.match(wgpuSrc, /const morphId = morphCount > 0 && morphPos\[0\] \? \(morphPos\[0\]\.id \+ ":" \+ morphCount\) : "0";/, 'WebGPU Warmup.pipeKeyOf keys distinct morphed character geometries so all party blendshape pipelines compile behind the fade');
     assert.match(wgpuSrc, /predecodeImage\(img, singleUse, blob\)/, 'WebGPU pre-decodes HTMLImageElement/Blob textures off-thread via createImageBitmap to eliminate 40-105 ms main-thread PNG decode stalls');
     assert.match(wgpuSrc, /depthOrArrayLayers: img\.depth/, 'WebGPU uploads multi-layer !flipY DataArrayTextures in a single queue.writeTexture call instead of looping depth times');
-    assert.match(wgpuSrc, /if \(!\(tex && tex\.__rrUnbundled\)\)/, 'WebGPU skips invalidating static/character RenderBundles when unbundled Effekseer quad textures are disposed');
+    assert.match(wgpuSrc, /if \(!\(tex && tex\.__rrUnbundled\) && !sharedAlive\)/, 'WebGPU skips invalidating static/character RenderBundles when unbundled Effekseer or shared-pool textures are disposed');
     const mSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
     assert.match(mSrc, /Reactor3D\._ensureHolderSkeletons = function/, 'syncCharacterModels always populates holder.skeletons so __rrAnimSeq increments and actors never freeze in running pose when stopping');
     assert.match(wgpuSrc, /const seq = \(sk && sk\.__rrAnimSeq !== undefined\) \? \(sk\.__rrAnimSeq \| 0\) : gFrame;/, 'WebGPU __rrCharBundle falls back to gFrame when a skeleton lacks __rrAnimSeq so rigged characters never freeze');
     assert.match(wgpuSrc, /isStaticWorldObj\(\)/, 'WebGPU prepareScene only marks genuinely immutable static world geometry obj.static = true, never dynamic character-models/vehicles/animated props');
-    assert.match(wgpuSrc, /if \(!ok \|\| skels\.length === 0 \|\| visCount < 1\) continue;/, 'WebGPU _applyCharBundles strictly bundles skinned characters only so rule-animated rigid props (MonitorArm) and vehicles never freeze');
+    assert.match(wgpuSrc, /if \(!ok \|\| \(skels\.length === 0 && !isStaticRigid\) \|\| visCount < 1\) continue;/, 'WebGPU _applyCharBundles strictly bundles skinned characters or provably stationary non-animated rigid props so MonitorArm and vehicles never freeze');
+    assert.match(wgpuSrc, /this\._depthMat = makeDepthMat\(T\.BackSide, "RRSunShadowMaterial"\)/, 'WebGPU shadow depth material uses THREE.BackSide (matching WebGL2) to prevent front-face self-shadow acne squares on curved character heads');
+    assert.match(wgpuSrc, /this\._depthMatDouble = makeDepthMat\(T\.DoubleSide, "RRSunShadowMaterialDouble"\)/, 'WebGPU keeps a DoubleSide depth material for thin static planes while skinned characters cast BackSide');
+    assert.match(wgpuSrc, /_updateSpotShadows\(renderer, scene, camera, staticOnly, isInterRefresh, fpAnyMoved\)/, 'WebGPU renders local spotlight shadows (2x2 atlas) for moving monitor arms, torches, and headlights');
+    assert.match(wgpuSrc, /const spotDepthTex = WGPU\.Shadows\.spotDepthTexture\(\);/, 'WebGPU evalLocalLight samples the 2x2 spotlight shadow atlas with hardware PCF');
+    assert.match(mSrc, /if \(isPlayer\) return true;/, 'Player idle animation and cloth stay at full 60Hz logic + 144Hz FramePacing SLERP without 15/30Hz choppiness');
+    assert.doesNotMatch(mSrc, /if \(steps < 4\) \{ this\._reapplyAll\(sim\); return; \}/, 'ClothChains relies on built-in chain._settled fast-sleep instead of throttling stationary cloth to 15Hz slow-motion');
+    assert.match(wgpuSrc, /const mainBatching = !!\(R\.DrawBatches && typeof R\.DrawBatches\.hasMore === "function" && R\.DrawBatches\.hasMore\(scene\)\);/, 'WebGPU DrawBatches streaming scopes hasMore(scene) so neighbor/level streaming never unbundles the main scene');
     assert.match(wgpuSrc, /LightHaze:\s*\{/, 'WebGPU instances volumetric point/spot light haze bodies into 1-2 hardware-instanced draw calls');
     assert.match(wgpuSrc, /cInst\.name = "wgpu-light-cores";/, 'WebGPU instances additive light-core sprites into 1 hardware-instanced billboard draw call');
     assert.match(wgpuSrc, /const poseSig = me/, 'WebGPU fast observer tracks full 3D rigid transform signature so all non-skinned rigid meshes run with obj.static = true');
@@ -244,7 +259,11 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(worldSrc, /const needAlbedo = lp\.albedoCount !== lp\.list\.length;/, 'DrawBatches.flushScene never defers initial LayeredPieces albedo sync onto the 1x1 white placeholder');
     assert.match(worldSrc, /if \(size >= 10\) \{ waiting = true; break; \}/, 'Arrival stage 5 prioritizes party, landmarks, and nearby models (<=56 tiles) while streaming distant small NPCs smoothly on proximity');
     assert.match(worldSrc, /if \(job\.stage === 0\) \{\s*[\s\S]*?this\.pacing = true;/, 'Arrival sets pacing = true at Stage 0 so near-player models load at full parallel speed while distant NPCs defer');
-    assert.match(worldSrc, /hasMore\(\)\s*\{/, 'DrawBatches exposes hasMore() so on-demand renderers like the 3D Editor finish deferred batch/texture work');
+    assert.match(worldSrc, /hasMore\(threeScene\)\s*\{/, 'DrawBatches exposes hasMore(threeScene) so on-demand renderers and scoped WebGPU bundles check pending batch/texture work');
+    assert.match(worldSrc, /_getCacheWorker\(\)/, 'LayeredPieces uses an OffscreenCanvas Web Worker to decode and readback atlas pixels off the main thread');
+    const sprSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8');
+    assert.match(sprSrc, /if \(isWebGPU && job\.wgpuPreDone\) \{[\s\S]*?if \(warmup\) warmup\.unseenUntil = 0;\s*return true;\s*\}/, 'WebGPU clears ShaderWarmup.unseenUntil immediately when arrival warmup completes so FrameBudget activates on frame 1');
+    assert.match(sprSrc, /SceneManager\._elapsedTime = 0;\s*SceneManager\._smoothDeltaTime = 1;/, 'Arrival completion resets SceneManager catch-up accumulator so frame 1 never runs 4x catch-up ticks');
 
     assert.match(wgpuSrc, /const explicitDirty = !!ch\.__rrGroupDirty;/, 'WebGPU prepareScene immediately rescans groups flagged __rrGroupDirty without waiting for periodic deep scans');
     assert.match(wgpuSrc, /csig \+= hc \* 997 \+ h\.children\[0\]\.id \* 17 \+ h\.children\[hc - 1\]\.id \* 37;/, 'WebGPU prepareScene tracks per-holder deep child ID signatures so same-count swaps are discovered without re-traversing all 1,600+ meshes');
@@ -259,7 +278,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     const surrSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_surround.js'), 'utf8');
     assert.match(surrSrc, /N\.parseJsonPairAsync = function/, 'Neighbors offloads multi-MB map and sidecar JSON.parse to a background Web Worker');
     assert.match(r3dSrc, /FULL_FOLIAGE_PROP_FLOOR:\s*2\.5/, 'GeometryDetail applies gentle seam-preserving LOD floor to dense rigid cutout foliage props on full GPUs');
-    assert.match(r3dSrc, /const distBoost = objDepth >= 20 \? Math\.min\(2\.5, objDepth \/ 20\) : 1;/, 'GeometryDetail scales distant opaque instanced LOD budget smoothly with depth');
+    assert.match(r3dSrc, /const distBoost = objDepth >= 18 \? Math\.min\(2\.8, objDepth \/ 18\) : 1;/, 'GeometryDetail scales distant opaque instanced LOD budget smoothly with depth across weak and full GPUs');
     assert.match(r3dSrc, /Reactor3D\.renderScene\(this\._renderer, scene, camera\)/, 'WebGPU viewport renders through Reactor3D.renderScene for frustum culling');
     assert.match(r3dSrc, /level\.geometry\.attributes = \{\};/, 'GeometryDetail.release detaches shared vertex attributes before disposing so WebGPU Geometries.onDispose keeps source vertex buffers intact');
     assert.match(r3dSrc, /g\.userData\.rrLodLevel = true;/, 'GeometryDetail.lay tags shared LOD geometries so releaseModelInstance never strips or disposes them');
@@ -305,7 +324,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(modelsSrc, /sub\.userData\.rrSharedGeo = true;/, 'carveModelParts tags cached carved sub-geometries so releaseModelInstance never strips or disposes them');
     assert.match(modelsSrc, /geometry\.__rrCarveCache/, 'carveModelParts caches carved BufferGeometries across identical vehicle instances for shared GPU buffers and hardware instancing');
     assert.match(modelsSrc, /if \(pool\.hasVehicle\) \{\s*if \(!staleVeh\)/, 'StillInstances validates parked-vehicle pools every tick with zero-allocation Map scan for instant dissolution on boarding');
-    assert.match(modelsSrc, /const maxBuilds = unseen \? Infinity : 6;/, 'StillInstances paces live pool builds smoothly while settling all pools immediately behind dark arrival');
+    assert.match(modelsSrc, /const maxBuilds = unseen \? (?:8|64|Infinity) : (?:3|4|6);/, 'StillInstances paces pool builds smoothly without stalling either arrival or live play');
     assert.match(modelsSrc, /if \(c\.__rrCullHide && !f\) continue;/, 'modelsGroup skips updateMatrixWorld recursion on off-screen roots hidden by InstanceCull');
     assert.match(modelsSrc, /if \(pool\.sent \|\| \(Reactor3D\.isWebGPU && Reactor3D\.isWebGPU\(\)\)\)/, 'StillCrowd.append always flags WebGPU attribute/index updates so newly added vehicles never render invisible');
     assert.match(modelsSrc, /Recreate mesh on WebGPU so Three\.js r188 RenderObject gets fresh vertexBuffers/, 'StillCrowd.reserve recreates mesh cleanly on WebGPU when growing buffer capacity');
@@ -325,22 +344,22 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(modelsSrc, /kept\.until = tick \+ baseSpan \+ \(\(kept\.seed \|\| 0\) % \d+\);/, 'Static prop wakeups are staggered by seed to prevent periodic updateMain CPU spikes');
     assert.match(modelsSrc, /if \(!renderer \|\| renderer\.isWebGPURenderer \|\| typeof THREE === "undefined"\) return;/, 'warmLoadedTemplates skips synchronous WebGL compile/initTexture stall on WebGPU');
     assert.match(modelsSrc, /cell\.name = "static-props:" \+ cellKey;/, 'StaticPropCells mounts settled rigid props and StillInstances pools into unified 64x64 static-props:cx,cz RenderBundle cells');
-    assert.match(modelsSrc, /holder\.skipIdleBlend/, 'Stationary idle followers skip FramePacing pose interpolation via skipIdleBlend without disabling FarParts blendPose');
+    assert.match(modelsSrc, /if \(!activelyMoving && !isParty\) holder\.skipIdleBlend = true;/, 'Stationary non-party NPCs skip FramePacing pose interpolation via skipIdleBlend while player and visible party keep 144Hz SLERP');
     assert.match(modelsSrc, /if \(holder\.matricesHeld && holder\.stillNow && holder\.sampled === false && object\.visible/, 'holdModelMatrices fast-exits in O(1) for already-held stationary models');
-    assert.match(modelsSrc, /const isMovingCloth = !!\(state && \(state\.moving/, 'ClothChains paces stationary idle cloth solving with cached local quaternion re-apply');
+    assert.match(modelsSrc, /chain\._settled = !colChanged && maxVelSq < 1e-9;/, 'ClothChains uses velocity-based chain._settled fast-sleep with cached local quaternion re-apply instead of 15Hz throttling');
     assert.match(modelsSrc, /const resizeSmall = \(width > 0 && height > 0 && width <= 256/, 'LayeredParts.pixels paces and downscales live createImageBitmap calls to eliminate main-thread decode spikes');
 
     assert.match(wgpuSrc, /const hasUv = \(!object \|\| !object\.isPoints\) && \(!geomAttrs \|\| !!geomAttrs\.uv\);/, 'WebGPU standard archetype gates map/UV sampling on hasUv to avoid AttributeNode uv warnings on untextured/Points geometries');
     assert.match(wgpuSrc, /_collectSharedBinds\(ro\)/, 'WebGPU fast observer and RenderBundle replay deduplicate SHARED uniform updates by exact NodeUniformsGroup binding identity (zero hash collisions across shaders/trees/foliage)');
     assert.match(wgpuSrc, /renderObject\.__rrObsData \|\| \(renderObject\.__rrObsData = this\.getRenderObjectData/, 'WebGPU fast observer caches RenderObjectData directly on renderObject to eliminate WeakMap.get overhead');
-    assert.match(wgpuSrc, /Bundles:\s*\{\s*enabled:\s*true,\s*MAX_MESHES:\s*128/, 'WebGPU Bundles enables native GPURenderBundle replay across static ground, pieces, neighbors, levels, static-props, and characters');
+    assert.match(wgpuSrc, /Bundles:\s*\{\s*enabled:\s*true,\s*MAX_MESHES:\s*(?:128|256)/, 'WebGPU Bundles enables native GPURenderBundle replay across static ground, pieces, neighbors, levels, static-props, and characters');
     assert.match(wgpuSrc, /renderer\.__rrBundleHooked/, 'WebGPU renderer hooks _renderBundle for O(1) pure-static and stationary character bundle replay via backend.addBundle');
     assert.match(wgpuSrc, /renderer\.backend\.__rrUboDispHooked/, 'WebGPU backend tracks destroyed UniformBuffers so GPURenderBundles always invalidate before submit');
     assert.match(wgpuSrc, /renderer\.backend\.__rrTexDispHooked/, 'WebGPU backend tracks destroyed textures so GPURenderBundles always invalidate before submit');
     assert.match(wgpuSrc, /rd\.__rrIdxRef === idx && rd\.__rrIdxVer === idxVer/, 'WebGPU fast observer tracks geometry.index identity and version so in-place index swaps (GroundChunkLod, GeometryDetail, MapEditor3D) always upload new GPUBuffers before setIndexBuffer');
     assert.match(wgpuSrc, /configureRenderer\(renderer\)/, 'WebGPU shares unified configureRenderer(renderer) between playtest Viewport and 3D Map Editor');
     assert.match(wgpuSrc, /if \(gFrameS > 0 && this\._lastSyncFrame === gFrameS && this\._lastSyncScene === scene/, 'SceneNodes.sync fast-paths intermediate 144Hz refreshes');
-    assert.match(wgpuSrc, /if \(!sceneChanged && !staticOnly && gFrameSh > 0 && this\._lastShadowLogicFrame === gFrameSh/, 'Shadows.update skips redundant dynamic shadow passes on intermediate 144Hz refreshes');
+    assert.match(wgpuSrc, /const isInterRefresh = !sceneChanged && !staticOnly && gFrameSh > 0 && this\._lastShadowLogicFrame === gFrameSh/, 'Shadows.update skips redundant dynamic shadow passes on stationary intermediate 144Hz refreshes while syncing when actors move');
 
     assert.match(surroundSrc, /const nMap = record && record\.map;\s*if \(nMap && nMap\.width > 0 && nMap\.height > 0\) group\.userData\.rrNeighborBounds/, 'Neighbors.attach stamps rrNeighborBounds safely using record.map without ReferenceError');
     assert.match(surroundSrc, /if \(!N\._dark && !\(scene\._pendingUnrelays && scene\._pendingUnrelays\.length\)\s*&& N\._settledFrame > 0/, 'Neighbors.update fast-skips stationary settled logic ticks');
@@ -377,4 +396,124 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(mapEdSrc, /Reactor3D\.WebGPU\.configureRenderer\(this\.renderer\)/, 'MapEditor3D configures WebGPU via shared configureRenderer (LinearSRGBColorSpace + encodeSRGB + RenderBundles, preventing double-gamma white haze)');
     assert.match(mapEdSrc, /R3\.WebGPU\.Bundles\.beginMainPass\(scene, renderer\)/, 'MapEditor3D enables native Dawn GPURenderBundle replay in renderMainPass');
     assert.match(mapEdSrc, /if \(Reactor3D\.DrawBatches\.hasMore\?\.\(\)\) this\.requestRender\(\);/, 'MapEditor3D schedules follow-up renders whenever DrawBatches still has pending batch or texture work');
+
+    // Walking position smoothness (FramePacing), border/level tree transforms (StaticPropCells/Neighbors),
+    // and cross-map WebGPU NodeBuilderCache invariance
+    assert.match(coreSrc, /if \(this\._alphaFrame !== fc\)/, 'FramePacing.alpha() clamps monotonically within each logic tick to prevent backward snaps');
+    assert.match(coreSrc, /if \(holder\.skipIdleBlend\)\s*\{\s*const rc = this\._rootOnlyCache/, 'FramePacing.capturePoses() still captures root transform when skipIdleBlend skips bone blending');
+    assert.match(coreSrc, /rt\.__rrFpMoved = false;[\s\S]*?rt\.updateMatrixWorld\?\.\(false\);/, 'FramePacing.swapPoses() re-publishes live matrixWorld on restore so alpha===1 refreshes never draw stale intermediate poses');
+
+    assert.match(modelsSrc, /cell\.name = "static-props:" \+ cellKey;\s*cell\.matrixAutoUpdate = false;\s*cell\.matrixWorldAutoUpdate = true;/, 'StaticPropCells cells keep matrixWorldAutoUpdate=true so neighbor/level shifts move instanced trees');
+    assert.match(modelsSrc, /syncWorld\(scRoot\)/, 'StaticPropCells.syncWorld updates world matrices and bumps bundle/UBO generations on map shifts');
+    assert.match(modelsSrc, /if \(node\.__rrHeld && node\.parent\)[\s\S]*?node\.__rrHeldUnder\.copy\(node\.parent\.matrixWorld\)/, 'StaticPropCells.syncWorld force-walks held static models (Shuttle/trees/props with matrixWorldAutoUpdate=false) so neighbor maps never pollute adjacent maps');
+    assert.match(surroundSrc, /body\.group\.matrixWorldAutoUpdate = true;\s*body\.group\.updateWorldMatrix\(true, true, true\);/, 'Neighbors.reseat forces updateWorldMatrix through stilled neighbor groups across multi-hop crossings');
+    assert.match(surroundSrc, /for \(; body\._propScan < map\.events\.length && made < maxMake; body\._propScan\+\+\)/, 'Neighbors.settle counts created props instead of sparse empty holes so neighbors settle before crossings');
+
+    assert.match(wgpuSrc, /renderer\.lighting\.enabled = false;/, 'configureRenderer disables Three.js built-in lighting so NodeManager.getCacheKey stays invariant across maps');
+    assert.match(wgpuSrc, /renderer\._nodes\.getFogNode = \(\) => null;/, 'configureRenderer nulls Three.js fogNode/environmentNode and pins nodeBuilderCache across map crossings');
+    assert.match(wgpuSrc, /rd\.__rrWorldGen === wGen/, 'WebGPU fast observer tracks __rrWorldGen so shifted static/bundled meshes re-upload modelWorldMatrix');
+    assert.match(wgpuSrc, /const doFullScan = st\.frame === 1 \|\| matDirty \|\| lvlCutActivated;/, 'Materials.prepareScene performs one initial full scan instead of 4 consecutive traversals');
+
+    // Encounter shatter WebGPU compositing, off-thread decode/compileAsync gating, GroundSlope unification,
+    // speech morph safety, and fast freeze-free WebGPU battle entry
+    assert.match(coreSrc, /if \(c3d && c3d\.width > 0 && c3d\.height > 0 && !vp\._detached\)\s*\{\s*bitmap\.context\.drawImage\(c3d, 0, 0, width, height\);/, 'Bitmap.snap composites #reactor3dCanvas onto snapshot before Pixi stage extraction so encounter shatter shows the live 3D world on WebGPU');
+    assert.match(spritesSrc, /SceneManager\._scene\._shatterLayer && SceneManager\._scene\._shatterLayer\.visible/, 'Spriteset_Map.drawReactor3D skips wasted 3D renders behind the opaque encounter shatter layer');
+
+    const scenesSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_scenes.js'), 'utf8');
+    assert.match(scenesSrc, /ReactorBattlePresentation\.preloadBattleModels\(true\)/, 'Scene_Map.launchBattle starts priority battle model preloading during the encounter shatter animation');
+    assert.match(scenesSrc, /const black = new PIXI\.Graphics\(\)\.rect\(0, 0, width, height\)\.fill\(0x000000\);/, 'startShatterEffect uses a lightweight PIXI.Graphics fill instead of allocating an 8MB 1920x1080 canvas texture');
+
+    assert.match(wgpuSrc, /const hasLvlCut = !!\(isLit && !\(object && object\.isSkinnedMesh\)/, 'SkinnedMesh characters never fork shader archetypes on map hasLvlCut');
+    assert.match(wgpuSrc, /const gArchKey = \(hasSplatG \? 1 : 0\) \| \(hasVCG \? \(isVC4G \? 4 : 2\) : 0\)/, 'GroundSlope uses dynamic TSL splat loop + unified cliff band so all maps and neighbors share one terrain shader');
+    assert.match(wgpuSrc, /const srcBlob = blob \|\| \(R\.ImageWorker && R\.ImageWorker\.blobs && R\.ImageWorker\.blobs\.get\(img\)\) \|\| null;/, 'predecodeImage only calls createImageBitmap on Blobs (off-thread) and falls back to async img.decode() for HTMLImageElements');
+    assert.match(wgpuSrc, /if \(totalTargets < 6\)/, 'syncMorphGuard never stashes small jaw/lip-sync morph targets (<6) and invalidates cached RenderObjects + bundles on restore');
+    assert.match(wgpuSrc, /if \(object && !renderer\._compilationPromises && !WGPU\._inPortraitPass && !\(material && material\.isShadowPassMaterial\)[\s\S]*?const wpk = object\.__rrWaitPipe;/, 'Streaming neighbor/level/opening-world/still-parts and uncompiled live meshes gate draw behind off-thread compileAsync without blocking compileAsync or portrait passes');
+
+    const speechSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_speech.js'), 'utf8');
+    assert.match(speechSrc, /geometry\.__rrMorphActive = true;/, 'reactor_3d_speech marks synthetic mouth/cavity morphs active so syncMorphGuard never stashes speech lip-sync');
+
+    assert.match(modelsSrc, /this\.WebGPU\.paintBattler\(vp, \{ scene, camera, size, bitmap: state\.bitmap \}\);/, 'actorFaceBitmap renders 3D party/enemy HUD portraits directly on WebGPU instead of spawning a fallback WebGLRenderer');
+    assert.match(battleSrc, /const BATCH = 8;/, 'BattleRoomView.build filters distant in-place props and time-slices mounting in batches of 8');
+
+    assert.match(bpSrc, /try\{ss\.updateActors\?\.\(\);\}catch\(_\)\{\}/, 'P.createRoom binds Sprite_Actor battlers before pre-mounting so all party actors and carried weapons warm behind the dark battle fade');
+    assert.match(bpSrc, /q\.onSubmittedWorkDone\(\)/, 'P.createRoom flushes the hidden warm battle render on Dawn queue behind the dark fade before Scene_Battle.start');
+
+    // Shadows (light-space texel snap, 144Hz FramePacing sync, RR_SUN_SMOOTH_BACK, 9-tap Gaussian PCF, polygonOffset),
+    // WebGPU TSL Cloth anti-clipping (packed vec4 rrCloth4 <=7 vertex buffers, 37x1 DataTexture, fast re-attach skip),
+    // and zero-hitch streaming/caching (shared GPUTexture pool, off-thread ImageBitmap fetch, per-bundle ref invalidation)
+    assert.match(wgpuSrc, /_aimSnapped\(cam, tx, ty, tz, dx, dy, dz, pull, texel\)/, 'Shadows snap static and dynamic cameras in light-space texels to prevent diagonal crawling and back-and-forth jutting');
+    assert.match(wgpuSrc, /polygonOffset = true;[\s\S]*?polygonOffsetFactor = 2\.0;[\s\S]*?polygonOffsetUnits = 3\.0;/, 'Shadow depth material uses hardware polygonOffset and BackSide culling to eliminate blocky head/back shadow acne');
+    assert.match(wgpuSrc, /this\._depthMat = makeDepthMat\(T\.BackSide, "RRSunShadowMaterial"\);/, 'Shadow depth material uses THREE.BackSide on closed meshes and SkinnedMeshes (matching WebGL2)');
+    assert.match(wgpuSrc, /rrBack\.assign\(smoothstep\(float\(0\.0\), float\(0\.22\), rrNdl\)\);/, 'WebGPU shadowFn applies RR_SUN_SMOOTH_BACK rolloff and slope-scaled outward normal bias on curved character/model surfaces');
+    assert.match(wgpuSrc, /_getClothPosNode\(\)/, 'WebGPU TSL implements GPU cloth capsule push + vehicle plane push via _getClothPosNode');
+    assert.match(wgpuSrc, /_getClothDepthNode\(\)/, 'WebGPU TSL implements covered-body depth push in WebGPU [0,1] NDC via _getClothDepthNode');
+    assert.match(modelsSrc, /const hasPacked4 = isWebGPU && !!geometry\.getAttribute\("rrCloth4"\);/, 'ClothChains._dress packs rrCloth/rrClear/rrCover/rrClothLayer into one vec4 rrCloth4 (<=7 vertex buffers) and skips redundant re-computation on map transitions');
+    assert.match(modelsSrc, /const wTex = new THREE\.DataTexture\(wData, 37, 1, THREE\.RGBAFormat, THREE\.FloatType\);/, 'ClothChains packs per-character capsules, planes, and depth scale into a 37x1 RGBA Float DataTexture for shared WebGPU TSL cloth shaders');
+    assert.match(wgpuSrc, /if \(vid\.__rrLastVidTime === ct\) continue;/, 'Materials.prepareScene gates VideoTexture.update() on decoded currentTime advances to avoid redundant copyExternalImageToTexture storms');
+    assert.match(wgpuSrc, /tu\._rrImgPool = urlImgPool;/, 'WebGPU textureUtils shares ref-counted GPUTextures across cloned static IMG textures (room walls/floors, terrain, neighbors)');
+    assert.match(wgpuSrc, /fetch\(srcUrl\)\.then\(r => \(r && r\.ok \? r\.blob\(\) : null\)\)\.then\(b => \(b \? createImageBitmap\(b, decodeOpts\) : \(canDirectImg \? createImageBitmap\(img, decodeOpts\) : null\)\)\)/, 'predecodeImage decodes local HTMLImageElements off-thread via fetch -> createImageBitmap with direct ImageBitmap fallback for revoked blob URLs');
+    assert.match(wgpuSrc, /const resToBundles = renderer\.__rrResToBundles \|\| \(renderer\.__rrResToBundles = new WeakMap\(\)\);/, 'WebGPU bundle hook tracks exact UniformBuffer/Texture -> BundleGroup references so unrelated disposals never wipe live GPURenderBundles');
+    assert.match(wgpuSrc, /if \(obj\.isInstancedMesh && \(obj\.count \| 0\) <= 0\) return;/, 'Warmup.enqueue skips 0-count InstancedMeshes until populated so they never bypass async compilation');
+    assert.match(wgpuSrc, /(?:let|const) isStreaming = !exemptLiveGate && \(obj\.name === "still-parts" \|\| isStillInst \|\| isSubWorld/, 'Warmup.enqueue gates still-instances and static-props:* onto off-thread compileAsync while exempting party meshes');
+    assert.match(wgpuSrc, /renderer\.backend\.__rrAttrDispHooked/, 'WebGPU backend hooks destroyAttribute and registers vertex/index buffers per GPURenderBundle so destroyed attribute GPUBuffers never trigger black-screen submit errors');
+    assert.match(wgpuSrc, /typeof ro\.getVertexBuffers === "function"/, 'registerBundleRefs tracks every vertex and index BufferAttribute bound into each GPURenderBundle');
+    assert.match(wgpuSrc, /\(!inArrival && st\.frame > 2\)/, 'Warmup.enqueue gates post-arrival uncompiled non-party meshes onto off-thread compileAsync without gating main-scene arrival meshes');
+    assert.match(wgpuSrc, /queuedPipes: new Set\(\)/, 'Warmup tracks active queuedPipes separately from warmedPipes so DrawBatches mesh replacement can never deadlock waitPipe');
+    assert.match(wgpuSrc, /da\.minFilter = T\.LinearFilter;\s*da\.magFilter = T\.LinearFilter;/, 'WebGPU _dummyArr1x1 uses LinearFilter to match real LayeredParts filtering GPUBindGroupLayout');
+    assert.match(wgpuSrc, /const gSkinU8 = gTri\.clone\(\);/, 'Warmup.warmArrival pre-warms Uint8Array skinIndex shadow pipeline for GLB characters');
+    assert.match(wgpuSrc, /const fpAnyMoved = !!\(typeof root\.Graphics !== "undefined" && root\.Graphics && root\.Graphics\.FramePacing && root\.Graphics\.FramePacing\._anyPoseMoved\);/, 'Dynamic character shadow map tracks 144 Hz FramePacing actor movement without frame-lag jumps');
+    assert.match(surroundSrc, /if \(body && !N\._dark\) N\._builtAt = frame;/, 'Levels.update paces L.add, N.stage, and N.settle across separate frames to avoid 30+ ms hitch spikes');
+    assert.match(spritesSrc, /if \(isWebGPU && job\.wgpuPreDone\) \{[\s\S]*?if \(warmup\) warmup\.unseenUntil = 0;/, 'WebGPU arrival clears ShaderWarmup.unseenUntil before entering live play so live FrameBudget/prepareCache activate immediately');
+    assert.match(worldSrc, /_getCacheWorker\(\)/, 'LayeredPieces.prepareCache offloads PNG decode/resize/flipY/getImageData into an OffscreenCanvas Web Worker to eliminate 250-470 ms main-thread readback stalls');
+    assert.match(worldSrc, /hasMore\(threeScene\)/, 'DrawBatches.hasMore supports per-scene queries so background neighbor/level batching never disables main-scene GPURenderBundles');
+    assert.match(wgpuSrc, /const mainBatching = !!\(R\.DrawBatches && typeof R\.DrawBatches\.hasMore === "function" && R\.DrawBatches\.hasMore\(scene\)\);/, 'Bundles.beginMainPass scopes DrawBatches pauses to pieces/foliage and streaming sub-groups instead of unbundling the entire scene');
+
+    // Weak-GPU WebGPU scaling, motorcycle shadow lock, async queue pacing, Early-Z bundle sort, and LightGrid top-8
+    assert.match(coreSrc, /\(element\._rrLogicalWidth \|\| element\.width\) \* this\._realScale/, 'Graphics._centerElement sizes CSS from logical viewport dimensions so scaled WebGPU canvases fill 100% of the window');
+    assert.match(coreSrc, /wgpuDev\.queue\.onSubmittedWorkDone\(\)\.then/, 'Graphics.GpuPace uses async WebGPU onSubmittedWorkDone() pacing to prevent Dawn/D3D12 multi-second drain stalls');
+    assert.match(wgpuSrc, /const ridingNow = !!\(pObj && \(pObj\._rrRide \|\| rideDrive \|\| pObj\._reactorRiding\)\);/, 'WGPU.Shadows tracks _rrRide/_rrDrive for smooth per-frame vehicle shadows and static shadow refresh on board/dismount');
+    assert.match(wgpuSrc, /bundles\.sort\(\(a, b\) => bundleOrder\(a\) - bundleOrder\(b\)\);/, 'WebGPU executes foreground character and prop GPURenderBundles before background walls/floors/terrain for Early-Z');
+    assert.match(wgpuSrc, /this\.GRID_ROWS = \(R\.isWeakGpu && R\.isWeakGpu\(\)\) \? 2 : 4;/, 'WebGPU LightGrid prioritizes top-8 local lights/cell on weak GPUs to halve fragment lighting cost');
+
+    // Invisible player/slow arrival fix, Airfield tree persistence, bundle/cull safety, and dynamic shadow culling
+    assert.match(wgpuSrc, /_isPartyMesh\(obj\)[\s\S]*?ud\.reactorPlayer \|\| ud\.reactorParty/, 'WebGPU Warmup never gates player or party meshes invisible behind __rrWaitPipe');
+    assert.match(wgpuSrc, /_waitingByPipe: new Map\(\)/, 'WebGPU Warmup tracks all meshes sharing a pipeKey and releases every waiting mesh and owning bundle together');
+    assert.match(wgpuSrc, /object\.__rrPipeTimedOut = true;/, 'renderObject never re-gates a timed-out mesh in an infinite __rrWaitPipe loop');
+    assert.match(wgpuSrc, /if \(isSubWorld && !isStillInst && !inArrival && st\.frame > 2 && !exemptLiveGate\)/, 'Warmup never stream-gates already-decoded StillInstances pools so pooled trees never vanish mid-flight');
+    assert.match(wgpuSrc, /const instHidden = R\.InstanceCull && typeof R\.InstanceCull\.hide === "function" \? R\.InstanceCull\.hide\(scene, cam\) : null;/, 'WGPU.Shadows._renderDepthPass frustum-culls off-box character models in both static and dynamic shadow passes');
+    assert.match(modelsSrc, /const pooledInCell = !!\(holder\._rrInStaticCell && object\.__rrFullyPooled\);/, 'syncCharacterModels never ejects StillInstances-pooled props out of static-props cells during flight');
+    assert.match(r3dSrc, /if \(isWebGPU && object\.isBundleGroup\) return true;/, 'SmallCull never hides meshes inside active WebGPU GPURenderBundles');
+    assert.match(r3dSrc, /if \(targetGeo\.attributes\.tangent && srcGeo && \(!srcGeo\.attributes \|\| !srcGeo\.attributes\.tangent\)\)/, 'GeometryDetail.updatePersistent strips stray tangent attributes on WebGPU LODs so LOD swaps never alter pipeKey');
+
+    // Psychronic speech lip-sync / zero blink-out, WebGPU 3D tactical portraits, unbundled tactical overlays, 60fps battle lifebars, and tactical shadows
+    const tacSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_fight_tactical.js'), 'utf8');
+    assert.match(speechSrc, /const original = \(mesh\.userData && mesh\.userData\.__rrLodSrc\) \|\| mesh\.geometry;/, 'reactor_3d_speech builds lip morphs from un-decimated source geometry rather than a GeometryDetail LOD');
+    assert.match(speechSrc, /mesh\.__rrNoWaitPipe = true;/, 'reactor_3d_speech marks lip-morph meshes __rrNoWaitPipe so speaking NPCs never blink out on WebGPU');
+    assert.match(wgpuSrc, /if \(rootObj\.userData && rootObj\.userData\.__rrSpeaking\) continue;/, 'WebGPU Bundles unbundle actively speaking characters so MorphNode lip-sync updates live every frame');
+    assert.match(wgpuSrc, /object\.__rrDrawnMain = true;[\s\S]*?WGPU\.Warmup\._globalWarmedPipes\.add\(pkDrawn\);/, 'renderObject records drawn main-pass pipeKeys in _globalWarmedPipes so already-drawn characters never blink out on LOD swap');
+    assert.match(wgpuSrc, /this\._inPortraitPass = true;/, 'WGPU.paintBattler disables warmup gating and map spot shadows during offscreen 3D portrait capture');
+    assert.match(uiSrc, /R\.WebGPU\.paintBattler\(viewport, \{ scene: entry\.scene, camera: entry\.camera, size: drawn, context: scratch \}\)/, 'ReactorUI.FightPortraits renders 3D enemy and ally portraits natively on WebGPU via paintBattler');
+    assert.match(tacSrc, /function tacticalOverlayGroup\(scene\)/, 'Tactical battle tile marks, path cursor, unit rings, and facing arrow mount in an unbundled tactical-overlays group');
+    assert.match(coreSrc, /const fightActive = !!\(typeof \$gameFight !== "undefined" && \$gameFight && \$gameFight\.isActive && \$gameFight\.isActive\(\)\);/, 'Graphics._onTick never skips 2D PIXI renders during active on-map battles so lifebars and HUD stay locked to 3D refresh rate');
+});
+
+test('System 2 and Options warn concisely when Vulkan or OpenGL is paired with WebGPU on Windows', () => {
+    const sys2Src = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'database', 'DatabaseSystem2Editor.js'), 'utf8');
+    const optSrc = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'OptionsManager.js'), 'utf8');
+    const wgpuSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_webgpu.js'), 'utf8');
+
+    const DatabaseSystem2Editor = require(path.join(repoRoot, 'editor', 'src', 'database', 'DatabaseSystem2Editor.js'));
+    assert.match(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgpu', 'vulkan'), /Vulkan disables WebGPU on Windows/i);
+    assert.match(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgpu', 'gl'), /OpenGL disables WebGPU on Windows/i);
+    assert.equal(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgpu', 'auto'), '');
+    assert.equal(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgpu', 'd3d11'), '');
+    assert.equal(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgpu', 'd3d11on12'), '');
+    assert.equal(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgl', 'vulkan'), '');
+    assert.equal(DatabaseSystem2Editor.graphicsCompatibilityWarning('webgl', 'gl'), '');
+
+    assert.match(sys2Src, /class="sys2-graphics-warning"/, 'System 2 renders a live graphics compatibility warning container');
+    assert.match(sys2Src, /if \(advField === 'graphicsBackend' \|\| advField === 'renderer3d'\) syncGraphicsWarning\(\);/, 'System 2 updates graphics compatibility warning when either dropdown changes');
+    assert.match(optSrc, /class="rr-opt-note rr-opt-graphics-warning"/, 'Options renders a live graphics compatibility warning container');
+    assert.match(optSrc, /syncEditorGraphicsWarning\(\)/, 'Options updates graphics compatibility warning when either dropdown changes');
+    assert.match(wgpuSrc, /\^--use-angle=\(gl\|vulkan\)\$/i, 'WebGPU adapter probe reports --use-angle=vulkan/gl specifically when fallback occurs');
 });

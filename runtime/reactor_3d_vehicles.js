@@ -1578,41 +1578,114 @@
         }
     }
 
-    function applyTurretYaw(object, yaw) {
+    const TURRET_NODE_RX = /turret|1_gun_01|canon|cannon|barrel/i;
+    const TURRET_BODY_RX = /turret/i;
+    const TURRET_DETAIL_RX = /fittings|gun|barrel|cannon|canon|glass|hatch|antenna/i;
+
+    function isTurretNode(node) {
+        if (!node) return false;
+        if (node.userData && node.userData.__rrTurretMount) return true;
+        if (node.name && TURRET_NODE_RX.test(node.name)) return true;
+        const parts = node.userData && node.userData.parts;
+        if (parts && parts.length) {
+            for (let i = 0; i < parts.length; i++) {
+                const nm = parts[i] && parts[i].name;
+                if (nm && TURRET_NODE_RX.test(nm)) return true;
+            }
+        }
+        return false;
+    }
+
+    function applyTurretYaw(object, yaw, force) {
         if (typeof THREE === "undefined" || !object) return;
         let info = object.__rrTurretInfo;
         if (info === undefined) {
+            // Update world matrices BEFORE measuring boxes/pivots so every node's world transform matches this pose.
+            object.updateMatrixWorld(true);
             const nodes = [];
+            const selected = new Set();
             object.traverse(child => {
-                if (child === object || !child.name) return;
-                if (/turret|1_gun_01/i.test(child.name) && (!child.parent || !/turret|1_gun_01/i.test(child.parent.name || ""))) {
+                if (child === object) return;
+                for (let p = child.parent; p && p !== object; p = p.parent) if (selected.has(p)) return;
+                if (isTurretNode(child)) {
+                    selected.add(child);
                     nodes.push({ node: child, pos: child.position.clone(), quat: child.quaternion.clone() });
                 }
             });
             if (!nodes.length) { object.__rrTurretInfo = null; return; }
-            const box = new THREE.Box3(), tmp = new THREE.Box3();
-            for (const item of nodes) { tmp.setFromObject(item.node); if (!tmp.isEmpty()) box.union(tmp); }
-            object.updateMatrixWorld(true);
-            const pivotWorld = box.isEmpty() ? object.position.clone() : box.getCenter(new THREE.Vector3());
-            // Express pivot in each turret node's parent local space so all sibling turret meshes orbit the exact same turret ring.
-            for (const item of nodes) {
-                const p = item.node.parent;
-                item.pivot = p ? p.worldToLocal(pivotWorld.clone()) : pivotWorld.clone();
+            // Prefer an authored turret-ring pivot from carved/overridden model.json parts (e.g. Oth97 Full-Turret);
+            // otherwise measure only the primary turret body mesh(es) so a long cannon barrel never shifts the pivot forward.
+            let pivotWorld = null;
+            for (let i = 0; i < nodes.length && !pivotWorld; i++) {
+                const n = nodes[i].node;
+                if (n.userData && n.userData.__rrTurretMount) continue;
+                const parts = n.userData && n.userData.parts;
+                if (!parts || !parts.length) continue;
+                for (let j = 0; j < parts.length; j++) {
+                    const part = parts[j], pv = part && part.pivot;
+                    if (!part || !part.name || !TURRET_BODY_RX.test(part.name) || TURRET_DETAIL_RX.test(part.name)) continue;
+                    if (Array.isArray(pv) && pv.length >= 3 && Math.hypot(pv[0], pv[1], pv[2]) > 1e-4) {
+                        pivotWorld = new THREE.Vector3(pv[0], pv[1], pv[2]).applyMatrix4(n.matrixWorld);
+                        break;
+                    }
+                }
             }
-            info = object.__rrTurretInfo = { nodes, yaw: NaN, q: new THREE.Quaternion(), v: new THREE.Vector3(), axis: new THREE.Vector3(0, 1, 0) };
+            if (!pivotWorld) {
+                const bodyBox = new THREE.Box3(), allBox = new THREE.Box3(), tmp = new THREE.Box3();
+                for (let i = 0; i < nodes.length; i++) {
+                    const n = nodes[i].node;
+                    if (n.userData && n.userData.__rrTurretMount) continue;
+                    tmp.setFromObject(n);
+                    if (tmp.isEmpty()) continue;
+                    allBox.union(tmp);
+                    if (n.name && TURRET_BODY_RX.test(n.name) && !TURRET_DETAIL_RX.test(n.name)) bodyBox.union(tmp);
+                }
+                const useBox = !bodyBox.isEmpty() ? bodyBox : allBox;
+                pivotWorld = useBox.isEmpty() ? object.position.clone() : useBox.getCenter(new THREE.Vector3());
+            }
+            const upWorld = new THREE.Vector3(0, 1, 0).applyQuaternion(object.getWorldQuaternion(new THREE.Quaternion())).normalize();
+            const rootPivot = object.worldToLocal(pivotWorld.clone());
+            const rootAxis = new THREE.Vector3(0, 1, 0);
+            // Express pivot and vertical axis in each turret node's parent local space so all sibling turret meshes orbit the exact same turret ring.
+            for (let i = 0; i < nodes.length; i++) {
+                const item = nodes[i], p = item.node.parent;
+                item.pivot = p ? p.worldToLocal(pivotWorld.clone()) : pivotWorld.clone();
+                if (p && p !== object) {
+                    const invQ = p.getWorldQuaternion(new THREE.Quaternion()).invert();
+                    item.axis = upWorld.clone().applyQuaternion(invQ).normalize();
+                } else {
+                    item.axis = rootAxis.clone();
+                }
+            }
+            info = object.__rrTurretInfo = { nodes, yaw: NaN, q: new THREE.Quaternion(), v: new THREE.Vector3(), rootPivot, rootAxis };
         }
-        if (!info || info.yaw === yaw) return;
+        if (!info || (!force && info.yaw === yaw)) return;
+        const changed = info.yaw !== yaw;
         info.yaw = yaw;
         object.__rrTurretApplied = Math.abs(yaw) > 1e-5;
-        info.q.setFromAxisAngle(info.axis, -yaw);
         for (let i = 0; i < info.nodes.length; i++) {
             const item = info.nodes[i], n = item.node;
+            info.q.setFromAxisAngle(item.axis, -yaw);
             info.v.copy(item.pos).sub(item.pivot).applyQuaternion(info.q).add(item.pivot);
             n.position.copy(info.v);
             n.quaternion.copy(info.q).multiply(item.quat);
             n.matrixAutoUpdate = true;
             n.updateMatrix();
+            n.matrixWorldNeedsUpdate = true;
         }
+        if (changed) object.__rrBundleDirty = true;
+    }
+
+    /** Registers an asynchronously mounted hardpoint weapon (e.g. a tank's roof railgun) to rotate with its turret. */
+    function registerTurretMount(object, child) {
+        if (typeof THREE === "undefined" || !object || !child) return;
+        if (!child.userData) child.userData = {};
+        child.userData.__rrTurretMount = true;
+        const info = object.__rrTurretInfo;
+        if (!info || !info.nodes) return;
+        for (let i = 0; i < info.nodes.length; i++) if (info.nodes[i].node === child) return;
+        info.nodes.push({ node: child, pos: child.position.clone(), quat: child.quaternion.clone(), pivot: info.rootPivot.clone(), axis: info.rootAxis.clone() });
+        if (finite(info.yaw) && Math.abs(info.yaw) > 1e-5) applyTurretYaw(object, info.yaw, true);
     }
 
     // The rider's place on the seat: the rider's file's, when it is loaded; else the seat point with the vehicle's
@@ -2458,6 +2531,7 @@
         read, forget, guess, findFront, findWheels, pointNames, turnAbout,
         bind, blockOf, pointWorld,
         inputs, pose, stand, heading, drive, rideOf, axles, counts,
+        applyTurretYaw, registerTurretMount,
         // The pieces the wrappers are made of, for the tools and the tests.
         rulesOf: block => rulesOf(block), pivotsOf: block => pivotsOf(block, {}), landmarksOf: block => landmarksOf(block, {}),
         attitude, standShare

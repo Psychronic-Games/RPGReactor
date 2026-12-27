@@ -10689,7 +10689,8 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-asm-visbtn.is-off { color: var(--color-text-muted); opacity: 0.65; }
 .rr-asm-visbtn svg { display: block; pointer-events: none; }
 .rr-asm-tree-branch { flex: 0 0 auto; font-size: 11px; line-height: 1; color: var(--color-accent-bright, var(--color-accent)); opacity: 0.8; margin-right: -2px; }
-.rr-asm-partico { flex: 0 0 16px; display: flex; align-items: center; justify-content: center; color: var(--color-accent-bright, var(--color-accent)); }
+.rr-asm-partico { flex: 0 0 18px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--color-accent-bright, var(--color-accent)); }
+.rr-asm-partico-img { width: 18px; height: 18px; object-fit: contain; display: block; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
 .rr-asm-partname { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 .rr-asm-badge { font-size: 10px; padding: 1px 4px; border-radius: 3px; background: rgba(79, 195, 247, 0.2); color: var(--color-accent-bright, #76dcff); }
 .rr-asm-badge-mot { background: rgba(61, 220, 132, 0.2); color: #5ef29e; }
