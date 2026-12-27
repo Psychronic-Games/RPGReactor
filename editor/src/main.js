@@ -243,6 +243,7 @@ class RPGReactor {
             // Re-setup map interaction for the new map (important when switching maps)
             if (this.mapEditor) {
                 this.mapEditor.setupMapInteraction();
+                this.mapEditor.syncSubgridFeature();
 
                 // Clear undo history when loading a new map (not when a resize of this map, or its undo, reopens it:
                 // the resize is a step of the history then, ProjectController.recordMapResizeStep).

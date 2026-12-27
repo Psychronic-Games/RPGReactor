@@ -116,6 +116,7 @@ class DatabaseFeaturesEditor {
         if (!ReactorFeatures.set(id, enabled, system)) return;
         this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
         this.parentEditor?.setupDatabaseNavigation?.();
+        if (id === 'subgridTiles') window.reactor?.mapEditor?.syncSubgridFeature?.();
         if (this._container) {
             const scroll = this._container.querySelector('.rr-features-page')?.scrollTop || 0;
             this._container.innerHTML = '';

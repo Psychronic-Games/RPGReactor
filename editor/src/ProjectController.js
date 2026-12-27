@@ -4443,6 +4443,11 @@ class ProjectController {
             const flips = RRTileTransforms.resize(sourceMap.rrTileFlips, newWidth, newHeight, offsetX, offsetY);
             if (flips) mapData.rrTileFlips = flips; else delete mapData.rrTileFlips;
         }
+        // So do the tiles placed off the grid (rrTileDecals, in pixels).
+        if (sourceMap.rrTileDecals) {
+            const decals = RRSubgridTiles.resize(sourceMap.rrTileDecals, newWidth, newHeight, offsetX, offsetY, this.tilemapManager?.TILE_SIZE);
+            if (decals.length) mapData.rrTileDecals = decals; else delete mapData.rrTileDecals;
+        }
         const resized = this.resizeMapEvents(sourceMap.events, newWidth, newHeight, offsetX, offsetY);
         mapData.events = resized.events;
         // The 3D sidecar (heights, terrain, pieces, props, lights, screens, ponds) moves with the tiles.
@@ -4579,7 +4584,7 @@ class ProjectController {
 
     /** The map's fields a resize rewrites: its size and what is laid out by it. Everything else is a property. */
     static get MAP_RESIZE_FIELDS() {
-        return ['id', 'width', 'height', 'data', 'events', 'rrTileFlips', 'rrStructures2D', 'rrImageLayers', 'rrPassage', 'rrTileFlags', 'reactor3d'];
+        return ['id', 'width', 'height', 'data', 'events', 'rrTileFlips', 'rrTileDecals', 'rrStructures2D', 'rrImageLayers', 'rrPassage', 'rrTileFlags', 'reactor3d'];
     }
 
     async _openResizeStep(entry, direction, history, target, opposite) {
@@ -4640,13 +4645,15 @@ class ProjectController {
         const { offsetX, offsetY } = this.computeResizeOffset(oldWidth, oldHeight, newWidth, newHeight, anchor);
         const tilesLost = this.countTilesOutsideResize(
             map?.data, oldWidth, oldHeight, newWidth, newHeight, offsetX, offsetY);
+        const decalsLost = map?.rrTileDecals ? RRSubgridTiles.read(map).length - RRSubgridTiles.resize(
+            map.rrTileDecals, newWidth, newHeight, offsetX, offsetY, this.tilemapManager?.TILE_SIZE).length : 0;
         const { lost: eventsLost } = this.resizeMapEvents(map?.events, newWidth, newHeight, offsetX, offsetY);
         return {
             offsetX,
             offsetY,
             shifts: offsetX !== 0 || offsetY !== 0,
             resized: oldWidth !== newWidth || oldHeight !== newHeight,
-            tilesLost,
+            tilesLost: tilesLost + decalsLost,
             eventsLost,
             startsOutside: this.startsLeftOutside(map?.id, newWidth, newHeight, offsetX, offsetY)
         };

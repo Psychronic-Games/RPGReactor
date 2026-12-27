@@ -565,6 +565,7 @@ class DatabaseEditorUI {
             this._dataSnapshot = null;
             // Putting the data back is a change too: what is cached by this count is worked out again.
             this._markDatabaseMutation();
+            if (typeof window !== 'undefined') window.reactor?.mapEditor?.syncSubgridFeature?.();
             // The open map drew the cancelled tileset (its sheets, its passability) and holds
             // that record: it takes the one put back.
             if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {

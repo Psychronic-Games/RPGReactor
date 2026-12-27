@@ -857,6 +857,12 @@ class TilemapManager {
         this.layers.a1lower2 = new PIXI.Container();
         this.layers.a1lower3 = new PIXI.Container();
         this.layers.shadow = new PIXI.Container();
+        this.layers.decalsLower = new PIXI.Container();
+        this.layers.decalsUpper = new PIXI.Container();
+        this.layers.decalsLower.eventMode = 'none';
+        this.layers.decalsLower.interactiveChildren = false;
+        this.layers.decalsUpper.eventMode = 'none';
+        this.layers.decalsUpper.interactiveChildren = false;
         this.layers.layerHighlight = new PIXI.Container();
 
         // PERFORMANCE: Enable culling on all layers to skip rendering off-screen sprites
@@ -901,7 +907,9 @@ class TilemapManager {
             this.layers.a1lower1,
             this.layers.a1lower2,
             this.layers.a1lower3,
-            this.layers.shadow
+            this.layers.shadow,
+            this.layers.decalsLower,
+            this.layers.decalsUpper
         ]);
 
         // PIXI hit-tests every pointer move by walking the display tree, and a
@@ -944,12 +952,14 @@ class TilemapManager {
         this.container.addChild(this.layers.a1lower2);
         this.container.addChild(this.layers.lower3);
         this.container.addChild(this.layers.a1lower3);
+        this.container.addChild(this.layers.decalsLower);
         this.container.addChild(this.layers.imageGround);
         this.container.addChild(this.layers.imageSame);
         this.container.addChild(this.layers.upper0);
         this.container.addChild(this.layers.upper1);
         this.container.addChild(this.layers.upper2);
         this.container.addChild(this.layers.upper3);
+        this.container.addChild(this.layers.decalsUpper);
         this.container.addChild(this.layers.imageOver);
         this.container.addChild(this.layers.imageMarks);
         this.container.addChild(this.layers.layerHighlight);
@@ -1332,6 +1342,9 @@ class TilemapManager {
         apply('lower3', 3);
         apply('upper3', 3);
         apply('a1lower3', 3);
+        // Sub-grid tiles: Layers 1 and 2 lay them under the characters, 3 and 4 over them.
+        if (this.layers.decalsLower) this.layers.decalsLower.alpha = sel === null || sel < 2 ? 1 : DIM;
+        if (this.layers.decalsUpper) this.layers.decalsUpper.alpha = sel === null || sel >= 2 ? 1 : DIM;
     }
 
     /**
@@ -2476,6 +2489,9 @@ class TilemapManager {
 
         // Start A1 autotile animation
         this.startA1Animation();
+
+        // Render sub-grid tile decals ($dataMap.rrTileDecals)
+        if (!options.virtualRefresh) this.renderTileDecals();
 
         // Render layer highlights
         this.renderLayerHighlights();
@@ -3812,6 +3828,56 @@ class TilemapManager {
         this.tileSprites[key] = [sprite];
     }
 
+    /** Whether the open project has Sub-Grid Tile Placement on (Database, Reactor Features). */
+    subgridTilesOn() {
+        return typeof ReactorFeatures === 'undefined' || ReactorFeatures.on('subgridTiles', this.databaseManager?.getSystem?.());
+    }
+
+    /** A sprite of a sub-grid tile ({ tileId, x, y, flip }) at its map pixel, or null when its sheet is not there. */
+    decalSprite(decal) {
+        const tileId = Number(decal?.tileId);
+        if (!RRSubgridTiles.isPlaceable(tileId)) return null;
+        const w = this.TILE_WIDTH, h = this.TILE_HEIGHT;
+        const a5 = this.isTileA5(tileId), local = a5 ? tileId - this.TILE_ID_A5 : tileId % 256;
+        const setNumber = a5 ? 4 : 5 + Math.floor(tileId / 256);
+        const sx = ((!a5 && local >= 128 ? 8 : 0) + local % 8) * w;
+        const sy = (Math.floor(local / 8) % 16) * h;
+        const texture = this.tilesetTextures?.[setNumber];
+        if (!texture) return null;
+        const cacheKey = `${setNumber}_${sx}_${sy}`;
+        const tileTexture = this.textureCache[cacheKey] || (this.textureCache[cacheKey] = new PIXI.Texture({
+            source: texture.source,
+            frame: new PIXI.Rectangle(sx, sy, w, h)
+        }));
+        const sprite = new PIXI.Sprite(tileTexture);
+        sprite.anchor.set(0.5, 0.5);
+        sprite.position.set(Math.round(decal.x) + w / 2, Math.round(decal.y) + h / 2);
+        sprite.roundPixels = true;
+        sprite.eventMode = 'none';
+        if (decal.flip && typeof RRTileTransforms !== 'undefined') {
+            const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(decal.flip);
+            if (mirror) sprite.scale.x = -1;
+            sprite.rotation = quarters * Math.PI / 2;
+        }
+        return sprite;
+    }
+
+    /** Draw the map's sub-grid tiles (rrTileDecals) again, under and over the characters. */
+    renderTileDecals() {
+        const { decalsLower, decalsUpper } = this.layers || {};
+        if (!decalsLower || !decalsUpper) return;
+        // The tile textures are shared (textureCache): only the sprites go.
+        for (const layer of [decalsLower, decalsUpper]) {
+            for (const sprite of layer.removeChildren()) sprite.destroy();
+        }
+        this.requestRender();
+        if (!this.currentMap?.rrTileDecals || !this.subgridTilesOn()) return;
+        for (const decal of RRSubgridTiles.read(this.currentMap)) {
+            const sprite = this.decalSprite(decal);
+            if (sprite) (decal.layer === 1 ? decalsUpper : decalsLower).addChild(sprite);
+        }
+    }
+
     renderAutotile(tileId, x, y, layer) {
         const kind = this.getAutotileKind(tileId);
         const shape = this.getAutotileShape(tileId);
@@ -4459,9 +4525,18 @@ class TilemapManager {
                 }
             }
 
+            // Sub-grid tiles stand over the lower tiles, or over the ☆ tiles.
+            const decals = mapData.rrTileDecals && this.subgridTilesOn() ? RRSubgridTiles.read(mapData) : [];
+            const drawDecals = upper => {
+                for (const d of decals) {
+                    if (d.layer === upper) this.drawTileToCanvas(ctx, d.tileId, d.x / tileSize, d.y / tileSize, tilesetImages, tileSize, d.flip);
+                }
+            };
+
             for (let layerIndex = 1; layerIndex < 4; layerIndex++) {
                 drawTileLayer(layerIndex, false);
             }
+            drawDecals(0);
             // Over the lower tiles and under the ☆ tiles, where the flat view has them.
             if (imageTool?.drawToCanvas) {
                 await imageTool.drawToCanvas(ctx, mapData, 'ground');
@@ -4470,6 +4545,7 @@ class TilemapManager {
             for (let layerIndex = 0; layerIndex < 4; layerIndex++) {
                 drawTileLayer(layerIndex, true);
             }
+            drawDecals(1);
             if (imageTool?.drawToCanvas) await imageTool.drawToCanvas(ctx, mapData, 'over');
 
             // Render events on top of tiles

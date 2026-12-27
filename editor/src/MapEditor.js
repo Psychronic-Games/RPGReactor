@@ -21,6 +21,7 @@ class MapEditor {
         this.lastPreviewTile = { x: -1, y: -1, quadrant: -1 }; // PERFORMANCE: Track last preview position to avoid recreating
         this.lastPaintedTile = { x: -1, y: -1, quadrant: -1 }; // PERFORMANCE: Track last painted tile to avoid redundant paints
         this.layerMode = 'auto'; // auto, or layer number (0-3)
+        this.snapMode = 'grid'; // grid, half, quarter, pixel (sub-grid tile placement)
         this.enabled = true; // Whether map editor is enabled (disabled during event mode)
         this.preserveAutotileShape = false; // Shift-paint without reconnecting autotile shapes
         this.mapStamp = null; // Six-layer map rectangle sampled with right-drag
@@ -929,6 +930,157 @@ class MapEditor {
         this.tilemapManager.container.sortableChildren = true;
     }
 
+    /** Sub-grid placement snap mode: 'grid' (stock MZ), 'half', 'quarter', or 'pixel'. */
+    setSnapMode(mode) {
+        const helper = globalThis.RRSubgridTiles;
+        const normalized = helper ? helper.normalizeSnapMode(mode) : 'grid';
+        const allowed = this.tilemapManager?.subgridTilesOn?.() === true;
+        this.snapMode = allowed ? normalized : 'grid';
+        if (typeof document !== 'undefined') {
+            const sel = document.getElementById('map-snap-mode');
+            if (sel) {
+                sel.value = this.snapMode;
+                sel.disabled = !allowed;
+            }
+        }
+        this.hideTilePreview();
+    }
+
+    isSubgridActive() {
+        if (this.snapMode === 'grid' || !globalThis.RRSubgridTiles) return false;
+        return this.tilemapManager?.subgridTilesOn?.() === true;
+    }
+
+    /** The feature was switched, or another map or project opened: the toolbar's choice and the map follow. */
+    syncSubgridFeature() {
+        this.setSnapMode(this.snapMode);
+        this.tilemapManager?.renderTileDecals?.();
+    }
+
+    /**
+     * Whether the snap setting is what the pointer does now: the pencil with ordinary tiles, or the
+     * eraser. A copied area, the shadow pen, the shape tools, regions, 3D objects and autotiles
+     * (which join by cell) work on the grid whatever the setting.
+     */
+    usesSubgridBrush() {
+        if (!this.isSubgridActive() || this.shadowPenMode || this.mapStamp) return false;
+        if (['R', 'O', 'M', 'T', 'P', 'S'].includes(this.tilesetPaletteViewer?.currentLayer)) return false;
+        if (this.eraserMode) return !['rectangle', 'circle', 'fill'].includes(this.currentTool);
+        return this.currentTool === 'pencil' && this.subgridBrushTiles() !== null;
+    }
+
+    /**
+     * The palette pick as `{ tileId, offsetX, offsetY }`, laid out turned as the grid's pencil lays it, or
+     * null when it holds nothing or a tile that only stands on the grid. At `cell`, random mode's one tile.
+     */
+    subgridBrushTiles(cell = null) {
+        const palette = this.tilesetPaletteViewer;
+        const picked = this._realSelection || palette?.selectedTiles;
+        if (!Array.isArray(picked) || picked.length === 0) return null;
+        const tiles = cell && this.paintsAtRandom(picked) ? [this.randomTileAt(picked, cell.x, cell.y)] : picked;
+        const minX = Math.min(...tiles.map(t => t.x)), minY = Math.min(...tiles.map(t => t.y));
+        const out = [];
+        for (const tile of tiles) {
+            const tileId = this.getBaseTileIdFromPalettePosition(tile.x, tile.y, tile.layer || palette.currentLayer);
+            if (!tileId) continue;
+            if (!globalThis.RRSubgridTiles.isPlaceable(tileId)) return null;
+            const offset = this.brushOffset(tile, tiles, minX, minY);
+            out.push({ tileId, offsetX: offset.x, offsetY: offset.y });
+        }
+        return out.length ? out : null;
+    }
+
+    /** What a press at `pos` would lay: the pick's tiles and the snapped pixel of the block's corner. */
+    subgridPlacementAt(pos) {
+        const helper = globalThis.RRSubgridTiles, size = this.tilemapManager.TILE_WIDTH || 48;
+        const tiles = this.subgridBrushTiles({ x: Math.floor(pos.x / size), y: Math.floor(pos.y / size) });
+        return tiles && { tiles, size, x: helper.snapCoord(pos.x, this.snapMode, size), y: helper.snapCoord(pos.y, this.snapMode, size) };
+    }
+
+    recordDecalsState(beforeSnapshot) {
+        const map = this.tilemapManager && this.tilemapManager.currentMap;
+        if (!map) return;
+        this.undoStack.push({ kind: 'decals', mapId: map.id, data: beforeSnapshot });
+        this.redoStack = [];
+        this.trimMapHistory(this.undoStack);
+        this.notifyUndoStateChange();
+    }
+
+    paintSubgridAt(pos) {
+        const helper = globalThis.RRSubgridTiles;
+        const map = this.tilemapManager?.currentMap;
+        if (!helper || !map || !pos) return false;
+        const placement = this.subgridPlacementAt(pos);
+        if (!placement) return false;
+        const tileset = this.tilemapManager.currentTileset;
+        const before = helper.cloneList(map);
+        const added = helper.addStamp(map, placement.tiles, placement.x, placement.y, placement.size, {
+            flip: this.currentBrushFlip(),
+            layerFor: tileId => {
+                if (this.layerMode === 2 || this.layerMode === 3) return 1;
+                if (this.layerMode === 0 || this.layerMode === 1) return 0;
+                return helper.isStarTile(tileset, tileId) ? 1 : 0;
+            }
+        });
+        if (added.length === 0) return false;
+        this.recordDecalsState(before);
+        this.tilemapManager.renderTileDecals?.();
+        this.notifyMapEdited();
+        return true;
+    }
+
+    eraseSubgridAt(pos) {
+        const helper = globalThis.RRSubgridTiles;
+        const map = this.tilemapManager?.currentMap;
+        if (!helper || !map || !pos) return false;
+        const tileSize = this.tilemapManager.TILE_WIDTH || 48;
+        const before = helper.cloneList(map);
+        const removed = helper.removeAt(map, pos.x, pos.y, tileSize);
+        if (!removed) return false;
+        this.recordDecalsState(before);
+        this.tilemapManager.renderTileDecals?.();
+        this.notifyMapEdited();
+        return true;
+    }
+
+    /** The hover preview off the grid: the tiles where a press lays them, or the tile the eraser takes. */
+    updateSubgridPreview(tileX, tileY) {
+        const container = this.tilePreviewContainer, tilemap = this.tilemapManager;
+        const map = tilemap.currentMap, pos = this.lastMousePos, last = this.lastPreviewTile;
+        const size = tilemap.TILE_WIDTH || 48;
+        let tiles = [], at = '';
+        if (map && pos && tileX >= 0 && tileY >= 0 && tileX < map.width && tileY < map.height) {
+            if (this.eraserMode) {
+                const hit = globalThis.RRSubgridTiles.hitTest(map, pos.x, pos.y, size);
+                if (hit) tiles = [hit.decal];
+            } else {
+                const placement = this.subgridPlacementAt(pos), flip = this.currentBrushFlip();
+                if (placement) tiles = placement.tiles.map(t => ({ tileId: t.tileId, flip,
+                    x: placement.x + t.offsetX * size, y: placement.y + t.offsetY * size }));
+            }
+            at = tiles.map(t => `${t.tileId}:${t.x},${t.y}`).join(' ');
+        }
+        if (last.subgrid === at && last.x === tileX && last.y === tileY) return;
+        this.lastPreviewTile = { x: tileX, y: tileY, quadrant: -1, subgrid: at };
+        for (const child of container.removeChildren()) child.destroy({ children: true });
+        container.visible = tiles.length > 0;
+        tilemap.requestRender?.();
+        if (!tiles.length) return;
+        if (!this.eraserMode) {
+            for (const tile of tiles) {
+                const sprite = tilemap.decalSprite(tile);
+                if (!sprite) continue;
+                sprite.alpha = 0.7;
+                container.addChild(sprite);
+            }
+        }
+        const left = Math.min(...tiles.map(t => t.x)), top = Math.min(...tiles.map(t => t.y));
+        const outline = new PIXI.Graphics();
+        outline.rect(left, top, Math.max(...tiles.map(t => t.x)) - left + size, Math.max(...tiles.map(t => t.y)) - top + size);
+        outline.stroke({ width: 2, color: 0xffffff, alpha: 0.8 });
+        container.addChild(outline);
+    }
+
     setTool(tool, options = {}) {
         if (!options.preserveMapStamp && this.mapStamp) this.clearMapStamp();
         // Save current tool as previous before switching
@@ -1197,6 +1349,7 @@ class MapEditor {
         if (!map) return false;
         // A props snapshot is the map's own list, any map: it is checked by its map id.
         if (snapshot && snapshot.kind === 'props') return snapshot.mapId === map.id;
+        if (snapshot && snapshot.kind === 'decals') return snapshot.mapId === map.id;
         // Grouping strokes share this stack so one Ctrl+Z steps back through
         // the work in the order it was done. Their payload is per layer and
         // sparse, so it is checked by the length of whatever planes it holds.
@@ -1327,6 +1480,21 @@ class MapEditor {
             return;
         }
 
+        if (this.undoStack[this.undoStack.length - 1]?.kind === 'decals') {
+            const entry = this.undoStack.pop();
+            const map = this.tilemapManager?.currentMap;
+            const helper = globalThis.RRSubgridTiles;
+            if (map && helper) {
+                this.redoStack.push({ kind: 'decals', mapId: entry.mapId, data: helper.cloneList(map) });
+                this.trimMapHistory(this.redoStack);
+                helper.write(map, entry.data);
+                this.tilemapManager.renderTileDecals?.();
+            }
+            this.notifyUndoStateChange();
+            this.notifyMapEdited();
+            return;
+        }
+
         if (this.undoStack[this.undoStack.length - 1]?.kind === 'props') {
             const entry = this.undoStack.pop();
             const manager = this.propsManager();
@@ -1382,6 +1550,21 @@ class MapEditor {
             if (stepper?.stepMapResize) stepper.stepMapResize(this.redoStack.pop(), 'redo', this);
             return;
         }
+        if (this.redoStack[this.redoStack.length - 1]?.kind === 'decals') {
+            const entry = this.redoStack.pop();
+            const map = this.tilemapManager?.currentMap;
+            const helper = globalThis.RRSubgridTiles;
+            if (map && helper) {
+                this.undoStack.push({ kind: 'decals', mapId: entry.mapId, data: helper.cloneList(map) });
+                this.trimMapHistory(this.undoStack);
+                helper.write(map, entry.data);
+                this.tilemapManager.renderTileDecals?.();
+            }
+            this.notifyUndoStateChange();
+            this.notifyMapEdited();
+            return;
+        }
+
         if (this.redoStack[this.redoStack.length - 1]?.kind === 'props') {
             const entry = this.redoStack.pop();
             const manager = this.propsManager();
@@ -1588,6 +1771,14 @@ class MapEditor {
                 tileX < 0 || tileY < 0 ||
                 tileX >= this.tilemapManager.currentMap.width ||
                 tileY >= this.tilemapManager.currentMap.height) {
+                return;
+            }
+
+            if (this.usesSubgridBrush()) {
+                if (this.eraserMode) this.eraseSubgridAt(pos);
+                else this.paintSubgridAt(pos);
+                this.updateTilePreview(tileX, tileY);
+                event.stopPropagation();
                 return;
             }
 
@@ -3481,6 +3672,11 @@ class MapEditor {
 
         if (this.mapStamp) {
             this.updateMapStampPreview(tileX, tileY);
+            return;
+        }
+
+        if (this.usesSubgridBrush()) {
+            this.updateSubgridPreview(tileX, tileY);
             return;
         }
 
