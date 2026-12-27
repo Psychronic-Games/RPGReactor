@@ -1168,3 +1168,238 @@ void main() {
         _Game_Player_performTransfer.call(this);
     };
 })();
+
+//-----------------------------------------------------------------------------
+// Map screen filters (Map Properties > Screen Filter)
+//
+// MapNNN.json > screenFilter: { type, strength, camera }. `type` is a key of
+// ReactorScreenFilter.TYPES, `strength` 0 to 100 (100 when left out), and
+// `camera: true` writes REC, the camera's number and the clock on the picture.
+//
+// One WebGL filter on the map's spriteset. A 3D map's picture is drawn into
+// that spriteset as sprites, so 2D and 3D maps take the same path. Windows are
+// outside the spriteset and stay clear. It runs before the spriteset's own
+// colour filter, so a fade to black covers the noise too. A map without the
+// setting gets no filter and costs nothing.
+(function() {
+    "use strict";
+
+    // What each look is made of at full strength; anything left out is none.
+    // Sizes in pixels are for a screen 624 high and grow with it.
+    // curve: bulge of the glass; fringe: colour split in pixels; wobble: line
+    // jitter in pixels; glitch: torn blocks; scan: scanline darkness; grain:
+    // noise; vignette: dark corners; band: a bar rolling down the picture;
+    // mono: share of colour taken away; contrast, gain: 1 is unchanged; dust:
+    // film scratches and specks; pixel: block size in pixels; tint: r, g, b.
+    const TYPES = {
+        crt: { curve: 0.12, fringe: 1.2, scan: 0.38, grain: 0.04, vignette: 0.45, band: 0.04, contrast: 1.08, gain: 1.15 },
+        cctv: { curve: 0.06, scan: 0.28, grain: 0.16, vignette: 0.5, band: 0.07, mono: 0.9, contrast: 1.05, gain: 1.35, tint: [0.88, 1, 0.92] },
+        vhs: { fringe: 3, wobble: 2.2, scan: 0.14, grain: 0.12, vignette: 0.25, band: 0.05, mono: 0.2, contrast: 0.94, gain: 1.05, tint: [1.04, 0.98, 1.02] },
+        film: { grain: 0.18, vignette: 0.6, mono: 1, contrast: 1.12, dust: 1, tint: [1.08, 0.98, 0.8] },
+        nightVision: { scan: 0.18, grain: 0.2, vignette: 0.75, mono: 1, contrast: 1.1, gain: 1.5, tint: [0.25, 1, 0.35] },
+        mono: { mono: 1, contrast: 1.08 },
+        sepia: { mono: 1, vignette: 0.2, tint: [1.12, 0.94, 0.7] },
+        glitch: { fringe: 2, glitch: 1, scan: 0.12, grain: 0.06 },
+        pixel: { pixel: 6 }
+    };
+
+    const FRAGMENT = `
+precision highp float;
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+uniform vec4 uInputClamp;
+uniform vec4 uShape;   // curve, fringe, wobble, glitch
+uniform vec4 uLook;    // scan, grain, vignette, band
+uniform vec4 uColour;  // mono, contrast, gain, dust
+uniform vec4 uTint;    // r, g, b, pixel
+uniform float uTime;
+
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+vec3 at(vec2 px) {
+    return texture(uTexture, clamp(px * uInputSize.zw, uInputClamp.xy, uInputClamp.zw)).rgb;
+}
+void main() {
+    vec2 size = uOutputFrame.zw;
+    vec2 uv = vTextureCoord * uInputSize.xy / size;
+    vec2 mid = uv * 2.0 - 1.0;
+    // The glass: the middle stays, the corners fall outside the picture.
+    mid *= 1.0 + uShape.x * mid.yx * mid.yx;
+    uv = mid * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { finalColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+
+    vec2 px = uv * size;
+    float tick = floor(uTime * 24.0);
+    float unit = size.y / 624.0;
+    float block = floor(uTint.w * unit + 0.5);
+    if (block > 1.0) px = (floor(px / block) + 0.5) * block;
+    float wobble = uShape.z * unit;
+    if (wobble > 0.0) {
+        float line = floor(px.y / 2.0);
+        px.x += (hash(vec2(line, tick)) - 0.5) * wobble + sin(uv.y * 9.0 + uTime * 1.7) * wobble * 0.5;
+        // The torn edge at the foot of a worn tape.
+        px.x += smoothstep(0.95, 1.0, uv.y) * (hash(vec2(line, tick + 7.0)) - 0.2) * wobble * 12.0;
+    }
+    float fringe = uShape.y * unit;
+    if (uShape.w > 0.0) {
+        // A few blocks slip sideways in short bursts, about one second in three.
+        float beat = floor(uTime * 8.0);
+        float burst = step(0.66, hash(vec2(floor(uTime * 1.3), 3.0)));
+        float strip = floor(uv.y * 18.0);
+        float torn = burst * step(0.72, hash(vec2(strip, beat)));
+        px.x += torn * (hash(vec2(strip, beat + 11.0)) - 0.5) * size.x * 0.12 * uShape.w;
+        fringe += torn * 6.0 * uShape.w * unit;
+    }
+
+    vec3 colour = at(px);
+    if (fringe > 0.0) {
+        colour.r = at(px + vec2(fringe, 0.0)).r;
+        colour.b = at(px - vec2(fringe, 0.0)).b;
+    }
+
+    float grey = dot(colour, vec3(0.299, 0.587, 0.114));
+    colour = mix(colour, vec3(grey), uColour.x);
+    colour = ((colour - 0.5) * uColour.y + 0.5) * uColour.z * uTint.rgb;
+
+    if (uLook.x > 0.0) {
+        float pitch = max(2.0, floor(size.y / 240.0 + 0.5));
+        colour *= 1.0 - uLook.x * step(pitch * 0.5, mod(uv.y * size.y, pitch));
+    }
+    colour += (hash(floor(uv * size) + vec2(tick * 17.0, tick * 5.0)) - 0.5) * uLook.y * uTint.rgb;
+    if (uLook.w > 0.0) {
+        float down = fract(uv.y - uTime * 0.12);
+        colour += uLook.w * smoothstep(0.82, 0.97, down) * (1.0 - smoothstep(0.97, 1.0, down));
+    }
+    if (uColour.w > 0.0) {
+        float slow = floor(uTime * 6.0);
+        float scratch = step(0.7, hash(vec2(slow, 1.0))) * step(abs(uv.x - hash(vec2(slow, 2.0))) * size.x, 0.8);
+        vec2 cell = floor(uv * size / (4.0 * unit));
+        float speck = step(0.9996, hash(cell + slow * 13.0));
+        colour += (scratch * 0.25 - speck * 0.5) * uColour.w;
+        colour *= 1.0 - 0.05 * uColour.w * hash(vec2(slow, 5.0));
+    }
+    colour *= 1.0 - uLook.z * smoothstep(0.35, 1.7, dot(mid, mid));
+    finalColor = vec4(clamp(colour, 0.0, 1.0), 1.0);
+}`;
+
+    /** A map's setting made safe to use; null where there is nothing to draw. */
+    function normalize(setting) {
+        if (!setting || typeof setting !== "object" || !Object.prototype.hasOwnProperty.call(TYPES, setting.type)) return null;
+        const given = setting.strength === undefined || setting.strength === null || setting.strength === "" ? 100 : Number(setting.strength);
+        const strength = Number.isFinite(given) ? Math.max(0, Math.min(100, given)) : 100;
+        const camera = setting.camera === true;
+        return strength > 0 || camera ? { type: setting.type, strength, camera } : null;
+    }
+
+    /** The shader's values for a look at a strength: each part runs from nothing to its full amount. */
+    function uniforms(type, strength) {
+        const t = TYPES[type], s = strength / 100;
+        const part = name => (t[name] || 0) * s;
+        const around = value => 1 + ((value === undefined ? 1 : value) - 1) * s;
+        const tint = t.tint || [1, 1, 1];
+        return {
+            uShape: [part("curve"), part("fringe"), part("wobble"), part("glitch")],
+            uLook: [part("scan"), part("grain"), part("vignette"), part("band")],
+            uColour: [part("mono"), around(t.contrast), around(t.gain), part("dust")],
+            uTint: [around(tint[0]), around(tint[1]), around(tint[2]), t.pixel ? Math.max(1, Math.round(around(t.pixel))) : 0]
+        };
+    }
+
+    function create(type, strength) {
+        if (!PIXI.GlProgram || !PIXI.Filter || !PIXI.defaultFilterVert) return null;
+        try {
+            const values = { uTime: { value: 0, type: "f32" } };
+            for (const [name, value] of Object.entries(uniforms(type, strength))) values[name] = { value: new Float32Array(value), type: "vec4<f32>" };
+            const glProgram = PIXI.GlProgram.from({ vertex: PIXI.defaultFilterVert, fragment: FRAGMENT, name: "rr-screen-filter" });
+            const filter = new PIXI.Filter({ glProgram, resources: { rrScreen: values } });
+            // The scene's neutral colour passes may still be skipped around it (ColorFilter._scenePassCanSkip).
+            filter._rrOpaquePass = true;
+            filter.resolution = "inherit";
+            return filter;
+        } catch (e) { console.error("Screen filter unavailable", e); return null; }
+    }
+
+    globalThis.ReactorScreenFilter = { TYPES, normalize, uniforms, create };
+
+    const two = n => String(n).padStart(2, "0");
+
+    /** REC, the camera (the map's number) and the clock, along the top (a message window covers the foot) and under the filter. */
+    function drawCamera(bitmap, now) {
+        const w = bitmap.width, line = bitmap.fontSize + 8;
+        const x = Math.round(w * 0.05), y = Math.round(bitmap.height * 0.05);
+        bitmap.clear();
+        if (now.getSeconds() % 2 === 0) bitmap.drawCircle(x + 7, y + line / 2, 7, "#ff3030");
+        bitmap.drawText("REC", x + 22, y, w / 3, line, "left");
+        bitmap.drawText("CAM " + two($gameMap.mapId()), w - x - w / 3, y, w / 3, line, "right");
+        bitmap.drawText(now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate()) + "  "
+            + two(now.getHours()) + ":" + two(now.getMinutes()) + ":" + two(now.getSeconds()), x, y + line, w / 2, line, "left");
+    }
+
+    Spriteset_Map.prototype._rrClearScreenFilter = function() {
+        const filter = this._rrScreenFilter, camera = this._rrCameraSprite;
+        this._rrScreenFilter = this._rrCameraSprite = null;
+        if (filter) {
+            this.filters = (this.filters || []).filter(f => f !== filter);
+            filter.destroy();
+        }
+        if (camera) {
+            this.removeChild(camera);
+            const bitmap = camera.bitmap;
+            camera.destroy();
+            bitmap.destroy();
+        }
+    };
+
+    // Looked at each update, not once at the start: play can cross into
+    // another map without a new spriteset.
+    Spriteset_Map.prototype._rrUpdateScreenFilter = function() {
+        const setting = $dataMap ? $dataMap.screenFilter : null;
+        if (setting !== this._rrScreenFilterSetting) {
+            this._rrScreenFilterSetting = setting;
+            this._rrClearScreenFilter();
+            const wanted = normalize(setting);
+            if (wanted && wanted.strength > 0) {
+                this._rrScreenFilter = create(wanted.type, wanted.strength);
+                if (this._rrScreenFilter) this.filters = [this._rrScreenFilter].concat(this.filters || []);
+            }
+            if (wanted && wanted.camera) {
+                const bitmap = new Bitmap(Graphics.width, Graphics.height);
+                bitmap.fontFace = "monospace";
+                bitmap.fontSize = Math.max(14, Math.round(Graphics.height / 30));
+                this._rrCameraSprite = new Sprite(bitmap);
+                this._rrCameraSecond = -1;
+                this.addChild(this._rrCameraSprite);
+            }
+        }
+        if (this._rrScreenFilter) {
+            // Kept small so the noise stays fine-grained however long the map is open.
+            this._rrScreenFilterTime = ((this._rrScreenFilterTime || 0) + 1 / 60) % 600;
+            this._rrScreenFilter.resources.rrScreen.uniforms.uTime = this._rrScreenFilterTime;
+        }
+        if (this._rrCameraSprite) {
+            const now = new Date();
+            if (now.getSeconds() !== this._rrCameraSecond) {
+                this._rrCameraSecond = now.getSeconds();
+                drawCamera(this._rrCameraSprite.bitmap, now);
+            }
+        }
+    };
+
+    const _Spriteset_Map_update = Spriteset_Map.prototype.update;
+    Spriteset_Map.prototype.update = function() {
+        _Spriteset_Map_update.call(this);
+        this._rrUpdateScreenFilter();
+    };
+
+    const _Spriteset_Map_destroy = Spriteset_Map.prototype.destroy;
+    Spriteset_Map.prototype.destroy = function() {
+        this._rrClearScreenFilter();
+        _Spriteset_Map_destroy.apply(this, arguments);
+    };
+})();
