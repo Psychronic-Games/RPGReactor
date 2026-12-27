@@ -201,10 +201,13 @@ class IconGenerator {
     _renderPicker() {
         const esc = rrEscapeHtml, t = s => esc(this._t(s)), mb = b => Math.max(1, Math.round(b / 1048576)) + ' MB', m = this._modelInfo(), now = this._modelStatus();
         const badge = o => o.id === IG_RECOMMENDED ? ` <span class="rr-mg-recommended" title="${t('Our pick')}">${t('Recommended')}</span>` : '';
+        const dl = this._getting && typeof this._getting === 'object' ? this._getting : null;
         const option = o => {
             const st = this._modelStatus(o.id);
+            const active = dl && dl.id === o.id;
+            const dlBar = `<div class="rr-mg-mini-wrap" data-dl-bar="${o.id}"${active ? '' : ' hidden'}><div class="rr-mg-mini-bar"><span style="width:${active ? dl.pct.toFixed(1) : 0}%"></span></div><span class="rr-mg-mini-text">${active ? `${dl.doneMb} / ${dl.totalMb} MB · ${Math.round(dl.pct)}%` : ''}</span></div>`;
             const right = st.unavailable ? `<span class="rr-mg-ready">${t('Desktop editor only')}</span>`
-                : !st.installed ? `<button class="rr-btn-chip rr-mg-get" data-get="${o.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missingBytes)})</button>`
+                : !st.installed ? `<div class="rr-mg-dl-stack"><button class="rr-btn-chip rr-mg-get" data-get="${o.id}"${active ? ' disabled' : ''} title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missingBytes)})</button>${dlBar}</div>`
                 : `<span class="rr-mg-ready">${mb(st.bytes)}</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-delete="${o.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
             return `<div class="rr-mg-option${o.id === this.model ? ' is-on' : ''}" role="option" aria-selected="${o.id === this.model}" data-model="${o.id}" tabindex="-1">
                 <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(o.title)}${badge(o)}</span><span class="rr-mg-model-note">${t(o.note)}</span></div>
@@ -541,12 +544,23 @@ class IconGenerator {
         if (this._getting) return;
         this.model = id;
         const pack = this._pack(id);
-        this._getting = { pct: 0 };
+        const totalEst = Math.max(1, Math.round((RRForgeModels.status(pack).missingBytes || 1) / 1048576));
+        this._getting = { id, pct: 0, doneMb: 0, totalMb: totalEst };
         this._refreshModel();
         try {
             await RRForgeModels.download(pack, { onProgress: p => {
-                const pct = Math.floor(100 * p.done / Math.max(1, p.total));
-                if (pct !== this._getting.pct) { this._getting.pct = pct; this._refreshModel(); }
+                const pct = Math.min(100, Math.max(0, 100 * p.done / Math.max(1, p.total)));
+                const doneMb = Math.round(p.done / 1048576), totalMb = Math.max(1, Math.round(p.total / 1048576));
+                Object.assign(this._getting, { pct, doneMb, totalMb });
+                const mini = this.root?.querySelector(`[data-dl-bar="${id}"]`);
+                if (mini) {
+                    mini.hidden = false;
+                    const fill = mini.querySelector('.rr-mg-mini-bar > span'), txt = mini.querySelector('.rr-mg-mini-text');
+                    if (fill) fill.style.width = pct.toFixed(1) + '%';
+                    if (txt) txt.textContent = `${doneMb} / ${totalMb} MB · ${Math.round(pct)}%`;
+                }
+                const state = this.root?.querySelector('.rr-ig-picker .rr-mg-pick-state');
+                if (state) state.textContent = this._t('Downloading… {p}%', { p: Math.round(pct) });
             } });
             this._getting = null;
             this._status(this._t('The icon model is ready.'));

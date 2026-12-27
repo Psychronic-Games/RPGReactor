@@ -937,6 +937,10 @@ Sprite_Battler.prototype.setHome = function(x, y) {
 };
 
 Sprite_Battler.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._distortionSprite);
+    }
     Sprite_Clickable.prototype.update.call(this);
     if (this._battler) {
         this.updateMain();
@@ -946,6 +950,7 @@ Sprite_Battler.prototype.update = function() {
     } else {
         this.bitmap = null;
     }
+    ReactorTargetFlash.updateState(this);
 };
 
 Sprite_Battler.prototype.updateVisibility = function() {
@@ -1530,6 +1535,10 @@ Sprite_Enemy.prototype.setupEffect = function() {
 
 Sprite_Enemy.prototype.startEffect = function(effectType) {
     this.destroyParticleCollapse();
+    if (this._actFlash) {
+        this._actFlash = false;
+        this.clearHitFlash("act");
+    }
     // A body that is alive again gets up rather than fading in.
     if (effectType === "appear" && this._corpse > 0) {
         effectType = "corpseRise";
@@ -1590,7 +1599,13 @@ Sprite_Enemy.prototype.startDisappear = function() {
 };
 
 Sprite_Enemy.prototype.startWhiten = function() {
-    this._effectDuration = 16;
+    // The project's own flash for an enemy about to act (Database > System 1 > Battles), else the stock white.
+    const flash = ReactorTargetFlash.enemyActFlash();
+    this._effectDuration = flash ? Math.ceil(flash.duration) : 16;
+    this._actFlash = !!flash;
+    if (flash) {
+        this.setHitFlash(flash, "act");
+    }
 };
 
 Sprite_Enemy.prototype.startBlink = function() {
@@ -1683,6 +1698,9 @@ Sprite_Enemy.prototype.revertToNormal = function() {
 };
 
 Sprite_Enemy.prototype.updateWhiten = function() {
+    if (this._actFlash) {
+        return;
+    }
     const alpha = 128 - (16 - this._effectDuration) * 8;
     this.setBlendColor([255, 255, 255, alpha]);
 };
@@ -2178,6 +2196,128 @@ Sprite_Enemy.prototype.updateFragmentCollapse = function(state, elapsed) {
     state.mesh.alpha = Math.pow(remaining, preset.fadePower);
 };
 
+/**
+ * True cuts a battler into light cells: PIXI textures that never join the list the battler's source keeps of the
+ * textures cut from it. The whole collapse is built in the frame the battler dies, and joining that list, a WeakRef
+ * and a FinalizationRegistry entry for each of 6,305 cells, was most of it. A cell lives as long as its collapse, and
+ * the art under it does not change size meanwhile. False builds every cell as an ordinary PIXI.Texture.
+ */
+Sprite_Enemy.LIGHT_COLLAPSE_CELLS = true;
+
+/**
+ * One cell of a battler's art.
+ *
+ * @param {object} source - The PIXI texture source behind the battler bitmap.
+ * @param {number} x - The left edge in the bitmap.
+ * @param {number} y - The top edge in the bitmap.
+ * @param {number} w - The width in pixels.
+ * @param {number} h - The height in pixels.
+ * @returns {PIXI.Texture} The cell's texture.
+ */
+Sprite_Enemy.particleCollapseCell = function(source, x, y, w, h) {
+    const frame = new Rectangle(x, y, w, h);
+    if (!this.LIGHT_COLLAPSE_CELLS || typeof PIXI.uid !== "function") {
+        return new PIXI.Texture({ source: source, frame: frame });
+    }
+    if (!this._collapseCell) {
+        // The fields PIXI.Texture's constructor sets, without its subscription to the source.
+        const Cell = function(source, frame) {
+            this._events = Object.create(null);
+            this._eventsCount = 0;
+            this.uid = PIXI.uid("texture");
+            this.uvs = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0 };
+            this.frame = frame;
+            this.noFrame = false;
+            this.dynamic = false;
+            this.isTexture = true;
+            this.label = undefined;
+            this._source = source;
+            this.orig = frame;
+            this.trim = undefined;
+            this.rotate = 0;
+            this.defaultAnchor = undefined;
+            this.defaultBorders = undefined;
+            this.destroyed = false;
+            this.updateUvs();
+        };
+        Cell.prototype = Object.create(PIXI.Texture.prototype);
+        Cell.prototype.constructor = PIXI.Texture;
+        // PIXI's own first looks for the subscription this one never made.
+        Cell.prototype.destroy = function(destroySource) {
+            if (destroySource || this._eventsCount > 0) {
+                PIXI.Texture.prototype.destroy.call(this, destroySource);
+                return;
+            }
+            this._textureMatrix = null;
+            this.destroyed = true;
+        };
+        this._collapseCell = Cell;
+    }
+    return new this._collapseCell(source, frame);
+};
+
+/** A particle turning about its middle. Handed the texture alone, PIXI skips merging an options object for each. */
+Sprite_Enemy.particleCollapseParticle = function(texture) {
+    const particle = new PIXI.Particle(texture);
+    particle.anchorX = 0.5;
+    particle.anchorY = 0.5;
+    return particle;
+};
+
+/** What of a particle changes from frame to frame in each layer; PIXI bakes the rest once. */
+Sprite_Enemy.PARTICLE_COLLAPSE_MOVES = {
+    shards: { position: true, vertex: true, rotation: true, color: true },
+    sparks: { position: true, vertex: true, color: true }
+};
+
+/**
+ * True draws two particles off the screen as a battle starts, still dark, if one of its enemies goes in particles:
+ * the graphics card builds its program for particles there, once a session, and not on the frame of the first death.
+ * An enemy that only comes by such a death later (a state, a transformation) has it built as it dies, as before.
+ */
+Sprite_Enemy.WARM_PARTICLE_COLLAPSE = true;
+
+/** @param {Spriteset_Battle} spriteset - The battle's sprites. */
+Sprite_Enemy.warmParticleCollapse = function(spriteset) {
+    if (!this.WARM_PARTICLE_COLLAPSE || this._particleCollapseWarm || !PIXI.Particle) {
+        return;
+    }
+    // 4 Ash, 5 Ember, 6 Wisp; 7, Shatter, is a mesh. A 3D room dissolves the model, not the sprite.
+    const due = ((spriteset && spriteset._enemySprites) || []).some(sprite => {
+        const type = sprite._enemy && !sprite._reactorRoomKey ? sprite._enemy.collapseType() : 0;
+        return type >= 4 && type <= 6;
+    });
+    if (!due) {
+        return;
+    }
+    this._particleCollapseWarm = true;
+    try {
+        this.drawWarmParticles();
+    } catch (e) {
+        console.warn("Particle collapse: could not be made ready; the first death does it instead.", e);
+    }
+};
+
+/** One particle of each layer, drawn into a small texture that is thrown away. */
+Sprite_Enemy.drawWarmParticles = function() {
+    const renderer = Graphics.app ? Graphics.app.renderer : null;
+    if (!renderer || !PIXI.RenderTexture) {
+        return;
+    }
+    const ParticleLayer = PIXI.__v8ParticleContainer || PIXI.ParticleContainer;
+    const target = PIXI.RenderTexture.create({ width: 8, height: 8 });
+    const stage = new PIXI.Container();
+    stage.__rrUpdatesChildren = true;
+    for (const moves of Object.values(this.PARTICLE_COLLAPSE_MOVES)) {
+        const layer = new ParticleLayer({ dynamicProperties: moves });
+        layer.addParticle(this.particleCollapseParticle(PIXI.Texture.WHITE));
+        stage.addChild(layer);
+    }
+    renderer.render({ container: stage, target: target });
+    stage.destroy({ children: true });
+    target.destroy(true);
+};
+
 Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
     if (!PIXI.Particle) {
         return null;
@@ -2218,15 +2358,9 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
     const rows = Math.ceil(height / cell);
     // The alpha map spans the whole bitmap; cells index into it with the
     // frame's offset added, so a sheet and a lone image read the same way.
-    const alphaMap = this.particleCollapseAlphaMap(source, bitmap.width, bitmap.height);
-    const shardLayer = new ParticleLayer({
-        dynamicProperties: {
-            position: true,
-            vertex: true,
-            rotation: true,
-            color: true
-        }
-    });
+    const sheetWidth = bitmap.width;
+    const alphaMap = this.particleCollapseAlphaMap(source, sheetWidth, bitmap.height);
+    const shardLayer = new ParticleLayer({ dynamicProperties: Sprite_Enemy.PARTICLE_COLLAPSE_MOVES.shards });
     const shards = [];
     let longestDelay = 0;
 
@@ -2239,17 +2373,11 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
             // A fully transparent cell is an invisible quad that still costs a
             // vertex write every frame, and battler art is mostly margin.
             if (alphaMap && !this.isParticleCollapseCellVisible(
-                    alphaMap, bitmap.width, frameX + x, frameY + y, w, h)) {
+                    alphaMap, sheetWidth, frameX + x, frameY + y, w, h)) {
                 continue;
             }
-            const particle = new PIXI.Particle({
-                texture: new PIXI.Texture({
-                    source: source,
-                    frame: new Rectangle(frameX + x, frameY + y, w, h)
-                }),
-                anchorX: 0.5,
-                anchorY: 0.5
-            });
+            const particle = Sprite_Enemy.particleCollapseParticle(
+                Sprite_Enemy.particleCollapseCell(source, frameX + x, frameY + y, w, h));
             // Measured off the art sprite's own anchor and its offset within
             // this sprite, so the grid stands exactly where the art stood.
             const originX = offset.x + x + w / 2 - width * anchorX;
@@ -2303,17 +2431,11 @@ Sprite_Enemy.prototype.createParticleCollapse = function(preset) {
         ? Sprite_Enemy.particleCollapseSparkTexture(preset.sparkStops)
         : null;
     if (sparkTexture) {
-        const sparkLayer = new ParticleLayer({
-            dynamicProperties: { position: true, vertex: true, color: true }
-        });
+        const sparkLayer = new ParticleLayer({ dynamicProperties: Sprite_Enemy.PARTICLE_COLLAPSE_MOVES.sparks });
         sparkLayer.blendMode = "add";
         sparks = { layer: sparkLayer, pool: [], next: 0 };
         for (let i = 0; i < preset.sparks; i++) {
-            const particle = new PIXI.Particle({
-                texture: sparkTexture,
-                anchorX: 0.5,
-                anchorY: 0.5
-            });
+            const particle = Sprite_Enemy.particleCollapseParticle(sparkTexture);
             particle.alpha = 0;
             particle.x = -99999;
             particle.y = -99999;
@@ -2922,11 +3044,65 @@ Sprite_Animation.prototype.reactor3DScale = function() {
     return count ? total / count : 1;
 };
 
+/**
+ * Fit to Target (Database › Reactor Features › Fit Animations to Target, off
+ * by default): an animation ticked for it (`rrFitTarget`) is sized to the
+ * height of the enemy it plays on, over the project's Reference Height and
+ * between its Smallest and Largest (System.json `rrAnimationFit`). On actors
+ * only when the project says so: their side-view pictures are all one size.
+ * An animation shown at the center of the screen has nobody to fit.
+ */
+Sprite_Animation.FIT_DEFAULTS = { reference: 128, min: 50, max: 400, actors: false };
+
+Sprite_Animation.fitSettings = function() {
+    const own = (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrAnimationFit) || {};
+    const base = Sprite_Animation.FIT_DEFAULTS;
+    const read = key => (Number(own[key]) >= 1 ? Number(own[key]) : base[key]);
+    const min = read("min");
+    return { reference: read("reference"), min, max: Math.max(min, read("max")), actors: own.actors === true };
+};
+
+/** Whether this animation is one the engine fits. A plugin that sizes animations itself asks this, to leave it alone. */
+Sprite_Animation.prototype.reactorFitsTarget = function() {
+    const animation = this._animation;
+    if (!animation || !animation.rrFitTarget) return false;
+    if (typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("animationFit")) return false;
+    return animation.frames ? animation.position !== 3 : animation.displayType !== 2;
+};
+
+/** A battler's height as drawn, in game pixels; 0 while its picture is not there yet. */
+Sprite_Animation.prototype.reactorFitHeight = function(target) {
+    // A plugin that grows a battler inside its sprite answers mainSpriteHeight (VisuStella's Battle Core).
+    let height = typeof target.mainSpriteHeight === "function" ? Number(target.mainSpriteHeight()) : 0;
+    if (!(height > 1)) height = Number(target.height) || 0;
+    // A boss sinking out of sight is cut down row by row: it counts as tall as its whole picture.
+    if (target._effectType === "bossCollapse" && target.bitmap) height = Math.max(height, target.bitmap.height || 0);
+    height *= Math.abs(target.scale ? target.scale.y : 1);
+    return height > 1 ? height : 0;
+};
+
+/** The size Fit to Target gives, on top of the animation's own Scale: the targets' average height, 1 when it does not apply. */
+Sprite_Animation.prototype.reactorFitScale = function() {
+    if (!this.reactorFitsTarget()) return 1;
+    const fit = Sprite_Animation.fitSettings();
+    let total = 0;
+    let count = 0;
+    for (const target of this._targets || []) {
+        if (!(target instanceof Sprite_Enemy || (fit.actors && target instanceof Sprite_Actor))) continue;
+        const height = this.reactorFitHeight(target);
+        if (height > 0) { total += height; count++; }
+    }
+    if (!count) return 1;
+    return Math.max(fit.min, Math.min(fit.max, (100 * total) / count / fit.reference)) / 100;
+};
+
 Sprite_Animation.prototype.updateEffectGeometry = function() {
     // An effect drawn inside the 3D scene is placed by its anchor
     // (Reactor3D.EffekseerScene), not by this sprite.
     if (this._reactorInScene) return;
     const scale = (this._animation.scale / 100) * this.reactor3DScale();
+    // Fit to Target enlarges the picture, not the effect: the draws read it (ReactorBattleData.effekseerFit). 0: not fitted.
+    this._reactorFit = this.reactorFitsTarget() ? this.reactorFitScale() : 0;
     const r = Math.PI / 180;
     // The projection handles screen-space Y. Rotating 180 degrees around X
     // also reversed Z, breaking model facing, culling, and depth ordering.
@@ -3579,6 +3755,9 @@ Sprite_Animation.SceneLayer = {
             const projection = Sprite_Animation.effekseerProjection(height, rect.side, sprite._mirror).slice();
             // A target stored upside down: the effect is drawn upside down into it (its winding with it).
             if (view.flipped) for (const i of [1, 5, 9, 13]) projection[i] = -projection[i];
+            if (sprite._reactorFit > 0) {
+                ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
+            }
             // The scene beneath the effect, for its distortion layers: what this target holds now.
             if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer);
             context.setProjectionMatrix(projection);
@@ -3770,7 +3949,9 @@ Sprite_Animation.prototype.setProjectionMatrix = function(renderer) {
     // Its scale and depth are RPG Maker's (effekseerProjection), so an effect
     // is the size it is in RPG Maker on every screen.
     const canvas = Graphics._effekseerCanvas || renderer.view;
-    Graphics.effekseer.setProjectionMatrix(Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror));
+    const projection = Sprite_Animation.effekseerProjection(canvas.height, Sprite_Animation.effekseerViewportSide(), this._mirror);
+    this.effekseerViewportRect(renderer, projection);
+    Graphics.effekseer.setProjectionMatrix(projection);
 };
 
 Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
@@ -3783,15 +3964,21 @@ Sprite_Animation.prototype.setCameraMatrix = function(/*renderer*/) {
     ]);
 };
 
-Sprite_Animation.prototype.effekseerViewportRect = function(renderer) {
+// An effect fitted to its target takes its size, and the square's place on the screen, in `projection` too.
+Sprite_Animation.prototype.effekseerViewportRect = function(renderer, projection = null) {
     const canvas = Graphics._effekseerCanvas || renderer.view;
     const side = Sprite_Animation.effekseerViewportSide();
     const pos = this.effekseerScreenPosition(renderer);
-    return {
+    const rect = {
         x: Math.round(pos.x - side / 2),
         y: Math.round((canvas.height - pos.y) - side / 2),
         side
     };
+    if (this._reactorFit > 0) {
+        const matrix = projection || Sprite_Animation.effekseerProjection(canvas.height, side, this._mirror);
+        ReactorBattleData.effekseerFit(matrix, rect, this._reactorFit, { x: 0, y: 0, w: canvas.width, h: canvas.height });
+    }
+    return rect;
 };
 
 Sprite_Animation.prototype.setViewport = function(renderer) {
@@ -4219,11 +4406,14 @@ Sprite_AnimationMV.prototype.updateCellSprite = function(sprite, cell) {
  * art would leave the parts of an explosion spread at flat distances.
  */
 Sprite_AnimationMV.prototype.reactor3DScale = Sprite_Animation.prototype.reactor3DScale;
+Sprite_AnimationMV.prototype.reactorFitsTarget = Sprite_Animation.prototype.reactorFitsTarget;
+Sprite_AnimationMV.prototype.reactorFitHeight = Sprite_Animation.prototype.reactorFitHeight;
+Sprite_AnimationMV.prototype.reactorFitScale = Sprite_Animation.prototype.reactorFitScale;
 
 Sprite_AnimationMV.prototype._reactor3dBaseUpdate = Sprite_AnimationMV.prototype.update;
 Sprite_AnimationMV.prototype.update = function() {
     Sprite_AnimationMV.prototype._reactor3dBaseUpdate.call(this);
-    const scale = this.reactor3DScale();
+    const scale = this.reactor3DScale() * this.reactorFitScale();
     this.scale.x = scale;
     this.scale.y = scale;
 };
@@ -5543,6 +5733,103 @@ Sprite_Picture.prototype.loadBitmap = function() {
 };
 
 //-----------------------------------------------------------------------------
+// Sprite_PictureSlot
+//
+// Stands in for a picture that has not been shown yet. It holds the picture's
+// place in the picture container, and becomes a Sprite_Picture the first time
+// the picture exists. A scene has a hundred slots or more and most are never
+// used; what a plugin builds for every Sprite_Picture (VisuStella's Message
+// Core gives each one a text window) is then built only for those that are.
+
+function Sprite_PictureSlot() {
+    this.initialize(...arguments);
+}
+
+Sprite_PictureSlot.prototype = Object.create(Sprite.prototype);
+Sprite_PictureSlot.prototype.constructor = Sprite_PictureSlot;
+
+Sprite_PictureSlot.prototype.initialize = function(pictureId, owner) {
+    Sprite.prototype.initialize.call(this);
+    this._pictureId = pictureId;
+    this._pictureName = "";
+    // What holds the container: a spriteset, or a scene that borrowed
+    // createPictures. It may keep its own list of the picture sprites.
+    this._rrOwner = owner || null;
+    this.visible = false;
+};
+
+Sprite_PictureSlot.prototype.picture = function() {
+    return $gameScreen.picture(this._pictureId);
+};
+
+// A plugin may place the sprite of any picture that exists (VisuStella's
+// Movement Effects does, for pictures that follow the map).
+Sprite_PictureSlot.prototype.updatePosition = function() {
+    //
+};
+
+Sprite_PictureSlot.prototype.update = function() {
+    if (this.picture()) {
+        // The container has already passed this place: the new sprite would
+        // otherwise wait for the next frame.
+        const sprite = this.fill();
+        if (sprite) sprite.update();
+    } else if (this.children.length > 0) {
+        Sprite.prototype.update.call(this);
+    }
+};
+
+/**
+ * Puts the real sprite in this slot's place and returns it. The sprite is
+ * made while its picture is still empty, as every picture sprite was when a
+ * scene made them all at its start, so a plugin's own set-up of the sprite
+ * runs in the state it expects and the picture arrives with the next update.
+ */
+Sprite_PictureSlot.prototype.fill = function() {
+    const container = this.parent;
+    if (!container) return null;
+    const pictures = $gameScreen._pictures;
+    const realId = $gameScreen.realPictureId(this._pictureId);
+    const picture = pictures[realId];
+    let sprite;
+    if (picture) pictures[realId] = null;
+    try {
+        sprite = new Sprite_Picture(this._pictureId);
+    } finally {
+        if (picture) pictures[realId] = picture;
+    }
+    container.addChildAt(sprite, container.children.indexOf(this));
+    container.removeChild(this);
+    while (this.children.length > 0) sprite.addChild(this.children[0]);
+    const list = this._rrOwner && this._rrOwner._rrPictureSprites;
+    const index = list ? list.indexOf(this) : -1;
+    if (index >= 0) list[index] = sprite;
+    this._rrOwner = null;
+    this.destroy();
+    return sprite;
+};
+
+/**
+ * Called when a picture is shown, so that whatever looks its sprite up in the
+ * same frame (a plugin command right after Show Picture) finds the real one.
+ */
+Sprite_PictureSlot.fillShown = function(pictureId) {
+    const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+    if (!scene) return;
+    for (const owner of [scene._spriteset, scene]) {
+        const children = owner && owner._pictureContainer && owner._pictureContainer.children;
+        if (!children) continue;
+        for (let i = 0; i < children.length; i++) {
+            const slot = children[i];
+            if (slot instanceof Sprite_PictureSlot && slot._pictureId === pictureId) {
+                if (slot.picture()) slot.fill();
+                return;
+            }
+        }
+    }
+};
+
+//-----------------------------------------------------------------------------
 // Sprite_Timer
 //
 // The sprite for displaying the timer.
@@ -5734,7 +6021,56 @@ Spriteset_Base.prototype.createUpperLayer = function() {
 };
 
 Spriteset_Base.HIDE_EMPTY_PICTURES = true;
+/**
+ * A filter left in place between its effects redraws its picture for nothing:
+ * VisuMZ_3_ActSeqImpact keeps a colour split, a motion blur and a zoom blur on
+ * every map and battle, and a motion blur on every battler, all at zero. Such a
+ * filter now answers that it is off while its values change nothing, so any way of
+ * starting an effect works, and the engine's own idle tint passes can be skipped
+ * too. What a plugin asks of `enabled` is kept, and still wins when it says off. Where
+ * see-through things lie over each other a pixel can come out one step of 255
+ * apart, because the picture is rounded once less. False runs them all the time.
+ *
+ * @type boolean
+ */
+Spriteset_Base.REST_IDLE_FILTERS = true;
+
+/** For the pixi-filters that do nothing at zero: whether this one is there. */
+Spriteset_Base.IDLE_FILTERS = {
+    RGBSplitFilter: f => Spriteset_Base._isZeroPoint(f.red) && Spriteset_Base._isZeroPoint(f.green) && Spriteset_Base._isZeroPoint(f.blue),
+    MotionBlurFilter: f => Spriteset_Base._isZeroPoint(f.velocity),
+    ZoomBlurFilter: f => f.strength === 0
+};
+
+Spriteset_Base._isZeroPoint = function(value) {
+    return !!value && (value[0] ?? value.x) === 0 && (value[1] ?? value.y) === 0;
+};
+
+/** Teaches the filters that `host` starts with to rest; see REST_IDLE_FILTERS. */
+Spriteset_Base.restIdleFilters = function(host) {
+    const known = typeof PIXI !== "undefined" && PIXI.TextureSource && PIXI.filters;
+    if (!known || !host || !host.filters) return;
+    for (const filter of host.filters) {
+        const name = Object.keys(this.IDLE_FILTERS).find(key => known[key] && filter.constructor === known[key]);
+        // One with drawing code of its own may do more than its values say.
+        if (!name || Object.prototype.hasOwnProperty.call(filter, "apply") || filter._rrRestsIdle) continue;
+        const isIdle = this.IDLE_FILTERS[name];
+        let asked = filter.enabled;
+        filter._rrRestsIdle = true;
+        Object.defineProperty(filter, "enabled", {
+            configurable: true,
+            enumerable: true,
+            get: () => asked && !(Spriteset_Base.REST_IDLE_FILTERS && isIdle(filter)),
+            set: value => { asked = value; }
+        });
+    }
+};
+
 Spriteset_Base.prototype.update = function() {
+    if (!this._rrIdleFiltersKnown) {
+        this._rrIdleFiltersKnown = true;
+        Spriteset_Base.restIdleFilters(this._baseSprite);
+    }
     if (Spriteset_Base.HIDE_EMPTY_PICTURES && this._pictureContainer && typeof $gameScreen !== "undefined" && $gameScreen && $gameScreen._pictures) {
         const pics = $gameScreen._pictures;
         let any = false;
@@ -5774,13 +6110,17 @@ Spriteset_Base.prototype.createBaseFilters = function() {
     this._baseSprite.filters = [this._baseColorFilter];
 };
 
+// A picture's sprite is made when the picture is first shown, not for all of
+// them as the scene starts. `false` makes every one at the start, as before.
+Spriteset_Base.PICTURE_SLOTS = true;
 Spriteset_Base.prototype.createPictures = function() {
     const rect = this.pictureContainerRect();
     this._pictureContainer = new PIXI.Container();
     this._pictureContainer.__rrUpdatesChildren = true;
     this._pictureContainer.setFrame(rect.x, rect.y, rect.width, rect.height);
     for (let i = 1; i <= $gameScreen.maxPictures(); i++) {
-        this._pictureContainer.addChild(new Sprite_Picture(i));
+        const empty = Spriteset_Base.PICTURE_SLOTS && !$gameScreen.picture(i);
+        this._pictureContainer.addChild(empty ? new Sprite_PictureSlot(i, this) : new Sprite_Picture(i));
     }
     this.addChild(this._pictureContainer);
 };
@@ -5883,6 +6223,7 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     const mirror = request.mirror;
     let delay = this.animationBaseDelay();
     const nextDelay = this.animationNextDelay();
+    const first = this._animationSprites.length;
     if (this.isAnimationForEach(animation)) {
         for (const target of targets) {
             this.createAnimationSprite([target], animation, mirror, delay);
@@ -5891,6 +6232,8 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     } else {
         this.createAnimationSprite(targets, animation, mirror, delay);
     }
+    // One nothing waits for (reactor_hit_animations.js): isAnimationPlaying leaves it out.
+    if (request.rrNoWait) for (const sprite of this._animationSprites.slice(first)) sprite._rrNoWait = true;
 };
 
 // prettier-ignore
@@ -6106,7 +6449,7 @@ Spriteset_Base.prototype.removeAllAnimations = function() {
 };
 
 Spriteset_Base.prototype.isAnimationPlaying = function() {
-    return this._animationSprites.length > 0;
+    return this._animationSprites.some(sprite => !sprite._rrNoWait);
 };
 
 //-----------------------------------------------------------------------------
@@ -6898,6 +7241,12 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     }
     state.warming = true;
     try { this.updateReactor3D(); } finally { state.warming = false; if (warmup) { warmup.COMPILES_PER_FRAME = pace; warmup.SERIAL_COMPILES_PER_FRAME = serial; } }
+    if (!job.drawn && Reactor3D.LightVolume && Reactor3D.LightVolume.warmAhead && state && state.viewport && state.viewport._renderer) {
+        try { Reactor3D.LightVolume.warmAhead(state.viewport._renderer); } catch (_) {}
+    }
+    if (!job.drawn && Reactor3D.GpuEffects && Reactor3D.GpuEffects.forViewport && state && state.viewport && typeof effekseer !== "undefined" && typeof Graphics !== "undefined" && Graphics._effekseerGL) {
+        try { Reactor3D.GpuEffects.forViewport(state.viewport); } catch (_) {}
+    }
     // (The wait is counted from the end of the first draw, which builds what cannot be built in the background.)
     const now = performance.now();
     if (!job.drawn++) job.warmFrom = now;

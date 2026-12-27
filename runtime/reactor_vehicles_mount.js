@@ -2075,6 +2075,7 @@
         mesh.frustumCulled = false;
         mesh.renderOrder = 4001;
         room.scene.add(mesh);
+        mesh.updateMatrixWorld(true);
         (rides.flashes || (rides.flashes = [])).push({ mesh, age: 0, life, size, ring: !!ring });
     };
 
@@ -2101,6 +2102,7 @@
             // The trail grows out of the muzzle and is never longer than the way come.
             const trail = bolt.mesh.children[2], came = bolt.from.distanceTo(bolt.to) * bolt.t;
             if (trail) { const k = Math.max(0.05, Math.min(1, came / M.GUN_TRAIL)); trail.scale.z = k; trail.position.z = -(M.GUN_TRAIL * k + M.GUN_LENGTH) / 2; }
+            bolt.mesh.updateMatrixWorld(true);
         }
         const flashes = rides.flashes || [], camera = room.camera;
         for (let i = flashes.length - 1; i >= 0; i--) {
@@ -2111,6 +2113,7 @@
             f.mesh.material.opacity = (1 - k) * (f.ring ? 0.8 : 1);
             if (typeof Reactor3D !== "undefined" && Reactor3D.touchMaterial) Reactor3D.touchMaterial(f.mesh.material);
             if (f.ring && camera && T) f.mesh.quaternion.copy(camera.quaternion);
+            f.mesh.updateMatrixWorld(true);
         }
     };
 

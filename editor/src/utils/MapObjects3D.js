@@ -32,11 +32,18 @@
     /** Object numbers, with 0 meaning "not part of any object". */
     const NONE = 0;
     const MAX_ID = 255;
+    const MAX_WALL_HEIGHT = 512;
 
     const clampId = value => {
         const id = Math.round(Number(value));
         if (!Number.isFinite(id)) return NONE;
         return Math.max(NONE, Math.min(MAX_ID, id));
+    };
+
+    const clampWallHeight = value => {
+        const h = Math.round(Number(value));
+        if (!Number.isFinite(h) || h <= 0) return 0;
+        return Math.max(1, Math.min(MAX_WALL_HEIGHT, h));
     };
 
     const inside = (mapData, x, y) =>
@@ -185,10 +192,60 @@
         return found;
     };
 
-    const isEmpty = mapData => !idsInUse(mapData).length;
+    /** Per-cell wall height override (1..20 tiles), or 0 for tileset/map default. */
+    const wallHeightPlane = (mapData, create) => {
+        const sidecar = create ? ensure(mapData) : (mapData && mapData.reactor3d);
+        if (!sidecar) return null;
+        const plane = mapData.width * mapData.height;
+        let cells = sidecar.wallHeights;
+        if (!Array.isArray(cells)) {
+            if (!create) return null;
+            cells = new Array(plane).fill(0);
+            sidecar.wallHeights = cells;
+        } else if (cells.length !== plane) {
+            const previous = cells;
+            const grown = new Array(plane).fill(0);
+            const oldWidth = sidecar.width || mapData.width;
+            const oldHeight = Math.floor(previous.length / Math.max(1, oldWidth));
+            for (let y = 0; y < Math.min(oldHeight, mapData.height); y++) {
+                for (let x = 0; x < Math.min(oldWidth, mapData.width); x++) {
+                    grown[y * mapData.width + x] = clampWallHeight(previous[y * oldWidth + x]);
+                }
+            }
+            cells = grown;
+            sidecar.wallHeights = cells;
+        }
+        return cells;
+    };
+
+    const wallHeightAt = (mapData, x, y) => {
+        if (!inside(mapData, x, y)) return 0;
+        const cells = wallHeightPlane(mapData, false);
+        return cells ? clampWallHeight(cells[y * mapData.width + x]) : 0;
+    };
+
+    const setWallHeightAt = (mapData, x, y, height) => {
+        if (!inside(mapData, x, y)) return false;
+        const value = clampWallHeight(height);
+        if (!value && !wallHeightPlane(mapData, false)) return false;
+        const cells = wallHeightPlane(mapData, true);
+        if (!cells) return false;
+        const index = y * mapData.width + x;
+        if (cells[index] === value) return false;
+        cells[index] = value;
+        if (!value && !cells.some(v => v > 0)) delete mapData.reactor3d.wallHeights;
+        return true;
+    };
+
+    const hasWallHeights = mapData => {
+        const cells = mapData && mapData.reactor3d && mapData.reactor3d.wallHeights;
+        return Array.isArray(cells) && cells.some(v => v > 0);
+    };
+
+    const isEmpty = mapData => !idsInUse(mapData).length && !hasWallHeights(mapData);
 
     /**
-     * A copy of both fields, for undo.
+     * A copy of object, footing, and wall-height fields, for undo.
      *
      * Deep, because the planes are mutated in place — a shallow copy would
      * hand back the same arrays a stroke is about to write into.
@@ -205,7 +262,8 @@
             }
             return out;
         };
-        return { objects: copy('objects'), objectGround: copy('objectGround') };
+        const wallHeights = Array.isArray(sidecar.wallHeights) ? sidecar.wallHeights.slice() : null;
+        return { objects: copy('objects'), objectGround: copy('objectGround'), wallHeights };
     };
 
     /**
@@ -234,12 +292,19 @@
             }
             sidecar[field] = out;
         }
+        if (!state.wallHeights) {
+            delete sidecar.wallHeights;
+        } else {
+            if (state.wallHeights.length !== plane) return false;
+            sidecar.wallHeights = state.wallHeights.slice();
+        }
         return true;
     };
 
     const api = {
-        VERSION, LAYERS, NONE, MAX_ID,
+        VERSION, LAYERS, NONE, MAX_ID, MAX_WALL_HEIGHT,
         at, setAt, groundAt, setGroundAt,
+        wallHeightAt, setWallHeightAt, hasWallHeights,
         idsInUse, nextFreeId, cellsOf, isEmpty, snapshot, restore
     };
 

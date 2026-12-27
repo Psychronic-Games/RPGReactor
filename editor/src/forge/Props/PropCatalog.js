@@ -114,7 +114,28 @@
         rifle: '<path d="M2 10h14l6-1v3H12l-2 2H7l-1 3H3l1-4H2z"/>',
         shotgun: '<path d="M2 9h20v2H2z"/><path d="M8 11v2l-3 4H3l2-6"/>',
         blaster: '<path d="M3 8h14l3 2-3 2H11l-1 2H8l-1 5H4l1-7H3z"/><path d="M20 10h2"/>',
-        cannon: '<rect x="3" y="8" width="14" height="6" rx="2"/><path d="M17 10h5v2h-5"/><path d="M7 14l-1 5h3l1-5"/>'
+        cannon: '<rect x="3" y="8" width="14" height="6" rx="2"/><path d="M17 10h5v2h-5"/><path d="M7 14l-1 5h3l1-5"/>',
+        skyscraper: '<path d="M12 2v3M8 7h8v14H8zM5 12h3v9H5zm11-2h3v11h-3zM10 10h1m2 0h1m-4 3h1m2 0h1m-4 3h1m2 0h1"/>',
+        dome: '<path d="M3 18a9 9 0 0 1 18 0zM3 18h18M12 9v9M7.5 10.5c1 2.2 1.5 4.8 1.5 7.5m7.5-7.5c-1 2.2-1.5 4.8-1.5 7.5M5 14h14"/>',
+        skywalk: '<path d="M2 14h20M4 14v6m16-6v6M4 14a8 8 0 0 1 16 0M8 10v4m4-5v5m4-4v4"/>',
+        kiosk: '<path d="M3 8l18-2v3H3zM5 9v11m14-11v11M3 20h18M7 13h10v7H7z"/>',
+        pipes: '<path d="M3 9h10a4 4 0 0 1 4 4v8M3 13h9a1 1 0 0 1 1 1v7M7 7v8m6 1h6"/>',
+        tracks: '<path d="M7 3l-3 18M17 3l3 18M6 7h12M5 12h14M4 17h16"/>',
+        pool: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 11c1.5-1 3 1 4.5 0s3 1 4.5 0 2.5 1 3 0M6 15c1.5-1 3 1 4.5 0s3 1 4.5 0 2.5 1 3 0"/>',
+        dumpster: '<path d="M4 9l1 10h14l1-10zM3 9h18l-2-4H5zM9 12v4m6-4v4M7 19v2m10-2v2"/>',
+        trashcan: '<path d="M6 7h12l-1 14H7zM5 7h14M9 7V4h6v3M10 11v6m4-6v6"/>',
+        streetlight: '<path d="M8 21V6a4 4 0 0 1 4-4h5v3h-3M5 21h6M16 7v2"/>',
+        billboard: '<rect x="3" y="4" width="18" height="10" rx="1"/><path d="M12 14v7M8 21h8M6 8h5m-5 3h9"/>',
+        planter: '<path d="M4 13h16l-1.5 7h-13zM2 13h20M8 13c0-3 2-5 4-5s4 2 4 5"/>',
+        drum: '<ellipse cx="12" cy="5" rx="6" ry="2.2"/><path d="M6 5v14c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2V5M6 10c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2M6 15c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2"/>',
+        burnbarrel: '<path d="M7 10h10v11H7zM7 14h10M7 18h10M12 3c1.5 2 2.5 3.5 1.5 5.5C12.5 9.5 10 9 10 7c0-1.5 1-2.5 2-4z"/>',
+        toxic: '<circle cx="12" cy="12" r="2.2"/><path d="M12 3a9 9 0 0 1 7.8 4.5L15 10.3a3.5 3.5 0 0 0-6 0L4.2 7.5A9 9 0 0 1 12 3zm0 18a9 9 0 0 1-7.8-4.5l4.8-2.8a3.5 3.5 0 0 0 6 0l4.8 2.8A9 9 0 0 1 12 21z"/>',
+        rubble: '<path d="M2 20l4-6 5 2 3-5 5 3 3 6zM8 10l4-6m2 4l4-4"/>',
+        barricade: '<path d="M3 20l2-12h14l2 12M4 11h16M4 16h16M7 8l-3 12m13-12l3 12M7 4l3 4m4-4l-2 4m5-4l1 4"/>',
+        vending: '<rect x="5" y="2" width="14" height="20" rx="1"/><path d="M8 5h8v8H8zM8 17h6M16 14v3M9 6l5 6"/>',
+        botwreck: '<polygon points="12,5 17,8 17,14 12,17 7,14 7,8"/><path d="M7 9L3 6l-1 4M17 9l4-3 1 4M7 14l-4 3 1 3M17 14l4 3-1 3M10 11h4"/>',
+        neonsign: '<path d="M6 21L9 4M7 7l12 3-1.5 7-12-3zM11 10l5 1.3"/>',
+        ewaste: '<rect x="3" y="4" width="11" height="9" rx="1"/><path d="M6 13v3h5v-3M14 10h6v9h-8v-3M5 7l4 4m6 4h3"/>'
     };
     function icon(name, size) {
         const body = ICONS[name] || ICONS.flag, s = size || 16;

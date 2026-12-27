@@ -58,7 +58,13 @@ class MapEditor {
         if (regionManager) regionManager.mapEditor = this;
     }
 
-    captureMapStamp(map, start, end) {
+    /** The one layer a pick or a copied area works on (0 to 3), or null under Auto-Select Layer, which takes them all. */
+    pickedLayer() {
+        return Number.isInteger(this.layerMode) && this.layerMode >= 0 && this.layerMode <= 3 ? this.layerMode : null;
+    }
+
+    /** An area of the map to lay elsewhere. With `only` (a layer number) it holds that layer and is laid on that layer. */
+    captureMapStamp(map, start, end, only = null) {
         if (!map || !Array.isArray(map.data) || !map.width || !map.height) return null;
         const minX = Math.max(0, Math.min(map.width - 1, Math.min(start.x, end.x)));
         const maxX = Math.max(0, Math.min(map.width - 1, Math.max(start.x, end.x)));
@@ -71,6 +77,7 @@ class MapEditor {
         const data = new Array(stampLayerSize * 6).fill(0);
 
         for (let layer = 0; layer < 6; layer++) {
+            if (only !== null && layer !== only) continue;
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
                     const sourceIndex = layer * sourceLayerSize + (minY + y) * map.width + minX + x;
@@ -82,11 +89,14 @@ class MapEditor {
         let flips = null;
         if (map.rrTileFlips && typeof RRTileTransforms !== 'undefined') {
             for (let layer = 0; layer < 4; layer++) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+                if (only !== null && layer !== only) continue;
                 const bits = RRTileTransforms.read(map.rrTileFlips, minX + x, minY + y, layer);
                 if (bits) flips = RRTileTransforms.write(flips, x, y, layer, bits);
             }
         }
-        return { width, height, data, flips };
+        const stamp = { width, height, data, flips };
+        if (only !== null) stamp.only = only;
+        return stamp;
     }
 
     /** The orientation table of the open map (`rrTileFlips`), or null. */
@@ -196,9 +206,10 @@ class MapEditor {
 
     /**
      * Ctrl+X after a right-drag pick (copyPickedArea): the picked area is lifted out of the map. Its tiles, shadows and
-     * regions are cleared, the autotiles around it reshaped and the wall shadows redone, as one edit.
+     * regions are cleared, the autotiles around it reshaped and the wall shadows redone, as one edit. With `only` (a
+     * layer number), only that layer is lifted.
      */
-    cutMapArea(start, end) {
+    cutMapArea(start, end, only = null) {
         const map = this.tilemapManager.currentMap;
         if (!map || !Array.isArray(map.data)) return false;
         const minX = Math.max(0, Math.min(start.x, end.x)), maxX = Math.min(map.width - 1, Math.max(start.x, end.x));
@@ -213,6 +224,7 @@ class MapEditor {
         let regions = false;
         for (const { x, y } of cells) {
             for (let z = 0; z < 6; z++) {
+                if (only !== null && z !== only) continue;
                 const index = z * plane + y * width + x;
                 if (!data[index]) continue;
                 data[index] = 0;
@@ -224,7 +236,7 @@ class MapEditor {
         if (updates.length) this.tilemapManager.updateTiles(updates);
         // The autotiles bordering the hole join up to it again.
         for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-            if (x === minX || x === maxX || y === minY || y === maxY) this.updateNeighboringAutotiles(x, y);
+            if (x === minX || x === maxX || y === minY || y === maxY) this.updateNeighboringAutotiles(x, y, only);
         }
         if (regions && this.regionManager?.enabled) this.regionManager.renderRegions();
         this.commitEditState();
@@ -236,6 +248,19 @@ class MapEditor {
         if (!this.brushFlip) return 0;
         if (this._brushFlipFor !== this.brushSignature()) { this.brushFlip = 0; return 0; }
         return this.brushFlip;
+    }
+
+    /**
+     * Why what is in hand cannot be turned, or null when it can: 'nothing' (no tile, or the eraser or shadow pen is
+     * out) or 'autotile' (one autotile, whose picture is its joins with the tiles around it).
+     */
+    brushTurnProblem() {
+        if (this.eraserMode || this.shadowPenMode) return 'nothing';
+        if (this.mapStamp) return null;
+        const palette = this.tilesetPaletteViewer;
+        if (!this.brushSignature() || ['R', 'O', 'M', 'T', 'P', 'S'].includes(palette.currentLayer)) return 'nothing';
+        const tiles = palette.selectedTiles;
+        return tiles.length === 1 && ['A1', 'A2', 'A3', 'A4'].includes(tiles[0].layer || palette.currentLayer) ? 'autotile' : null;
     }
 
     /**
@@ -398,6 +423,7 @@ class MapEditor {
                 if (targetX < 0 || targetY < 0 || targetX >= map.width || targetY >= map.height) continue;
 
                 for (let layer = 0; layer < 6; layer++) {
+                    if (Number.isInteger(stamp.only) && layer !== stamp.only) continue;
                     const sourceIndex = layer * stampLayerSize + y * stamp.width + x;
                     const targetIndex = layer * mapLayerSize + targetY * map.width + targetX;
                     const value = stamp.data[sourceIndex] || 0;
@@ -538,6 +564,7 @@ class MapEditor {
         for (let y = minY; y <= maxY; y++) {
             for (let x = minX; x <= maxX; x++) {
                 for (let layer = 0; layer <= 3; layer++) {
+                    if (Number.isInteger(stamp.only) && layer !== stamp.only) continue;
                     const index = layer * layerSize + y * map.width + x;
                     const tileId = map.data[index];
                     // A5 is not an autotile and B-G are pictures; only the
@@ -670,7 +697,8 @@ class MapEditor {
         this.mapSampleDrag = null;
         this.clearPreview();
 
-        // Picking a single autotile takes the kind for ordinary painting, and
+        // A single cell picks the tile on the layer being worked on. An
+        // autotile is taken as its kind for ordinary painting, and the pick
         // remembers the exact piece for Shift-painting, as RPG Maker's own
         // right-click does: Shift+click then stamps that corner verbatim. A
         // sampled *area* is a different gesture and is handled below.
@@ -679,14 +707,15 @@ class MapEditor {
             return;
         }
         if (start.x === current.x && start.y === current.y
-            && this.selectPickedAutotile(start.x, start.y)) {
+            && this.selectPickedTile(start.x, start.y)) {
             return;
         }
 
         const map = this.tilemapManager.currentMap;
-        this.activateMapStamp(this.captureMapStamp(map, start, current));
+        const only = this.pickedLayer();
+        this.activateMapStamp(this.captureMapStamp(map, start, current, only));
         // Where the area in hand came from, for Ctrl+X (copyPickedArea).
-        if (this.mapStamp) this.lastPick = { map, start, current };
+        if (this.mapStamp) this.lastPick = { map, start, current, only };
     }
 
     /**
@@ -701,7 +730,7 @@ class MapEditor {
         const pick = this.lastPick, map = this.tilemapManager?.currentMap;
         if (cut && pick && map && pick.map === map) {
             this.lastPick = null;
-            this.cutMapArea(pick.start, pick.current);
+            this.cutMapArea(pick.start, pick.current, pick.only ?? null);
         }
         return true;
     }
@@ -729,41 +758,52 @@ class MapEditor {
     }
 
     /**
-     * Point the palette at the autotile kind under a picked cell, carrying the
-     * picked piece's exact id (`tileId`) for Shift-painting.
+     * Point the palette at the tile under a picked cell, as if it had been
+     * clicked there: the tile on the layer being worked on, or under
+     * Auto-Select Layer the topmost one. (It took the topmost *autotile*,
+     * whatever lay over it and whichever layer was chosen, so a right-click on
+     * a tree picked the grass.)
      *
-     * Returns false when the cell holds no autotile, leaving the caller to fall
-     * back to a verbatim stamp.
+     * An autotile carries the picked piece's exact id (`tileId`) for
+     * Shift-painting; an ordinary tile keeps the way it was flipped or turned.
+     * An empty cell of the chosen layer leaves what is in hand and says so.
+     * Returns false when the cell holds no tile at all, leaving the caller to
+     * fall back to a verbatim stamp.
      */
-    selectPickedAutotile(x, y) {
+    selectPickedTile(x, y) {
         const map = this.tilemapManager.currentMap;
         const palette = this.tilesetPaletteViewer;
         if (!map || !palette) return false;
 
         const layerSize = map.width * map.height;
-        for (let layer = 3; layer >= 0; layer--) {
+        const only = this.pickedLayer();
+        for (let layer = only ?? 3; layer >= (only ?? 0); layer--) {
             const tileId = map.data[layer * layerSize + y * map.width + x] || 0;
-            if (tileId < 2048 || tileId >= 8192) continue;
+            if (!tileId) continue;
 
             const position = this.palettePositionForTile(tileId);
             if (!position) return false;
 
             this.clearMapStamp();
-            position.tileId = tileId;
-            // From another tile sheet's tab (B to G) the palette goes to tab A
-            // the way a click on the tab does: the tab strip and the layer to
-            // return to follow. It clears the selection, so it comes first.
-            if (typeof palette.selectLayer === 'function' && palette.currentLayer !== 'A'
+            if (tileId >= 2048) position.tileId = tileId;
+            // To another tab (A, or B to G) the palette goes the way a click
+            // on the tab does: the tab strip and the layer to return to
+            // follow. It clears the selection, so it comes first.
+            const tab = position.layer.startsWith('A') ? 'A' : position.layer;
+            if (typeof palette.selectLayer === 'function' && palette.currentLayer !== tab
                 && !['R', 'O', 'M', 'T', 'P'].includes(palette.currentLayer)) {
-                palette.selectLayer('A');
+                palette.selectLayer(tab);
             }
             palette.selectedTiles = [position];
-            palette.currentLayer = 'A';
+            palette.currentLayer = tab;
+            this.brushFlip = map.rrTileFlips && typeof RRTileTransforms !== 'undefined'
+                ? RRTileTransforms.read(map.rrTileFlips, x, y, layer) : 0;
+            this._brushFlipFor = this.brushSignature();
             if (this.shadowPenMode) this.setShadowPenMode(false);
             if (this.eraserMode) this.setEraserMode(false);
             this.setTool('pencil', { preserveMapStamp: true });
             if (typeof palette.renderCurrentLayer === 'function') palette.renderCurrentLayer();
-            // The picked kind is framed and named like one clicked in the palette.
+            // The picked tile is framed and named like one clicked in the palette.
             if (typeof palette.drawSelectionOverlay === 'function') {
                 palette.drawSelectionOverlay(position.x, position.y, 1, 1, position.layer);
                 palette._selection = { width: 1, height: 1, count: 1, layer: position.layer };
@@ -771,7 +811,11 @@ class MapEditor {
             }
             return true;
         }
-        return false;
+        if (only === null) return false;
+        const note = 'There is no tile on Layer {layer} here.';
+        const said = typeof window !== 'undefined' && window.I18n ? window.I18n.tText(note) : note;
+        if (typeof window !== 'undefined') window.reactor?.uiManager?.showMapNote?.(said.replace('{layer}', String(only + 1)), 3000);
+        return true;
     }
 
     /**
@@ -792,7 +836,11 @@ class MapEditor {
                 return { x: kind % 8, y: Math.floor(kind / 8), layer: band.layer };
             }
         }
-        return null;
+        if (tileId >= 1536) return { x: tileId % 8, y: Math.floor((tileId - 1536) / 8), layer: 'A5' };
+        if (!(tileId > 0)) return null;
+        // B to G: a sheet is 16 tiles wide, its right half numbered after its left.
+        const index = tileId % 256, row = Math.floor(index / 8);
+        return { x: index % 8 + (row >= 16 ? 8 : 0), y: row % 16, layer: 'BCDEFG'[Math.floor(tileId / 256)] };
     }
 
     /**
@@ -1480,6 +1528,9 @@ class MapEditor {
 
         _rrOn('rightdown', (event) => {
             if (!this.enabled || !this.tilemapManager.currentMap) return;
+            // Cancelling this press below also keeps it from moving the keyboard focus, as a left click on the map does:
+            // the map's keys (X, Y, Z, B, R...) went on going to the map list or the field used last.
+            if (typeof document !== 'undefined' && document.activeElement !== document.body) document.activeElement?.blur?.();
             const tile = mapTileFromEvent(event);
             const map = this.tilemapManager.currentMap;
             if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return;
@@ -2277,6 +2328,10 @@ class MapEditor {
         for (let y = Math.max(0, minY); y <= Math.min(map.height - 1, maxY); y++) {
             for (let x = Math.max(0, minX); x <= Math.min(map.width - 1, maxX); x++) {
                 if (includeFn && !includeFn(x, y)) continue;
+                if (manager.wallHeightMode) {
+                    if (typeof store.setWallHeightAt === 'function' && store.setWallHeightAt(map, x, y, 0)) changed = true;
+                    continue;
+                }
                 for (const layer of manager.layersAt(x, y)) {
                     changed = manager.groundMode
                         ? store.setGroundAt(map, x, y, layer, false) || changed
@@ -2682,14 +2737,15 @@ class MapEditor {
         if (this.eraserMode && currentLayer === 'O') {
             const manager = this.object3DManager;
             if (!manager) return;
-            const target = manager.readCell(startX, startY).id;
+            const keyOf = (cx, cy) => manager.wallHeightMode ? manager.readCell(cx, cy).wallHeight : manager.readCell(cx, cy).id;
+            const target = keyOf(startX, startY);
             const cells = new Set(), stack = [{ x: startX, y: startY }];
             let x0 = startX, x1 = startX, y0 = startY, y1 = startY;
             while (stack.length) {
                 const cell = stack.pop();
                 if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) continue;
                 const key = cell.y * width + cell.x;
-                if (cells.has(key) || manager.readCell(cell.x, cell.y).id !== target) continue;
+                if (cells.has(key) || keyOf(cell.x, cell.y) !== target) continue;
                 cells.add(key);
                 x0 = Math.min(x0, cell.x); x1 = Math.max(x1, cell.x); y0 = Math.min(y0, cell.y); y1 = Math.max(y1, cell.y);
                 stack.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y }, { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
@@ -2712,8 +2768,10 @@ class MapEditor {
         if (currentLayer === 'O') {
             const manager = this.object3DManager;
             if (!manager) return;
-            const target = manager.readCell(startX, startY).id;
-            if (!manager.groundMode && target === manager.selectedObject) return;
+            const keyOf = (cx, cy) => manager.wallHeightMode ? manager.readCell(cx, cy).wallHeight : manager.readCell(cx, cy).id;
+            const target = keyOf(startX, startY);
+            if (manager.wallHeightMode && target === manager.wallHeightValue) return;
+            if (!manager.wallHeightMode && !manager.groundMode && target === manager.selectedObject) return;
             const stack = [{ x: startX, y: startY }];
             const done = new Set();
             let changed = false;
@@ -2723,7 +2781,7 @@ class MapEditor {
                 const key = cell.y * width + cell.x;
                 if (done.has(key)) continue;
                 done.add(key);
-                if (manager.readCell(cell.x, cell.y).id !== target) continue;
+                if (keyOf(cell.x, cell.y) !== target) continue;
                 if (manager.paintCell(cell.x, cell.y)) changed = true;
                 stack.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y },
                     { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
@@ -2953,8 +3011,9 @@ class MapEditor {
             // Region area preview: show the region color over the rectangle
             // (the tile-preview path below has nothing to draw for regions)
             if (this.tilesetPaletteViewer.currentLayer === 'O' && this.object3DManager) {
-                const colour = this.object3DManager.objectColors[
-                    this.object3DManager.selectedObject];
+                const colour = this.object3DManager.wallHeightMode
+                    ? 0x38bdf8
+                    : this.object3DManager.objectColors[this.object3DManager.selectedObject];
                 this.previewGraphics.rect(minX * tileWidth, minY * tileHeight,
                     (maxX - minX + 1) * tileWidth, (maxY - minY + 1) * tileHeight);
                 this.previewGraphics.fill({ color: colour, alpha: 0.4 });
@@ -3032,8 +3091,9 @@ class MapEditor {
             // white cell outline (there was NO preview at all for regions —
             // the tile-preview path below has nothing to draw for them)
             if (this.tilesetPaletteViewer.currentLayer === 'O' && this.object3DManager) {
-                const colour = this.object3DManager.objectColors[
-                    this.object3DManager.selectedObject];
+                const colour = this.object3DManager.wallHeightMode
+                    ? 0x38bdf8
+                    : this.object3DManager.objectColors[this.object3DManager.selectedObject];
                 for (let y = shape.minY; y <= shape.maxY; y++) {
                     for (let x = shape.minX; x <= shape.maxX; x++) {
                         if (!inCircle(x, y)) continue;
@@ -3507,19 +3567,19 @@ class MapEditor {
                 return;
             }
             const manager = this.object3DManager;
-            const colour = manager.objectColors[manager.selectedObject];
+            const colour = manager.wallHeightMode ? 0x38bdf8 : manager.objectColors[manager.selectedObject];
             const container = new PIXI.Container();
             container.x = tileX * this.tilemapManager.TILE_WIDTH;
             container.y = tileY * this.tilemapManager.TILE_HEIGHT;
             const patch = new PIXI.Graphics();
             patch.rect(0, 0, this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT);
-            patch.fill({ color: colour, alpha: manager.groundMode ? 0.25 : 0.5 });
+            patch.fill({ color: colour, alpha: manager.groundMode ? 0.25 : (manager.wallHeightMode ? 0.35 : 0.5) });
             patch.stroke({ color: colour, width: 2, alpha: 0.9 });
             container.addChild(patch);
             const size = Math.max(7, Math.round(Math.min(
-                this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT) * 0.42));
+                this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT) * (manager.wallHeightMode ? 0.36 : 0.42)));
             const label = new PIXI.Text({
-                text: manager.groundMode ? '⌄' : String(manager.selectedObject),
+                text: manager.wallHeightMode ? `${manager.wallHeightValue}H` : (manager.groundMode ? '⌄' : String(manager.selectedObject)),
                 style: { fontFamily: 'Arial', fontSize: size, fontWeight: 'bold', fill: 0xFFFFFF,
                     stroke: { color: 0x000000, width: Math.max(2, Math.round(size / 4.5)),
                         join: 'round' } }
@@ -4914,7 +4974,7 @@ class MapEditor {
     }
 
     // Update neighboring autotiles when a tile is placed
-    updateNeighboringAutotiles(centerX, centerY) {
+    updateNeighboringAutotiles(centerX, centerY, only = null) {
         if (!this.tilemapManager.currentMap) return;
 
         const { width, height, data } = this.tilemapManager.currentMap;
@@ -4938,8 +4998,9 @@ class MapEditor {
                 continue;
             }
 
-            // Check all layers for autotiles at this position
+            // Check all layers for autotiles at this position (or the one asked for)
             for (let layer = 0; layer < 4; layer++) {
+                if (only !== null && layer !== only) continue;
                 const index = layer * layerSize + neighbor.y * width + neighbor.x;
                 const tileId = data[index];
 

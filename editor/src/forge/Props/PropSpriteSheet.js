@@ -357,7 +357,7 @@
             return { width: Math.max(16, Math.min(MAX_FRAME, Math.round(chosen || Math.min(at.atScale, at.most) * tile))) };
         };
         const panel = document.createElement('div');
-        panel.className = 'rr-c3d-export';panel.dataset.mode='sheet';
+        panel.className = 'rr-c3d-export rr-c3d-export-card';panel.dataset.mode='sheet';
         panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-label', t('Export Sprite Sheet'));
         host.appendChild(panel);
@@ -380,21 +380,22 @@
         const draw = () => {
             const name = (S && S.safeName(builder.name)) || t('Prop'), file = fileName(name, state.directions, state.frames), c = choice();
             panel.innerHTML = `
-                <div class="rr-c3d-export-head"><span>${esc(t('Export Sprite Sheet'))}</span><button class="rr-c3d-clear" data-x="close" title="${esc(t('Close'))}">✕</button></div>
-                <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Directions'))}</span><select class="rr-select" data-x="directions">${DIRECTIONS.map(d => `<option value="${d}"${d === directionsOf(state.directions) ? ' selected' : ''}>${esc(dirLabel(d))}</option>`).join('')}</select></label>
-                <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Frames'))}</span><select class="rr-select" data-x="frames">${FRAME_CHOICES.map(n => `<option value="${n}"${n === framesOf(state.frames) ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-                ${looping ? '' : `<div class="rr-c3d-row"><span class="rr-c3d-label"></span><span class="rr-c3d-export-hint" style="grid-column: 2 / 4; font-size: 11px; color: var(--color-text-muted);">${esc(t('This prop has no loop: every frame is the same. One frame is enough.'))}</span></div>`}
-                <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Frame width (px)'))}</span><input type="number" class="rr-input" data-x="pixels" min="16" max="1024" step="1" value="${c.width}"></div>
-                <div class="rr-c3d-row"><span class="rr-c3d-label"></span><button class="rr-btn-chip" data-x="charscale" style="grid-column: 2 / 4; justify-self: start;" title="${esc(t('The width the prop has beside exported characters'))}"${(state.pixelWidths[typeId] || state.widths[typeId]) ? '' : ' disabled'}>${esc(t('Character scale'))}</button></div>
-                <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Frame size'))}</span><span class="rr-c3d-export-size" style="grid-column: 2 / 4;">${esc(sizeText())}</span></div>
-                <label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Camera angle'))}</span><input type="range" data-x="elevation" min="0" max="60" step="1" value="${state.elevation}"><span class="rr-c3d-value">${state.elevation}°</span></label>
-                <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Look'))}</span><select class="rr-select" data-x="look">${(S ? S.LOOKS : []).map(o => `<option value="${o.id}"${o.id === state.look ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>
-                <label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${esc(t('Outline'))}</span><input type="checkbox" data-x="outline"${state.outline ? ' checked' : ''}></label>
-                <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('File'))}</span><span class="rr-c3d-export-file" title="img/characters/${esc(file)}">img/characters/${esc(file)}</span></div>
-                <div class="rr-c3d-export-progress" hidden><div></div></div>
-                <img class="rr-c3d-export-preview" alt="" hidden style="width: auto; max-width: 100%; max-height: 260px; margin-left: auto; margin-right: auto;">
-                <div class="rr-c3d-export-status" aria-live="polite"></div>
-                <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the sprite sheet into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
+                <div class="lit-section-header rr-c3d-export-head"><span class="r3d-sec-title">${esc(t('Export Sprite Sheet'))}</span><button class="rr-c3d-clear" data-x="close" title="${esc(t('Close'))}">✕</button></div>
+                <div class="rr-c3d-export-body rr-accent-scrollbar">
+                    <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Directions'))}</span><select class="rr-select" data-x="directions">${DIRECTIONS.map(d => `<option value="${d}"${d === directionsOf(state.directions) ? ' selected' : ''}>${esc(dirLabel(d))}</option>`).join('')}</select></label>
+                    <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Frames'))}</span><select class="rr-select" data-x="frames">${FRAME_CHOICES.map(n => `<option value="${n}"${n === framesOf(state.frames) ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+                    ${looping ? '' : `<div class="rr-c3d-export-note">${esc(t('This prop has no loop: every frame is the same. One frame is enough.'))}</div>`}
+                    <div class="rr-c3d-row rr-c3d-export-widthrow"><span class="rr-c3d-label">${esc(t('Frame width (px)'))}</span><input type="number" class="rr-input" data-x="pixels" min="16" max="1024" step="1" value="${c.width}"><button class="rr-btn-chip rr-c3d-export-scalebtn" data-x="charscale" title="${esc(t('The width the prop has beside exported characters'))}"${(state.pixelWidths[typeId] || state.widths[typeId]) ? '' : ' disabled'}>${esc(t('Character scale'))}</button></div>
+                    <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Frame size'))}</span><span class="rr-c3d-export-size">${esc(sizeText())}</span></div>
+                    <label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Camera angle'))}</span><input type="range" data-x="elevation" min="0" max="60" step="1" value="${state.elevation}"><span class="rr-c3d-value">${state.elevation}°</span></label>
+                    <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Look'))}</span><select class="rr-select" data-x="look">${(S ? S.LOOKS : []).map(o => `<option value="${o.id}"${o.id === state.look ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>
+                    <label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${esc(t('Outline'))}</span><input type="checkbox" data-x="outline"${state.outline ? ' checked' : ''}></label>
+                    <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('File'))}</span><span class="rr-c3d-export-file" title="img/characters/${esc(file)}">img/characters/${esc(file)}</span></div>
+                    <div class="rr-c3d-export-progress" hidden><div></div></div>
+                    <img class="rr-c3d-export-preview" alt="" hidden>
+                    <div class="rr-c3d-export-status" aria-live="polite"></div>
+                </div>
+                <div class="rr-c3d-export-foot"><button class="rr-btn-chip rr-c3d-export-btn" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-save rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the sprite sheet into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
             const fill = panel.querySelector('input[type="range"]');
             if (fill) fill.style.setProperty('--rr-fill', (state.elevation / 60 * 100) + '%');
             refresh();
@@ -514,13 +515,17 @@
         const host = builder.root?.querySelector('.rr-c3d-view'); if (!host) return;
         const old = host.querySelector('.rr-c3d-export'); if (old) {if(old.dataset.busy)return old;const same=old.dataset.mode==='picture',src=old.querySelector('img')?.src;if(src?.startsWith('blob:'))URL.revokeObjectURL(src);old.remove();if(same)return null;}
         const t = (s, p) => builder._t(s, p), state = builder._pictureSettings || (builder._pictureSettings = { width: 512, height: 512, transparent: true });
-        const panel = document.createElement('div'); panel.className = 'rr-c3d-export';panel.dataset.mode='picture'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', t('Export Picture'));
-        panel.innerHTML = `<div class="rr-c3d-export-head"><span>${esc(t('Export Picture'))}</span><button class="rr-c3d-clear" data-x="close">✕</button></div>
-            <p class="rr-c3d-export-hint">${esc(t('Uses the current camera angle, zoom and pose.'))}</p>
-            ${['width','height'].map(k => `<label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t(k==='width'?'Width (px)':'Height (px)'))}</span><input class="rr-input" type="number" data-x="${k}" min="16" max="4096" step="1" value="${state[k]}"></label>`).join('')}
-            <label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${esc(t('Transparent background'))}</span><input type="checkbox" data-x="transparent"${state.transparent?' checked':''}></label>
-            <div class="rr-c3d-export-file">img/pictures/</div><img class="rr-c3d-export-preview" alt="" hidden><div class="rr-c3d-export-status" aria-live="polite"></div>
-            <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the picture into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
+        const panel = document.createElement('div'); panel.className = 'rr-c3d-export rr-c3d-export-card';panel.dataset.mode='picture'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', t('Export Picture'));
+        panel.innerHTML = `<div class="lit-section-header rr-c3d-export-head"><span class="r3d-sec-title">${esc(t('Export Picture'))}</span><button class="rr-c3d-clear" data-x="close">✕</button></div>
+            <div class="rr-c3d-export-body rr-accent-scrollbar">
+                <p class="rr-c3d-export-note">${esc(t('Uses the current camera angle, zoom and pose.'))}</p>
+                ${['width','height'].map(k => `<label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t(k==='width'?'Width (px)':'Height (px)'))}</span><input class="rr-input" type="number" data-x="${k}" min="16" max="4096" step="1" value="${state[k]}"></label>`).join('')}
+                <label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${esc(t('Transparent background'))}</span><input type="checkbox" data-x="transparent"${state.transparent?' checked':''}></label>
+                <div class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Folder'))}</span><span class="rr-c3d-export-file">img/pictures/</span></div>
+                <img class="rr-c3d-export-preview" alt="" hidden>
+                <div class="rr-c3d-export-status" aria-live="polite"></div>
+            </div>
+            <div class="rr-c3d-export-foot"><button class="rr-btn-chip rr-c3d-export-btn" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-save rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the picture into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
         host.appendChild(panel);
         panel.addEventListener('change', e => { const k = e.target.dataset.x; if (k==='transparent') state.transparent=e.target.checked; else if (k==='width'||k==='height') { state[k]=Math.max(16,Math.min(4096,Math.round(Number(e.target.value)||512))); e.target.value=state[k]; } });
         const exportPictureNow = async outside => {

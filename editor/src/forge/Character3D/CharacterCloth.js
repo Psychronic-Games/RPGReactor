@@ -1149,7 +1149,11 @@
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
             for (const s of [a, b, c]) { N[s] += nx; N[s + 1] += ny; N[s + 2] += nz; }
         }
-        for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+        for (let i = 0; i < N.length; i += 3) {
+            const l = Math.hypot(N[i], N[i + 1], N[i + 2]);
+            if (l > 1e-8) { N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+            else { N[i] = 0; N[i + 1] = 1; N[i + 2] = 0; }
+        }
         return N;
     }
 

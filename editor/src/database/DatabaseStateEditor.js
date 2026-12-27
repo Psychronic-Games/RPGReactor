@@ -103,9 +103,27 @@ class DatabaseStateEditor {
                             ${slipElementField}
                         </span>
                     </div>${slipRuleRow}
+                    <div class="db-row-cols">
+                        <span class="db-col">
+                            <label>${tt('Flash While Active')}</label>
+                            <span class="state-flash-host"></span>
+                        </span>
+                        <span class="db-col" aria-hidden="true"></span>
+                    </div>
                 </div></div>
             </div>
         `;
+        // The colours a battler keeps while it has the state.
+        if (window.TargetFlashDialog) generalSection.querySelector?.('.state-flash-host')?.append(window.TargetFlashDialog.button({
+            title: 'Flash While Active', none: 'None', preset: 'frozen', prefix: 'state-flash', lasting: true,
+            help: 'The battler keeps these colors for as long as it has the state, on the battle screen. Other flashes show over them. With several such states, the one with the highest priority shows.',
+            get: () => state.rrFlash || null,
+            set: record => {
+                if (record) state.rrFlash = record;
+                else delete state.rrFlash;
+                this.databaseManager.updateState(state.id, state);
+            }
+        }));
         // General flows into the two-column grid with the other sections
 
         // Add icon to the designated container after DOM ready

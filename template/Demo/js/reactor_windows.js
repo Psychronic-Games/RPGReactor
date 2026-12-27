@@ -168,6 +168,136 @@ Window_Base.prototype.update = function() {
     this.updateBackgroundDimmer();
 };
 
+/**
+ * A closed or hidden window rests: its shared update runs once in
+ * REST_CLOSED_EVERY updates, not in every one.
+ * Window.update already leaves a closed window's children alone, but the
+ * window still ran its tone, open, close, scroll and input steps each frame,
+ * and so did every plugin that wraps them. A battle of a large VisuStella
+ * game keeps about a hundred windows that are closed nearly all the time;
+ * resting them took about 0.4 ms off each frame (6 to 8 %; i7-6700K,
+ * 134 plugins, 2026-12-23).
+ * Installed after every plugin has loaded, so that the wrapper is the
+ * outermost one and a plugin's share of the update rests with the engine's.
+ * A window rests only while all of this holds:
+ *   - it is invisible, or closed and not closing;
+ *   - it is not active, opening, closing, scrolling, moving or easing;
+ *   - its class changes none of the steps of the shared update
+ *     (REST_CLOSED_STEPS) compared with the stock class it is built on, so a
+ *     window with behaviour of its own is never rested;
+ *   - its scroll position, index and size are what they were at its last
+ *     full update.
+ * Only the shared update is skipped: a class's own update function still
+ * runs every frame, as do show() and open(), which also bring a rested
+ * window's tone, arrows and scroll origin up to date at once.
+ * Rests are counted in updates, not in time, so a slow machine that runs
+ * several updates a frame and a fast one behave alike.
+ * `Window_Base.REST_CLOSED = false` updates every window every frame, as
+ * before. Installing twice is a no-op.
+ */
+Window_Base.REST_CLOSED = true;
+Window_Base.REST_CLOSED_EVERY = 15;
+Window_Base.REST_CLOSED_STEPS = [
+    "updateOpen", "updateClose", "updateTone", "updateBackgroundDimmer", "updateMove", "updateCoreEasing",
+    "processWheelScroll", "processTouchScroll", "updateSmoothScroll", "updateScrollAccel", "updateArrows",
+    "updateOrigin", "updateScrollBars", "updateScrollBarVisibility", "checkScrollBarBitmap",
+    "updateScrollBarPosition", "processCursorMove", "processHandling", "processTouch", "updateNewLabelOpacity",
+    "updateQuestLabelOpacity", "isOpenAndActive", "isCursorMovable"
+];
+Window_Base.installClosedWindowRest = function() {
+    if (Window_Base.prototype.update._rrRest) return false;
+    // Most derived first: the stock class a window is compared with.
+    const stock = [Window_Base];
+    if (typeof Window_Scrollable === "function") stock.unshift(Window_Scrollable);
+    if (typeof Window_Selectable === "function") stock.unshift(Window_Selectable);
+    const plainByClass = new WeakMap();
+    const isPlain = function(w) {
+        const own = Object.getPrototypeOf(w);
+        let plain = plainByClass.get(own);
+        if (plain === undefined) {
+            const base = stock.find(klass => w instanceof klass);
+            plain = !!base && Window_Base.REST_CLOSED_STEPS.every(step => w[step] === base.prototype[step]);
+            plainByClass.set(own, plain);
+        }
+        return plain;
+    };
+    const outOfSight = w => !w.visible || (w._openness <= 0 && !w._closing);
+    const busy = w => w.active || w._opening || w._closing || w._scrollDuration > 0 || !!w._scrollAccelX ||
+        !!w._scrollAccelY || !!w._scrollTouching || w._moveDuration > 0 || (!!w._coreEasing && w._coreEasing.duration > 0);
+    let stagger = 0;
+    const remember = function(w, state) {
+        state.sx = w._scrollX;
+        state.sy = w._scrollY;
+        state.index = w._index;
+        state.width = w._width;
+        state.height = w._height;
+    };
+    /** Whether this update of the window may be left out. */
+    const rests = function(w) {
+        let state = w._rrRest;
+        if (!Window_Base.REST_CLOSED || !outOfSight(w) || busy(w) || !isPlain(w)) {
+            if (state) state.left = 0;
+            return false;
+        }
+        if (!state) state = w._rrRest = { left: 0, seen: false, sx: 0, sy: 0, index: 0, width: 0, height: 0 };
+        if (state.left > 0 && state.sx === w._scrollX && state.sy === w._scrollY && state.index === w._index &&
+                state.width === w._width && state.height === w._height) {
+            state.left--;
+            return true;
+        }
+        // A full update is due. A window's first rest is cut short by its own
+        // share, so that a scene's windows do not all come due in one frame.
+        const every = Math.max(2, Math.floor(Window_Base.REST_CLOSED_EVERY) || 2);
+        state.left = state.seen ? every - 1 : 1 + (stagger++ % (every - 1));
+        state.seen = true;
+        return false;
+    };
+    for (const klass of stock) {
+        if (!Object.prototype.hasOwnProperty.call(klass.prototype, "update")) continue;
+        const update = klass.prototype.update;
+        if (typeof update !== "function") continue;
+        const wrapped = function() {
+            // In sight: straight through, at the cost of this one test.
+            if (this.visible && (this._openness > 0 || this._closing)) {
+                if (this._rrRest) this._rrRest.left = 0;
+                return update.apply(this, arguments);
+            }
+            // The update of the class above, reached from one that is already running.
+            if (this._rrRestRunning) return update.apply(this, arguments);
+            if (rests(this)) return undefined;
+            this._rrRestRunning = true;
+            try {
+                return update.apply(this, arguments);
+            } finally {
+                this._rrRestRunning = false;
+                if (this._rrRest) remember(this, this._rrRest);
+            }
+        };
+        wrapped._rrRest = true;
+        klass.prototype.update = wrapped;
+    }
+    for (const name of ["show", "open"]) {
+        const method = Window_Base.prototype[name];
+        if (typeof method !== "function") continue;
+        const wrapped = function() {
+            const state = this._rrRest;
+            if (state && state.seen) {
+                // Coming back into sight: what the skipped updates kept current.
+                state.left = 0;
+                state.seen = false;
+                this.updateTone();
+                if (typeof this.updateArrows === "function") this.updateArrows();
+                if (typeof this.updateOrigin === "function") this.updateOrigin();
+                if (typeof this.updateScrollBars === "function") this.updateScrollBars();
+            }
+            return method.apply(this, arguments);
+        };
+        wrapped._rrRest = true;
+        Window_Base.prototype[name] = wrapped;
+    }
+    return true;
+};
+
 Window_Base.prototype.updateOpen = function() {
     if (this._opening) {
         this.openness += 32;
@@ -5748,9 +5878,46 @@ Window_BattleLog.prototype.isBusy = function() {
     return this._waitCount > 0 || this._waitMode || this._methods.length > 0;
 };
 
+/**
+ * How long one update may go on working through the queue, in milliseconds.
+ * The stock log runs one queued method per update. VisuStella's Battle Core
+ * ends most of them with a call for the next, so that everything up to the
+ * next wait runs in one frame: every target of a skill, with its damage, its
+ * popups and what the plugins add to each. In a large game that made frames
+ * of 27 ms, and of 57 for the first hit after a start (2026-12-24,
+ * 134 plugins, i7-6700K).
+ * Once an update has used up this time, the methods left stay in the queue,
+ * in their order, for the next update, from the next target on: a target's
+ * hit and what is shown of it stay in one update (holdsResults). Each update
+ * runs at least one method, and the battle waits meanwhile, since the log
+ * counts as busy until its queue is empty: the same steps run in the same
+ * order, some a few frames later.
+ * The time is for a drawn frame. A long frame is followed by one with several
+ * updates to catch up, and two of them would put the next two targets into
+ * one frame again: once the time is used up, the frame's other updates leave
+ * the queue alone.
+ * 0 works through all of them at once, as before.
+ */
+Window_BattleLog.QUEUE_BUDGET_MS = 4;
+
 Window_BattleLog.prototype.update = function() {
+    if (!SceneManager.isCatchUpUpdate()) this._rrQueueSpent = 0;
     if (!this.updateWait()) {
-        this.callNextMethod();
+        const budget = Window_BattleLog.QUEUE_BUDGET_MS;
+        if (!(budget > 0)) {
+            this.callNextMethod();
+            return;
+        }
+        if (this._rrQueueSpent >= budget && !this.holdsResults()) return;
+        const start = performance.now();
+        this._rrQueueUntil = start + budget - this._rrQueueSpent;
+        this._rrQueueRan = false;
+        try {
+            this.callNextMethod();
+        } finally {
+            this._rrQueueUntil = 0;
+            this._rrQueueSpent += performance.now() - start;
+        }
     }
 };
 
@@ -5789,8 +5956,28 @@ Window_BattleLog.prototype.setWaitMode = function(waitMode) {
     this._waitMode = waitMode;
 };
 
+/**
+ * Whether a queued method still has to show the result of a hit or of a
+ * regeneration. A battler has one result, and its sprite clears that on every
+ * update that draws a number for the battler: with an update in between, a
+ * drain or a barrier number of the same hit took the damage number with it
+ * (seen with runtime 20261224.1). Battle Core's "actionSplicePoint" stands
+ * behind all that a hit has queued.
+ */
+Window_BattleLog.prototype.holdsResults = function() {
+    for (const method of this._methods) {
+        if (method.name === "actionSplicePoint" || method.name === "popupDamage") return true;
+    }
+    return false;
+};
+
 Window_BattleLog.prototype.callNextMethod = function() {
     if (this._methods.length > 0) {
+        if (this._rrQueueUntil > 0) {
+            // Called by a method of this update: the rest may have to wait for the next one.
+            if (this._rrQueueRan && performance.now() >= this._rrQueueUntil && !this.holdsResults()) return;
+            this._rrQueueRan = true;
+        }
         const method = this._methods.shift();
         if (method.name && this[method.name]) {
             this[method.name].apply(this, method.params);

@@ -159,3 +159,28 @@ test('the flight sights stand over the map\'s picture, also after a map is enter
     assert.match(feel, /scene\.addChildAt\(sights\.ring/);
     assert.match(feel, /isMoving\(\)\)\) \{ showSights\(false\); return unclear\(\); \}/, 'hidden while a battle on the ground has the camera');
 });
+
+test('a level below hides models far outside its openings and restores them when played again', () => {
+    const L = R.Levels, base = R.PROP_EVENT_BASE;
+    const holder = () => ({ object: { visible: true } });
+    const held = new Map([
+        ['e' + (base + 1), holder()],
+        ['e' + (base + 2), holder()],
+        ['e5', holder()]
+    ]);
+    const data = {
+        events: {
+            [base + 1]: { reactorProp: { x: 3, y: 8, z: 0, size: 3 } },
+            [base + 2]: { reactorProp: { x: 35, y: 30, z: 0, size: 12 } },
+            5: { x: 40, y: 25 }
+        }
+    };
+    const scene = { _modelInstances: held }, was = global.$dataMap;
+    try {
+        global.$dataMap = { reactor3d: {} };
+        L.shade(scene, 'below', data, [{ x: 2, y: 7, w: 3, h: 3 }]);
+        assert.deepEqual([...held.values()].map(h => h.object.visible), [true, false, false], 'near-opening prop stays visible, distant underground prop and event hide');
+        L.shade(scene, null, data);
+        assert.deepEqual([...held.values()].map(h => h.object.visible), [true, true, true], 'all models restored on return to the map');
+    } finally { global.$dataMap = was; }
+});

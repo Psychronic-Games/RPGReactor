@@ -532,15 +532,123 @@
             ? $gamePlayer.followers().follower(-id - 2) : interpreter.character(id);
     }
 
+    let subtitle = null, subtitleOverlay = null;
+
+    function subtitlePlaying(state) {
+        return state && (state.token
+            ? active.get(state.character)?.token === state.token
+            : performance.now() < state.until);
+    }
+
+    /**
+     * A line as Show Text reads it: the window's own codes put in (variables, names, party, currency, and whatever a
+     * plugin adds there), then runs of text and icons: [{ text, color, size }] or [{ icon }], sizes in the game's own
+     * pixels. Colors (\\C), sizes (\\{ \\} \\FS) and icons (\\I) show; waits and places, which a caption has none of, go.
+     */
+    function subtitleRuns(line, base) {
+        let text = String(line);
+        if (typeof Window_Base !== "undefined") text = Window_Base.prototype.convertEscapeCharacters.call(Object.create(Window_Base.prototype), text);
+        const runs = [], code = /\x1b(?:([A-Z]+)(?:\[([^\]\n]*)\])?|([{}$.|!><^]))/gi;
+        let color = "", size = base, from = 0;
+        const put = part => { if (part) runs.push({ text: part, color, size }); };
+        for (let found; (found = code.exec(text)); from = code.lastIndex) {
+            put(text.slice(from, found.index));
+            const name = (found[1] || found[3]).toUpperCase(), value = parseInt(found[2], 10) || 0;
+            if (name === "C") color = value && typeof ColorManager !== "undefined" ? ColorManager.textColor(value) : "";
+            else if (name === "I") runs.push({ icon: value });
+            else if (name === "FS" && value > 0) size = value;
+            else if (name === "{" && size <= 96) size += 12;
+            else if (name === "}" && size >= 24) size -= 12;
+        }
+        put(text.slice(from).replace(/\x1b/g, ""));
+        return runs;
+    }
+
+    /** An icon of the project's own sheet, drawn once the sheet is in (decrypted, in a deployed game). */
+    function subtitleIcon(index, base) {
+        const w = ImageManager.iconWidth || 32, h = ImageManager.iconHeight || 32, node = document.createElement("canvas"), sheet = ImageManager.loadSystem("IconSet");
+        node.width = w; node.height = h;
+        Object.assign(node.style, { width: w / base + "em", height: h / base + "em", verticalAlign: "middle", margin: "0 0.1em" });
+        sheet.addLoadListener(() => node.getContext("2d").drawImage(sheet.canvas, index % 16 * w, Math.floor(index / 16) * h, w, h, 0, 0, w, h));
+        return node;
+    }
+
+    function clearSubtitle() {
+        subtitle = null;
+        subtitleOverlay?.remove();
+        subtitleOverlay = null;
+    }
+
+    function renderSubtitle() {
+        if (!subtitlePlaying(subtitle)) { if (subtitle) clearSubtitle(); return; }
+        const canvas = typeof Graphics !== "undefined" && Graphics._canvas;
+        if (!canvas || typeof document === "undefined") return;
+        if (!subtitleOverlay) {
+            subtitleOverlay = document.createElement("div");
+            const text = document.createElement("div");
+            subtitleOverlay.appendChild(text);
+            Object.assign(subtitleOverlay.style, {
+                position: "fixed", display: "flex", pointerEvents: "none", zIndex: "10",
+                padding: "3%", boxSizing: "border-box", color: "#fff"
+            });
+            Object.assign(text.style, {
+                maxWidth: "85%", whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: "1.3",
+                textShadow: "0 1px 3px #000, 0 0 5px #000", background: "#0009",
+                padding: "0.2em 0.5em", borderRadius: "0.2em"
+            });
+            document.body.appendChild(subtitleOverlay);
+        }
+        const rect = canvas.getBoundingClientRect();
+        const [vertical, horizontal] = subtitle.anchor.split("-");
+        const text = subtitleOverlay.firstChild;
+        if (subtitle.shown !== text) {
+            subtitle.shown = text;
+            text.textContent = "";
+            for (const run of subtitle.runs) {
+                const node = run.icon !== undefined ? subtitleIcon(run.icon, subtitle.size) : document.createElement("span");
+                if (run.icon === undefined) {
+                    node.textContent = run.text;
+                    if (run.color) node.style.color = run.color;
+                    if (run.size !== subtitle.size) node.style.fontSize = run.size / subtitle.size + "em";
+                }
+                text.appendChild(node);
+            }
+        }
+        text.style.textAlign = horizontal === "middle" ? "center" : horizontal;
+        Object.assign(subtitleOverlay.style, {
+            left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px",
+            // In the project's own font (Database > System 2), at the size the message window shows it.
+            fontFamily: subtitle.font, fontSize: Math.max(12, subtitle.size * rect.height / (Graphics.height || 624)) + "px",
+            alignItems: vertical === "top" ? "flex-start" : vertical === "middle" ? "center" : "flex-end",
+            justifyContent: horizontal === "left" ? "flex-start" : horizontal === "middle" ? "center" : "flex-end"
+        });
+    }
+
     function startCommand(interpreter, args) {
         const character = target(interpreter, args.target);
-        if (args.operation === "stop") { stop(character); return; }
+        if (args.operation === "stop") {
+            stop(character);
+            if (subtitle?.character === character) clearSubtitle();
+            return;
+        }
+        if (subtitle?.character === character) clearSubtitle();
         const token = play(character, { name: String(args.audio || ""), volume: Number(args.volume ?? 90),
             pitch: Number(args.pitch ?? 100), pan: Number(args.pan || 0) });
-        // Message windows belong to Show Text. A non-waiting voice can run
-        // alongside that command without changing its speaker or contents.
-        interpreter._reactorSpeechWait = String(args.wait) !== "false"
-            ? { target: args.target, token } : null;
+        const text = String(args.subtitle || "").trim();
+        let subtitleId = 0;
+        if (text) {
+            const anchor = /^(top|middle|bottom)-(left|middle|right)$/.test(args.subtitleAnchor)
+                ? args.subtitleAnchor : "bottom-middle";
+            const system = typeof $gameSystem !== "undefined" && $gameSystem, size = system && system.mainFontSize ? system.mainFontSize() : 26;
+            const runs = subtitleRuns(text, size), read = runs.reduce((sum, run) => sum + (run.text ? Array.from(run.text).length : 1), 0);
+            // Unvoiced lines stay up long enough to read, then advance on their own.
+            const until = token ? 0 : performance.now() + Math.min(12000, Math.max(2500, read * 55));
+            subtitleId = ++serial;
+            subtitle = { id: subtitleId, character, token, runs, size, font: system && system.mainFontFace ? system.mainFontFace() : "sans-serif", anchor, until };
+            renderSubtitle();
+        }
+        interpreter._reactorSpeechWait = String(args.wait) !== "false" && (token || subtitleId)
+            ? { target: args.target, token, subtitleId } : null;
         if (interpreter._reactorSpeechWait) interpreter.setWaitMode("reactorSpeech3D");
     }
 
@@ -564,6 +672,7 @@
                 let state = character && active.get(character);
                 if (state && (state.buffer.isError?.() || !state.buffer.isPlaying())) { stop(character); state = null; }
                 if (wait && state && state.token === wait.token) return true;
+                if (wait?.subtitleId && subtitle?.id === wait.subtitleId && subtitlePlaying(subtitle)) return true;
                 this._reactorSpeechWait = null; this._waitMode = ""; return false;
             };
             Game_Interpreter.prototype.updateWaitMode.__reactorSpeech3D = true;
@@ -580,14 +689,26 @@
                 for (const [character, state] of active) {
                     if (state.buffer.isError?.() || !state.buffer.isPlaying()) stop(character);
                 }
-                return update.apply(this, arguments);
+                const result = update.apply(this, arguments);
+                renderSubtitle();
+                return result;
             };
             Scene_Map.prototype.update.__reactorSpeech3D = true;
             const terminate = Scene_Map.prototype.terminate;
             Scene_Map.prototype.terminate = function() {
+                clearSubtitle();
                 for (const character of Array.from(active.keys())) stop(character);
                 return terminate.apply(this, arguments);
             };
+            if (typeof Scene_Map.prototype.stopAudioOnBattleStart === "function" && !Scene_Map.prototype.stopAudioOnBattleStart.__reactorSpeech3D) {
+                const stopBattleAudio = Scene_Map.prototype.stopAudioOnBattleStart;
+                Scene_Map.prototype.stopAudioOnBattleStart = function() {
+                    clearSubtitle();
+                    for (const character of Array.from(active.keys())) stop(character);
+                    return stopBattleAudio.apply(this, arguments);
+                };
+                Scene_Map.prototype.stopAudioOnBattleStart.__reactorSpeech3D = true;
+            }
         }
     }
 

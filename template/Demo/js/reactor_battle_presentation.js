@@ -924,25 +924,31 @@
         const blinking=sprite._effectType==='blink',blinkOff=blinking&&sprite.opacity===0,opacity=blinking?255:sprite.opacity;
         object.visible=battler.isAppeared()&&sprite.visible!==false&&opacity>0&&!collapsed;
         const T=root.THREE,wanted=T?(additive?T.AdditiveBlending:T.NormalBlending):null;
-        object.traverse(node=>{for(const material of Array.isArray(node.material)?node.material:[node.material]){if(!material)continue;
-            material.userData||={};material.userData.rrOriginalOpacity??=material.opacity;
-            const was=material.userData.rrBlend?.value,wasKey=material.opacity+'|'+material.transparent+'|'+material.blending+'|'+(was?was.x+','+was.y+','+was.z+','+was.w:'');
-            material.opacity=material.userData.rrOriginalOpacity*opacity/255;
-            // See-through only while it fades or glows, and in one pass. three draws a see-through two-sided material
-            // as two programs, its back and its front, and marks the material changed twice a frame to do it: the
-            // shader warm-up took that for a material that keeps changing and let both be built at once, with the
-            // game stopped (190 to 240 ms at an enemy's collapse, 2026-11-13). Marked changed once here, the model
-            // keeps its solid program until the see-through one is built (`ShaderWarmup.recompile`). A one-sided
-            // material was never marked at all, and stayed solid through its fade.
-            if(opacity<255||additive){if(!material.transparent){material.userData.rrFade={single:material.forceSinglePass===true};material.transparent=true;material.forceSinglePass=true;material.needsUpdate=true;}}
-            else if(material.userData.rrFade){material.transparent=false;material.forceSinglePass=material.userData.rrFade.single;material.userData.rrFade=null;material.needsUpdate=true;}
-            const tint=material.userData.rrBlend||(material.userData.rrBlend={value:{x:0,y:0,z:0,w:0}});
-            if(blinkOff){tint.value.x=1;tint.value.y=1;tint.value.z=1;tint.value.w=.7;}
-            else{tint.value.x=(blend[0]||0)/255;tint.value.y=(blend[1]||0)/255;tint.value.z=(blend[2]||0)/255;tint.value.w=strength;}
-            if(wanted!==null&&material.blending!==wanted)material.blending=wanted;
-            // (Every frame of a battle: stamped only when a number changed.)
-            if(wasKey!==material.opacity+'|'+material.transparent+'|'+material.blending+'|'+tint.value.x+','+tint.value.y+','+tint.value.z+','+tint.value.w)root.Reactor3D?.touchMaterial?.(material);
-        }});
+        const tr=blinkOff?1:(blend[0]||0)/255,tg=blinkOff?1:(blend[1]||0)/255,tb=blinkOff?1:(blend[2]||0)/255,tw=blinkOff?.7:strength;
+        const prevLook=record._lastLook;
+        if(!prevLook||prevLook.op!==opacity||prevLook.add!==additive||prevLook.r!==tr||prevLook.g!==tg||prevLook.b!==tb||prevLook.w!==tw){
+            if(!prevLook)record._lastLook={op:opacity,add:additive,r:tr,g:tg,b:tb,w:tw};
+            else{prevLook.op=opacity;prevLook.add=additive;prevLook.r=tr;prevLook.g=tg;prevLook.b=tb;prevLook.w=tw;}
+            object.traverse(node=>{for(const material of Array.isArray(node.material)?node.material:[node.material]){if(!material)continue;
+                material.userData||={};material.userData.rrOriginalOpacity??=material.opacity;
+                const oldOp=material.opacity,oldTr=material.transparent,oldBl=material.blending;
+                const was=material.userData.rrBlend?.value,oldX=was?was.x:-1,oldY=was?was.y:-1,oldZ=was?was.z:-1,oldW=was?was.w:-1;
+                material.opacity=material.userData.rrOriginalOpacity*opacity/255;
+                // See-through only while it fades or glows, and in one pass. three draws a see-through two-sided material
+                // as two programs, its back and its front, and marks the material changed twice a frame to do it: the
+                // shader warm-up took that for a material that keeps changing and let both be built at once, with the
+                // game stopped (190 to 240 ms at an enemy's collapse, 2026-11-13). Marked changed once here, the model
+                // keeps its solid program until the see-through one is built (`ShaderWarmup.recompile`). A one-sided
+                // material was never marked at all, and stayed solid through its fade.
+                if(opacity<255||additive){if(!material.transparent){material.userData.rrFade={single:material.forceSinglePass===true};material.transparent=true;material.forceSinglePass=true;material.needsUpdate=true;}}
+                else if(material.userData.rrFade){material.transparent=false;material.forceSinglePass=material.userData.rrFade.single;material.userData.rrFade=null;material.needsUpdate=true;}
+                const tint=material.userData.rrBlend||(material.userData.rrBlend={value:{x:0,y:0,z:0,w:0}});
+                tint.value.x=tr;tint.value.y=tg;tint.value.z=tb;tint.value.w=tw;
+                if(wanted!==null&&material.blending!==wanted)material.blending=wanted;
+                // (Every frame of a battle: stamped only when a number changed.)
+                if(oldOp!==material.opacity||oldTr!==material.transparent||oldBl!==material.blending||oldX!==tr||oldY!==tg||oldZ!==tb||oldW!==tw)root.Reactor3D?.touchMaterial?.(material);
+            }});
+        }
         // The engine shakes a boss as it collapses: the model shakes the same few pixels, across the screen.
         const shake=Number(sprite._shake)||0,room=root.BattleManager?._spriteset?._reactorRoom;
         if(T&&room?.camera&&object.position){const right=new T.Vector3().setFromMatrixColumn(room.camera.matrixWorld,0).normalize();
@@ -1315,13 +1321,55 @@
         const R=root.Reactor3D;if(!R?.loadModel)return;
         const specs=[],seen=new Set();
         const add=spec=>{if(!spec?.name)return;const key=[spec.name,spec.ext,spec.file].join('|');if(seen.has(key))return;seen.add(key);specs.push(spec);};
-        for(const sequence of P.sequences||[])for(const step of sequence?.steps||[])if(step&&['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model);
+        // Prioritize troop enemy models and party battler/weapon models first so the worker pool isn't blocked by unused sequence models (e.g. Black Hole).
+        const troopMembers=typeof $gameTroop!=='undefined'&&$gameTroop?.members?$gameTroop.members():[];
         if(R.databaseModelSpec){
-            for(const actor of $gameParty?.battleMembers?.()||[]){
-                for(const weapon of actor.weapons?.()||[])add(R.databaseModelSpec('weapons',weapon.id));
-                for(const skill of actor.skills?.()||[])add(R.databaseModelSpec('skills',skill.id));
+            for(const enemy of troopMembers)add(R.databaseModelSpec('enemies',enemy.enemyId()));
+        }
+        const actorList=typeof $gameParty!=='undefined'&&$gameParty?.battleMembers?$gameParty.battleMembers():[];
+        for(const actor of actorList){
+            if(R.actorSlotSpec&&typeof actor.actorId==='function')add(R.actorSlotSpec(actor.actorId(),'battler'));
+            if(R.databaseModelSpec)for(const weapon of actor.weapons?.()||[])add(R.databaseModelSpec('weapons',weapon.id));
+        }
+        // Only preload sequence models referenced by sequences reachable from the active party, troop, or defaults (fallback to all when settings are absent).
+        const st=P.settings;
+        const hasBindings=Boolean(st&&['actors','classes','weapons','skills','items','enemies'].some(k=>st[k]&&Object.keys(st[k]).length>0));
+        if(hasBindings){
+            const seqIds=new Set(),collectEntry=entry=>{
+                if(!entry||typeof entry!=='object')return;
+                if(entry.sequenceId>0)seqIds.add(Number(entry.sequenceId));
+                if(entry.phases&&typeof entry.phases==='object')for(const id of Object.values(entry.phases))if(Number(id)>0)seqIds.add(Number(id));
+                if(entry.states&&typeof entry.states==='object')for(const id of Object.values(entry.states))if(Number(id)>0)seqIds.add(Number(id));
+            };
+            if(st.defaults)for(const v of Object.values(st.defaults))collectEntry(typeof v==='number'?{sequenceId:v}:v);
+            const enemiesData=typeof $dataEnemies!=='undefined'?$dataEnemies:null;
+            for(const actor of actorList){
+                if(typeof actor.actorId==='function')collectEntry(st.actors?.[actor.actorId()]);
+                collectEntry(st.classes?.[actor.currentClass?.()?.id]);
+                for(const weapon of actor.weapons?.()||[])collectEntry(st.weapons?.[weapon.id]);
+                for(const skill of actor.skills?.()||[])collectEntry(st.skills?.[skill.id]);
             }
-            for(const item of $gameParty?.items?.()||[])add(R.databaseModelSpec('items',item.id));
+            for(const item of (typeof $gameParty!=='undefined'&&$gameParty?.items?$gameParty.items():[]))collectEntry(st.items?.[item.id]);
+            for(const enemy of troopMembers){
+                collectEntry(st.enemies?.[enemy.enemyId()]);
+                for(const act of enemiesData?.[enemy.enemyId()]?.actions||[])collectEntry(st.skills?.[act.skillId]);
+            }
+            const visitedSeq=new Set(),walkSeq=id=>{
+                if(!id||visitedSeq.has(id))return;visitedSeq.add(id);
+                const sequence=(P.sequences||[]).find(s=>s&&Number(s.id)===id);
+                for(const step of sequence?.steps||[]){
+                    if(!step)continue;
+                    if(['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model);
+                    if(step.type==='call'&&Number(step.sequenceId)>0)walkSeq(Number(step.sequenceId));
+                }
+            };
+            for(const id of seqIds)walkSeq(id);
+        }else{
+            for(const sequence of P.sequences||[])for(const step of sequence?.steps||[])if(step&&['weapon','projectile'].includes(step.type)&&step.model?.name)add(R.normalizeModelSpec?R.normalizeModelSpec(step.model):step.model);
+        }
+        if(R.databaseModelSpec){
+            for(const actor of actorList)for(const skill of actor.skills?.()||[])add(R.databaseModelSpec('skills',skill.id));
+            for(const item of (typeof $gameParty!=='undefined'&&$gameParty?.items?$gameParty.items():[]))add(R.databaseModelSpec('items',item.id));
         }
         for(const spec of specs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
     };
@@ -1349,8 +1397,10 @@
         return out;
     };
     P.createRoom=async function(scene,config,token){
-        const map=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.json');
-        map.reactor3d=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.r3d.json',true)||{};
+        const reuseCurrent=Boolean(config.here&&typeof $dataMap!=='undefined'&&$dataMap&&typeof $gameMap!=='undefined'&&$gameMap&&$gameMap.mapId()===config.mapId);
+        let map;
+        if(reuseCurrent){const base=Reactor3D?.PROP_EVENT_BASE||10000;map={...$dataMap,events:($dataMap.events||[]).map(e=>e&&(e.id>=base||e._reactorProp)?null:e)};}
+        else{map=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.json');map.reactor3d=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.r3d.json',true)||{};}
         Reactor3D.ensureLoaded();const until=Date.now()+20000;while(!Reactor3D.isLoaded()){if(Date.now()>until)throw Error('3D libraries did not load');await new Promise(r=>setTimeout(r,30));}
         if(scene._reactorRoomToken!==token)return;
         const room=new ReactorBattleRoomView(map,$dataTilesets[map.tilesetId],JSON.parse(JSON.stringify(config)),P.assets);

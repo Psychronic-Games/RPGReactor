@@ -576,6 +576,44 @@
             garment('cardigan', 'Cardigan', 'over', 'Everyday', { color: '#8a6558', sleeves: 1, length: 0.7, fit: 0.7, open: 0.3, neckline: 'deepv' }, i => [top(i, { lift: 0.016 })], ['length', 'fit', 'open'], { details: [RIBS, choice(POCKETS, 'patch', ['patch', 'none'])] }),
             garment('cropTop', 'Crop top', 'top', 'Everyday', { length: 0.05, sleeves: 0, neckline: 'scoop', fit: 0.1 }, i => [top(i)], ['sleeves', 'length', 'neckline'], { details: [RIBS] }),
             garment('offShoulder', 'Off-shoulder blouse', 'top', 'Everyday', { color: '#e0c8b8', length: 0.5, sleeves: 0.6, neckline: 'boat', fit: 0.6 }, i => [top(i, { rules: { spine: [1, 3.35], arms: [1.15, 0.85 + i.sleeves * 2.12] } })], ['sleeves', 'fit']),
+            garment('foldoverSweater', 'Foldover sweater', 'top', 'Everyday', { color: '#c9bfb2', color2: '#b0a496', trim: '#b8ada0', sleeves: 1, length: 0.52, fit: 0.42, neckline: 'boat', material: 'knit', trimWidth: 0.07 }, i => {
+                const sleeves = i.sleeves ?? 1, length = i.length ?? 0.52, fit = i.fit ?? 0.42;
+                const armHi = sleeves <= 0.02 ? 1.55 : 0.95 + sleeves * 2.02;
+                const lo = 2.2 - length * 2.4;
+                return [
+                    top(i, { rules: { spine: [lo, 3.38], arms: [1.05, armHi] }, lift: 0.014 + fit * 0.012 }),
+                    { surface: 'tights', rules: { spine: [2.85, 3.45], arms: [0.95, 1.52] }, lift: 0.024 + fit * 0.012, drape: 6, folds: { role: 'top', fit: 0.5, sleeves: false, seed: seedOf(i) + 1.3 }, look: 'same' }
+                ];
+            }, ['sleeves', 'length', 'fit'], { details: [RIBS], construction: { parts: [{ kind: 'ribBands', neck: 0, cuffs: 0.065, hem: 0.055, when: 'ribs' }] } }),
+            garment('motoJacket', 'Moto jacket', 'over', 'Everyday', { color: '#1e1e22', color2: '#2d2d34', trim: '#141418', sleeves: 1, length: 0.45, fit: 0.25, open: 0.26, neckline: 'deepv', material: 'leather', trimWidth: 0.03 }, i => [
+                vFront(top(Object.assign({}, i, { sleeves: 1, neckline: 'crew' }), { lift: 0.017, drape: 5, structured: true }), i, { button: 1.55, width: 0.4, below: 0.08 })
+            ], ['length', 'fit', 'open'], {
+                details: [choice(LAPELS, 'notch'), toggle('belt', 'Belt'), toggle('straps', 'Shoulder straps')],
+                construction: { tailored: true, breakS: 1.55, gorge: 3.45, lapelWidth: 0.088, fall: 0.024, stand: 0.028, leaf: 0.038, buttons: [], pocketS: 1.05, pocketX: 0.11, pocketW: 0.13, pocketH: 0.13, flapH: 0, sleeveButtons: 0,
+                    parts: [{ kind: 'weltPocket', s: 1.05, x: 0.11, w: 0.13, lip: 0.009 },
+                        { kind: 'rivets', at: [[3.38, 0.125], [3.38, -0.125], [2.95, 0.095], [2.95, -0.095]], radius: 0.0048, color: '#c4c8ce' },
+                        { kind: 'epaulettes', width: 0.034, buttonColor: '#c4c8ce', when: 'straps' },
+                        { kind: 'belt', s: 0.72, width: 0.034, buckle: '#c4c8ce', keepers: true, when: 'belt' }] }
+            }),
+            garment('bomberJacket', 'Bomber jacket', 'over', 'Everyday', { color: '#2e4036', color2: '#dfd5be', trim: '#1e2822', sleeves: 1, length: 0.48, fit: 0.55, open: 0.14, neckline: 'crew', material: 'cloth', trimWidth: 0.07 }, i => [
+                top(Object.assign({}, i, { sleeves: 1, neckline: 'crew' }), { lift: 0.018, drape: 6 })
+            ], ['length', 'fit', 'open'], {
+                details: [RIBS, choice(POCKETS, 'welt', ['welt', 'none'])],
+                construction: { parts: [{ kind: 'ribBands', neck: 0.028, cuffs: 0.06, hem: 0.055, when: 'ribs' }, { kind: 'weltPocket', s: 1.08, x: 0.115, w: 0.12, lip: 0.01, when: 'pockets' }] }
+            }),
+            garment('overshirt', 'Flannel overshirt', 'over', 'Everyday', { color: '#8e2d2d', color2: '#232830', trim: '#6b2222', sleeves: 0.85, length: 0.62, fit: 0.55, open: 0.32, neckline: 'crew', material: 'cloth', pattern: 'plaid', scale: 1.5, trimWidth: 0 }, i => [
+                top(Object.assign({}, i, { neckline: 'crew' }), { lift: 0.015, drape: 6 }), { collar: { open: 0.34, stand: 0.028, fall: 0.028, point: 0.02 } }
+            ], ['sleeves', 'length', 'fit', 'open'], {
+                details: [choice(COLLARS, 'point'), toggle('pockets', 'Pockets')],
+                construction: { parts: [{ kind: 'frontPlacket', width: 0.028, buttons: 5 }, { kind: 'patchPocket', s: 2.75, x: 0.095, w: 0.11, h: 0.12, flap: true, when: 'pockets' }, { kind: 'cuffs', width: 0.055 }] }
+            }),
+            garment('slipDress', 'Slip dress', 'dress', 'Everyday', { color: '#2e2230', color2: '#463348', trim: '#221824', sleeves: 0, length: 0.45, flare: 0.25, neckline: 'scoop', material: 'silk', trimWidth: 0.02 }, i => [
+                top(Object.assign({}, i, { sleeves: 0, length: BODICE, fit: 0.06 }), { lift: 0.005, drape: 2, hang: { chest: 0.08, slope: 0.85 } }),
+                skirtPiece(i, { lift: 0.014 })
+            ], ['length', 'flare', 'neckline'], { details: [toggle('seams', 'Seams')] }),
+            garment('highTops', 'High-top sneakers', 'feet', 'Everyday', { color: '#222428', color2: '#f0ece4', trim: '#e8e4dc', bulk: 0, material: 'canvas' }, i => [
+                shoe('sneaker', i, { collar: null, top: 1.78, sole: 0.025, welt: 0.003, wall: 0.028, laces: true, margin: 0.008 })
+            ], ['color2']),
             garment('flaredTrousers', 'Flared trousers', 'bottom', 'Everyday', { length: 1, flare: 0.8, fit: 0.4 }, i => [legs(i)], ['length', 'fit', 'flare'], { details: [choice(TROUSERS, 'jeans'), toggle('loops', 'Belt loops')] }),
             garment('capri', 'Capri trousers', 'bottom', 'Everyday', { length: 0.52, fit: 0.25 }, i => [legs(i)], ['length', 'fit'], { details: [choice(TROUSERS, 'chinos'), toggle('loops', 'Belt loops')] }),
             garment('pleatedSkirt', 'Pleated skirt', 'bottom', 'Everyday', { length: 0.45, flare: 0.5, pattern: 'vstripes' }, i => [skirtPiece(i, { flare: f => (i.flare * 0.3 + 0.014 * Math.cos(f.ang * 16)) * Math.max(0, f.u) ** 1.4 })], ['length', 'flare'], { details: [toggle('waistband', 'Waistband')] }),
@@ -721,6 +759,9 @@
         { id: 'detective', label: 'Detective', group: 'Everyday', items: [{ id: 'shirt', color: '#e8e4d8' }, { id: 'jeans', color: '#3a3530', trouserStyle: 'chinos' }, { id: 'trenchcoat' }, { id: 'shoes' }] },
         { id: 'sporty', label: 'Athlete', group: 'Everyday', items: [{ id: 'tanktop', color: '#d03a3a' }, { id: 'shorts', color: '#1f1f24', length: 0.25 }, { id: 'sneakers' }] },
         { id: 'summerdress', label: 'Summer dress', group: 'Everyday', items: [{ id: 'dress', color: '#f0c040', sleeves: 0, length: 0.45, flare: 0.6 }, { id: 'sandals' }] },
+        { id: 'streetwear', label: 'Streetwear', group: 'Everyday', items: [{ id: 'tshirt', color: '#e8e4dc' }, { id: 'cargoTrousers', color: '#2a2d32', color2: '#202226' }, { id: 'bomberJacket' }, { id: 'highTops' }] },
+        { id: 'biker', label: 'Biker', group: 'Everyday', items: [{ id: 'tshirt', color: '#242428' }, { id: 'jeans', color: '#222630' }, { id: 'motoJacket' }, { id: 'boots', color: '#1b1816', length: 0.35 }] },
+        { id: 'flannel', label: 'Layered flannel', group: 'Everyday', items: [{ id: 'tanktop', color: '#e8e2d8' }, { id: 'jeans', color: '#2c3d58' }, { id: 'overshirt' }, { id: 'highTops', color: '#7a2828', color2: '#f0ece4' }] },
         { id: 'peasantf', label: 'Villager', group: 'Fantasy', items: [{ id: 'peasant' }, { id: 'skirt', color: '#6a4a32', length: 0.95, flare: 0.5 }, { id: 'sash', color: '#8a3a2a' }, { id: 'shoes', color: '#4a3020' }] },
         { id: 'farmer', label: 'Farmer', group: 'Fantasy', items: [{ id: 'tunic', color: '#8a7a5a', sleeves: 0.7 }, { id: 'jeans', color: '#5a4a32', fit: 0.15 }, { id: 'sash' }, { id: 'boots', length: 0.2 }] },
         { id: 'ranger', label: 'Ranger', group: 'Fantasy', items: [{ id: 'tunic', color: '#3e5a32' }, { id: 'leggings', color: '#3a3024' }, { id: 'vest', color: '#4a3220' }, { id: 'sash' }, { id: 'boots', length: 0.5 }, { id: 'hood', color: '#2f4a2a' }, { id: 'wraps' }] },
@@ -2127,7 +2168,7 @@
     /** Accessories that belong with each outfit (none for some). */
     const PRESET_PROPS = {
         casual: ['cap', 'sunglasses', 'glasses', 'studs', 'backpack'], office: ['glasses', 'studs', 'necklace'], winter: ['scarf', 'glasses'], detective: ['fedora', 'glasses'],
-        sporty: ['cap', 'headband', 'sunglasses'], summerdress: ['sunglasses', 'hoops', 'necklace', 'studs'], underwear: [],
+        sporty: ['cap', 'headband', 'sunglasses'], summerdress: ['sunglasses', 'hoops', 'necklace', 'studs'], streetwear: ['cap', 'sunglasses', 'backpack', 'studs'], biker: ['sunglasses', 'choker', 'studs'], flannel: ['glasses', 'beanie', 'studs', 'choker'], underwear: [],
         peasantf: ['headband', 'necklace'], farmer: ['cowboy', 'scarf'], ranger: ['quiver', 'scarf'], rogue: ['quiver', 'eyepatch'], mage: ['wizardhat', 'circlet', 'necklace'],
         priest: ['necklace', 'circlet'], noble: ['crown', 'circlet', 'necklace', 'choker', 'hoops'], prince: ['crown', 'circlet', 'cape'], barbarian: ['vikinghelm', 'bracelets', 'necklace'],
         pirate: ['tricorn', 'eyepatch', 'hoops'], monk: ['necklace'], knight: ['cape'], paladin: ['cape'], gladiator: ['bracelets', 'headband'], darkknight: ['cape'],

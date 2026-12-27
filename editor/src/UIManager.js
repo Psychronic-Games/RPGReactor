@@ -56,7 +56,35 @@ class UIManager {
                 sub.style.display = 'none';
             });
             menuItems.forEach(item => item.classList.remove('is-open'));
+            document.querySelectorAll('.html-menu-option[data-flyout].is-open').forEach(row => row.classList.remove('is-open'));
         };
+        // A row with a list of its own (File › Recent Projects): shown beside the row, under the pointer, on a click
+        // or with Right. Returns what RRKeyboardNavigation needs to give the list the keys.
+        const closeFlyout = row => {
+            const fly = document.getElementById(`submenu-${row.dataset.flyout}`);
+            if (fly) fly.style.display = 'none';
+            row.classList.remove('is-open');
+        };
+        const openFlyout = row => {
+            const fly = row?.dataset?.flyout ? document.getElementById(`submenu-${row.dataset.flyout}`) : null;
+            if (!fly) return null;
+            if (!row.classList.contains('is-open')) {
+                if (row.dataset.flyout === 'recent-projects') this.renderRecentProjects(fly);
+                fly.style.display = 'block';
+                row.classList.add('is-open');
+                const heading = row.closest('.html-menu-item').getBoundingClientRect(), at = row.getBoundingClientRect();
+                fly.style.left = `${at.right - heading.left}px`;
+                fly.style.top = `${at.top - heading.top}px`;
+            }
+            return { element: fly, items: () => fly.querySelectorAll('.html-menu-option'), close: () => closeFlyout(row) };
+        };
+        document.querySelectorAll('.html-submenu').forEach(sub => sub.addEventListener('mouseover', e => {
+            if (sub.classList.contains('html-menu-flyout')) return;
+            const over = e.target.closest('.html-menu-option');
+            if (!over) return;
+            sub.querySelectorAll('.html-menu-option[data-flyout].is-open').forEach(row => { if (row !== over) closeFlyout(row); });
+            if (over.dataset.flyout) openFlyout(over);
+        }));
         const stepHeading = (item, direction, reopen) => {
             const index = menuItems.indexOf(item);
             const next = menuItems[(index + direction + menuItems.length) % menuItems.length];
@@ -77,6 +105,7 @@ class UIManager {
                 close: () => { submenu.style.display = 'none'; item.classList.remove('is-open'); },
                 opener: item,
                 focus: false,
+                submenu: openFlyout,
                 onLeft: () => stepHeading(item, -1, true),
                 onRight: () => stepHeading(item, 1, true)
             });
@@ -136,12 +165,17 @@ class UIManager {
         document.addEventListener('click', (e) => {
             const option = e.target.closest('.html-menu-option');
             if (option) {
+                if (option.dataset.flyout) { openFlyout(option); return; }
+                if (option.getAttribute('aria-disabled') === 'true') return;
                 const action = option.getAttribute('data-action');
                 const db = option.getAttribute('data-db');
+                const recent = option.getAttribute('data-recent-project');
 
                 closeAllMenus();
 
-                if (action) {
+                if (recent) {
+                    this.callbacks.openRecentProject?.(recent);
+                } else if (action) {
                     this.handleHtmlMenuAction(action);
                 } else if (db) {
                     this.callbacks.openDatabase(db);
@@ -161,6 +195,42 @@ class UIManager {
         });
     }
 
+    /** File › Recent Projects: the projects opened last, less the one open now, then a row that empties the list. */
+    renderRecentProjects(menu) {
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const projects = window.RRRecentProjects?.list(this.callbacks.currentProjectPath?.() || '') || [];
+        menu.replaceChildren();
+        const addRow = (...parts) => {
+            const row = document.createElement('div');
+            row.className = 'html-menu-option';
+            row.style.cssText = 'padding: 8px 16px; cursor: pointer;';
+            row.append(...parts);
+            menu.appendChild(row);
+            return row;
+        };
+        if (!projects.length) {
+            const row = addRow(tt('No Recent Projects'));
+            row.classList.add('disabled');
+            row.setAttribute('aria-disabled', 'true');
+            return;
+        }
+        for (const { path, name } of projects) {
+            const title = document.createElement('div'), folder = document.createElement('div');
+            title.className = 'rr-recent-name';
+            title.textContent = name || path.split(/[\\/]/).filter(Boolean).pop() || path;
+            folder.className = 'rr-recent-path';
+            folder.textContent = path;
+            const row = addRow(title, folder);
+            row.title = path;
+            row.setAttribute('data-recent-project', path);
+            row.setAttribute('data-rr-i18n-skip', '');
+        }
+        const line = document.createElement('div');
+        line.style.cssText = 'height: 1px; background: var(--color-border); margin: 4px 0;';
+        menu.appendChild(line);
+        addRow(tt('Clear Recent Projects')).setAttribute('data-action', 'clear-recent-projects');
+    }
+
     handleHtmlMenuAction(action) {
         // An entry an editor plugin added under Plugins (EditorPlugins.js).
         if (typeof action === 'string' && action.startsWith('editor-plugin:')) { window.RREditorPlugins?.runMenuAction?.(action); return; }
@@ -171,6 +241,9 @@ class UIManager {
                 break;
             case 'open-project':
                 this.callbacks.openProject();
+                break;
+            case 'clear-recent-projects':
+                window.RRRecentProjects?.clear();
                 break;
             case 'import-project':
                 if (this.callbacks.importProject) this.callbacks.importProject();
@@ -1653,10 +1726,7 @@ class UIManager {
                 reactor?.goToTile?.();
                 return true;
             case 'flip': {
-                const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
-                // Only while painting: in Event mode the letters are not the map's.
-                if (!mapEditor || !mapEditor.enabled) return false;
-                return mapEditor.transformBrush(action.op) === true;
+                return this.turnBrush(action.op);
             }
             case 'tool':
                 this.setDrawTool(action.tool);
@@ -1668,6 +1738,32 @@ class UIManager {
                 return true;
         }
         return false;
+    }
+
+    /**
+     * Mirror or turn what is in hand: the X, Y, Z and Shift+Z keys, and the buttons under the palette
+     * (`fromButton`). What cannot turn says why; with nothing in hand only a button does, as a letter
+     * pressed then may be meant for something else. Returns whether the press was dealt with.
+     */
+    turnBrush(op, fromButton = false) {
+        const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
+        // Only while painting: in Event mode the letters are not the map's.
+        if (!mapEditor || !mapEditor.enabled) return false;
+        const say = text => this.showMapNote(window.I18n ? window.I18n.tText(text) : text, 4000);
+        if (window.reactor?.mapEditor3D?.isEnabled?.()) {
+            if (fromButton) say('Tiles can be flipped and rotated in the flat view only.');
+            return false;
+        }
+        const problem = mapEditor.brushTurnProblem();
+        if (problem === 'autotile') {
+            say('Autotiles (A1 to A4) join their neighbours, so they cannot be flipped or rotated.');
+            return true;
+        }
+        if (problem) {
+            if (fromButton) say('Pick a tile first, then flip or rotate it.');
+            return false;
+        }
+        return mapEditor.transformBrush(op) === true;
     }
 
     /**

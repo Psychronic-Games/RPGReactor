@@ -348,6 +348,10 @@ class DatabaseSkillEditor {
         const tacticsSection = window.RRTactics?.createSection({ kind: 'skill', record: skill, databaseManager: this.databaseManager });
         if (tacticsSection) gridWrapper.appendChild(tacticsSection);
 
+        // Hit Animations (Database › Reactor Features): what plays on the target, by how the hit went.
+        const hitAnimationsSection = window.RRHitAnimations?.createSection({ kind: 'skill', record: skill, databaseManager: this.databaseManager, projectManager: this.projectManager });
+        if (hitAnimationsSection) gridWrapper.appendChild(hitAnimationsSection);
+
         // ── Note Section ──
         const noteSection = document.createElement('div');
         noteSection.className = 'database-section';

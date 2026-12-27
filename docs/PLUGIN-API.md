@@ -44,9 +44,9 @@ A plugin's `@target` line says what it is written for. The Plugin Manager shows 
 
 ### Target flashes
 
-- `sprite.setHitFlash(options, owner = "script")`: Flash the sprite. Options: { mode, color: [r, g, b], intensity: 0..1, duration, envelope, fadeIn, pulse, ramp, cycle }, as a flash timing's advancedFlash. With a duration (game frames) the sprite plays it and ends it; without one it holds until clearHitFlash. The blend colour (setBlendColor) is separate and is not touched. `owner` keeps one caller's flash from replacing or clearing another's. *(runtime/reactor_target_flash.js)*
+- `sprite.setHitFlash(options, owner = "script")`: Flash the sprite. Options: { mode, color: [r, g, b], intensity: 0..1, duration, envelope, fadeIn, pulse, ramp, cycle }, as a flash timing's advancedFlash. With a duration (game frames) the sprite plays it and ends it; without one it holds until clearHitFlash, still pulsing or turning. With `lasting` it stays under every other flash. The blend colour (setBlendColor) is separate and is not touched. `owner` keeps one caller's flash from replacing or clearing another's. *(runtime/reactor_target_flash.js)*
 
-- `sprite.getHitFlash()`: The flash the sprite shows now, { mode, color, strength } and its ramp, or ring and turn; or null. *(runtime/reactor_target_flash.js)*
+- `sprite.getHitFlash()`: The flash the sprite shows now, { mode, color, strength } and its ramp, or ring or two colours and turn; or null. *(runtime/reactor_target_flash.js)*
 
 - `sprite.clearHitFlash(owner = "script")`: End `owner`'s flash; every flash with owner null. *(runtime/reactor_target_flash.js)*
 

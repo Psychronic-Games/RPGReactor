@@ -3,6 +3,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const editorRoot = path.resolve(__dirname, '..');
+require(path.join(editorRoot, 'src', 'utils', 'TilesetSheets.js'));
+require(path.join(editorRoot, 'src', 'utils', 'TileTransforms.js'));
 const MapEditor = require(path.join(editorRoot, 'src', 'MapEditor.js'));
 
 function makeMap(width, height, valueAt = () => 0) {
@@ -234,6 +236,94 @@ test('deselecting an event takes its highlight with it', () => {
     assert.match(body, /this\.selectedTileY = null;/);
 });
 
+/** An editor over a one-row map: grass, then a tree on grass, then a turned sign on a path on grass. */
+function makeLayeredEditor() {
+    const GRASS = 2816, PATH = 2816 + 5 * 48, TREE = 48, SIGN = 300;
+    const cells = [[GRASS, 0, 0, 0], [GRASS, 0, 0, TREE], [GRASS, PATH, SIGN, 0]];
+    const map = makeMap(3, 1, (layer, x) => cells[x][layer] || 0);
+    map.rrTileFlips = { '2,0,2': 5 };
+    const editor = makeDataEditor(map);
+    const palette = editor.tilesetPaletteViewer;
+    palette.tabs = [];
+    palette.selectLayer = tab => { palette.tabs.push(tab); palette.currentLayer = tab; palette.selectedTiles = []; };
+    palette.clearSelection = () => { palette.selectedTiles = []; };
+    editor.clearPreview = () => {};
+    editor.hideTilePreview = () => {};
+    editor.createMapStampPreviewTexture = () => null;
+    const pick = (x, to = x) => { editor.mapSampleDrag = { start: { x, y: 0 }, current: { x: to, y: 0 } }; editor.finishMapSampling(); };
+    return { map, editor, palette, pick, GRASS, PATH, TREE, SIGN };
+}
+
+test('a right-click picks the topmost tile, not the terrain under it', () => {
+    const { editor, palette, pick, TREE, SIGN } = makeLayeredEditor();
+    pick(1);
+    assert.deepEqual(palette.selectedTiles, [{ x: 0, y: 6, layer: 'B' }], 'the tree');
+    assert.equal(editor.getBaseTileIdFromPalettePosition(0, 6, 'B'), TREE);
+    assert.deepEqual(palette.tabs, ['B'], 'on its own tab');
+    assert.equal(editor.mapStamp, null);
+    pick(2);
+    assert.equal(palette.currentLayer, 'C');
+    assert.equal(editor.getBaseTileIdFromPalettePosition(palette.selectedTiles[0].x, palette.selectedTiles[0].y, 'C'), SIGN);
+    assert.equal(editor.currentBrushFlip(), 5, 'turned as it lies on the map');
+    pick(0);
+    assert.deepEqual(palette.selectedTiles, [{ x: 0, y: 0, layer: 'A2', tileId: 2816 }], 'bare grass is still grass');
+    assert.equal(editor.currentBrushFlip(), 0);
+});
+
+test('with a layer chosen, a right-click picks that layer\'s tile and no other', () => {
+    const { editor, palette, pick, GRASS, PATH } = makeLayeredEditor();
+    editor.layerMode = 0;
+    pick(1);
+    assert.equal(palette.selectedTiles[0].tileId, GRASS);
+    editor.layerMode = 1;
+    pick(2);
+    assert.equal(palette.selectedTiles[0].tileId, PATH);
+    const held = palette.selectedTiles, notes = [], previous = global.window;
+    global.window = { reactor: { uiManager: { showMapNote: text => notes.push(text) } } };
+    try { pick(1); } finally { if (previous === undefined) delete global.window; else global.window = previous; }
+    assert.equal(palette.selectedTiles, held, 'an empty cell of the layer keeps what is in hand');
+    assert.equal(editor.mapStamp, null);
+    assert.deepEqual(notes, ['There is no tile on Layer 2 here.']);
+});
+
+test('with a layer chosen, a right-drag copies, lays and cuts that layer alone', () => {
+    const { map, editor, pick, GRASS, PATH, TREE, SIGN } = makeLayeredEditor();
+    editor.tilemapManager.updateTiles = () => {};
+    editor.notifyUndoStateChange = () => {};
+    editor.layerMode = 2;
+    pick(1, 2);
+    assert.equal(editor.mapStamp.only, 2);
+    assert.deepEqual(editor.mapStamp.data, [0, 0, 0, 0, 0, SIGN, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(editor.mapStamp.flips, { '1,0,2': 5 });
+    const at = x => [0, 1, 2, 3].map(z => map.data[z * 3 + x]);
+    const result = editor.applyMapStamp(map, editor.mapStamp, { x: 0, y: 0 });
+    assert.deepEqual(result.visualUpdates, [{ x: 1, y: 0, layer: 2 }]);
+    assert.deepEqual(at(1), [GRASS, 0, SIGN, TREE], 'the other layers stay');
+    assert.equal(map.rrTileFlips['1,0,2'], 5);
+    editor.copyPickedArea(true);
+    assert.deepEqual([at(1), at(2)], [[GRASS, 0, 0, TREE], [GRASS, PATH, 0, 0]], 'Ctrl+X lifts that layer only');
+    editor.layerMode = 'auto';
+    pick(1, 2);
+    assert.equal('only' in editor.mapStamp, false, 'Auto-Select Layer copies every layer, as before');
+});
+
+test('a right-click on the map takes the keyboard from the list or field used last', () => {
+    const handlers = {};
+    const editor = makeDataEditor(makeMap(2, 2));
+    editor.tilemapManager.container = { on: (name, fn) => { handlers[name] = fn; }, off() {} };
+    editor.createPreviewLayer = editor.hideTilePreview = editor.showMapSampleSelection = () => {};
+    editor.tilemapManager.TILE_WIDTH = editor.tilemapManager.TILE_HEIGHT = 48;
+    editor.setupMapInteraction();
+    const previous = global.document;
+    let blurred = 0;
+    global.document = { body: {}, activeElement: { blur: () => { blurred++; } } };
+    try {
+        handlers.rightdown({ data: { getLocalPosition: () => ({ x: 4, y: 4 }), originalEvent: { preventDefault() {} } }, stopPropagation() {} });
+    } finally { if (previous === undefined) delete global.document; else global.document = previous; }
+    assert.equal(blurred, 1);
+    assert.deepEqual(editor.mapSampleDrag.start, { x: 0, y: 0 });
+});
+
 test('a right-click on the Regions tab picks the region under the cell', () => {
     const map = makeMap(3, 2, (layer, x, y) => layer === 5 ? (x === 2 && y === 1 ? 17 : 0) : 2048);
     const editor = makeDataEditor(map);
@@ -241,7 +331,7 @@ test('a right-click on the Regions tab picks the region under the cell', () => {
     editor.regionManager = { selectRegion: id => picked.push(id) };
     editor.tilesetPaletteViewer = { currentLayer: 'R' };
     let autotile = 0;
-    editor.selectPickedAutotile = () => { autotile++; return true; };
+    editor.selectPickedTile = () => { autotile++; return true; };
     editor.clearPreview = () => {};
     editor.mapSampleDrag = { start: { x: 2, y: 1 }, current: { x: 2, y: 1 } };
     editor.finishMapSampling();

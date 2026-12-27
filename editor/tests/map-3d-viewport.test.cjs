@@ -770,7 +770,7 @@ test('the scene has the theme backdrop and follows the map fog setting', () => {
     // The editor draws no default fog of its own; it forwards the map's
     // optional fog setting to the runtime MapScene just as the game does.
     assert.match(source, /scene\.background = new THREE\.Color\(this\.skyColour\(\)\)/);
-    assert.match(source, /this\.mapScene\.setMapFog\(mapData\?\.reactor3d\?\.lighting\?\.fog\)/);
+    assert.match(source, /this\.mapScene\.setMapFog\(previewLighting \? mapData\?\.reactor3d\?\.lighting\?\.fog : undefined\)/);
     assert.doesNotMatch(source, /new THREE\.Fog\(/);
     assert.match(source, /--color-bg-base/, 'deep is pure black against the dark themes');
 });

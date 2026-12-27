@@ -268,4 +268,60 @@ test('EventManager.updateEventsList filters, sorts, and groups per-map events by
     search.value = 'chest';
     search.dispatchEvent({ type: 'input', bubbles: true });
     assert.deepEqual([...list.querySelectorAll('.event-list-item')].map(el => Number(el.dataset.eventId)), [2]);
+
+    // Right-click folder submenu lists existing map folders for one-click assignment + New folder / Remove.
+    const subForAssigned = em._buildEventFolderSubmenu(em.currentMap.events[1]);
+    assert.ok(Array.isArray(subForAssigned));
+    assert.equal(subForAssigned[0].label, 'Doors');
+    assert.equal(subForAssigned[1].label, '✓ NPCs');
+    assert.equal(subForAssigned[2].separator, true);
+    assert.match(subForAssigned[3].label, /New folder/);
+    assert.equal(subForAssigned[4].label, 'Remove from Folder');
+
+    // One-click moves event #2 (currently unassigned) into existing 'Doors' folder.
+    const subForUnassigned = em._buildEventFolderSubmenu(em.currentMap.events[2]);
+    assert.equal(subForUnassigned.some(item => item.label === 'Remove from Folder'), false);
+    subForUnassigned[0].action();
+    assert.equal(EditorFolders.get(folderStore, 'map:1', 2), 'Doors');
+});
+
+test('EditorFolders.pickFolder selects existing folders or creates a new folder with validation', async () => {
+    const dom = createDocument();
+    const doc = dom.document;
+    doc.body = doc.createElement('body');
+    const ElemProto = Object.getPrototypeOf(doc.body);
+    if (!ElemProto.remove) {
+        ElemProto.remove = function() {
+            if (!this.parentNode) return;
+            const i = this.parentNode.childNodes.indexOf(this);
+            if (i >= 0) this.parentNode.childNodes.splice(i, 1);
+            this.parentNode = null;
+        };
+    }
+    if (!ElemProto.focus) ElemProto.focus = function() {};
+
+    // Case 1: Picking an existing folder from the dropdown
+    const p1 = EditorFolders.pickFolder({ existing: ['NPCs', 'Doors'], current: '', doc });
+    const sel1 = doc.body.querySelector('.rr-folder-pick-select');
+    const input1 = doc.body.querySelector('.rr-folder-pick-new');
+    assert.ok(sel1);
+    assert.equal(input1.hidden, true);
+    assert.deepEqual([...sel1.querySelectorAll('option')].map(o => o.value), ['', 'Doors', 'NPCs', '__new__']);
+    sel1.value = 'NPCs';
+    sel1.dispatchEvent({ type: 'change', bubbles: true });
+    doc.body.querySelector('.rr-folder-pick-ok').dispatchEvent({ type: 'click' });
+    assert.equal(await p1, 'NPCs');
+
+    // Case 2: No existing folders opens directly in New Folder mode, validates blank, then returns trimmed name
+    const p2 = EditorFolders.pickFolder({ existing: [], current: '', doc });
+    const sel2 = doc.body.querySelector('.rr-folder-pick-select');
+    const input2 = doc.body.querySelector('.rr-folder-pick-new');
+    const err2 = doc.body.querySelector('.rr-dialog-problem');
+    assert.equal(sel2.value, '__new__');
+    assert.equal(input2.hidden, false);
+    doc.body.querySelector('.rr-folder-pick-ok').dispatchEvent({ type: 'click' });
+    assert.ok(err2.textContent.length > 0, 'blank folder name shows inline validation error');
+    input2.value = '  Boss Arena  ';
+    doc.body.querySelector('.rr-folder-pick-ok').dispatchEvent({ type: 'click' });
+    assert.equal(await p2, 'Boss Arena');
 });

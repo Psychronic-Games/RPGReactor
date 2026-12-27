@@ -244,3 +244,127 @@ test('the Roof tool pairs a wall with a roof in two clicks', () => {
     assert.match(source,
         /\(tool === 'object' \|\| tool === 'role'\) && autotile/);
 });
+
+test('A3 roofs use 16-shape wall autotiles, B-G walls/roofs cap cleanly, and per-wall height + pitched roofs build 3D slopes', () => {
+    const classes = require(path.join(editorRoot, 'src', 'utils', 'Tileset3DClass.js'));
+    // Auto-pair A3 pairs wall rows (1, 3) to roof rows (0, 2) and marks walls as SCENERY.
+    let store = classes.autoPairA3(classes.create(), 1);
+    const a3Wall = A3 + 8 * 48;
+    const a3Roof = A3 + 0 * 48;
+    assert.equal(classes.classOf(store, 1, a3Wall), classes.SCENERY);
+    assert.deepEqual(classes.materialOf(store, 1, a3Wall), { top: a3Roof });
+
+    // Auto-pair A4 pairs wall rows (1, 3, 5) to roof rows (0, 2, 4) and marks walls as SCENERY.
+    store = classes.autoPairA4(store, 1);
+    for (const row of [1, 3, 5]) {
+        const a4Wall = A4 + (row * 8 + 2) * 48;
+        const a4Roof = A4 + ((row - 1) * 8 + 2) * 48;
+        assert.equal(classes.classOf(store, 1, a4Wall), classes.SCENERY);
+        assert.deepEqual(classes.materialOf(store, 1, a4Wall), { top: a4Roof });
+        assert.equal(classes.classOf(store, 1, a4Roof), classes.AUTO);
+    }
+
+    // Height & pitched roofStyle persist through normalize and clear cleanly.
+    store = classes.setWallHeight(store, 1, a3Wall, 3);
+    store = classes.setRoofStyle(store, 1, a3Wall, 'pitched');
+    const reread = classes.normalize(JSON.parse(JSON.stringify(store)));
+    assert.deepEqual(classes.materialOf(reread, 1, a3Wall), { top: a3Roof, height: 3, roofStyle: 'pitched' });
+
+    // A3 wall paired with A3 roof produces valid 16-shape quads (not null from floorShapeFrom >= 16).
+    const cells = new Array(9).fill(A2);
+    cells[4] = a3Wall + 15;
+    const mapData = mapWith(3, 3, { 0: cells });
+    const flatA3 = Geometry.build(mapData, {
+        isScenery: tileId => Geometry.autotileBase(tileId) === a3Wall,
+        isAuthored: () => true,
+        topFaceFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? a3Roof : 0),
+        sceneryHeightFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? 3 : 0)
+    });
+    assert.equal(flatA3.surface[4], 3, 'per-wall height raises the cell to 3 tiles');
+    const a3Group = flatA3.groups.find(g => g.setNumber === 2);
+    assert.ok(a3Group, 'A3 group built');
+    // Top cap at y = 3 has 4 quarter-quads from A3 roof (shape 15 in wall table) rather than a single fallback quad.
+    const topVerts = [];
+    for (let i = 1; i < a3Group.positions.length; i += 3) {
+        if (Math.abs(a3Group.positions[i] - 3) < 0.01) topVerts.push(a3Group.positions[i]);
+    }
+    assert.ok(topVerts.length >= 16, 'A3 roof cap emits all 4 valid 16-shape quarter quads');
+
+    // Pitched roof raises vertices above surface height (ridge > 3).
+    const pitchedA3 = Geometry.build(mapData, {
+        isScenery: tileId => Geometry.autotileBase(tileId) === a3Wall,
+        isAuthored: () => true,
+        topFaceFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? a3Roof : 0),
+        sceneryHeightFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? 3 : 0),
+        roofStyleFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? 'pitched' : 'flat')
+    });
+    const maxY = Math.max(...pitchedA3.groups.flatMap(g => {
+        const ys = [];
+        for (let i = 1; i < g.positions.length; i += 3) ys.push(g.positions[i]);
+        return ys;
+    }));
+    assert.ok(maxY > 3.5, `pitched roof ridge rises above eaves (got ${maxY})`);
+
+    // Plain B-G picture wall paired with a B-G picture roof builds cleanly without autotile offset corruption.
+    const picWall = 20, picRoof = 21;
+    const picCells = new Array(9).fill(A2);
+    picCells[4] = picWall;
+    const picBuilt = Geometry.build(mapWith(3, 3, { 0: picCells }), {
+        isScenery: tileId => tileId === picWall,
+        isAuthored: () => true,
+        topFaceFor: tileId => (tileId === picWall ? picRoof : 0)
+    });
+    assert.ok(picBuilt.groups.some(g => g.setNumber === 5), 'B-sheet picture wall + roof built on set 5');
+});
+
+test('custom wall heights up to 512 tiles and per-cell map wallHeightAt let the same wall stand at different heights on one map', () => {
+    const classes = require(path.join(editorRoot, 'src', 'utils', 'Tileset3DClass.js'));
+    const mapObjects = require(path.join(editorRoot, 'src', 'utils', 'MapObjects3D.js'));
+    const a3Wall = A3 + 8 * 48;
+    const a3Roof = A3 + 0 * 48;
+
+    // Tileset custom wall heights persist up to 512 tiles (max map dimension).
+    let store = classes.setWallHeight(classes.create(), 1, a3Wall, 128);
+    assert.deepEqual(classes.materialOf(classes.normalize(store), 1, a3Wall), { height: 128 });
+    store = classes.setWallHeight(store, 1, a3Wall, 512);
+    assert.deepEqual(classes.materialOf(classes.normalize(store), 1, a3Wall), { height: 512 });
+
+    // Same wall tile placed at two spots on one map: left wing height 3, right wing height 5 (plus roofs).
+    const cells = new Array(4 * 3).fill(A2);
+    // Row 0: roofs at (1,0) and (2,0); Row 1: walls at (1,1) and (2,1).
+    cells[0 * 4 + 1] = a3Roof;
+    cells[0 * 4 + 2] = a3Roof;
+    cells[1 * 4 + 1] = a3Wall + 15;
+    cells[1 * 4 + 2] = a3Wall + 15;
+    const mapData = mapWith(4, 3, { 0: cells });
+
+    assert.equal(mapObjects.setWallHeightAt(mapData, 1, 1, 3), true);
+    assert.equal(mapObjects.setWallHeightAt(mapData, 1, 0, 3), true);
+    assert.equal(mapObjects.setWallHeightAt(mapData, 2, 1, 5), true);
+    assert.equal(mapObjects.setWallHeightAt(mapData, 2, 0, 5), true);
+    assert.equal(mapObjects.wallHeightAt(mapData, 1, 1), 3);
+    assert.equal(mapObjects.wallHeightAt(mapData, 2, 1), 5);
+
+    const snap = mapObjects.snapshot(mapData);
+    mapObjects.setWallHeightAt(mapData, 2, 1, 0);
+    assert.equal(mapObjects.wallHeightAt(mapData, 2, 1), 0);
+    mapObjects.restore(mapData, snap);
+    assert.equal(mapObjects.wallHeightAt(mapData, 2, 1), 5);
+
+    const built = Geometry.build(mapData, {
+        isScenery: tileId => Geometry.autotileBase(tileId) === a3Wall,
+        isAuthored: () => true,
+        topFaceFor: tileId => (Geometry.autotileBase(tileId) === a3Wall ? a3Roof : 0),
+        sceneryHeightFor: () => 2,
+        wallHeightAt: (x, y) => mapObjects.wallHeightAt(mapData, x, y)
+    });
+    assert.equal(built.surface[1 * 4 + 1], 3, 'left wall stands 3 tiles tall');
+    assert.equal(built.surface[0 * 4 + 1], 3, 'left roof matches 3-tile wing');
+    assert.equal(built.surface[1 * 4 + 2], 5, 'right wall of the same tile stands 5 tiles tall');
+    assert.equal(built.surface[0 * 4 + 2], 5, 'right roof matches 5-tile wing');
+
+    // Clearing all painted heights prunes wallHeights from the sidecar.
+    for (const [x, y] of [[1, 1], [1, 0], [2, 1], [2, 0]]) mapObjects.setWallHeightAt(mapData, x, y, 0);
+    assert.equal(mapObjects.hasWallHeights(mapData), false);
+    assert.equal(mapData.reactor3d.wallHeights, undefined);
+});

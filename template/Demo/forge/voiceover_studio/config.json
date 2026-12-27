@@ -26,7 +26,7 @@
   "speaker": "af_sarah",
   "speakerSpeed": 1,
   "language": "",
-  "engine": "omni",
+  "engine": "itts",
   "omni": {
     "character": "custom",
     "gender": "male",
@@ -36,12 +36,24 @@
     "whisper": false,
     "seed": 69
   },
+  "itts": {
+    "real": {
+      "accent": "american",
+      "gender": "female",
+      "speaker": 1
+    },
+    "language": "",
+    "seed": 1
+  },
   "source": "record",
   "name": "Psychronic-NoChoiceButToRetaliate-01",
   "folder": "se",
   "format": "ogg",
   "quality": 6,
   "trim": true,
+  "loop": false,
+  "activeRecordingId": "",
+  "recordingFolder": "__all__",
   "presetId": "natural",
   "moments": [],
   "revoice": {
@@ -50,9 +62,10 @@
     "delivery": 1,
     "real": {
       "accent": "russian",
-      "gender": "female"
+      "gender": "female",
+      "speaker": 1
     },
-    "target": "omni",
+    "target": "real",
     "omni": {
       "character": "custom",
       "gender": "female",

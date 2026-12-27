@@ -66,13 +66,18 @@
             Object.assign(look, { metalness: Math.max(0.85, look.metalness), roughness: Math.min(0.4, look.roughness), clearcoat: 0.3 });
         } else if (kind === 'hair') {
             const own = part.colors ? Array.from(part.colors.slice(0, 3)) : hexColor('#444444').slice(0, 3);
-            // A head of hair is drawn twice ('Hair' cut out, 'Hair soft' its edges): both shine alike, and little. Its
-            // cards are flat, and a card seen edge-on catches a strong highlight: at 0.32 (and 0.2 on the soft pass)
-            // dark hair showed silver slivers along every lock (owner, 2026-12-02).
-            const head = !part.onSkin && (part.name === 'Hair' || part.name === 'Hair soft'), white = head ? 0.25 : 0.35;
-            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? 0.1 : 0.2;
+            // Head hair uses tinted anisotropic sheen across the strand direction (KHR_materials_anisotropy)
+            // so highlights form a silky hair halo without creating harsh white slivers on dark hair.
+            const head = !part.onSkin && (part.name === 'Hair' || part.name === 'Hair soft');
+            const gloss = Math.max(0, Math.min(1, Number.isFinite(+part.hairGloss) ? +part.hairGloss : 0.45));
+            const white = head ? 0.22 : 0.35;
+            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? (0.12 + 0.22 * gloss) : 0.2;
             look.specularColor = own.map(c => c + (1 - c) * white);
-            if (head) look.roughness = 0.62;
+            if (head) {
+                look.roughness = 0.68 - 0.28 * gloss;
+                look.anisotropy = 0.30 + 0.48 * gloss;
+                look.anisotropyRotation = Math.PI / 2;
+            }
         } else if (kind === 'eye' && part.facetSurface) {
             Object.assign(look, { roughness: Math.max(0.38, look.roughness * 0.75), clearcoat: 0.35,
                 clearcoatRoughness: 0.35, envMapIntensity: 0.55 });
@@ -212,17 +217,27 @@
         const bones = built.bones;
         bones.forEach((bone, i) => {
             const parent = bone.parent >= 0 ? bones[bone.parent].head : [0, 0, 0];
-            json.nodes.push({ name: bone.name, translation: [0, 1, 2].map(k => bone.head[k] - parent[k]) });
+            const node = {
+                name: bone.name,
+                translation: bone.localTranslation ? bone.localTranslation.slice(0, 3) : [0, 1, 2].map(k => bone.head[k] - parent[k])
+            };
+            if (bone.localRotation) node.rotation = bone.localRotation.slice(0, 4);
+            if (bone.localScale) node.scale = bone.localScale.slice(0, 3);
+            json.nodes.push(node);
             if (bone.parent >= 0) (json.nodes[bone.parent].children = json.nodes[bone.parent].children || []).push(i);
         });
         const inverseBind = new Float32Array(bones.length * 16);
         bones.forEach((bone, i) => {
             const m = i * 16;
-            inverseBind[m] = inverseBind[m + 5] = inverseBind[m + 10] = inverseBind[m + 15] = 1;
-            inverseBind[m + 12] = -bone.head[0]; inverseBind[m + 13] = -bone.head[1]; inverseBind[m + 14] = -bone.head[2];
+            if (bone.ibm && bone.ibm.length === 16) {
+                for (let k = 0; k < 16; k++) inverseBind[m + k] = bone.ibm[k];
+            } else {
+                inverseBind[m] = inverseBind[m + 5] = inverseBind[m + 10] = inverseBind[m + 15] = 1;
+                inverseBind[m + 12] = -bone.head[0]; inverseBind[m + 13] = -bone.head[1]; inverseBind[m + 14] = -bone.head[2];
+            }
         });
         json.skins.push({ name: 'Skeleton', skeleton: 0, joints: bones.map((_, i) => i), inverseBindMatrices: accessor(inverseBind, 'MAT4', 5126) });
-        json.scenes[0].nodes.push(0);
+        bones.forEach((bone, i) => { if (bone.parent < 0) json.scenes[0].nodes.push(i); });
 
         const imageIndex = new Map();
         const textureFor = name => {
@@ -278,6 +293,9 @@
             if (look && look.clearcoat) extension('KHR_materials_clearcoat', {
                 clearcoatFactor: look.clearcoat, clearcoatRoughnessFactor: look.clearcoatRoughness ?? 0
             });
+            if (look && look.anisotropy > 0) extension('KHR_materials_anisotropy', {
+                anisotropyStrength: look.anisotropy, anisotropyRotation: look.anisotropyRotation ?? 0
+            });
             if(part.iridescence){
                 const extension={iridescenceFactor:part.iridescence,iridescenceIor:part.iridescenceIOR ?? 1.3,
                     iridescenceThicknessMinimum:part.iridescenceThicknessRange?.[0] ?? 100,
@@ -305,12 +323,13 @@
             json.materials.push(material);
             const b = bounds(part.positions);
             const big = part.positions.length / 3 > 65535;
+            const wideJoints = bones.length > 255;
             const primitive = {
                 attributes: {
                     POSITION: meshAccessor(Float32Array.from(part.positions), 'VEC3', 5126, 34962, b),
                     NORMAL: meshAccessor(Float32Array.from(part.normals), 'VEC3', 5126, 34962),
                     TEXCOORD_0: meshAccessor(Float32Array.from(part.uvs || new Float32Array(part.positions.length / 3 * 2)), 'VEC2', 5126, 34962),
-                    JOINTS_0: meshAccessor(Uint8Array.from(part.joints), 'VEC4', 5121, 34962),
+                    JOINTS_0: meshAccessor(wideJoints ? Uint16Array.from(part.joints) : Uint8Array.from(part.joints), 'VEC4', wideJoints ? 5123 : 5121, 34962),
                     WEIGHTS_0: meshAccessor(Float32Array.from(part.weights), 'VEC4', 5126, 34962)
                 },
                 indices: meshAccessor(big ? Uint32Array.from(part.index) : Uint16Array.from(part.index), 'SCALAR', big ? 5125 : 5123, 34963),
@@ -351,17 +370,20 @@
         // values are quaternions, or with path 'translation' positions (relative to the bone's parent), or with path 'scale' scales.
         const clips = settings.clips || [idleClip(bones, settings.idle || {})].filter(Boolean).map(c => Object.assign({ name: 'Idle' }, c));
         for (const clip of clips) {
-            const times = accessor(Float32Array.from(clip.times), 'SCALAR', 5126, null, { min: [clip.times[0]], max: [clip.times[clip.times.length - 1]] });
+            const times = clip.times && clip.times.length
+                ? accessor(Float32Array.from(clip.times), 'SCALAR', 5126, null, { min: [clip.times[0]], max: [clip.times[clip.times.length - 1]] })
+                : null;
             const animation = { name: clip.name, channels: [], samplers: [] };
-            // A track may carry its own `times` (cloth keys at their own rate); tracks sharing one array share its accessor.
+            // A track may carry its own `times` (cloth keys or imported GLB clips); tracks sharing one array share its accessor.
             const ownTimes = new Map();
             for (const track of clip.tracks) {
                 const moves = track.path === 'translation' || track.path === 'scale';
                 const input = !track.times ? times : ownTimes.get(track.times) ?? ownTimes.set(track.times, accessor(Float32Array.from(track.times), 'SCALAR', 5126, null, { min: [track.times[0]], max: [track.times[track.times.length - 1]] })).get(track.times);
+                if (input == null) continue;
                 animation.samplers.push({ input, output: accessor(Float32Array.from(track.values), moves ? 'VEC3' : 'VEC4', 5126), interpolation: 'LINEAR' });
                 animation.channels.push({ sampler: animation.samplers.length - 1, target: { node: track.bone, path: moves ? track.path : 'rotation' } });
             }
-            (json.animations = json.animations || []).push(animation);
+            if (animation.channels.length) (json.animations = json.animations || []).push(animation);
         }
         json.buffers.push({ byteLength: length });
         if (quantized) { (json.extensionsUsed ||= []).push('KHR_mesh_quantization'); json.extensionsRequired = ['KHR_mesh_quantization']; }

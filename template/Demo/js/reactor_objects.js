@@ -781,10 +781,26 @@ Game_Switches.prototype.value = function(switchId) {
     return !!this._data[switchId];
 };
 
+/**
+ * In battle, writing a switch the value it already has is not a change. A plugin
+ * may answer onChange by recalculating every battler (VisuMZ_1_SkillsStatesCore
+ * does), and another may write after every hit whatever the value
+ * (VisuMZ_1_BattleCore's damage and healing variables, see Game_Variables).
+ * The map is still asked to refresh. False calls onChange for every write.
+ *
+ * @type boolean
+ */
+Game_Switches.QUIET_SAME_VALUE = true;
+
 Game_Switches.prototype.setValue = function(switchId, value) {
     if (switchId > 0 && switchId < $dataSystem.switches.length) {
+        const same = Game_Switches.QUIET_SAME_VALUE && !!this._data[switchId] === value;
         this._data[switchId] = value;
-        this.onChange();
+        if (same && $gameParty && $gameParty.inBattle()) {
+            $gameMap.requestRefresh();
+        } else {
+            this.onChange();
+        }
     }
 };
 
@@ -814,13 +830,30 @@ Game_Variables.prototype.value = function(variableId) {
     return typeof value === "string" ? value : (value || 0);
 };
 
+/**
+ * The same for variables: see Game_Switches.QUIET_SAME_VALUE. Only numbers and
+ * strings can be compared: a list or object may have changed inside, so writing
+ * one is always a change.
+ *
+ * @type boolean
+ */
+Game_Variables.QUIET_SAME_VALUE = true;
+
 Game_Variables.prototype.setValue = function(variableId, value) {
     if (variableId > 0 && variableId < $dataSystem.variables.length) {
         if (typeof value === "number") {
             value = Math.floor(value);
         }
+        const before = this._data[variableId];
+        const same = Game_Variables.QUIET_SAME_VALUE &&
+            (typeof value === "number" || typeof value === "string") &&
+            (before === undefined ? 0 : before) === value;
         this._data[variableId] = value;
-        this.onChange();
+        if (same && $gameParty && $gameParty.inBattle()) {
+            $gameMap.requestRefresh();
+        } else {
+            this.onChange();
+        }
     }
 };
 
@@ -1156,6 +1189,7 @@ Game_Screen.prototype.showPicture = function(
     const picture = new Game_Picture();
     picture.show(name, origin, x, y, scaleX, scaleY, opacity, blendMode);
     this._pictures[realPictureId] = picture;
+    if (typeof Sprite_PictureSlot !== "undefined") Sprite_PictureSlot.fillShown(pictureId);
 };
 
 // prettier-ignore

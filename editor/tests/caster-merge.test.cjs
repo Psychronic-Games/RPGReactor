@@ -285,3 +285,27 @@ test("a skeleton is checked once in a still stretch (the shadow rows' faces), an
     const lighting = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
     assert.match(lighting, /bones\.still\(\(\) => this\._flushRows\(\)\)/, 'the shadow rows run in one');
 });
+
+test('rigid stand-ins carried into a new scene re-parent without rebuilding, and oversized rigid groups draw themselves', () => {
+    const { scene, root } = vehicle();
+    const live = [];
+    M.use(root, S, live);
+    const standIn = live[0];
+    assert.ok(standIn, 'stand-in built in first scene');
+    M.done(live);
+    const nextScene = new THREE.Scene();
+    scene.remove(root);
+    nextScene.add(root);
+    M.use(root, S, live);
+    assert.equal(live[0], standIn, 'reuses the same stand-in mesh across scenes');
+    assert.equal(standIn.parent, M.group(nextScene), 're-parented into the entered scene group');
+    M.done(live);
+    const saved = M.MAX_RIGID_VERTICES;
+    M.MAX_RIGID_VERTICES = 10;
+    try {
+        const big = vehicle();
+        const merged = M.use(big.root, S, live);
+        assert.equal(merged, null, 'rigid group exceeding MAX_RIGID_VERTICES draws its own GPU-resident parts');
+        M.done(live);
+    } finally { M.MAX_RIGID_VERTICES = saved; }
+});

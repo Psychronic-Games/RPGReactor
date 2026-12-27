@@ -47,6 +47,8 @@
     Game_Followers.RUN_DISTANCE = 4;
     /** A follower further from the leader than this (and the length of the line) is brought behind the party. */
     Game_Followers.BRING_DISTANCE = 14;
+    /** On 3D maps (long sightlines and tall ladders), let trailing followers finish climbing and sprint along the trail to catch up instead of vanishing in view. */
+    Game_Followers.BRING_DISTANCE_3D = 48;
     /** Frames a follower whose step was refused waits before it tries again, and the tries before it goes by the trail. */
     Game_Followers.RETRY_WAIT = 8;
     Game_Followers.STUCK_TRIES = 2;
@@ -280,7 +282,7 @@
 
     /** Tiles of trail a formation needs: the longest file, and room to fall behind in. */
     Game_Followers.prototype.rrTrailLength = function() {
-        return Math.max(24, (this._data.length + 2) * this.formation().spacing + 16);
+        return Math.max(map3D() ? 64 : 24, (this._data.length + 2) * this.formation().spacing + 16);
     };
 
     const entryOf = (trail, back) => (trail.head - back + trail.cap * 2) % trail.cap;
@@ -370,7 +372,7 @@
     const shape = function(follower) {
         if (follower._rrOn === undefined) follower._rrOn = -1;
         if (follower._rrGo === undefined) follower._rrGo = false;
-        if (follower._rrRun === undefined) follower._rrRun = false;
+        if (follower._rrRun === undefined) follower._rrRun = false; follower._rrCatchUp = false;
         if (follower._rrWait === undefined) follower._rrWait = 0;
         if (follower._rrDelay === undefined) follower._rrDelay = -1;
         if (follower._rrStuck === undefined) follower._rrStuck = 0;
@@ -426,7 +428,7 @@
     Game_Followers.prototype.rrForgetSteps = function(follower) {
         follower._rrOn = -1;
         follower._rrGo = false;
-        follower._rrRun = false;
+        follower._rrRun = false; follower._rrCatchUp = false;
         follower._rrWait = 0;
         follower._rrDelay = -1;
         follower._rrStuck = 0;
@@ -1054,7 +1056,7 @@
             if (follower.isMoving() || follower.isJumping() || follower.isMoveRouteForcing()) { settled = false; continue; }
             if (inPlace(follower)) {
                 follower._rrGo = false;
-                follower._rrRun = false;
+                follower._rrRun = false; follower._rrCatchUp = false;
                 follower._rrStuck = 0;
                 follower._rrRefused = 0;
                 // In its place, what a walk of its own once failed at is history: the next is asked for at once.
@@ -1107,7 +1109,8 @@
         const dx = $gameMap.deltaX(follower._rrTx, follower.x), dy = $gameMap.deltaY(follower._rrTy, follower.y);
         const far = Math.max(Math.abs(dx), Math.abs(dy));
         const away = Math.max(Math.abs($gameMap.deltaX(player.x, follower.x)), Math.abs($gameMap.deltaY(player.y, follower.y)));
-        if (away > Game_Followers.BRING_DISTANCE + (index + 1) * settings.spacing) {
+        const bringBase = map3D() ? Game_Followers.BRING_DISTANCE_3D : Game_Followers.BRING_DISTANCE;
+        if (away > bringBase + (index + 1) * settings.spacing) {
             this.rrBring(follower, trail);
             return;
         }
@@ -1141,6 +1144,7 @@
         }
         // Further behind than that it hurries until it is back in its place.
         follower._rrRun = far > Math.min(slack, Game_Followers.RUN_DISTANCE) || (follower._rrRun && far > 1);
+        follower._rrCatchUp = !!(map3D() && follower._rrRun && far > 8);
         let back = backOf(trail, follower);
         // One that took to the trail because its own way was shut keeps to it until the tile its place is counted from.
         if (follower._rrByTrail && follower._rrByUntil > 0 && trail.seq > follower._rrByUntil) follower._rrByTrail = false;
@@ -1356,7 +1360,7 @@
     /** The pace of a follower's step: the leader's, a notch faster while it runs to catch up. */
     Game_Followers.prototype.rrPace = function(follower) {
         const pace = $gamePlayer.realMoveSpeed();
-        follower.setMoveSpeed(follower._rrRun ? Math.min(6, pace + 1) : pace);
+        follower.setMoveSpeed(follower._rrRun ? Math.min(6, pace + (follower._rrCatchUp ? 1.5 : 1)) : pace);
     };
 
     /**
@@ -1955,7 +1959,7 @@
             this._rrLeave = Game_Followers.APPEAR_FRAMES;
         }
         stockFollowerUpdate.call(this);
-        if (this._rrRun) this.setMoveSpeed(Math.min(6, $gamePlayer.realMoveSpeed() + 1));
+        if (this._rrRun) this.setMoveSpeed(Math.min(6, $gamePlayer.realMoveSpeed() + (this._rrCatchUp ? 1.5 : 1)));
         if (this._rrAppear > 0) {
             this._rrAppear--;
             this.setOpacity(Math.round($gamePlayer.opacity() * (1 - this._rrAppear / Game_Followers.APPEAR_FRAMES)));
