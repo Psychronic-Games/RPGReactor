@@ -225,6 +225,40 @@
             return false;
         }
 
+        _newest() {
+            const owner = this.owners.get(this.undoList[this.undoList.length - 1]), array = owner && owner.steps.undo.array();
+            return array && array[array.length - 1];
+        }
+
+        /** Where the history stands as a finger lands on the map (TouchUIManager), for backTo. */
+        mark() {
+            return { newest: this._newest(), redoList: this.redoList.slice(),
+                redo: new Map([...this.owners.values()].map(owner => [owner, owner.steps.redo.array().slice()])) };
+        }
+
+        /**
+         * That finger was the first of a pinch: the step it took since the mark, in any tool, never was. What could be
+         * redone still can, and nothing is announced.
+         */
+        backTo(mark) {
+            this.settle();
+            if (this._newest() === mark.newest) return;
+            const owner = this.owners.get(this.undoList[this.undoList.length - 1]);
+            if (!owner) return;
+            const before = owner.steps.undo.array().length;
+            this._quiet++;
+            try {
+                owner.undo();
+                if (owner.steps.undo.array().length < before) {
+                    this.undoList.pop();
+                    this.redoList = mark.redoList;
+                    for (const [each, steps] of mark.redo) each.object[each.redoKey] = steps;
+                }
+            } finally { this._quiet--; }
+            this._sync();
+            this._emit();
+        }
+
         /**
          * The same map opened again at another size (Resize Map, or its undo): the steps of the tools named in
          * `ids` stay, in their order; every other tool's were taken on the map as it was, and go.

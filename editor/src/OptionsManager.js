@@ -173,22 +173,21 @@ class OptionsManager {
         window.dispatchEvent(new CustomEvent('rr-major-grid-changed', { detail: { value: next } }));
     }
 
-    /** How many map edits Undo can take back: 10 to 500. */
+    /** The touch layout: 'auto' (touch devices), 'on' or 'off'. TouchUIManager reads the same setting as it starts. */
     getTouchUIMode() {
-        const stored = this.settings?.touchUI;
+        const stored = this.settings.touchUI;
         return ['auto', 'on', 'off'].includes(stored) ? stored : 'auto';
     }
 
     setTouchUIMode(mode) {
         const next = ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
         this.settings.touchUI = next;
-        this._save();
-        if (typeof window !== 'undefined' && window.RRTouchUI?.instance) {
-            window.RRTouchUI.instance.setMode(next);
-        }
+        this._saveSettings();
+        window.RRTouchUI?.instance?.setMode(next);
         return next;
     }
 
+    /** How many map edits Undo can take back: 10 to 500. */
     getUndoSteps() {
         const value = Math.round(Number(this.settings.undoSteps));
         return Number.isFinite(value) ? Math.min(500, Math.max(10, value)) : 50;

@@ -2261,6 +2261,7 @@ Input.clear = function() {
     this._releasedState = {};
     this._gamepadStates = [];
     this._gamepadLogicalState = {};
+    this._touchState = {};
     this._latestButton = null;
     this._pressedTime = 0;
     this._dir4 = 0;
@@ -2468,8 +2469,14 @@ Input._onKeyUp = function(event) {
         const keyboardPressed = Object.keys(this.keyMapper).some(keyCode =>
             this.keyMapper[keyCode] === buttonName && this._physicalKeyState[keyCode]);
         this._keyboardState[buttonName] = keyboardPressed;
-        this._currentState[buttonName] = keyboardPressed || !!this._gamepadLogicalState[buttonName];
+        this._currentState[buttonName] = keyboardPressed || !!this._gamepadLogicalState[buttonName] || !!this._touchState[buttonName];
     }
+};
+
+/** An on-screen button (ReactorTouchControls): held beside the keyboard and the pads, so letting go of one keeps another's hold. */
+Input._setTouchState = function(buttonName, pressed) {
+    this._touchState[buttonName] = pressed;
+    this._currentState[buttonName] = pressed || !!this._keyboardState[buttonName] || !!this._gamepadLogicalState[buttonName];
 };
 
 Input._onLostFocus = function() {
@@ -2538,7 +2545,7 @@ Input._pollGamepads = function() {
         }
         if (pressed !== !!this._gamepadLogicalState[buttonName]) {
             this._gamepadLogicalState[buttonName] = pressed;
-            this._currentState[buttonName] = pressed || !!this._keyboardState[buttonName];
+            this._currentState[buttonName] = pressed || !!this._keyboardState[buttonName] || !!this._touchState[buttonName];
         }
     }
 };
@@ -2900,16 +2907,27 @@ TouchInput._createNewState = function() {
     };
 };
 
+/** The on-screen controls while they are up (ReactorTouchControls): a touch on them is theirs, not a tap on the game. */
+TouchInput._controls = null;
+
+TouchInput._isOnControls = function(target) {
+    return !!this._controls && this._controls.contains(target);
+};
+
 TouchInput._setupEventHandlers = function() {
     const pf = { passive: false };
     document.addEventListener("mousedown", this._onMouseDown.bind(this));
     document.addEventListener("mousemove", this._onMouseMove.bind(this));
     document.addEventListener("mouseup", this._onMouseUp.bind(this));
     document.addEventListener("wheel", this._onWheel.bind(this), pf);
-    document.addEventListener("touchstart", this._onTouchStart.bind(this), pf);
-    document.addEventListener("touchmove", this._onTouchMove.bind(this), pf);
-    document.addEventListener("touchend", this._onTouchEnd.bind(this));
-    document.addEventListener("touchcancel", this._onTouchCancel.bind(this));
+    // Passed over here and left to bubble: a touchend on the on-screen controls unlocks audio and video as any does.
+    const onGame = handler => event => {
+        if (!this._isOnControls(event.target)) handler.call(this, event);
+    };
+    document.addEventListener("touchstart", onGame(this._onTouchStart), pf);
+    document.addEventListener("touchmove", onGame(this._onTouchMove), pf);
+    document.addEventListener("touchend", onGame(this._onTouchEnd));
+    document.addEventListener("touchcancel", onGame(this._onTouchCancel));
     window.addEventListener("blur", this._onLostFocus.bind(this));
 };
 
@@ -2996,13 +3014,16 @@ TouchInput._onWheel = function(event) {
 };
 
 TouchInput._onTouchStart = function(event) {
+    // A finger on the D-pad and a tap on the game are not a two-finger cancel.
+    const fingers = this._controls
+        ? Array.from(event.touches).filter(touch => !this._isOnControls(touch.target)).length : event.touches.length;
     for (const touch of event.changedTouches) {
         const x = Graphics.pageToCanvasX(touch.pageX);
         const y = Graphics.pageToCanvasY(touch.pageY);
         if (Graphics.isInsideCanvas(x, y)) {
             this._screenPressed = true;
             this._pressedTime = 0;
-            if (event.touches.length >= 2) {
+            if (fingers >= 2) {
                 this._onCancel(x, y);
             } else {
                 this._onTrigger(x, y);
@@ -3281,9 +3302,13 @@ for (const method of ["stringify", "parse", "_encode", "_decode"]) JsonEx[method
 // Database > Reactor Features has Mobile Touch Controls turned off.
 //-----------------------------------------------------------------------------
 const ReactorTouchControls = {
+    BUTTONS: ["up", "down", "left", "right", "ok", "cancel", "shift", "menu"],
     _root: null,
-    _activePointers: new Map(), // pointerId -> Set of action names
-    _dpadCenter: null,
+    _activePointers: new Map(), // pointerId -> action names it holds
+    _dpadPointer: null, // the finger on the D-pad, also while it rests in the dead zone and holds nothing
+    _resets: [], // puts the pad's knob and the buttons back to their untouched look
+    _coarse: null,
+    _mobile: null,
     _installed: false,
 
     shouldEnable() {
@@ -3292,15 +3317,34 @@ const ReactorTouchControls = {
         }
         const sys = typeof $dataSystem !== "undefined" ? $dataSystem : null;
         if (sys && sys.rrTouchUI === "off") return false;
-        if (typeof ConfigManager !== "undefined" && ConfigManager.touchUI === false) return false;
+        // An MV game's touchUI is always false and no choice of the player's (reactor_mv_compat.js).
+        if (typeof ConfigManager !== "undefined" && ConfigManager.touchUI === false && !ConfigManager._rrTouchUiFixed) return false;
         if (sys && sys.rrTouchUI === "always") return true;
-        if (typeof Utils !== "undefined" && typeof Utils.isMobileDevice === "function" && Utils.isMobileDevice()) {
-            return true;
+        return this.isTouchDevice();
+    },
+
+    isTouchDevice() {
+        if (this._mobile === null) {
+            this._mobile = typeof Utils !== "undefined" && typeof Utils.isMobileDevice === "function" && Utils.isMobileDevice();
         }
-        if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-            return window.matchMedia("(pointer: coarse)").matches;
+        if (this._mobile) return true;
+        if (!this._coarse && typeof window !== "undefined" && typeof window.matchMedia === "function") {
+            this._coarse = window.matchMedia("(pointer: coarse)");
         }
-        return false;
+        return !!this._coarse && this._coarse.matches;
+    },
+
+    /**
+     * Every frame (SceneManager.updateInputData): the controls come and go with the project's settings and the player's Touch UI
+     * option. Not before the boot scene ends: the database and the player's options are loaded there.
+     */
+    refresh() {
+        const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+        if (!scene || scene instanceof Scene_Boot) return;
+        const wanted = this.shouldEnable();
+        if (wanted === !!this._root) return;
+        if (wanted) this.mount();
+        else this.unmount();
     },
 
     /** Resolve D-pad delta (dx, dy) from pad center into directional Input action names. */
@@ -3317,61 +3361,60 @@ const ReactorTouchControls = {
     },
 
     _syncInputState() {
-        if (typeof Input === "undefined" || !Input._currentState) return;
         const held = new Set();
         for (const actions of this._activePointers.values()) {
             for (const name of actions) held.add(name);
         }
-        for (const key of ["up", "down", "left", "right", "ok", "cancel", "shift", "menu"]) {
-            if (held.has(key)) {
-                Input._currentState[key] = true;
-            } else if (this._lastHeld && this._lastHeld.has(key)) {
-                Input._currentState[key] = false;
-            }
+        for (const name of this.BUTTONS) {
+            if (held.has(name) !== !!Input._touchState[name]) Input._setTouchState(name, held.has(name));
         }
-        this._lastHeld = held;
     },
 
     setPointerActions(pointerId, actions) {
-        const list = Array.isArray(actions) ? actions.filter(Boolean) : (actions ? [actions] : []);
-        if (list.length > 0) this._activePointers.set(pointerId, new Set(list));
-        else this._activePointers.delete(pointerId);
+        this._activePointers.set(pointerId, actions);
         this._syncInputState();
     },
 
     releasePointer(pointerId) {
-        if (!this._activePointers.has(pointerId)) return;
-        this._activePointers.delete(pointerId);
-        this._syncInputState();
+        if (this._activePointers.delete(pointerId)) this._syncInputState();
     },
 
     clearAll() {
         this._activePointers.clear();
+        this._dpadPointer = null;
+        for (const reset of this._resets) reset();
         this._syncInputState();
+    },
+
+    _capture(element, pointerId) {
+        // Throws for a pointer that has ended already.
+        try { element.setPointerCapture(pointerId); } catch (e) { /* the finger is followed without it */ }
     },
 
     mount() {
         if (this._root || typeof document === "undefined" || !document.body) return;
-        if (!this.shouldEnable()) return;
 
         const root = document.createElement("div");
         root.id = "rr-touch-controls";
         root.style.cssText = [
             "position:fixed;inset:0;pointer-events:none;z-index:9999;",
-            "user-select:none;-webkit-user-select:none;touch-action:none;",
-            "padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);"
+            "user-select:none;-webkit-user-select:none;touch-action:none;"
         ].join("");
+        // No mouse events made from a touch: the game would take them for a click.
+        root.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
 
         const dpad = document.createElement("div");
         dpad.className = "rr-touch-dpad";
         dpad.style.cssText = [
-            "position:absolute;left:18px;bottom:18px;width:132px;height:132px;border-radius:50%;",
+            "position:absolute;left:calc(18px + env(safe-area-inset-left, 0px));bottom:calc(18px + env(safe-area-inset-bottom, 0px));",
+            "width:132px;height:132px;box-sizing:border-box;border-radius:50%;",
             "background:rgba(15,18,24,0.38);border:2px solid rgba(255,255,255,0.28);",
             "pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;"
         ].join("");
         const knob = document.createElement("div");
         knob.style.cssText = "width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,0.34);pointer-events:none;";
         dpad.appendChild(knob);
+        const centerKnob = () => { knob.style.transform = ""; };
 
         const updatePad = (e) => {
             const rect = dpad.getBoundingClientRect();
@@ -3383,28 +3426,33 @@ const ReactorTouchControls = {
             knob.style.transform = `translate(${Math.round((dx / dist) * clamp)}px, ${Math.round((dy / dist) * clamp)}px)`;
             this.setPointerActions(e.pointerId, this.directionsForOffset(dx, dy, 12));
         };
-        const resetPad = (e) => {
-            knob.style.transform = "";
+        const releasePad = (e) => {
+            if (e.pointerId !== this._dpadPointer) return;
+            this._dpadPointer = null;
+            centerKnob();
             this.releasePointer(e.pointerId);
         };
         dpad.addEventListener("pointerdown", e => {
             e.preventDefault();
             e.stopPropagation();
-            if (dpad.setPointerCapture) dpad.setPointerCapture(e.pointerId);
+            if (this._dpadPointer !== null) return;
+            this._dpadPointer = e.pointerId;
+            this._capture(dpad, e.pointerId);
             updatePad(e);
         });
         dpad.addEventListener("pointermove", e => {
-            if (!this._activePointers.has(e.pointerId)) return;
+            if (e.pointerId !== this._dpadPointer) return;
             e.preventDefault();
             updatePad(e);
         });
-        dpad.addEventListener("pointerup", resetPad);
-        dpad.addEventListener("pointercancel", resetPad);
+        dpad.addEventListener("pointerup", releasePad);
+        dpad.addEventListener("pointercancel", releasePad);
+        this._resets = [centerKnob];
 
         const buttons = document.createElement("div");
         buttons.className = "rr-touch-buttons";
         buttons.style.cssText = [
-            "position:absolute;right:18px;bottom:18px;display:grid;",
+            "position:absolute;right:calc(18px + env(safe-area-inset-right, 0px));bottom:calc(18px + env(safe-area-inset-bottom, 0px));display:grid;",
             "grid-template-columns:repeat(2,56px);gap:10px;pointer-events:none;"
         ].join("");
 
@@ -3420,23 +3468,25 @@ const ReactorTouchControls = {
             btn.textContent = spec.label;
             btn.dataset.action = spec.action;
             btn.style.cssText = [
-                "width:56px;height:56px;border-radius:50%;pointer-events:auto;touch-action:none;",
+                "width:56px;height:56px;padding:0;border-radius:50%;pointer-events:auto;touch-action:none;",
                 "background:rgba(15,18,24,0.44);border:2px solid rgba(255,255,255,0.34);",
                 "color:#fff;font:700 13px/1 sans-serif;cursor:pointer;"
             ].join("");
+            const unlit = () => { btn.style.background = "rgba(15,18,24,0.44)"; };
             const release = e => {
-                btn.style.background = "rgba(15,18,24,0.44)";
+                unlit();
                 this.releasePointer(e.pointerId);
             };
             btn.addEventListener("pointerdown", e => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
+                this._capture(btn, e.pointerId);
                 btn.style.background = "rgba(255,255,255,0.32)";
                 this.setPointerActions(e.pointerId, [spec.action]);
             });
             btn.addEventListener("pointerup", release);
             btn.addEventListener("pointercancel", release);
+            this._resets.push(unlit);
             buttons.appendChild(btn);
         }
 
@@ -3444,6 +3494,7 @@ const ReactorTouchControls = {
         root.appendChild(buttons);
         document.body.appendChild(root);
         this._root = root;
+        TouchInput._controls = root;
     },
 
     unmount() {
@@ -3452,20 +3503,15 @@ const ReactorTouchControls = {
             this._root.parentNode.removeChild(this._root);
         }
         this._root = null;
+        TouchInput._controls = null;
+        this._resets = [];
     },
 
     install() {
         if (this._installed) return;
         this._installed = true;
-        if (typeof TouchInput !== "undefined" && typeof TouchInput.initialize === "function") {
-            const origInit = TouchInput.initialize;
-            TouchInput.initialize = function() {
-                origInit.apply(this, arguments);
-                ReactorTouchControls.mount();
-            };
-        }
         if (typeof window !== "undefined" && window.addEventListener) {
-            window.addEventListener("blur", () => this.clearAll());
+            window.addEventListener("blur", () => { if (this._root) this.clearAll(); });
         }
     }
 };

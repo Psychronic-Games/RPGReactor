@@ -60,7 +60,8 @@
      */
     ReactorControls.letGo = function(name) {
         if (!name || typeof Input === "undefined") return;
-        if (Input._currentState) Input._currentState[name] = false;
+        // An on-screen button gives its name whatever the keys give: one held stays held.
+        if (Input._currentState) Input._currentState[name] = !!(Input._touchState && Input._touchState[name]);
         // The keyboard's own record too: a pad merges it in each frame, which would press the name again.
         if (Input._keyboardState) Input._keyboardState[name] = false;
         // And the pad's: no button gives the name any more, so nothing would visit it again to clear it, and the
