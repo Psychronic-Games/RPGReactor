@@ -41,7 +41,7 @@ async function stageEditor(appRoot, outputDir) {
 // load the already-vendored libraries and never regenerate them with esbuild.
 const PACKAGING_ONLY = new Set([
     'build-scripts/build.js', 'build-scripts/convert-icon.js',
-    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs'
+    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs', 'build-scripts/vendor-onnx.cjs'
 ]);
 
 function unresolvedPackages(stageRoot) {

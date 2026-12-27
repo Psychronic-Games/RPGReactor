@@ -4,7 +4,7 @@
 // no Node, so the browser build never mistakes NW.js for Node.
 //
 // Kokoro speaks phonemes. kokoro-js turns English into them itself (its phonemizer is exported from the vendored build
-// for this: `df as phonemize` added to kokoro.web.js's export list); the other languages Kokoro v1.0 was trained on are
+// for this, build-scripts/vendor-onnx.cjs); the other languages Kokoro v1.0 was trained on are
 // turned into them here, the way its trainer (misaki) does: Spanish, French, Hindi, Italian and Brazilian Portuguese
 // through eSpeak NG (g2p/espeak.js), Japanese (g2p/ja.js) and Mandarin (g2p/zh.js). The language read is the line's,
 // not the speaker's: a voice is only how it sounds, so an English speaker reads Japanese with an English accent.
@@ -37,7 +37,7 @@ const DEVICE = params.get('device') || 'wasm', DTYPE = params.get('dtype') || 'f
 // reads it: a worker has no files), else from our server and then Hugging Face, at the pinned revision.
 const remoteFetch = self.fetch.bind(self);
 const asked = new Map();
-let nextAsk = 1, mirrors = null;
+let nextAsk = 1, manifest = null;
 function askStudio(file) {
     return new Promise(resolve => {
         const id = nextAsk++;
@@ -46,17 +46,22 @@ function askStudio(file) {
         setTimeout(() => { if (asked.delete(id)) resolve(null); }, 30000);
     });
 }
+async function modelFiles() {
+    return manifest || (manifest = await (await remoteFetch(LIBS + 'model-files.json')).json());
+}
 async function mirrorList() {
-    if (!mirrors) {
-        const manifest = await (await remoteFetch(LIBS + 'model-files.json')).json();
-        mirrors = [`https://rpgreactor.org/downloads/models/kokoro-82m-v1.0/${manifest.revision}/`, `https://huggingface.co/${manifest.repo}/resolve/${manifest.revision}/`];
-    }
-    return mirrors;
+    const { repo, revision } = await modelFiles();
+    return [`https://rpgreactor.org/downloads/models/kokoro-82m-v1.0/${revision}/`, `https://huggingface.co/${repo}/resolve/${revision}/`];
 }
 self.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     if (!url.startsWith(REMOTE)) return remoteFetch(input, init);
     const file = url.slice(REMOTE.length).split('?')[0];
+    // Transformers.js 4 asks for one byte of each file first, for its size: the manifest has it, and the model stays put.
+    if (new Headers(init && init.headers).get('Range') === 'bytes=0-0') {
+        const known = (await modelFiles()).files.find(f => f.path === file);
+        return known ? new Response(new Uint8Array(1), { status: 206, headers: { 'Content-Range': `bytes 0-0/${known.size}` } }) : new Response(null, { status: 404 });
+    }
     if (params.get('shipped') !== '0') { // ?shipped=0 (tests): as a package without the speech pack
         try {
             const local = await remoteFetch(LIBS + 'model/' + file, init);
@@ -76,6 +81,7 @@ self.fetch = async (input, init) => {
     if (last instanceof Response) return last;
     throw last || new Error(`${file} could not be fetched`);
 };
+transformersEnv.fetch = self.fetch; // Transformers.js 4 kept the browser's own when it was imported
 
 let loading = null;
 function load() {

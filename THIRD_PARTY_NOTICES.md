@@ -36,6 +36,12 @@ under BSD-3-Clause.
 - License: Apache License 2.0 (encoder), MIT (ktx2-encoder build)
 - Upstream: <https://github.com/gz65555/ktx2-encoder>
 
+## Forge Speech and Icon Runtime
+
+- Components: kokoro-js 1.2.1, Transformers.js 4.3.2 and phonemizer 1.2.1 (Apache License 2.0), ONNX Runtime Web 1.31.1 (MIT, copyright Microsoft Corporation)
+- Bundled files: `editor/libs/kokoro/kokoro.web.js`, `editor/libs/kokoro/ort-wasm-simd-threaded.asyncify.{mjs,wasm}` and `editor/libs/icons/icon-runtime.js`, made by `editor/build-scripts/vendor-onnx.cjs`; the Apache License is beside them (`LICENSE-kokoro-js`)
+- Upstream: <https://github.com/hexgrad/kokoro>, <https://github.com/huggingface/transformers.js>, <https://github.com/xenova/phonemizer.js>, <https://github.com/microsoft/onnxruntime>
+
 ## Effekseer for WebGL
 
 - Component: Effekseer for WebGL 1.80.8

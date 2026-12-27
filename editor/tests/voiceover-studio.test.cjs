@@ -94,7 +94,7 @@ test('the tool is in the Forge and the Workshop, and its speech runs on a worker
     const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
     assert.match(worker, /splitter\.push\(text\);\s*splitter\.close\(\);/);
     assert.match(worker, /const LIBS = new URL\('\.\.\/\.\.\/\.\.\/libs\/kokoro\/', import\.meta\.url\)\.href;[\s\S]*env\.wasmPaths = LIBS;/);
-    for (const file of ['kokoro.web.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) assert.ok(fs.existsSync(path.join(__dirname, '..', 'libs', 'kokoro', file)), file);
+    for (const file of ['kokoro.web.js', 'ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']) assert.ok(fs.existsSync(path.join(__dirname, '..', 'libs', 'kokoro', file)), file);
     const tool = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.match(tool, /builder: 'voice', version: VO_DESIGN_VERSION, recipe: this\.designRecipe\(\)/);
     assert.match(tool, /if \(!data \|\| typeof data !== 'object' \|\| data\.builder !== 'voice'\) throw/);

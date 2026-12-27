@@ -67,6 +67,24 @@ test('the model and every voice are a pinned pack, and the worker reads the edit
     assert.match(worker, /z: async text => \(await import\('\.\/g2p\/zh\.js'\)\)\.phonemizeChinese\(text\)/);
 });
 
+test('a size probe of a model file is answered from the manifest, without fetching or copying the file', async () => {
+    const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
+    const body = worker.match(/self\.fetch = (async \(input, init\) => \{[\s\S]*?\n\});\ntransformersEnv/)[1];
+    const used = [];
+    const REMOTE = 'https://huggingface.co/m/resolve/main/';
+    const fetchFile = new Function('REMOTE', 'LIBS', 'params', 'remoteFetch', 'askStudio', 'mirrorList', 'modelFiles', `return ${body}`)(REMOTE, 'libs/',
+        new URLSearchParams(''), async url => { used.push(url); return { ok: false }; }, async file => { used.push(file); return new ArrayBuffer(4); }, async () => [],
+        async () => ({ files: [{ path: 'onnx/model.onnx', size: 325532232 }] }));
+    const probe = { headers: new Headers({ Range: 'bytes=0-0' }) };
+    const size = await fetchFile(REMOTE + 'onnx/model.onnx', probe);
+    assert.equal(size.status, 206);
+    assert.equal(size.headers.get('Content-Range'), 'bytes 0-0/325532232');
+    assert.equal((await fetchFile(REMOTE + 'generation_config.json', probe)).status, 404);
+    assert.deepEqual(used, []);
+    assert.equal((await (await fetchFile(REMOTE + 'onnx/model.onnx', {})).arrayBuffer()).byteLength, 4);
+    assert.deepEqual(used, ['libs/model/onnx/model.onnx', 'onnx/model.onnx'], 'the editor\'s copy, then the downloaded one');
+});
+
 test('any speaker reads any of the languages; Automatic goes by the line, then the speaker', () => {
     const src = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     const tables = src.match(/const VO_LANGUAGES = [\s\S]*?\n\];/)[0];
@@ -88,5 +106,6 @@ test('any speaker reads any of the languages; Automatic goes by the line, then t
     const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
     assert.match(worker, /a: text => phonemizeEnglish\(text, 'a'\)/);
     assert.match(worker, /String\(message\.language \|\| voice\.charAt\(0\)\)/);
-    assert.ok(read('libs/kokoro/kokoro.web.js').includes('export{Ef as KokoroTTS,kf as TextSplitterStream,Mf as env,df as phonemize,Wg as transformersEnv};'), 'the English phonemizer is exported');
+    assert.match(read('libs/kokoro/kokoro.web.js'), /export\{[\w$]+ as KokoroTTS,[\w$]+ as TextSplitterStream,[\w$]+ as env,[\w$]+ as phonemize,[\w$]+ as transformersEnv\}/, 'the English phonemizer is exported');
+    assert.match(worker, /self\.fetch = async [\s\S]*?\n\};\ntransformersEnv\.fetch = self\.fetch;/, 'Transformers.js looks for the model where the worker does');
 });
