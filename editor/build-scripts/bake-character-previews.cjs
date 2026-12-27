@@ -57,10 +57,13 @@ async function run(code, args = []) {
         const jobs = [];
         for (const kind of Object.keys(lists)) for (const tag of kind === 'kind' ? ['x'] : kind === 'species' ? ['f', 'm', 'x'] : ['f', 'm']) if (!only.length || only.includes(kind)) jobs.push([kind, tag]);
         let total = 0, bytes = 0; const failed = [], started = Date.now();
+        const missingOnly = process.argv.includes('--missing');
         for (const [kind, tag] of jobs) {
             // A list already baked at this version, whole, is kept: a stopped bake goes on where it was.
             const file = path.join(out, `${kind}-${tag}.json`);
-            try { const have = JSON.parse(fs.readFileSync(file, 'utf8')); if (!process.argv.includes('--all') && have.version === version && lists[kind].every(id => have.pictures[id])) { console.log(`${kind}-${tag}: kept`); continue; } } catch (e) { /* not there */ }
+            let existing = null;
+            try { const have = JSON.parse(fs.readFileSync(file, 'utf8')); if (!process.argv.includes('--all') && have.version === version) { if (lists[kind].every(id => have.pictures[id])) { console.log(`${kind}-${tag}: kept`); continue; } if (missingOnly) existing = have.pictures; } } catch (e) { /* not there */ }
+            const wantIds = existing ? lists[kind].filter(id => !existing[id]) : lists[kind];
             const made = await run(`const b=__b,[kind,tag,ids]=arguments;b._thumbQueue=[];
                 b.recipe=tag==='x'?Object.assign({plan:'quadruped'},RRCreatureBody.kindRecipe('dog')):RRCharacterModel.normalize({gender:tag==='f'?0.25:0.75});
                 // Built here, never read back from a pack or the disk.
@@ -69,12 +72,13 @@ async function run(code, args = []) {
                     if(b._thumbShared(item.key,item.sig)===item.sig){failed.push(id+': not shared');continue;}
                     let url='';const t0=performance.now();for(let attempt=0;attempt<2&&!url;attempt++)try{url=await b._makeThumb(item);}catch(e){if(attempt)failed.push(id+': '+e.message);}
                     if(url&&url.startsWith('data:image/webp;base64,'))pictures[id]=url.slice(23);else if(url)failed.push(id+': not webp');times.push(Math.round(performance.now()-t0));}
-                return {pictures,failed,times};`, [kind, tag, lists[kind]]);
-            const text = JSON.stringify({ version, kind, tag, pictures: made.pictures }, null, 0).replace(/","/g, '",\n"') + '\n';
+                return {pictures,failed,times};`, [kind, tag, wantIds]);
+            const merged = existing ? Object.assign({}, existing, made.pictures) : made.pictures;
+            const text = JSON.stringify({ version, kind, tag, pictures: merged }, null, 0).replace(/","/g, '",\n"') + '\n';
             fs.writeFileSync(path.join(out, `${kind}-${tag}.json`), text);
-            const n = Object.keys(made.pictures).length; total += n; bytes += text.length;
+            const n = Object.keys(merged).length; total += Object.keys(made.pictures).length; bytes += text.length;
             for (const f of made.failed) failed.push(`${kind}-${tag} ${f}`);
-            console.log(`${kind}-${tag}: ${n} of ${lists[kind].length}, ${Math.round(text.length / 1024)} KB, ${Math.round((Date.now() - started) / 1000)} s so far; ms each: ${made.times.slice(0, 6).join(' ')} … ${made.times.slice(-6).join(' ')}`);
+            console.log(`${kind}-${tag}: ${n} of ${lists[kind].length} (+${Object.keys(made.pictures).length}), ${Math.round(text.length / 1024)} KB, ${Math.round((Date.now() - started) / 1000)} s so far; ms each: ${made.times.slice(0, 6).join(' ')} … ${made.times.slice(-6).join(' ')}`);
         }
         console.log(`${total} pictures, ${Math.round(bytes / 1024)} KB, version ${version}` + (failed.length ? `\nNot made:\n  ${failed.join('\n  ')}` : ''));
         if (failed.length) process.exitCode = 1;

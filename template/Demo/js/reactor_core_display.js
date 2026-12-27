@@ -193,8 +193,11 @@ Sprite.prototype.destroy = function() {
  * Updates the sprite for each frame.
  */
 Sprite.prototype.update = function() {
-    if (this.visible && this.worldVisible !== false && this._bitmap) {
-        this._bitmap._updateAnimatedImage();
+    // Only an animated image has a frame to show. Asked first: worldVisible walks
+    // up to the scene, for every node on every frame.
+    const bitmap = this._bitmap;
+    if (bitmap && bitmap._animation && this.visible && this.worldVisible !== false) {
+        bitmap._updateAnimatedImage();
     }
     // Indexed: runs every frame for every node, and allocates nothing.
     const children = this.children;
@@ -364,6 +367,17 @@ Sprite.prototype._onBitmapLoad = function(bitmapLoaded) {
     this._refresh();
 };
 
+/**
+ * setFrame refreshes every frame, and most refreshes find the frame as it was.
+ * Telling the texture it changed all the same (`_updateID++`, which RPG Maker's
+ * Pixi ignored when nothing had moved) makes Pixi 8 work the sprite's bounds out
+ * again and send its corners to the graphics card again, for every icon and
+ * button on screen or hidden. True says it only when the frame did change.
+ *
+ * @type boolean
+ */
+Sprite.QUIET_SAME_FRAME = true;
+
 Sprite.prototype._refresh = function() {
     const texture = this.texture;
     const frameX = Math.floor(this._frame.x);
@@ -385,6 +399,7 @@ Sprite.prototype._refresh = function() {
     }
     if (this._rrBig) this._rrLeaveBig();
     if (texture) {
+        let same = !!PIXI.TextureSource && Sprite.QUIET_SAME_FRAME;
         this.pivot.x = frameX - realX;
         this.pivot.y = frameY - realY;
         if (baseTexture) {
@@ -402,6 +417,7 @@ Sprite.prototype._refresh = function() {
                     this.texture.frame.y !== realY ||
                     this.texture.frame.width !== realW ||
                     this.texture.frame.height !== realH) {
+                    same = false;
                     if (this.texture.__rrSpriteOwned && this.texture.source === baseTexture.source
                         && !this.texture.destroyed) {
                         // The sprite's own texture on the same source: move
@@ -436,6 +452,7 @@ Sprite.prototype._refresh = function() {
                 }
             } else {
                 // v5/v6/v7 mutation path.
+                same = false;
                 texture.baseTexture = baseTexture;
                 try {
                     texture.frame = new Rectangle(realX, realY, realW, realH);
@@ -444,7 +461,7 @@ Sprite.prototype._refresh = function() {
                 }
             }
         }
-        texture._updateID++;
+        if (!same) texture._updateID++;
     }
 };
 
@@ -820,6 +837,13 @@ Tilemap.prototype._prepareV8Frame = function() {
     const layersHidden = Tilemap.SKIP_HIDDEN_V8_SYNC && this._lowerLayer && this._lowerLayer.visible === false
         && this._upperLayer && this._upperLayer.visible === false && !this._rrChunks;
     if (layersHidden && this._rrHiddenSynced && this._rrHiddenChildCount === this.children.length) {
+        return;
+    }
+    if (layersHidden && this.updateTransform === Tilemap.prototype.updateTransform) {
+        this._sortChildren();
+        if (this._rrCheckedFrame !== this._v8PreparedFrame) this._rrChunksSkipped();
+        this._rrHiddenSynced = true;
+        this._rrHiddenChildCount = this.children.length;
         return;
     }
     // The try/catch matches the onRender bridge's semantics: plugin
@@ -2573,7 +2597,12 @@ Tilemap.Layer._paintV8Atlas = function(entry) {
     context.clearRect(0, 0, entry.width, entry.height);
     const images = this._v8AtlasImages(entry.bitmaps);
     for (let i = 0; i < images.length; i++) {
-        if (images[i]) context.drawImage(images[i].image, entry.ox[i], entry.oy[i]);
+        if (!images[i]) continue;
+        // A sheet unpacked in the background (Bitmap._decodeInBackground) is drawn from those pixels, then lets them go.
+        const source = entry.bitmaps[i]._baseTexture ? entry.bitmaps[i]._baseTexture.source : null;
+        const held = source && source.__rrDecoded;
+        context.drawImage(held ? held.decoded : images[i].image, entry.ox[i], entry.oy[i]);
+        if (held) Bitmap.releaseDecoded(source, true);
     }
     context.fillStyle = "rgba(0,0,0,0.5)";
     context.fillRect(entry.shadowX, entry.shadowY, 2, 2);
@@ -3603,8 +3632,11 @@ TilingSprite.prototype.destroy = function() {
  * Updates the tiling sprite for each frame.
  */
 TilingSprite.prototype.update = function() {
-    if (this.visible && this.worldVisible !== false && this._bitmap) {
-        this._bitmap._updateAnimatedImage();
+    // Only an animated image has a frame to show. Asked first: worldVisible walks
+    // up to the scene, for every node on every frame.
+    const bitmap = this._bitmap;
+    if (bitmap && bitmap._animation && this.visible && this.worldVisible !== false) {
+        bitmap._updateAnimatedImage();
     }
     // Indexed: runs every frame for every node, and allocates nothing.
     const children = this.children;
@@ -5699,13 +5731,19 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
         black.children.length !== 1 || black.children[0] !== graphics) return false;
     const chain = ColorFilter._sceneChain || (ColorFilter._sceneChain = new Array(5));
     chain[0] = scene; chain[1] = ss; chain[2] = base; chain[3] = black; chain[4] = graphics;
+    // A battle camera (VisuMZ_3_ActSeqCamera) moves the spriteset to the middle
+    // of the screen and its base sprite back by as much: only where the backdrop
+    // ends up counts.
+    let offsetX = 0, offsetY = 0;
     for (let ci = 0; ci < 5; ci++) {
         const node = chain[ci];
         if (!node || !node.visible || !node.renderable || node.alpha !== 1 ||
             (node.tint !== undefined && node.tint !== 0xffffff) || node.mask || node.filterArea ||
-            node.x !== 0 || node.y !== 0 || node.rotation !== 0 || node.scale.x !== 1 || node.scale.y !== 1 ||
+            node.rotation !== 0 || node.scale.x !== 1 || node.scale.y !== 1 ||
             node.skew.x !== 0 || node.skew.y !== 0 || node.pivot.x !== 0 || node.pivot.y !== 0 ||
             (node.blendMode !== 'normal' && node.blendMode !== 'inherit')) return false;
+        offsetX += node.x;
+        offsetY += node.y;
         const filters = node.filters;
         if (filters && filters.length) {
             for (let fi = 0; fi < filters.length; fi++) {
@@ -5725,6 +5763,7 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
             }
         }
     }
+    if (offsetX !== 0 || offsetY !== 0) return false;
     const instructions = graphics.context?.instructions, fill = instructions?.[0];
     const path = fill?.data?.path?.instructions, rect = path?.[0], d = rect?.data, t = d?.[4];
     if (instructions?.length !== 1 || fill.action !== 'fill' || fill.data.style.alpha !== 1 ||
@@ -5830,6 +5869,7 @@ ColorFilter.prototype.setBlendColor = function(color) {
     if (PIXI.GlProgram && PIXI.ColorMatrixFilter) {
         ColorFilter._copyInto(this._blendColor, color);
         this._rebuildColorMatrix();
+        if (this._blendMoved) this._blendMoved();
     } else {
         this.uniforms.blendColor = color.clone();
     }
@@ -5857,6 +5897,18 @@ ColorFilter.prototype.setBrightness = function(brightness) {
 ColorFilter.prototype.setHitFlash = function(matrix) {
     if (!matrix && !this._hitFlashMatrix) return;
     this._hitFlashMatrix = matrix;
+    if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
+};
+
+/**
+ * Leaves the blend color to another filter, further along, to draw
+ * (reactor_target_flash.js: a flash over the colors of a state).
+ *
+ * @param {function|null} moved - Called when the color is set; null to draw it here again.
+ */
+ColorFilter.prototype.setBlendMoved = function(moved) {
+    if ((this._blendMoved || null) === moved) return;
+    this._blendMoved = moved;
     if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
 };
 
@@ -6052,7 +6104,7 @@ ColorFilter.prototype._rebuildColorMatrix = function() {
     // 4. Blend color: output = output * (1 - i3) + blend * i3.
     // Used by Scene_Base fade in/out -- blendColor is [c, c, c, fadeOpacity]
     // where c is 0 (black fade) or 255 (white fade).
-    const i3 =
+    const i3 = this._blendMoved ? 0 :
         Math.max(0, Math.min(255, this._blendColor[3] || 0)) / 255;
     if (i3 > 0) {
         const i1 = 1 - i3;

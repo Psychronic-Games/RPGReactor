@@ -27,7 +27,7 @@ class PropBuilder {
         this._pending = 0;
         this._offPageEpoch = 0;
         // Known heavy non-moving kinds start off-page right away so the first click never freezes the editor UI.
-        this._slowKinds = new Set(['vehicle', 'garment', 'planet', 'moon', 'nature', 'asteroid', 'shield', 'container']);
+        this._slowKinds = new Set(['vehicle', 'garment', 'planet', 'moon', 'nature', 'asteroid', 'shield', 'container', 'structure', 'salvage']);
         this._pageKinds = new Set();
         this._images = {};
         this._failedImages = new Set();

@@ -111,9 +111,8 @@
             }
             if (kept.length > 0) objects[tilesetId] = kept;
         }
-        // Per-tile materials: which art covers a face the tileset never drew as
-        // one. Only `top` so far — the roof a raised wall is capped with, for
-        // the sheets where it cannot be derived.
+        // Per-tile materials: roof pairing (`top`), optional raised wall height
+        // (`height`, 1..512 tiles), and roof style (`roofStyle`: 'pitched').
         const materials = {};
         const named = data.materials && typeof data.materials === 'object' ? data.materials : {};
         for (const [tilesetId, tiles] of Object.entries(named)) {
@@ -121,9 +120,13 @@
             const kept = {};
             for (const [tileId, value] of Object.entries(tiles)) {
                 if (!value || typeof value !== 'object') continue;
+                const entry = {};
                 const top = Number(value.top);
-                if (!Number.isInteger(top) || top <= 0) continue;
-                kept[keyFor(tileId)] = { top: keyFor(top) };
+                if (Number.isInteger(top) && top > 0) entry.top = keyFor(top);
+                const height = Number(value.height);
+                if (Number.isFinite(height) && height >= 1 && height <= 512) entry.height = Math.round(height);
+                if (value.roofStyle === 'pitched') entry.roofStyle = 'pitched';
+                if (Object.keys(entry).length > 0) kept[keyFor(tileId)] = entry;
             }
             if (Object.keys(kept).length > 0) materials[tilesetId] = kept;
         }
@@ -157,25 +160,91 @@
     /**
      * Name the roof a wall kind is capped with, or clear it with 0.
      *
-     * A4 pairs a roof with every wall by its own layout, so this is for the
-     * sheets that do not — A3, which is walls throughout, and any tileset whose
-     * author put the roof somewhere else.
+     * Preserves any sibling material settings (height, roofStyle) on the tile
+     * and drops the entry cleanly when nothing remains.
      */
-    const setTopFace = (data, tilesetId, tileId, topTileId) => {
+    const updateMaterial = (data, tilesetId, tileId, mutate) => {
         const store = data && data.tilesets ? data : create();
         if (!store.materials) store.materials = {};
         const key = String(tilesetId);
         const tile = keyFor(tileId);
-        const top = Number(topTileId);
-        if (!Number.isInteger(top) || top <= 0) {
+        const existing = store.materials[key] && store.materials[key][tile]
+            ? Object.assign({}, store.materials[key][tile])
+            : {};
+        mutate(existing);
+        if (Object.keys(existing).length === 0) {
             if (store.materials[key]) {
                 delete store.materials[key][tile];
                 if (Object.keys(store.materials[key]).length === 0) delete store.materials[key];
             }
-            return store;
+        } else {
+            if (!store.materials[key]) store.materials[key] = {};
+            store.materials[key][tile] = existing;
         }
-        if (!store.materials[key]) store.materials[key] = {};
-        store.materials[key][tile] = { top: keyFor(top) };
+        return store;
+    };
+
+    const setTopFace = (data, tilesetId, tileId, topTileId) => {
+        const top = Number(topTileId);
+        return updateMaterial(data, tilesetId, tileId, entry => {
+            if (Number.isInteger(top) && top > 0) entry.top = keyFor(top);
+            else delete entry.top;
+        });
+    };
+
+    /** Set a raised wall's height in tiles (1..512), or 0/null for the map default. */
+    const setWallHeight = (data, tilesetId, tileId, height) => {
+        const h = Number(height);
+        return updateMaterial(data, tilesetId, tileId, entry => {
+            if (Number.isFinite(h) && h >= 1 && h <= 512) entry.height = Math.round(h);
+            else delete entry.height;
+        });
+    };
+
+    /** Set a raised wall's roof style ('pitched' or 'flat'/empty for default flat cap). */
+    const setRoofStyle = (data, tilesetId, tileId, style) => {
+        return updateMaterial(data, tilesetId, tileId, entry => {
+            if (style === 'pitched') entry.roofStyle = 'pitched';
+            else delete entry.roofStyle;
+        });
+    };
+
+    /**
+     * Pair standard RPG Maker A3 exterior building rows: rows 0 & 2 are roofs,
+     * rows 1 & 3 are their matching walls directly underneath. Marks those
+     * walls as Scenery so they immediately raise into 3D buildings with roofs.
+     */
+    const autoPairA3 = (data, tilesetId) => {
+        let store = data && data.tilesets ? data : create();
+        const A3 = 4352;
+        for (const baseRow of [1, 3]) {
+            for (let col = 0; col < 8; col++) {
+                const wall = A3 + (baseRow * 8 + col) * 48;
+                const roof = A3 + ((baseRow - 1) * 8 + col) * 48;
+                store = setClass(store, tilesetId, wall, SCENERY);
+                store = setTopFace(store, tilesetId, wall, roof);
+            }
+        }
+        return store;
+    };
+
+    /**
+     * Pair standard RPG Maker A4 wall rows: rows 0, 2 & 4 are wall tops/ceilings,
+     * rows 1, 3 & 5 are their matching wall faces directly underneath. Marks those
+     * walls as Scenery and explicitly records their roof pairing so they raise into
+     * 3D walls and show their pairings in the Tileset editor immediately.
+     */
+    const autoPairA4 = (data, tilesetId) => {
+        let store = data && data.tilesets ? data : create();
+        const A4 = 5888;
+        for (const baseRow of [1, 3, 5]) {
+            for (let col = 0; col < 8; col++) {
+                const wall = A4 + (baseRow * 8 + col) * 48;
+                const roof = A4 + ((baseRow - 1) * 8 + col) * 48;
+                store = setClass(store, tilesetId, wall, SCENERY);
+                store = setTopFace(store, tilesetId, wall, roof);
+            }
+        }
         return store;
     };
 
@@ -472,6 +541,8 @@
         setClass(store, tilesetId, tileId, AUTO);
         setStandIn(store, tilesetId, tileId, 0);
         setTopFace(store, tilesetId, tileId, 0);
+        setWallHeight(store, tilesetId, tileId, 0);
+        setRoofStyle(store, tilesetId, tileId, 'flat');
         clearObject(store, tilesetId, tileId);
         return had;
     };
@@ -481,7 +552,7 @@
         STAND, FLAT,
         create, normalize, keyFor, classOf, setClass, cycle, countClassified, isEmpty,
         standInOf, setStandIn,
-        materialOf, setTopFace, isWallLike,
+        materialOf, setTopFace, setWallHeight, setRoofStyle, autoPairA3, autoPairA4, isWallLike,
         sheetCell, tileAtCell, isPictureTile, isObjectOrigin, objectList, objectAt, roleOf,
         defineObject, clearObject, cycleRole, clearTile
     };

@@ -1587,3 +1587,20 @@ test('out of order: Ctrl+Z mid-drag takes back the drag, a turn at the map edge 
     assert.match(bar, /RRColorPopup\.bind\(surfaceTint, hex => \{ setSurface\(\{ tint: hex \}, !recorded\); recorded = true; \}\);/);
     assert.match(view, /'move:' \+ manager\.selectedGroup \+ ':' \+ stamp\.size\.join\('x'\)/);
 });
+
+test('each fence face shows the whole assigned texture on posts and joined rails', () => {
+    loadThree();
+    const R = require('../../runtime/reactor_3d.js');
+    const fence = { id: 1, kind: 'fence', x: 2, y: 2, z: 0, rot: 0, material: 'Wood' };
+    const neighbors = [{ ...fence, id: 2, x: 3 }, { ...fence, id: 3, x: 1, y: 1 }];
+    for (const pieces of [[fence], [fence, ...neighbors]]) {
+        for (const indexed of [false, true]) {
+            const uv = R.pieceGeometry([fence], mapWith(pieces), indexed).attributes.uv.array;
+            const expected = indexed ? [0, 0, 1, 0, 1, 1, 0, 1] : [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+            assert.ok(uv.length > 0 && uv.length % expected.length === 0);
+            for (let i = 0; i < uv.length; i += expected.length) {
+                assert.deepEqual(Array.from(uv.subarray(i, i + expected.length)), expected);
+            }
+        }
+    }
+});

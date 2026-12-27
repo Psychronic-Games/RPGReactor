@@ -955,32 +955,46 @@ class DatabaseUserInterfaceEditor {
                 <div class="database-section rr-ui-canvas-panel">
                     <div class="database-section-header rr-ui-canvas-header">
                         <span>${tt('Layout')}</span>
-                        <span class="rr-ui-canvas-tools">
-                            <label><input type="checkbox" class="rr-ui-snap" checked> ${tt('Snap')}</label>
-                            <label><input type="checkbox" class="rr-ui-grid" checked> ${tt('Grid')}</label>
-                            <label class="rr-ui-reference-tools" hidden><input type="checkbox" class="rr-ui-reference" checked> ${tt('Reference')}
-                                <span class="rr-ui-reference-opacity-wrap"><input type="range" class="rr-ui-reference-opacity" min="10" max="100" value="60" title="${tt('Reference opacity')}"></span></label>
-                            <span class="rr-ui-victory-pages" hidden>
-                                <button type="button" class="rr-btn-chip rr-ui-victory-prev" aria-label="${tt('Previous page')}" title="${tt('Previous page')}">‹</button>
-                                <span class="rr-ui-victory-page" aria-live="polite"></span>
-                                <button type="button" class="rr-btn-chip rr-ui-victory-next" aria-label="${tt('Next page')}" title="${tt('Next page')}">›</button>
-                                <button type="button" class="rr-btn-chip rr-ui-victory-play" title="${this.escapeHTML(tt('Plays the page as the game does: the bars fill and the Level Up marks land.'))}">${tt('Play')}</button>
-                            </span>
-                            <button type="button" class="rr-btn-chip rr-ui-motion-play" aria-pressed="false" title="${this.escapeHTML(tt('Plays every layer\'s motion on the canvas at the game\'s pace, from the moment the interface opens.'))}">${tt('Motion')}</button>
-                            <button type="button" class="rr-btn-chip rr-ui-undo" title="Ctrl+Z">${tt('Undo')}</button>
-                            <button type="button" class="rr-btn-chip rr-ui-redo" title="Ctrl+Y">${tt('Redo')}</button>
-                            <label title="${this.escapeHTML(tt('The layout as the game shows it on that screen. The saved numbers stay as they are.'))}">${tt('Preview at')}
-                                <select class="rr-ui-preview-at" aria-label="${tt('Preview at')}"></select></label>
-                            <label>${tt('Zoom')} <select class="rr-ui-zoom" aria-label="${tt('Interface zoom')}">
-                                <option value="0">${tt('Fit')}</option>
-                                ${[0.5, 1, 2, 3, 4, 6, 8].map(zoom => `<option value="${zoom}" ${this.previewZoom === zoom ? 'selected' : ''}>${zoom * 100}%</option>`).join('')}
-                            </select></label>
-                            <label title="${this.escapeHTML(tt('How many actors the canvas shows in party lists. Editor only: the game shows the real party.'))}">${tt('Preview party')}
-                                <select class="rr-ui-preview-party" aria-label="${tt('Preview party')}">
+                        <span class="rr-ui-size"></span>
+                    </div>
+                    <div class="rr-ui-canvas-tools" role="toolbar" aria-label="${tt('Layout')}">
+                        <div class="rr-ui-tools-row">
+                            <div class="rr-ui-tools-cluster">
+                                <label class="rr-ui-toggle-pill"><input type="checkbox" class="rr-ui-snap" checked><span>${tt('Snap')}</span></label>
+                                <label class="rr-ui-toggle-pill"><input type="checkbox" class="rr-ui-grid" checked><span>${tt('Grid')}</span></label>
+                                <label class="rr-ui-toggle-pill rr-ui-reference-tools" hidden><input type="checkbox" class="rr-ui-reference" checked><span>${tt('Reference')}</span>
+                                    <span class="rr-ui-reference-opacity-wrap"><input type="range" class="rr-ui-reference-opacity" min="10" max="100" value="60" title="${tt('Reference opacity')}"></span></label>
+                            </div>
+                            <div class="rr-ui-tools-cluster rr-ui-tools-actions">
+                                <span class="rr-ui-victory-pages" hidden>
+                                    <button type="button" class="rr-btn-chip rr-ui-victory-prev" aria-label="${tt('Previous page')}" title="${tt('Previous page')}">‹</button>
+                                    <span class="rr-ui-victory-page" aria-live="polite"></span>
+                                    <button type="button" class="rr-btn-chip rr-ui-victory-next" aria-label="${tt('Next page')}" title="${tt('Next page')}">›</button>
+                                    <button type="button" class="rr-btn-chip rr-ui-victory-play" title="${this.escapeHTML(tt('Plays the page as the game does: the bars fill and the Level Up marks land.'))}">${tt('Play')}</button>
+                                </span>
+                                <button type="button" class="rr-btn-chip rr-ui-motion-play" aria-pressed="false" title="${this.escapeHTML(tt('Plays every layer\'s motion on the canvas at the game\'s pace, from the moment the interface opens.'))}">▶ ${tt('Motion')}</button>
+                                <button type="button" class="rr-btn-chip rr-ui-undo" title="Ctrl+Z">${tt('Undo')}</button>
+                                <button type="button" class="rr-btn-chip rr-ui-redo" title="Ctrl+Y">${tt('Redo')}</button>
+                            </div>
+                        </div>
+                        <div class="rr-ui-tools-row rr-ui-tools-row-view">
+                            <label class="rr-ui-tool-field" title="${this.escapeHTML(tt('The layout as the game shows it on that screen. The saved numbers stay as they are.'))}"><span>${tt('Preview at')}</span>
+                                <select class="database-field-value rr-ui-preview-at" aria-label="${tt('Preview at')}"></select></label>
+                            <label class="rr-ui-tool-field rr-ui-zoom-field" title="${this.escapeHTML(tt('Ctrl/Alt + Scroll to zoom, middle-drag to pan'))}"><span>${tt('Zoom')}</span>
+                                <span class="rr-ui-zoom-controls">
+                                    <span class="rr-ui-zoom-select-wrap"><select class="database-field-value rr-ui-zoom" aria-label="${tt('Interface zoom')}">
+                                        <option value="0">${tt('Fit')}</option>
+                                        ${[0.25, 0.5, 1, 1.5, 2, 4, 8].map(zoom => `<option value="${zoom}" ${this.previewZoom === zoom ? 'selected' : ''}>${Math.round(zoom * 100)}%</option>`).join('')}
+                                        <option value="custom">${tt('Custom')}…</option>
+                                    </select></span>
+                                    <span class="rr-ui-zoom-pct-wrap" hidden><input type="text" inputmode="numeric" maxlength="4" class="database-field-value rr-ui-zoom-custom" aria-label="${tt('Custom')}"><span class="rr-ui-zoom-pct-unit">%</span></span>
+                                </span></label>
+                            <label class="rr-ui-tool-field" title="${this.escapeHTML(tt('How many actors the canvas shows in party lists. Editor only: the game shows the real party.'))}"><span>${tt('Preview party')}</span>
+                                <select class="database-field-value rr-ui-preview-party" aria-label="${tt('Preview party')}">
                                     <option value="0">${tt('Auto')}</option>
                                     ${[1, 2, 3, 4, 5, 6, 7, 8].map(count => `<option value="${count}" ${Number(entry.previewPartySize) === count ? 'selected' : ''}>${count}</option>`).join('')}
-                                </select></label><span class="rr-ui-size"></span>
-                        </span>
+                                </select></label>
+                        </div>
                     </div>
                     <div class="rr-ui-fit-notice" hidden>
                         <span class="rr-ui-fit-text"></span>
@@ -1001,10 +1015,46 @@ class DatabaseUserInterfaceEditor {
         container.appendChild(wrapper);
         this.wrapper = wrapper;
         this.canvas = wrapper.querySelector('.rr-ui-canvas');
-        wrapper.querySelector('.rr-ui-zoom').addEventListener('change', event => {
-            this.previewZoom = Number(event.target.value) || 0;
-            this.fitCanvas();
-            this.scheduleRender();
+        const zoomSelectWrap = wrapper.querySelector('.rr-ui-zoom-select-wrap');
+        const zoomSelect = wrapper.querySelector('.rr-ui-zoom');
+        const zoomWrap = wrapper.querySelector('.rr-ui-zoom-pct-wrap');
+        const zoomInput = wrapper.querySelector('.rr-ui-zoom-custom');
+        const closeCustomZoom = apply => {
+            if (zoomWrap) zoomWrap.hidden = true;
+            if (zoomSelectWrap) zoomSelectWrap.hidden = false;
+            if (apply && zoomInput) {
+                const pct = parseFloat(String(zoomInput.value || '').replace(/[^\d.]/g, ''));
+                if (Number.isFinite(pct) && pct > 0) { this.setZoom(Math.max(0.1, Math.min(8, pct / 100))); return; }
+            }
+            this.syncZoomControls();
+        };
+        zoomSelect.addEventListener('change', event => {
+            if (event.target.value === 'custom') {
+                if (zoomSelectWrap && zoomWrap && zoomInput) {
+                    zoomInput.value = String(Math.round(this.effectiveZoom() * 100));
+                    zoomSelectWrap.hidden = true;
+                    zoomWrap.hidden = false;
+                    zoomInput.focus();
+                    zoomInput.select();
+                }
+                return;
+            }
+            if (event.target.value === 'custom-live') return;
+            this.setZoom(Number(event.target.value) || 0);
+        });
+        zoomInput?.addEventListener('blur', () => closeCustomZoom(true));
+        zoomInput?.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeCustomZoom(true);
+                this.canvas?.focus({ preventScroll: true });
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeCustomZoom(false);
+                this.canvas?.focus({ preventScroll: true });
+            }
         });
         wrapper.querySelector('.rr-ui-preview-at').addEventListener('change', event => {
             const [width, height] = String(event.target.value).split('x').map(Number);
@@ -1932,7 +1982,7 @@ class DatabaseUserInterfaceEditor {
                 if (node.type !== 'battleWindow' || !node.followActor) continue;
                 const rect = rects.get(node.id);
                 if (node.followTarget === 'model') {
-                    const top = this.previewActorTop();
+                    const top = this._previewActorTop || this.previewActorTop();
                     Object.assign(rect, { x: Math.round(top.x - rect.width / 2 + node.x), y: Math.round(top.y - rect.height + node.y) });
                 } else {
                     const slot = this.previewSlotRect(rects);
@@ -3384,9 +3434,37 @@ class DatabaseUserInterfaceEditor {
         // list's own Delete / Ctrl+Z shortcuts listen on the document and
         // would otherwise clear the record or undo the wrong thing.
         wrapper.addEventListener('keydown', event => this.onKey(event));
-        q('.rr-ui-canvas-host').addEventListener('mousedown', event => {
+        const host = q('.rr-ui-canvas-host');
+        host.addEventListener('mousedown', event => {
+            if (event.button === 1) {
+                event.preventDefault();
+                const startX = event.clientX, startY = event.clientY;
+                const startLeft = host.scrollLeft, startTop = host.scrollTop;
+                host.style.cursor = 'grabbing';
+                const onMove = moveEvent => {
+                    host.scrollLeft = startLeft - (moveEvent.clientX - startX);
+                    host.scrollTop = startTop - (moveEvent.clientY - startY);
+                };
+                const onUp = () => {
+                    host.style.cursor = '';
+                    window.removeEventListener('mousemove', onMove);
+                    window.removeEventListener('mouseup', onUp);
+                };
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+                return;
+            }
             if (event.target !== this.canvas) this.canvas.focus({ preventScroll: true });
         });
+        host.addEventListener('wheel', event => {
+            if (!event.ctrlKey && !event.altKey && !event.metaKey) return;
+            event.preventDefault();
+            const currentZoom = this.effectiveZoom();
+            const delta = Math.max(-240, Math.min(240, event.deltaY));
+            const factor = Math.pow(1.0018, -delta);
+            const nextZoom = Math.max(0.1, Math.min(8, Math.round(currentZoom * factor * 100) / 100));
+            this.setZoom(nextZoom, { clientX: event.clientX, clientY: event.clientY });
+        }, { passive: false });
         q('.rr-ui-send-back').addEventListener('click', () => this.moveNode(this.selectedId, -Infinity));
         q('.rr-ui-node-up').addEventListener('click', () => this.moveNode(this.selectedId, -1));
         q('.rr-ui-node-down').addEventListener('click', () => this.moveNode(this.selectedId, 1));
@@ -3602,6 +3680,9 @@ class DatabaseUserInterfaceEditor {
             return;
         }
         if (mod && key === 'y') { handled(); this.redo(); return; }
+        if (mod && key === '0') { handled(); this.setZoom(0); return; }
+        if (mod && (key === '=' || key === '+')) { handled(); this.setZoom(Math.min(8, Math.round(this.effectiveZoom() * 1.15 * 100) / 100)); return; }
+        if (mod && key === '-') { handled(); this.setZoom(Math.max(0.1, Math.round(this.effectiveZoom() / 1.15 * 100) / 100)); return; }
         const erase = event.key === 'Delete' || event.key === 'Backspace';
         if (target && target.closest && target.closest('.rr-ui-capture-list')) {
             // A captured window is a reference, not a node: Delete drops the highlight.
@@ -4449,6 +4530,75 @@ class DatabaseUserInterfaceEditor {
         workspace.style.setProperty('--rr-ui-drawer-top', `${top}px`);
     }
 
+    /** Current visual zoom factor (either the explicit custom/preset zoom or the auto-fit zoom). */
+    effectiveZoom() {
+        const fit = this.previewFit();
+        const shown = fit ? fit.scale : 1;
+        if (this.previewZoom > 0) return this.previewZoom;
+        return shown > 0 && this.scale > 0 ? this.scale / shown : 1;
+    }
+
+    /** Set zoom (0 = Fit, or 0.1..8.0), optionally anchoring the canvas pixel under a pointer coordinate. */
+    setZoom(zoom, anchor = null) {
+        const host = this.wrapper && this.wrapper.querySelector('.rr-ui-canvas-host');
+        let anchorCanvas = null;
+        let offsetX = 0, offsetY = 0;
+        if (anchor && host && this.canvas && this.scale > 0) {
+            const cRect = this.canvas.getBoundingClientRect();
+            const hRect = host.getBoundingClientRect();
+            anchorCanvas = {
+                x: (anchor.clientX - cRect.left) / this.scale,
+                y: (anchor.clientY - cRect.top) / this.scale
+            };
+            offsetX = anchor.clientX - hRect.left;
+            offsetY = anchor.clientY - hRect.top;
+        }
+        this.previewZoom = zoom > 0 ? Math.max(0.1, Math.min(8, zoom)) : 0;
+        this.fitCanvas();
+        if (anchorCanvas && host && this.canvas && this.scale > 0) {
+            const cRect = this.canvas.getBoundingClientRect();
+            const hRect = host.getBoundingClientRect();
+            const newScreenX = cRect.left - hRect.left + anchorCanvas.x * this.scale;
+            const newScreenY = cRect.top - hRect.top + anchorCanvas.y * this.scale;
+            host.scrollLeft += newScreenX - offsetX;
+            host.scrollTop += newScreenY - offsetY;
+        }
+        this.scheduleRender();
+    }
+
+    syncZoomControls(actualZoom = null) {
+        if (!this.wrapper) return;
+        const zoom = actualZoom != null ? actualZoom : this.effectiveZoom();
+        const pct = Math.max(10, Math.min(800, Math.round(zoom * 100)));
+        const select = this.wrapper.querySelector('.rr-ui-zoom');
+        if (select) {
+            let liveOpt = select.querySelector('option[value="custom-live"]');
+            if (!this.previewZoom) {
+                if (liveOpt) liveOpt.remove();
+                select.value = '0';
+            } else {
+                const match = Array.from(select.options).find(o => !['0', 'custom', 'custom-live'].includes(o.value) && Math.abs(Number(o.value) - this.previewZoom) < 0.005);
+                if (match) {
+                    if (liveOpt) liveOpt.remove();
+                    select.value = match.value;
+                } else {
+                    if (!liveOpt) {
+                        liveOpt = document.createElement('option');
+                        liveOpt.value = 'custom-live';
+                        const customOpt = select.querySelector('option[value="custom"]');
+                        select.insertBefore(liveOpt, customOpt || null);
+                    }
+                    liveOpt.textContent = `${pct}%`;
+                    select.value = 'custom-live';
+                }
+            }
+        }
+        const customInput = this.wrapper.querySelector('.rr-ui-zoom-custom');
+        if (customInput && document.activeElement !== customInput) {
+            customInput.value = String(pct);
+        }
+    }
+
     fitCanvas() {
         const host = this.wrapper.querySelector('.rr-ui-canvas-host');
         const screen = this.screenSize();
@@ -4472,6 +4622,7 @@ class DatabaseUserInterfaceEditor {
         this.canvas.style.maxWidth = 'none';
         this.canvas.style.width = Math.round(screen.width * this.scale) + 'px';
         this.canvas.style.height = Math.round(screen.height * this.scale) + 'px';
+        this.syncZoomControls(zoom);
         const size = this.wrapper.querySelector('.rr-ui-size');
         if (size) {
             const label = fit ? this.previewAt : screen;
@@ -5194,10 +5345,10 @@ class DatabaseUserInterfaceEditor {
         const ctx = this.ctx;
         let r = rect;
         if (node.followActor && node.followTarget === 'model') {
-            // Over the actor in the battle: a figure stands in for it on the canvas, and the window sits on its head as in the game.
-            const top = this.previewActorTop();
+            // Over the actor in the battle: in the UI designer a figure stands in for it; in a live troop preview the real actor is already drawn.
+            const top = this._previewActorTop || this.previewActorTop();
             r = Object.assign({}, rect, { x: Math.round(top.x - rect.width / 2 + node.x), y: Math.round(top.y - rect.height + node.y) });
-            this.drawPreviewActor(top);
+            if (!this._gameView) this.drawPreviewActor(top);
         } else if (node.followActor) {
             const slot = this.previewSlotRect();
             if (slot) r = Object.assign({}, rect, { x: slot.x + node.x, y: slot.y + node.y });
@@ -5325,13 +5476,25 @@ class DatabaseUserInterfaceEditor {
      * The User Interfaces canvas itself is untouched.
      */
     drawRecordInto(ctx, record, options = {}) {
-        const saved = { ctx: this.ctx, current: this.current, scale: this.scale, party: this._previewParty, gameView: this._gameView };
+        const saved = { ctx: this.ctx, current: this.current, scale: this.scale, party: this._previewParty, gameView: this._gameView, actorTop: this._previewActorTop, vehicles: this._previewVehicles, renderFit: this._renderFit };
         this.ctx = ctx;
         this.current = record;
         this.scale = options.scale || 1;
         this._previewParty = options.party || null;
+        this._previewVehicles = Array.isArray(options.vehicles) ? options.vehicles : null;
         this._gameView = true;
+        // Fit the record to the target canvas when its design resolution differs from the project screen, matching ReactorUI.fitRecord.
+        const design = this.designSize();
+        const targetW = ctx.canvas ? ctx.canvas.width : design.width;
+        const targetH = ctx.canvas ? ctx.canvas.height : design.height;
+        const scaleX = design.width > 0 ? targetW / design.width : 1;
+        const scaleY = design.height > 0 ? targetH / design.height : 1;
+        const needsFit = Math.abs(scaleX - 1) > 1e-3 || Math.abs(scaleY - 1) > 1e-3;
+        const rawTop = options.actorTop || null;
+        this._previewActorTop = rawTop ? { x: Math.round(rawTop.x / scaleX), y: Math.round(rawTop.y / scaleY) } : null;
         try {
+            ctx.save();
+            if (needsFit) ctx.scale(scaleX, scaleY);
             const rects = this.rects();
             for (const node of DatabaseUserInterfaceEditor.orderNodes(record.nodes)) {
                 const rect = rects.get(node.id);
@@ -5355,8 +5518,9 @@ class DatabaseUserInterfaceEditor {
                 }
                 ctx.restore();
             }
+            ctx.restore();
         } finally {
-            Object.assign(this, { ctx: saved.ctx, current: saved.current, scale: saved.scale, _previewParty: saved.party, _gameView: saved.gameView });
+            Object.assign(this, { ctx: saved.ctx, current: saved.current, scale: saved.scale, _previewParty: saved.party, _gameView: saved.gameView, _previewActorTop: saved.actorTop, _previewVehicles: saved.vehicles, _renderFit: saved.renderFit });
         }
     }
 
@@ -6507,11 +6671,20 @@ class DatabaseUserInterfaceEditor {
             rows = this.previewPartyActors().map(actor => row('actor', actor.id, actor.id, actor.name,
                 { description: actor.profile || '', level: Number(actor.initialLevel) || 1 }));
         } else if (node.dataSource === 'vehicles') {
-            // The first vehicle the project has, as a battle aboard it would show it.
-            const from = (node.vehicleFrom || 1) - 1, every = node.vehicleEvery || 1, most = node.vehicleMost || 2;
-            rows = (data.vehicles || []).filter(entry => entry && entry.name)
-                .filter((entry, index) => index >= from && (index - from) % every === 0).slice(0, Math.min(2, most))
-                .map(vehicle => row('vehicle', vehicle.id, vehicle.id, vehicle.name, { level: Number(vehicle.initialLevel) || 1 }));
+            // In a live troop preview, vehicle HUD panels stay hidden unless vehicles are actually in the battle.
+            if (this._gameView) {
+                const source = Array.isArray(this._previewVehicles) ? this._previewVehicles : [];
+                const from = (node.vehicleFrom || 1) - 1, every = node.vehicleEvery || 1, most = node.vehicleMost || 2;
+                rows = source.filter(entry => entry && entry.name)
+                    .filter((entry, index) => index >= from && (index - from) % every === 0).slice(0, Math.min(2, most))
+                    .map(vehicle => row('vehicle', vehicle.id, vehicle.id, vehicle.name, { level: Number(vehicle.initialLevel) || 1 }));
+            } else {
+                // In the UI designer, show the first vehicle(s) the project has so the author can style their slots.
+                const from = (node.vehicleFrom || 1) - 1, every = node.vehicleEvery || 1, most = node.vehicleMost || 2;
+                rows = (data.vehicles || []).filter(entry => entry && entry.name)
+                    .filter((entry, index) => index >= from && (index - from) % every === 0).slice(0, Math.min(2, most))
+                    .map(vehicle => row('vehicle', vehicle.id, vehicle.id, vehicle.name, { level: Number(vehicle.initialLevel) || 1 }));
+            }
         } else if (node.dataSource === 'itemCategories') {
             const flags = (data.system && data.system.itemCategories) || [true, true, true, true];
             rows = [['item', commands[4] || 'Items'], ['weapon', commands[12] || 'Weapons'], ['armor', commands[13] || 'Armors'], ['keyItem', commands[14] || 'Key Items']]
@@ -6615,10 +6788,11 @@ class DatabaseUserInterfaceEditor {
     }
 
     drawListNode(node, rect) {
+        const rows = this.listPreviewRows(node);
+        if (this._gameView && node.dataSource === 'vehicles' && !rows.length) return;
         this.drawSurface(node, rect);
         const inset = node.fill === 'window' ? this.windowPadding() : 0;
         const area = { x: rect.x + inset, y: rect.y + inset, width: Math.max(0, rect.width - inset * 2), height: Math.max(0, rect.height - inset * 2) };
-        const rows = this.listPreviewRows(node);
         this.ctx.save();
         this.ctx.beginPath();
         this.ctx.rect(area.x, area.y, area.width, area.height);

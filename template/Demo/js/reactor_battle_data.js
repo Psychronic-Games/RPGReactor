@@ -39,6 +39,32 @@
             0, 0, 0, 1
         ];
     };
+    /**
+     * An effect fitted to its target: the picture above drawn `zoom` times as big about the same middle (0: not fitted,
+     * left as it is). Its depth stays as authored; scaling the effect itself also brings its near parts up to the
+     * camera, where they smear across the screen. `rect` is its square GL viewport ({ x, y, side }), `bounds` the
+     * picture it lands in ({ x, y, w, h }), same pixels. A wide effect reaches the square's edge, a straight cut,
+     * while still on the screen: the square slides over the screen and the projection moves the effect back to its
+     * middle, so nothing is cut that the square can cover and no backdrop copy grows. Changes `projection` and `rect`.
+     */
+    B.effekseerFit = (projection, rect, zoom, bounds) => {
+        if (!(zoom > 0)) return;
+        projection[0] *= zoom;
+        projection[5] *= zoom;
+        const slide = (at, from, size) => {
+            const a = from, b = from + size - rect.side;
+            return Math.round(Math.max(Math.min(a, b), Math.min(Math.max(a, b), at)));
+        };
+        const x = slide(rect.x, bounds.x, bounds.w), y = slide(rect.y, bounds.y, bounds.h);
+        // Off the camera's axis on the screen only: a shift that grows with the depth's divisor moves every depth alike.
+        const dx = (rect.x - x) * 2 / rect.side, dy = (rect.y - y) * 2 / rect.side;
+        projection[8] += dx * projection[11];
+        projection[12] += dx * projection[15];
+        projection[9] += dy * projection[11];
+        projection[13] += dy * projection[15];
+        rect.x = x;
+        rect.y = y;
+    };
     B.empty = () => ({ version: 1, troops: {}, skills: {}, items: {}, weapons: {}, actors: {}, enemies: {}, classes: {} });
     B.types = ['move', 'motion', 'sound', 'animation', 'projectile', 'weapon', 'impact', 'wait', 'camera'];
     B.actionPhases = [

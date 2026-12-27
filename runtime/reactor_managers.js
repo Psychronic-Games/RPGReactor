@@ -271,6 +271,7 @@ DataManager.isDatabaseLoaded = function() {
             return false;
         }
     }
+    this.bridgeEnemyLevels();
     return true;
 };
 
@@ -387,6 +388,28 @@ DataManager.bridgeStateDescriptions = function(states) {
         const block = "<Help Description>\n" + state.description + "\n</Help Description>";
         state.note = note ? note + "\n" + block : block;
     }
+};
+
+// Database > Reactor Features > Enemy Levels: an enemy's Level box (rrLevel).
+// VisuStella's plugins read an enemy's level from <Level: x> in the note, so
+// the loaded enemy carries its box as that tag. It goes in front, because the
+// first match is the one they take: a filled box wins over a level written in
+// the note, an empty one leaves the enemy as it was. This runs once per loaded
+// list, when System.json is in too and before any plugin reads the notes; the
+// file on disk is untouched.
+DataManager.bridgeEnemyLevels = function() {
+    const enemies = window.$dataEnemies;
+    if (this._leveledEnemies === enemies) return;
+    this._leveledEnemies = enemies;
+    if (typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("enemyLevels") || !Array.isArray(enemies)) return;
+    for (const enemy of enemies) {
+        const level = Math.floor(Number(enemy && enemy.rrLevel));
+        if (!(level > 0)) continue;
+        enemy.level = level;
+        enemy.note = "<Level: " + level + ">" + (enemy.note ? "\n" + enemy.note : "");
+        if (enemy.meta) enemy.meta.Level = " " + level;
+    }
+    Game_Enemy.installLevel();
 };
 
 DataManager.isMapObject = function(object) {
@@ -629,6 +652,7 @@ DataManager.saveGame = function(savefileId) {
     // reads `$dataMap.displayName` -- then threw inside the promise, which
     // left the file written but absent from the save list.
     const info = this.makeSavefileInfo();
+    this.leaveOutEventCopies(contents);
     return StorageManager.saveObject(saveName, contents).then(() => {
         this._globalInfo[savefileId] = info;
         // pass the array: MV plugin wrappers of saveGlobalInfo expect it. The save is done once the list is
@@ -638,6 +662,23 @@ DataManager.saveGame = function(savefileId) {
             .catch(error => console.warn("The save list could not be written.", error))
             .then(() => 0);
     });
+};
+
+/**
+ * VisuStella's Events and Movement Core keeps the list `$gameMap.events()` answers with on the map itself, and a save
+ * writes an object once for every place it is found in: each event of the map was collected, compressed and stored
+ * twice (997 KB of text for a map of 40 events, 530 KB without). The plugin throws the list away when a save is loaded
+ * and makes it again from the map's events whenever it is missing, so it is emptied, with the plugin's own method, as
+ * the save is collected. Called last, since a plugin's save info may ask for the events and fill it again.
+ *
+ * `DataManager.SAVE_EVENTS_ONCE = false` stores the copy as before.
+ */
+DataManager.SAVE_EVENTS_ONCE = true;
+
+DataManager.leaveOutEventCopies = function(contents) {
+    const map = contents && contents.map;
+    if (!this.SAVE_EVENTS_ONCE || !map || !Array.isArray(map._eventCache)) return;
+    if (typeof map.clearEventCache === "function") map.clearEventCache();
 };
 
 DataManager.loadGame = function(savefileId) {
@@ -914,12 +955,214 @@ StorageManager.isLocalMode = function() {
 };
 
 StorageManager.saveObject = function(saveName, object) {
-    return this.objectToJson(object)
-        .then(json => this.jsonToZip(json))
-        .then(zip => this.saveZip(saveName, zip));
+    if (this.objectToJson === this._ownObjectToJson && this.savesInBackground() === true) {
+        // Collected and on the list of open saves before this returns: a game closed, reloaded or loaded in the
+        // same instant has the save too.
+        try {
+            return this.saveJsonInBackground(saveName, JsonEx.stringify(object));
+        } catch (error) {
+            return Promise.reject(error);
+        }
+    }
+    return this.objectToJson(object).then(json =>
+        Promise.resolve(this.savesInBackground()).then(background =>
+            background
+                ? this.saveJsonInBackground(saveName, json)
+                : this.jsonToZip(json).then(zip => this.saveZip(saveName, zip))));
+};
+
+/**
+ * Desktop saves are compressed and written on Node's own threads, so the game keeps drawing meanwhile. Only the
+ * collecting of the data (objectToJson) and the last step, putting the finished file in place of the old one, run
+ * between frames. What a save promises is unchanged: it is done when its promise resolves, a write that fails or is
+ * cut short leaves the last save as it was, and saves land in the order they were asked for. Whatever cannot wait (a
+ * load, a delete, the game closing) finishes the open saves first, on the spot (finishSaves).
+ *
+ * False compresses and writes in one go, as before. A game whose plugin replaces one of the steps below, or an MV
+ * game with its own format, is saved that way too, through the replaced step. A plugin that only writes jsonToZip
+ * out again (VisuStella's Core Engine does) is recognised by what it gives (compressesAsEngine).
+ */
+StorageManager.BACKGROUND_SAVES = true;
+// A background save not done after this long is finished on the spot.
+StorageManager.BACKGROUND_SAVE_PATIENCE_MS = 5000;
+StorageManager._pendingSaves = [];
+StorageManager._backgroundTemps = new Set();
+StorageManager._closingSaves = false;
+
+StorageManager.savesInBackground = function() {
+    if (!this.BACKGROUND_SAVES || this._closingSaves || !this.isLocalMode()) return false;
+    const steps = this._ownSaveSteps;
+    if (!steps || !Object.keys(steps).every(name => this[name] === steps[name])) return false;
+    return this.jsonToZip === this._ownJsonToZip || this.compressesAsEngine(this.jsonToZip);
+};
+
+/**
+ * Whether a plugin's jsonToZip does the engine's work and nothing else: it calls pako.deflate itself (one that wraps
+ * another function may be there to copy, count or encrypt saves), reaches for nothing outside, and gives the same
+ * text for a sample. A promise the first time, then the answer.
+ */
+StorageManager.compressesAsEngine = function(step) {
+    const known = this._compressSteps || (this._compressSteps = new Map());
+    if (known.has(step)) return known.get(step);
+    let answer = false;
+    try {
+        const source = Function.prototype.toString.call(step);
+        if (/\bpako\b/.test(source) && /\bdeflate\b/.test(source) && source.length < 1500
+            && !/require|fetch|XMLHttp|localforage|localStorage|StorageManager|\bthis\b|\bcall\b|\bapply\b/.test(source)) {
+            const sample = JSON.stringify({ sample: ["a", 1, null, "é漢😀"], text: "save ".repeat(40) });
+            answer = Promise.resolve(step.call(this, sample))
+                .then(zip => zip === pako.deflate(sample, { to: "string", level: 1 }), () => false)
+                .then(same => {
+                    known.set(step, same);
+                    return same;
+                });
+        }
+    } catch (error) {
+        answer = false;
+    }
+    known.set(step, answer);
+    return answer;
+};
+
+StorageManager.saveJsonInBackground = function(saveName, json) {
+    this._watchForClose();
+    return new Promise((resolve, reject) => {
+        this._pendingSaves.push({ saveName, json, resolve, reject, done: false, timer: null });
+        if (this._pendingSaves.length === 1) this._startPendingSave();
+    });
+};
+
+StorageManager._startPendingSave = function() {
+    const save = this._pendingSaves[0];
+    if (!save) return;
+    // Anything that goes wrong off the main thread is tried once more the plain way, whose own error is the answer.
+    const plainly = error => {
+        if (save.done) return;
+        console.warn(`${save.saveName} could not be saved in the background; saving it directly.`, error);
+        this._finishSaveNow(save);
+        this._startPendingSave();
+    };
+    try {
+        const fs = require("fs");
+        const { Buffer } = require("buffer");
+        this.fsMkdir(this.fileDirectoryPath());
+        const base = this.localSavePaths(save.saveName).filePath;
+        if (typeof setTimeout === "function") {
+            save.timer = setTimeout(() => plainly(new Error("no answer")), this.BACKGROUND_SAVE_PATIENCE_MS);
+        }
+        // The format pako.deflate(json, { to: "string", level: 1 }) gives: each compressed byte a character.
+        require("zlib").deflate(Buffer.from(save.json, "utf8"), { level: 1 }, (error, bytes) => {
+            if (save.done) return;
+            if (error) return plainly(error);
+            // A name no write still under way is using: one overtaken by finishSaves may not have ended yet.
+            let number = 1;
+            while (this._backgroundTemps.has(`${base}.${number}.tmp`)) number++;
+            const tempPath = `${base}.${number}.tmp`;
+            this._backgroundTemps.add(tempPath);
+            const drop = () => fs.unlink(tempPath, () => this._backgroundTemps.delete(tempPath));
+            fs.open(tempPath, "w", (openError, fd) => {
+                if (openError) {
+                    this._backgroundTemps.delete(tempPath);
+                    return plainly(openError);
+                }
+                const close = writeError => fs.close(fd, closeError => {
+                    if (save.done) return drop();
+                    if (writeError || closeError) {
+                        drop();
+                        return plainly(writeError || closeError);
+                    }
+                    try {
+                        this.placeLocalSave(this.localSavePaths(save.saveName), tempPath);
+                    } catch (placeError) {
+                        this._backgroundTemps.delete(tempPath);
+                        return plainly(placeError);
+                    }
+                    this._backgroundTemps.delete(tempPath);
+                    this._settleSave(save);
+                    save.resolve();
+                    this._startPendingSave();
+                });
+                fs.writeFile(fd, bytes.toString("latin1"), "utf8", writeError =>
+                    writeError ? close(writeError) : fs.fsync(fd, close));
+            });
+        });
+    } catch (error) {
+        plainly(error);
+    }
+};
+
+StorageManager._settleSave = function(save) {
+    save.done = true;
+    if (save.timer !== null) clearTimeout(save.timer);
+    const at = this._pendingSaves.indexOf(save);
+    if (at >= 0) this._pendingSaves.splice(at, 1);
+};
+
+/** Compresses and writes a pending save here and now; what its background work still does is thrown away. */
+StorageManager._finishSaveNow = function(save) {
+    this._settleSave(save);
+    try {
+        save.resolve(this.saveToLocalFile(save.saveName, pako.deflate(save.json, { to: "string", level: 1 })));
+    } catch (error) {
+        save.reject(error);
+    }
+};
+
+/** Every save still under way is on the disk (or has failed) when this returns. */
+StorageManager.finishSaves = function() {
+    while (this._pendingSaves.length > 0) this._finishSaveNow(this._pendingSaves[0]);
+};
+
+/** The game is closing: open saves are finished, and any that follow are written on the spot. True if any was open. */
+StorageManager.closeSaves = function() {
+    const open = this._pendingSaves.length > 0;
+    this._closingSaves = true;
+    this.finishSaves();
+    return open;
+};
+
+StorageManager.isSavePending = function(saveName) {
+    return this._pendingSaves.some(save => save.saveName === saveName);
+};
+
+/** From the first background save on: a reload, a closed window and a quit from anywhere wait for the open saves. */
+StorageManager._watchForClose = function() {
+    if (this._watchesClose) return;
+    this._watchesClose = true;
+    if (typeof window !== "undefined" && window.addEventListener) {
+        window.addEventListener("pagehide", () => this.closeSaves());
+    }
+    try {
+        // A plugin's own Exit command calls nw.App.quit itself, which tells the page nothing.
+        if (typeof nw === "object" && nw.App && nw.App.quit) {
+            const quit = nw.App.quit;
+            nw.App.quit = function() {
+                StorageManager.closeSaves();
+                return quit.apply(this, arguments);
+            };
+        }
+    } catch (error) {
+        // Not replaceable here: the game's own ways out (SceneManager.terminate, the window's close) still wait.
+    }
+    try {
+        // Reloading the app fires no pagehide, beforeunload or unload.
+        if (typeof chrome === "object" && chrome.runtime && chrome.runtime.reload) {
+            const reload = chrome.runtime.reload;
+            chrome.runtime.reload = function() {
+                StorageManager.closeSaves();
+                return reload.apply(this, arguments);
+            };
+        }
+    } catch (error) {
+        // SceneManager.reloadGame still waits.
+    }
 };
 
 StorageManager.loadObject = function(saveName) {
+    this.finishSaves();
+    // The game reads its settings and save list as it starts: whether a plugin's jsonToZip is the engine's
+    // (compressesAsEngine) is known well before the first save.
+    this.savesInBackground();
     return this.loadZip(saveName)
         .then(zip => this.zipToJson(zip))
         .then(json => this.jsonToObject(json))
@@ -1045,16 +1288,59 @@ StorageManager.remove = function(saveName) {
     }
 };
 
-StorageManager.saveToLocalFile = function(saveName, zip) {
-    const dirPath = this.fileDirectoryPath();
+/** Where a save is written, and the older file it replaces, if that is still under RPG Maker MZ's name. */
+StorageManager.localSavePaths = function(saveName) {
     // A save still under RPG Maker MZ's name (filePath reads it while it is the only copy) is written under
     // RPG Reactor's name, and the old file goes once the new one is written.
     const readPath = this.filePath(saveName);
     // Only when the runtime chose that name: a plugin's own filePath may keep MZ's names on purpose.
     const legacyPath = this.filePath.__reactorSaveNames && this.isLegacySavePath(readPath) ? readPath : "";
     const filePath = legacyPath ? readPath.slice(0, -this.LEGACY_SAVE_EXTENSION.length) + this.SAVE_EXTENSION : readPath;
-    const backupFilePath = filePath + "_";
-    const tempFilePath = filePath + ".tmp";
+    return { filePath, legacyPath, backupFilePath: filePath + "_" };
+};
+
+/** Puts a save written whole at `tempFilePath` in its place; on an error the last save is back where it was. */
+StorageManager.placeLocalSave = function(paths, tempFilePath) {
+    const { filePath, legacyPath, backupFilePath } = paths;
+    try {
+        const fs = require("fs");
+        if (fs.existsSync(filePath)) {
+            this.fsUnlink(backupFilePath);
+            try {
+                // The last save gets its second name first, and the new one then takes over the first in one step:
+                // a game killed at any point leaves a whole save under its own name.
+                fs.linkSync(filePath, backupFilePath);
+            } catch (e) {
+                // A disk without hard links (a memory stick): moved aside, as before.
+                this.fsRename(filePath, backupFilePath);
+            }
+        }
+        this.fsRename(tempFilePath, filePath);
+        if (legacyPath) this.fsUnlink(legacyPath);
+    } catch (e) {
+        this.undoLocalSave(paths, tempFilePath);
+        throw e;
+    }
+};
+
+StorageManager.undoLocalSave = function(paths, tempFilePath) {
+    try {
+        this.fsUnlink(tempFilePath);
+    } catch (e) {
+        //
+    }
+    try {
+        const fs = require("fs");
+        if (!fs.existsSync(paths.filePath) && fs.existsSync(paths.backupFilePath)) this.fsRename(paths.backupFilePath, paths.filePath);
+    } catch (e) {
+        //
+    }
+};
+
+StorageManager.saveToLocalFile = function(saveName, zip) {
+    const dirPath = this.fileDirectoryPath();
+    const paths = this.localSavePaths(saveName);
+    const tempFilePath = paths.filePath + ".tmp";
     // The new save is written whole beside the old one and flushed to the disk, then put in its place: a crash,
     // a power cut or a full disk mid-write leaves the last save as it was (MZ wrote over it unflushed and an
     // emptied file came back after a power cut). The save it replaces stays as <name>_ until the next save of
@@ -1064,19 +1350,10 @@ StorageManager.saveToLocalFile = function(saveName, zip) {
             this.fsMkdir(dirPath);
             this.fsWriteFile(tempFilePath, zip);
             this.fsFlush(tempFilePath);
-            this.fsUnlink(backupFilePath);
-            this.fsRename(filePath, backupFilePath);
-            this.fsRename(tempFilePath, filePath);
-            if (legacyPath) this.fsUnlink(legacyPath);
+            this.placeLocalSave(paths, tempFilePath);
             resolve();
         } catch (e) {
-            try {
-                this.fsUnlink(tempFilePath);
-                const fs = require("fs");
-                if (!fs.existsSync(filePath) && fs.existsSync(backupFilePath)) this.fsRename(backupFilePath, filePath);
-            } catch (e2) {
-                //
-            }
+            this.undoLocalSave(paths, tempFilePath);
             reject(e);
         }
     });
@@ -1108,10 +1385,14 @@ StorageManager.loadFromLocalFile = function(saveName) {
 
 StorageManager.localFileExists = function(saveName) {
     const fs = require("fs");
+    if (fs.existsSync(this.filePath(saveName))) return true;
+    if (!this.isSavePending(saveName)) return false;
+    this.finishSaves();
     return fs.existsSync(this.filePath(saveName));
 };
 
 StorageManager.removeLocalFile = function(saveName) {
+    this.finishSaves();
     this.fsUnlink(this.filePath(saveName));
     // An old copy under RPG Maker MZ's name, which would otherwise come back as the save.
     this.fsUnlink(this.fileDirectoryPath() + saveName + this.LEGACY_SAVE_EXTENSION);
@@ -1185,6 +1466,8 @@ StorageManager.fsUnlink = function(path) {
 };
 
 StorageManager.fsReadFile = function(path) {
+    // A plugin that reads a file straight after saving it gets what was saved.
+    this.finishSaves();
     const fs = require("fs");
     if (fs.existsSync(path)) {
         return fs.readFileSync(path, { encoding: "utf8" });
@@ -1196,6 +1479,19 @@ StorageManager.fsReadFile = function(path) {
 StorageManager.fsWriteFile = function(path, data) {
     const fs = require("fs");
     fs.writeFileSync(path, data);
+};
+
+// The engine's own save steps: a plugin's replacement of any of them is found by comparing (savesInBackground).
+StorageManager._ownObjectToJson = StorageManager.objectToJson;
+StorageManager._ownJsonToZip = StorageManager.jsonToZip;
+StorageManager._ownSaveSteps = {
+    saveZip: StorageManager.saveZip,
+    saveToLocalFile: StorageManager.saveToLocalFile,
+    fsMkdir: StorageManager.fsMkdir,
+    fsWriteFile: StorageManager.fsWriteFile,
+    fsFlush: StorageManager.fsFlush,
+    fsRename: StorageManager.fsRename,
+    fsUnlink: StorageManager.fsUnlink
 };
 
 StorageManager.fileDirectoryPath = function() {
@@ -1814,6 +2110,7 @@ EffectManager.battleAnimationIds = function() {
             }
         }
     }
+    if (typeof ReactorHitAnimations !== "undefined") for (const id of ReactorHitAnimations.battleAnimationIds()) ids.add(id);
     ids.delete(0); ids.delete(-1);
     return ids;
 };
@@ -4599,6 +4896,7 @@ SceneManager.update = function(deltaTime) {
             // frame slow enough to ask for two ticks paid for two full
             // scene renders, which made it slower, which kept it asking.
             this._finalUpdateOfFrame = i === n - 1;
+            this._updateOfFrame = i;
             this.updateMain();
         }
     } catch (e) {
@@ -4606,8 +4904,14 @@ SceneManager.update = function(deltaTime) {
         this.catchException(e);
     } finally {
         this._finalUpdateOfFrame = true;
+        this._updateOfFrame = 0;
     }
     return ran;
+};
+
+/** Whether an update has already run for the frame about to be drawn (a catch-up update). */
+SceneManager.isCatchUpUpdate = function() {
+    return this._updateOfFrame > 0;
 };
 
 /**
@@ -4677,6 +4981,7 @@ SceneManager.determineRepeatNumber = function(deltaTime) {
 
 SceneManager.terminate = function() {
     if (Utils.isNwjs()) {
+        StorageManager.closeSaves();
         nw.App.quit();
     }
 };
@@ -4733,7 +5038,9 @@ SceneManager.onKeyDown = function(event) {
 
 SceneManager.reloadGame = function() {
     if (Utils.isNwjs()) {
-        chrome.runtime.reload();
+        // After a save finished here, its entry in the save list is written before the reload (saveGame).
+        if (StorageManager.closeSaves()) setTimeout(() => chrome.runtime.reload(), 0);
+        else chrome.runtime.reload();
     }
 };
 
@@ -4865,8 +5172,15 @@ SceneManager.onSceneCreate = function() {
 
 SceneManager.onBeforeSceneStart = function() {
     if (this._previousScene) {
-        this._previousScene.destroy();
+        const prev = this._previousScene;
         this._previousScene = null;
+        // On a seamless 3D border/level crossing, the previous scene is already detached and its 3D scene
+        // adopted: deferring its 2D PIXI teardown by one tick keeps the crossing frame smooth.
+        if (this._scene && typeof this._scene.isBorderCrossing === "function" && this._scene.isBorderCrossing() && typeof setTimeout === "function") {
+            setTimeout(() => { try { prev.destroy(); } catch (e) { /* already destroyed */ } }, 0);
+        } else {
+            prev.destroy();
+        }
     }
     if (Graphics.effekseer) {
         Graphics.effekseer.stopAll();
@@ -5912,12 +6226,35 @@ PluginManager.ownThree = {
     /** The address to load the plugin at `url` from: a wrapped copy, or null to load it as it is. */
     scriptUrl(url) {
         if (typeof XMLHttpRequest === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") return null;
-        const source = this.readSource(url);
+        const source = this.sourceNaming(url, "THREE");
         if (!source || !this.USES_THREE.test(source) || !this.LOADS_THREE.test(source)) return null;
         this.install();
         const named = new URL(url, document.baseURI).href;
         const text = "with (PluginManager.ownThree.scope()) {\n" + source + "\n}\n//# sourceURL=" + named + "\n";
         return URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+    },
+
+    /** False asks the browser for every plugin's source, as on the web. */
+    READ_FROM_DISK: true,
+
+    /**
+     * The source of the plugin at `url`, or null where it does not hold `word`.
+     *
+     * On the desktop the file is read through Node and searched as bytes: a blocking request for each plugin, only
+     * to find that it names no THREE, held up the start of a game with many plugins.
+     */
+    sourceNaming(url, word) {
+        if (this.READ_FROM_DISK && typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs()) {
+            try {
+                const path = require("path");
+                const file = path.join(path.dirname(process.mainModule.filename), decodeURIComponent(url));
+                const bytes = require("fs").readFileSync(file);
+                return bytes.includes(word) ? bytes.toString("utf8") : null;
+            } catch (error) {
+                // Not a plain file there: asked for as on the web.
+            }
+        }
+        return this.readSource(url);
     },
 
     readSource(url) {

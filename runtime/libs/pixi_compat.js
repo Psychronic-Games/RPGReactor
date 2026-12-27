@@ -2525,6 +2525,22 @@
         PIXI.glUploadVideoResource.__reactorFrameReady = true;
     }
 
+    // A picture the engine had unpacked off the main thread (Bitmap._decodeInBackground) goes up from those
+    // pixels the first time; any later upload (a lost context, a texture let go while idle) reads its <img>.
+    if (_isV8Pixi && PIXI.glUploadImageResource && !PIXI.glUploadImageResource.__reactorDecoded) {
+        const upload = PIXI.glUploadImageResource.upload;
+        PIXI.glUploadImageResource.upload = function(source, ...rest) {
+            const held = source.__rrDecoded;
+            if (!held) return upload.call(this, source, ...rest);
+            try {
+                return upload.call(this, Object.create(source, { resource: { value: held.decoded } }), ...rest);
+            } finally {
+                Bitmap.releaseDecoded(source, true);
+            }
+        };
+        PIXI.glUploadImageResource.__reactorDecoded = true;
+    }
+
     // -------------------------------------------------------------------------
     // v8: PIXI.Texture.from(htmlVideoElement) auto-detects video via
     // VideoSource.test() and constructs a VideoSource with default options,
@@ -4338,16 +4354,17 @@
  * PIXI 8 marks the stage's draw list changed on every write of `visible` that differs from the value before it, and
  * builds the whole list afresh at the next render. MZ plugins write it twice an update: MOG_VariableHud sets its
  * HUD visible in updateSprites and hidden again in update, every update, and the Demo's stage was rebuilt every
- * frame for it (0.5 ms of the laptop's frame, i5-1145G7, 2026-11-08). Now the first write since the last render
- * notes what the container showed then, and the render marks the list changed only for a container that ends up
- * different. `PIXI.rrDeferVisibility = false` (before the next write) marks it at every write, as PIXI does.
+ * frame for it (0.5 ms of the laptop's frame, i5-1145G7, 2026-11-08); VisuMZ_3_VisualStateEffect does it to the
+ * state overlay of every side-view enemy. Now the first write since the last render notes what the container showed
+ * then, and the render marks the list changed only for a container that ends up different.
+ * `PIXI.rrDeferVisibility = false` (before the next write) marks it at every write, as PIXI does.
  *
- * OFF since runtime 20261111.2. With it on, what was switched on or off between two draws could stay as it was
- * drawn: a message box opened with its frame and name and no face or text, and a hidden follower stayed in view
- * (seen in the Demo's first room under NW.js on the RTX 5070, runtimes 20261108.1 to 20261111.1; with this off,
- * both are right). Telling the draw lists earlier (before _updateCachedRenderGroups, and before the game's own
- * "does this refresh draw" check) did not cure it, so the cause is not known. Turn it on again only with a check
- * of a message with a face in the running game.
+ * Off from runtime 20261111.2 to 20261223: a message box opened with its frame and name and no face or text, and a
+ * hidden follower stayed in view. The note was wrong for a write made by the render itself. A window lays itself out
+ * as it is drawn (Window.updateTransform, from onRender) and shows or hides its contents there, after the notes were
+ * settled and before the list was built: the list took the new state in, and the note said the old one was drawn. The
+ * next write back to the old state then looked like no change at all. While a list is being updated a write marks it
+ * at once, as PIXI does, and leaves no note.
  */
 (function() {
     if (typeof PIXI === "undefined" || !PIXI.Container || !PIXI.RenderGroupSystem) return;
@@ -4359,13 +4376,15 @@
     if (!/localDisplayStatus/.test(String(visible.set)) || !/_onUpdate/.test(String(visible.set))) return;
     const UPDATE_VISIBLE = 4;
     const pending = new Set();
-    PIXI.rrDeferVisibility = false;
+    // Draw lists being updated now, one inside the other.
+    let drawing = 0;
+    PIXI.rrDeferVisibility = true;
     Object.defineProperty(proto, "visible", {
         configurable: true,
         enumerable: visible.enumerable,
         get: visible.get,
         set(value) {
-            if (!PIXI.rrDeferVisibility) { visible.set.call(this, value); return; }
+            if (!PIXI.rrDeferVisibility || drawing > 0) { visible.set.call(this, value); return; }
             const bit = value ? 2 : 0;
             if ((this.localDisplayStatus & 2) === bit) return;
             if (this.parentRenderGroup && this._rrDrawnVisible === undefined) {
@@ -4397,14 +4416,115 @@
     if (typeof cached === "function") {
         system._updateCachedRenderGroups = function() {
             settle();
-            return cached.apply(this, arguments);
+            drawing++;
+            try {
+                return cached.apply(this, arguments);
+            } finally {
+                drawing--;
+            }
         };
     }
     const update = system._updateRenderGroups;
     system._updateRenderGroups = function(renderGroup) {
         settle();
-        return update.call(this, renderGroup);
+        drawing++;
+        try {
+            return update.call(this, renderGroup);
+        } finally {
+            drawing--;
+        }
     };
     proto.__rrDeferVisibility = true;
 })();
 
+/*
+ * A picture does not keep alive the textures cut from it.
+ * Every PIXI 8 Texture listens to its source's "resize", in one list on the source. RPG Maker's plugins make windows
+ * that are never put in a scene, to measure text with (VisuMZ_1_MessageCore one for each picture sprite, VisuMZ_1_
+ * EventsMoveCore, among others), and drop them without destroy(), as RPG Maker MZ allows. The window image lives
+ * for the whole game, and its list kept every such window and all its parts: about 100 windows and 2,900 textures a
+ * map in a game with 134 plugins. Each destroy() then looked through the list from end to end, so every map change
+ * took longer than the one before (169 ms for the first, 660 ms for the 24th; 2026-12-23).
+ * The source now listens once and holds its textures weakly, in a set: a dropped texture can be collected, and taking
+ * one out costs the same however many there are. The textures still hear a resize in the order they came.
+ * `PIXI.rrWeakTextureLists = false` (before a texture is made) keeps the list as PIXI does.
+ */
+(function() {
+    if (typeof PIXI === "undefined" || !PIXI.TextureSource || !PIXI.Texture || typeof WeakRef !== "function" ||
+        typeof FinalizationRegistry !== "function") return;
+    const proto = PIXI.TextureSource.prototype;
+    if (proto.__rrWeakTextures || typeof proto.on !== "function" || typeof proto.removeAllListeners !== "function") return;
+    const on = proto.on, off = proto.off, removeAll = proto.removeAllListeners;
+    PIXI.rrWeakTextureLists = true;
+    // texture -> its place in the one list it is in, and source -> the list.
+    const places = new WeakMap();
+    const lists = new WeakMap();
+    const dropped = new FinalizationRegistry(place => { place.list.delete(place); });
+    const tell = function() {
+        const list = lists.get(this);
+        if (!list) return;
+        for (const place of [...list]) {
+            const texture = place.ref.deref();
+            // One taken out by the texture before it is told nothing more.
+            if (texture && list.has(place)) place.fn.call(texture);
+        }
+    };
+    const leave = function(place) {
+        place.list.delete(place);
+        dropped.unregister(place);
+    };
+    const own = {
+        on(event, fn, context) {
+            if (event !== "resize" || !PIXI.rrWeakTextureLists || !(context instanceof PIXI.Texture) || places.has(context)) {
+                return on.apply(this, arguments);
+            }
+            let list = lists.get(this);
+            if (!list) {
+                lists.set(this, list = new Set());
+                on.call(this, "resize", tell, this);
+            }
+            const place = { list, fn, ref: new WeakRef(context) };
+            list.add(place);
+            places.set(context, place);
+            dropped.register(context, place, place);
+            return this;
+        },
+        off(event, fn, context) {
+            if (event === "resize") {
+                const place = context && places.get(context);
+                if (place && place.list === lists.get(this)) {
+                    // A texture has one place, whichever `update` it came with.
+                    leave(place);
+                    places.delete(context);
+                    return this;
+                }
+                if (!fn) forget(this);
+            }
+            return off.apply(this, arguments);
+        },
+        removeAllListeners(event) {
+            if (!event || event === "resize") forget(this);
+            return removeAll.apply(this, arguments);
+        }
+    };
+    const forget = function(source) {
+        const list = lists.get(source);
+        if (!list) return;
+        lists.delete(source);
+        for (const place of list) {
+            const texture = place.ref.deref();
+            if (texture) places.delete(texture);
+            dropped.unregister(place);
+        }
+        list.clear();
+    };
+    const add = (name, value) => Object.defineProperty(proto, name, { value, writable: true, configurable: true });
+    add("on", own.on);
+    add("addListener", own.on);
+    add("off", own.off);
+    add("removeListener", own.off);
+    add("removeAllListeners", own.removeAllListeners);
+    // How many textures a source keeps in its list: for tests and leak hunts.
+    PIXI.rrTexturesOf = source => (lists.get(source) || []).size || 0;
+    proto.__rrWeakTextures = true;
+})();

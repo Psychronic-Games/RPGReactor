@@ -77,6 +77,8 @@ class RPGReactor {
         this.uiManager = new UIManager({
             newProject: () => this.projectController.newProject(),
             openProject: () => this.projectController.openProject(),
+            openRecentProject: folder => this.projectController.openRecentProject(folder),
+            currentProjectPath: () => this.projectController.currentProject?.path || '',
             importProject: () => this.projectController.importLegacyProject(),
             closeProject: () => this.projectController.closeProject(),
             exit: () => this.projectController.requestApplicationClose(),

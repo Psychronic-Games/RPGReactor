@@ -263,7 +263,7 @@ test('Weak-tier terrain, rock, and LOD switches have expected defaults', () => {
     assert.equal(R.ChunkedGround.WEAK_STEP, 1);
     assert.equal(R.WEAK_ROCK_STEP, 0);
     assert.equal(R.GeometryDetail.WEAK_MIN_INDICES, 9000);
-    assert.equal(R.GeometryDetail.WEAK_SKINNED_MIN_INDICES, 30000);
+    assert.equal(R.GeometryDetail.WEAK_SKINNED_MIN_INDICES, 9000);
     assert.equal(R.CoveredFloor.OPAQUE_FLOOR_MATERIAL, true);
     assert.equal(R.DoorRest.STATIONARY_SKIP, true);
     assert.equal(R.ClothChains.FAST_STEP, true);
@@ -926,4 +926,40 @@ test('20261216.11 model video effects respawn when returning through a seamless 
         if (savedSurfaces === undefined) delete global.RPGReactorMediaSurfaces;
         else global.RPGReactorMediaSurfaces = savedSurfaces;
     }
+});
+
+test('20261219.4 classic battle startup, Early-Z, Effekseer quad/FBO, and weak-GPU LOD regression guards', () => {
+    const r3d = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
+    const lighting = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
+    const effects = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
+    const surround = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_surround.js'), 'utf8');
+    const battleRoom = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_room.js'), 'utf8');
+    const scenes = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_scenes.js'), 'utf8');
+
+    assert.match(battleRoom, /this\.uniforms = \(this\.view && R\.lightUniforms\) \? R\.lightUniforms\(\) : \{/);
+    assert.match(battleRoom, /if \(this\.view && R\.lightUniforms\) \{[\s\S]{0,200}R\.litMaterial\(material\);[\s\S]{0,80}return;/);
+    assert.match(r3d, /Reactor3D\.ProgramCache = \{/);
+    assert.match(r3d, /if \(checked > 0 && allReady\) return Promise\.resolve\(\);/);
+    assert.match(r3d, /const csMismatch = !!\(passCs && props && props\.outputColorSpace !== undefined && props\.outputColorSpace !== passCs\);/);
+    assert.match(r3d, /WEAK_SHADOW_TEXEL_ERROR:\s*1\.5/);
+    assert.match(r3d, /WEAK_FOLIAGE_PROP_FLOOR:\s*1\.75/);
+    assert.match(r3d, /const idxCount = state\.source && state\.source\.index \? state\.source\.index\.count : 0;/);
+    assert.match(r3d, /const noLoose = \(object\.isSkinnedMesh && idxCount < this\.SKINNED_MIN_INDICES\) \|\| isRigidCutout;/);
+    assert.match(r3d, /if \(beforeProgs > 0 && renderer\.info\.programs\.length === beforeProgs && this\._startedThisFrame > 0\) this\._startedThisFrame--;/);
+    assert.match(lighting, /if \(!material\.__rrDissolving && !\(dissolve\.value > -1e8\)\) return;/);
+    assert.match(surround, /quad\.mesh\.visible = !!\(visible && fx\.ready === true && passOk\);/);
+    assert.match(effects, /if \(this\._reactorInScene \|\| !this\._handle\) return;/);
+    assert.match(effects, /reuseTargets:\s*true/);
+    assert.match(effects, /play\._lastPose = new Float64Array\(19\)/);
+    assert.match(effects, /const samples = \(Reactor3D\.isWeakGpu && Reactor3D\.isWeakGpu\(\)\) \? 0 : gl\.getParameter\(gl\.SAMPLES\);/);
+    assert.match(effects, /Math\.max\(target\.width, W\)/);
+    assert.match(battleRoom, /R\.LightGrid\.update\(this\.uniforms,gridFocus\)/);
+    assert.doesNotMatch(battleRoom, /R\.LightGrid\.pack/);
+    assert.match(battleRoom, /R\.LightVolume\.observe\(lights,seen,gridFocus\)/);
+    assert.match(battleRoom, /R\.LightVolume\.frame\(this\.renderer,this\.world,this\.map,gridFocus\)/);
+    assert.match(battleRoom, /this\._sharedMedia\|\|=new Map\(\)/);
+    assert.match(battleRoom, /R\.EffekseerScene\.screenRect\(this\.camera,play\.world,radius,size\.width,size\.height,budget,32\)/);
+    assert.match(scenes, /const mesh = new PIXI\.Mesh\(\{ geometry, texture: tex \}\);/);
+    const models = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
+    assert.match(models, /animState\.riding = false;\s*animState\.inputs = undefined;\s*animState\.travel = undefined;\s*animState\.seek = false;/);
 });

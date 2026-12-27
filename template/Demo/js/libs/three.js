@@ -1,5 +1,5 @@
 /**
- * Three.js r187 (npm three@0.187.0) — MIT.
+ * Three.js r188 (npm three@0.188.0) — MIT.
  * Copyright 2010-2026 Three.js Authors. See THIRD_PARTY_NOTICES.md.
  *
  * GENERATED FILE — do not edit. Regenerate with:
@@ -483,7 +483,7 @@ var THREE = (() => {
    * Copyright 2010-2026 Three.js Authors
    * SPDX-License-Identifier: MIT
    */
-  var REVISION = "187";
+  var REVISION = "188";
   var MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
   var TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
   var CullFaceNone = 0;
@@ -720,6 +720,35 @@ var THREE = (() => {
     return false;
   }
   __name(arrayNeedsUint32, "arrayNeedsUint32");
+  function minHeapPush(heap, value) {
+    let i = heap.length;
+    heap.push(value);
+    while (i > 0) {
+      const parent = i - 1 >> 1;
+      if (heap[parent] <= value) break;
+      heap[i] = heap[parent];
+      i = parent;
+    }
+    heap[i] = value;
+  }
+  __name(minHeapPush, "minHeapPush");
+  function minHeapPop(heap) {
+    const smallest = heap[0];
+    const last = heap.pop();
+    const length = heap.length;
+    if (length === 0) return smallest;
+    let i = 0;
+    let child;
+    while ((child = 2 * i + 1) < length) {
+      if (child + 1 < length && heap[child + 1] < heap[child]) child++;
+      if (heap[child] >= last) break;
+      heap[i] = heap[child];
+      i = child;
+    }
+    heap[i] = last;
+    return smallest;
+  }
+  __name(minHeapPop, "minHeapPop");
   var TYPED_ARRAYS = {
     Int8Array,
     Uint8Array,
@@ -731,6 +760,7 @@ var THREE = (() => {
     Float32Array,
     Float64Array
   };
+  if (typeof Float16Array !== "undefined") TYPED_ARRAYS.Float16Array = Float16Array;
   function getTypedArray(type, buffer) {
     return new TYPED_ARRAYS[type](buffer);
   }
@@ -1007,11 +1037,11 @@ var THREE = (() => {
   }
   __name(isPowerOfTwo, "isPowerOfTwo");
   function ceilPowerOfTwo(value) {
-    return Math.pow(2, Math.ceil(Math.log(value) / Math.LN2));
+    return Math.pow(2, Math.ceil(Math.log2(value)));
   }
   __name(ceilPowerOfTwo, "ceilPowerOfTwo");
   function floorPowerOfTwo(value) {
-    return Math.pow(2, Math.floor(Math.log(value) / Math.LN2));
+    return Math.pow(2, Math.floor(Math.log2(value)));
   }
   __name(floorPowerOfTwo, "floorPowerOfTwo");
   function setQuaternionFromProperEuler(q, a, b, c, order) {
@@ -1070,14 +1100,14 @@ var THREE = (() => {
   }
   __name(getNormalizationScale, "getNormalizationScale");
   function denormalize(value, array) {
-    if (array.constructor === Float32Array) return value;
+    if (array.constructor === Float32Array || typeof Float16Array !== "undefined" && array.constructor === Float16Array) return value;
     const scale = getNormalizationScale(array);
     if (scale === void 0) throw new Error("THREE.MathUtils: Invalid component type.");
     return Math.max(value / scale, -1);
   }
   __name(denormalize, "denormalize");
   function normalize(value, array) {
-    if (array.constructor === Float32Array) return value;
+    if (array.constructor === Float32Array || typeof Float16Array !== "undefined" && array.constructor === Float16Array) return value;
     const scale = getNormalizationScale(array);
     if (scale === void 0) throw new Error("THREE.MathUtils: Invalid component type.");
     return Math.round(value * scale);
@@ -1132,8 +1162,9 @@ var THREE = (() => {
      */
     mapLinear,
     /**
-     * Returns the percentage in the closed interval `[0, 1]` of the given value
-     * between the start and end point.
+     * Returns the interpolation factor of the given value between the start and
+     * end point. The result is not clamped, so values outside of the range produce
+     * factors outside of the closed interval `[0, 1]`.
      *
      * @static
      * @method
@@ -1228,7 +1259,7 @@ var THREE = (() => {
      */
     randFloat,
     /**
-     * Returns a random integer from `<-range/2, range/2>` interval.
+     * Returns a random float from `<-range/2, range/2>` interval.
      *
      * @static
      * @method
@@ -1729,7 +1760,7 @@ var THREE = (() => {
       return this.x * v.x + this.y * v.y;
     }
     /**
-     * Calculates the cross product of the given vector with this instance.
+     * Calculates the cross product of this vector and the given one (in that order).
      *
      * @param {Vector2} v - The vector to compute the cross product with.
      * @return {number} The result of the cross product.
@@ -2883,7 +2914,7 @@ var THREE = (() => {
     /**
      * Applies the given Quaternion to this vector.
      *
-     * @param {Quaternion} q - The Quaternion.
+     * @param {Quaternion} q - The Quaternion (assumed to be normalized).
      * @return {Vector3} A reference to this vector.
      */
     applyQuaternion(q) {
@@ -3167,10 +3198,11 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Calculates the cross product of the given vector with this instance.
+     * Calculates the cross product of this vector and the given one (in that order)
+     * and stores the result in this instance.
      *
      * @param {Vector3} v - The vector to compute the cross product with.
-     * @return {Vector3} The result of the cross product.
+     * @return {Vector3} A reference to this vector.
      */
     cross(v) {
       return this.crossVectors(this, v);
@@ -4354,19 +4386,22 @@ var THREE = (() => {
       this.normalized = false;
     }
     /**
-     * The width of the texture in pixels.
+     * The width of the texture in pixels. Returns `0` for cube textures (whose
+     * `image` is an array) and when no image is set.
      */
     get width() {
       return this.source.getSize(_tempVec3).x;
     }
     /**
-     * The height of the texture in pixels.
+     * The height of the texture in pixels. Returns `0` for cube textures (whose
+     * `image` is an array) and when no image is set.
      */
     get height() {
       return this.source.getSize(_tempVec3).y;
     }
     /**
-     * The depth of the texture in pixels.
+     * The depth of the texture in pixels, read from `image.depth`. Returns `0` if the
+     * image has no depth, e.g. for cube textures and image, canvas or video sources.
      */
     get depth() {
       return this.source.getSize(_tempVec3).z;
@@ -4392,8 +4427,12 @@ var THREE = (() => {
     /**
      * Adds a range of data in the data texture to be updated on the GPU.
      *
-     * @param {number} start - Position at which to start update.
-     * @param {number} count - The number of components to update.
+     * Update ranges assume four components per texel, so they currently only work with `RGBAFormat`.
+     * Each range must stay within a single row of the texture. To update several rows, add one
+     * range per row. Update ranges are only supported in `WebGLRenderer`.
+     *
+     * @param {number} start - Index of the first array element to update.
+     * @param {number} count - The number of array elements to update.
      */
     addUpdateRange(start, count) {
       this.updateRanges.push({ start, count });
@@ -4606,7 +4645,8 @@ var THREE = (() => {
     }
     /**
      * Setting this property to `true` indicates the engine the PMREM
-     * must be regenerated.
+     * must be regenerated. Note that `WebGLRenderer` only honors this
+     * property for render target textures.
      *
      * @type {boolean}
      * @default false
@@ -4967,8 +5007,9 @@ var THREE = (() => {
      * @return {Vector4} A reference to this vector.
      */
     setAxisAngleFromQuaternion(q) {
-      this.w = 2 * Math.acos(q.w);
-      const s = Math.sqrt(1 - q.w * q.w);
+      const qw = clamp(q.w, -1, 1);
+      this.w = 2 * Math.acos(qw);
+      const s = Math.sqrt(1 - qw * qw);
       if (s < 1e-4) {
         this.x = 1;
         this.y = 0;
@@ -5513,12 +5554,20 @@ var THREE = (() => {
         this.height = height;
         this.depth = depth;
         for (let i = 0, il = this.textures.length; i < il; i++) {
-          this.textures[i].image.width = width;
-          this.textures[i].image.height = height;
-          this.textures[i].image.depth = depth;
-          if (this.textures[i].isData3DTexture !== true) {
-            this.textures[i].isArrayTexture = this.textures[i].image.depth > 1;
+          const texture = this.textures[i];
+          const image = texture.images ? texture.images[0] : texture.image;
+          image.width = width;
+          image.height = height;
+          image.depth = depth;
+          if (texture.isData3DTexture !== true) {
+            texture.isArrayTexture = image.depth > 1;
           }
+        }
+        const depthTexture = this._depthTexture;
+        if (this.textures.length === 0 && depthTexture !== null && depthTexture.renderTarget === this) {
+          depthTexture.image.width = width;
+          depthTexture.image.height = height;
+          depthTexture.image.depth = depth;
         }
         this.dispose();
       }
@@ -5598,7 +5647,7 @@ var THREE = (() => {
       __name(this, "WebGLRenderTarget");
     }
     /**
-     * Constructs a new 3D render target.
+     * Constructs a new render target.
      *
      * @param {number} [width=1] - The width of the render target.
      * @param {number} [height=1] - The height of the render target.
@@ -5672,7 +5721,7 @@ var THREE = (() => {
      *
      * @param {number} [width=1] - The width of the render target.
      * @param {number} [height=1] - The height of the render target.
-     * @param {number} [depth=1] - The height of the render target.
+     * @param {number} [depth=1] - The depth of the render target.
      * @param {RenderTarget~Options} [options] - The configuration object.
      */
     constructor(width = 1, height = 1, depth = 1, options = {}) {
@@ -5689,7 +5738,7 @@ var THREE = (() => {
       __name(this, "Data3DTexture");
     }
     /**
-     * Constructs a new data array texture.
+     * Constructs a new 3D data texture.
      *
      * @param {?TypedArray} [data=null] - The buffer data.
      * @param {number} [width=1] - The width of the texture.
@@ -5728,7 +5777,7 @@ var THREE = (() => {
      *
      * @param {number} [width=1] - The width of the render target.
      * @param {number} [height=1] - The height of the render target.
-     * @param {number} [depth=1] - The height of the render target.
+     * @param {number} [depth=1] - The depth of the render target.
      * @param {RenderTarget~Options} [options] - The configuration object.
      */
     constructor(width = 1, height = 1, depth = 1, options = {}) {
@@ -5910,7 +5959,8 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Set the upper 3x3 elements of this matrix to the values of given 3x3 matrix.
+     * Sets the upper-left 3x3 elements of this matrix to the values of the given 3x3 matrix
+     * and the remaining elements to the identity (the translation is reset).
      *
      * @param {Matrix3} m - The 3x3 matrix.
      * @return {Matrix4} A reference to this matrix.
@@ -6127,7 +6177,8 @@ var THREE = (() => {
     }
     /**
      * Sets the rotation component of the transformation matrix, looking from `eye` towards
-     * `target`, and oriented by the up-direction.
+     * `target`, and oriented by the up-direction. Following the camera convention, the
+     * negative z-axis of the result points towards `target`. The translation is not modified.
      *
      * @param {Vector3} eye - The eye vector.
      * @param {Vector3} target - The target vector.
@@ -6944,6 +6995,11 @@ var THREE = (() => {
     /**
      * A string representing the order that the rotations are applied.
      *
+     * three.js uses intrinsic rotations, meaning each rotation is performed around
+     * the local axes of the already rotated object. For `'XYZ'`, the object is rotated
+     * around its local X axis first, then its local Y axis and finally its local Z axis,
+     * which equals the rotation matrix `Rx * Ry * Rz`.
+     *
      * @type {string}
      * @default 'XYZ'
      */
@@ -7254,6 +7310,8 @@ var THREE = (() => {
   var _removedEvent = { type: "removed" };
   var _childaddedEvent = { type: "childadded", child: null };
   var _childremovedEvent = { type: "childremoved", child: null };
+  var _defaultMatrixAutoUpdate = true;
+  var _defaultMatrixWorldAutoUpdate = true;
   var Object3D = class _Object3D extends EventDispatcher {
     static {
       __name(this, "Object3D");
@@ -7354,8 +7412,8 @@ var THREE = (() => {
       });
       this.matrix = new Matrix4();
       this.matrixWorld = new Matrix4();
-      this.matrixAutoUpdate = _Object3D.DEFAULT_MATRIX_AUTO_UPDATE;
-      this.matrixWorldAutoUpdate = _Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE;
+      this.matrixAutoUpdate = _defaultMatrixAutoUpdate;
+      this.matrixWorldAutoUpdate = _defaultMatrixWorldAutoUpdate;
       this.matrixWorldNeedsUpdate = false;
       this.layers = new Layers();
       this.visible = true;
@@ -7398,6 +7456,8 @@ var THREE = (() => {
     }
     /**
      * A callback that is executed immediately before a 3D object is rendered.
+     * Only invoked for renderable 3D objects like meshes, lines, points or sprites, and for
+     * the scene passed to `render()` (with different arguments).
      *
      * @param {Renderer|WebGLRenderer} renderer - The renderer.
      * @param {Object3D} scene - The scene.
@@ -7410,6 +7470,8 @@ var THREE = (() => {
     }
     /**
      * A callback that is executed immediately after a 3D object is rendered.
+     * Only invoked for renderable 3D objects like meshes, lines, points or sprites, and for
+     * the scene passed to `render()` (with different arguments).
      *
      * @param {Renderer|WebGLRenderer} renderer - The renderer.
      * @param {Object3D} scene - The scene.
@@ -7491,7 +7553,9 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Rotates the 3D object along an axis in world space.
+     * Rotates the 3D object along an axis in world space. The method assumes the
+     * 3D object has no rotated parent; otherwise the axis is interpreted in the
+     * parent's space.
      *
      * @param {Vector3} axis - The (normalized) axis vector.
      * @param {number} angle - The angle in radians.
@@ -7570,6 +7634,7 @@ var THREE = (() => {
     }
     /**
      * Converts the given vector from this 3D object's local space to world space.
+     * The vector is interpreted as a position, so the translation is applied as well.
      *
      * @param {Vector3} vector - The vector to convert.
      * @return {Vector3} The converted vector.
@@ -7579,7 +7644,8 @@ var THREE = (() => {
       return vector.applyMatrix4(this.matrixWorld);
     }
     /**
-     * Converts the given vector from this 3D object's world space to local space.
+     * Converts the given vector from world space to this 3D object's local space.
+     * The vector is interpreted as a position, so the translation is applied as well.
      *
      * @param {Vector3} vector - The vector to convert.
      * @return {Vector3} The converted vector.
@@ -7775,7 +7841,7 @@ var THREE = (() => {
      *
      * @param {string} name - The name of the property.
      * @param {any} value - The value.
-     * @param {Array<Object3D>} result - The method stores the result in this array.
+     * @param {Array<Object3D>} [result=[]] - The method stores the result in this array.
      * @return {Array<Object3D>} The found 3D objects.
      */
     getObjectsByProperty(name, value, result = []) {
@@ -7797,7 +7863,7 @@ var THREE = (() => {
       return target.setFromMatrixPosition(this.matrixWorld);
     }
     /**
-     * Returns a Quaternion representing the position of the 3D object in world space.
+     * Returns a Quaternion representing the rotation of the 3D object in world space.
      *
      * @param {Quaternion} target - The target Quaternion the result is stored to.
      * @return {Quaternion} The 3D object's rotation in world space.
@@ -7949,11 +8015,12 @@ var THREE = (() => {
      * @param {boolean} [updateChildren=false] Whether descendant nodes should be updated or not.
      * @param {boolean} [force=false] - When set to `true`, a recomputation of world matrices is forced even
      * when {@link Object3D#matrixWorldNeedsUpdate} is `false`.
+     * @return {boolean} Whether the world matrix has changed or not.
      */
     updateWorldMatrix(updateParents, updateChildren, force = false) {
       const parent = this.parent;
       if (updateParents === true && parent !== null) {
-        parent.updateWorldMatrix(true, false);
+        if (parent.updateWorldMatrix(true, false) === true) force = true;
       }
       if (this.matrixAutoUpdate) this.updateMatrix();
       if (this.matrixWorldNeedsUpdate || force) {
@@ -7974,6 +8041,7 @@ var THREE = (() => {
           child.updateWorldMatrix(false, true, force);
         }
       }
+      return force;
     }
     /**
      * Serializes the 3D object into JSON.
@@ -8013,6 +8081,7 @@ var THREE = (() => {
       object.renderOrder = this.renderOrder;
       object.static = this.static;
       object.matrixAutoUpdate = this.matrixAutoUpdate;
+      object.matrixWorldAutoUpdate = this.matrixWorldAutoUpdate;
       if (Object.keys(this.userData).length > 0) object.userData = this.userData;
       object.layers = this.layers.mask;
       object.matrix = this.matrix.toArray();
@@ -8020,11 +8089,12 @@ var THREE = (() => {
       if (this.pivot !== null) object.pivot = this.pivot.toArray();
       if (this.morphTargetDictionary !== void 0) object.morphTargetDictionary = Object.assign({}, this.morphTargetDictionary);
       if (this.morphTargetInfluences !== void 0) object.morphTargetInfluences = this.morphTargetInfluences.slice();
+      if (this.isMesh) object.count = this.count;
       if (this.isInstancedMesh) {
         object.type = "InstancedMesh";
-        object.count = this.count;
         object.instanceMatrix = this.instanceMatrix.toJSON();
         if (this.instanceColor !== null) object.instanceColor = this.instanceColor.toJSON();
+        if (this.morphTexture !== null) object.morphTexture = this.morphTexture.toJSON(meta);
       }
       if (this.isBatchedMesh) {
         object.type = "BatchedMesh";
@@ -8213,10 +8283,42 @@ var THREE = (() => {
     dispose() {
       this.dispatchEvent({ type: "dispose" });
     }
+    /**
+     * The default setting for {@link Object3D#matrixAutoUpdate} for
+     * newly created 3D objects.
+     *
+     * @static
+     * @type {boolean}
+     * @default true
+     * @deprecated since r188. Set {@link Object3D#matrixAutoUpdate} per object instead.
+     */
+    static get DEFAULT_MATRIX_AUTO_UPDATE() {
+      warnOnce('Object3D: "DEFAULT_MATRIX_AUTO_UPDATE" has been deprecated. Set "matrixAutoUpdate" per object instead.');
+      return _defaultMatrixAutoUpdate;
+    }
+    static set DEFAULT_MATRIX_AUTO_UPDATE(value) {
+      warnOnce('Object3D: "DEFAULT_MATRIX_AUTO_UPDATE" has been deprecated. Set "matrixAutoUpdate" per object instead.');
+      _defaultMatrixAutoUpdate = value;
+    }
+    /**
+     * The default setting for {@link Object3D#matrixWorldAutoUpdate} for
+     * newly created 3D objects.
+     *
+     * @static
+     * @type {boolean}
+     * @default true
+     * @deprecated since r188. Set {@link Object3D#matrixWorldAutoUpdate} per object instead.
+     */
+    static get DEFAULT_MATRIX_WORLD_AUTO_UPDATE() {
+      warnOnce('Object3D: "DEFAULT_MATRIX_WORLD_AUTO_UPDATE" has been deprecated. Set "matrixWorldAutoUpdate" per object instead.');
+      return _defaultMatrixWorldAutoUpdate;
+    }
+    static set DEFAULT_MATRIX_WORLD_AUTO_UPDATE(value) {
+      warnOnce('Object3D: "DEFAULT_MATRIX_WORLD_AUTO_UPDATE" has been deprecated. Set "matrixWorldAutoUpdate" per object instead.');
+      _defaultMatrixWorldAutoUpdate = value;
+    }
   };
   Object3D.DEFAULT_UP = /* @__PURE__ */ new Vector3(0, 1, 0);
-  Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
-  Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
   var Group = class extends Object3D {
     static {
       __name(this, "Group");
@@ -8732,7 +8834,7 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Sets this color from RGB values.
+     * Sets this color from HSL values.
      *
      * @param {number} h - Hue value between `0.0` and `1.0`.
      * @param {number} s - Saturation value between `0.0` and `1.0`.
@@ -9061,6 +9163,7 @@ var THREE = (() => {
     }
     /**
      * Subtracts the RGB values of the given color from the RGB values of this color.
+     * The resulting components are clamped to a minimum of `0`.
      *
      * @param {Color} color - The color to subtract.
      * @return {Color} A reference to this color.
@@ -9140,6 +9243,8 @@ var THREE = (() => {
     lerpHSL(color, alpha) {
       this.getHSL(_hslA);
       color.getHSL(_hslB);
+      if (_hslA.s === 0) _hslA.h = _hslB.h;
+      if (_hslB.s === 0) _hslB.h = _hslA.h;
       const h = lerp(_hslA.h, _hslB.h, alpha);
       const s = lerp(_hslA.s, _hslB.s, alpha);
       const l = lerp(_hslA.l, _hslB.l, alpha);
@@ -9286,7 +9391,7 @@ var THREE = (() => {
      *
      * @param {number|Color} color - The fog's color.
      * @param {number} [near=1] - The minimum distance to start applying fog.
-     * @param {number} [far=1000] - The maximum distance at which fog stops being calculated and applied.
+     * @param {number} [far=1000] - The distance at which fog reaches full density.
      */
     constructor(color, near = 1, far = 1e3) {
       this.isFog = true;
@@ -9471,11 +9576,11 @@ var THREE = (() => {
      * @param {Vector3} p1 - The first corner of the triangle.
      * @param {Vector3} p2 - The second corner of the triangle.
      * @param {Vector3} p3 - The third corner of the triangle.
-     * @param {Vector3} v1 - Value to interpolate of first vertex.
-     * @param {Vector3} v2 - Value to interpolate of second vertex.
-     * @param {Vector3} v3 - Value to interpolate of third vertex.
-     * @param {Vector3} target - The target vector that is used to store the method's result.
-     * @return {?Vector3} The interpolated value.
+     * @param {(Vector2|Vector3|Vector4)} v1 - Value to interpolate of first vertex.
+     * @param {(Vector2|Vector3|Vector4)} v2 - Value to interpolate of second vertex.
+     * @param {(Vector2|Vector3|Vector4)} v3 - Value to interpolate of third vertex.
+     * @param {(Vector2|Vector3|Vector4)} target - The target vector that is used to store the method's result.
+     * @return {?(Vector2|Vector3|Vector4)} The interpolated value.
      */
     static getInterpolation(point, p1, p2, p3, v1, v2, v3, target) {
       if (this.getBarycoord(point, p1, p2, p3, _v3$2) === null) {
@@ -9499,8 +9604,8 @@ var THREE = (() => {
      * @param {number} i2 - Index of second vertex.
      * @param {number} i3 - Index of third vertex.
      * @param {Vector3} barycoord - The barycoordinate value to use to interpolate.
-     * @param {Vector3} target - The target vector that is used to store the method's result.
-     * @return {Vector3} The interpolated attribute value.
+     * @param {(Vector2|Vector3|Vector4)} target - The target vector that is used to store the method's result.
+     * @return {(Vector2|Vector3|Vector4)} The interpolated attribute value.
      */
     static getInterpolatedAttribute(attr, i1, i2, i3, barycoord, target) {
       _v40.setScalar(0);
@@ -9516,13 +9621,14 @@ var THREE = (() => {
       return target;
     }
     /**
-     * Returns `true` if the triangle is oriented towards the given direction.
+     * Returns `true` if the triangle is front facing when viewed along the given
+     * direction, that is, its normal points against `direction`.
      *
      * @param {Vector3} a - The first corner of the triangle.
      * @param {Vector3} b - The second corner of the triangle.
      * @param {Vector3} c - The third corner of the triangle.
      * @param {Vector3} direction - The (normalized) direction vector.
-     * @return {boolean} Whether the triangle is oriented towards the given direction or not.
+     * @return {boolean} Whether the triangle is front facing when viewed along the given direction or not.
      */
     static isFrontFacing(a, b, c, direction) {
       _v0$2.subVectors(c, b);
@@ -9646,11 +9752,11 @@ var THREE = (() => {
      * triangle. Returns `null` if the triangle is degenerate.
      *
      * @param {Vector3} point - Position of interpolated point.
-     * @param {Vector3} v1 - Value to interpolate of first vertex.
-     * @param {Vector3} v2 - Value to interpolate of second vertex.
-     * @param {Vector3} v3 - Value to interpolate of third vertex.
-     * @param {Vector3} target - The target vector that is used to store the method's result.
-     * @return {?Vector3} The interpolated value.
+     * @param {(Vector2|Vector3|Vector4)} v1 - Value to interpolate of first vertex.
+     * @param {(Vector2|Vector3|Vector4)} v2 - Value to interpolate of second vertex.
+     * @param {(Vector2|Vector3|Vector4)} v3 - Value to interpolate of third vertex.
+     * @param {(Vector2|Vector3|Vector4)} target - The target vector that is used to store the method's result.
+     * @return {?(Vector2|Vector3|Vector4)} The interpolated value.
      */
     getInterpolation(point, v1, v2, v3, target) {
       return _Triangle.getInterpolation(point, this.a, this.b, this.c, v1, v2, v3, target);
@@ -9667,10 +9773,11 @@ var THREE = (() => {
       return _Triangle.containsPoint(point, this.a, this.b, this.c);
     }
     /**
-     * Returns `true` if the triangle is oriented towards the given direction.
+     * Returns `true` if the triangle is front facing when viewed along the given
+     * direction, that is, its normal points against `direction`.
      *
      * @param {Vector3} direction - The (normalized) direction vector.
-     * @return {boolean} Whether the triangle is oriented towards the given direction or not.
+     * @return {boolean} Whether the triangle is front facing when viewed along the given direction or not.
      */
     isFrontFacing(direction) {
       return _Triangle.isFrontFacing(this.a, this.b, this.c, direction);
@@ -9950,7 +10057,7 @@ var THREE = (() => {
      * necessary (unless the precise parameter is set to true).
      *
      * @param {Object3D} object - The 3D object that should expand the bounding box.
-     * @param {boolean} precise - If set to `true`, the method expands the bounding box
+     * @param {boolean} [precise=false] - If set to `true`, the method expands the bounding box
      * as little as necessary at the expense of more computation.
      * @return {Box3} A reference to this bounding box.
      */
@@ -10040,6 +10147,7 @@ var THREE = (() => {
      * @return {boolean} Whether the given bounding sphere intersects with this bounding box.
      */
     intersectsSphere(sphere) {
+      if (sphere.isEmpty()) return false;
       this.clampPoint(sphere.center, _vector$b);
       return _vector$b.distanceToSquared(sphere.center) <= sphere.radius * sphere.radius;
     }
@@ -10089,6 +10197,9 @@ var THREE = (() => {
       _v0$1.subVectors(triangle.a, _center);
       _v1$4.subVectors(triangle.b, _center);
       _v2$3.subVectors(triangle.c, _center);
+      if (!satForAxes(_aabbAxes, _v0$1, _v1$4, _v2$3, _extents)) {
+        return false;
+      }
       _f0.subVectors(_v1$4, _v0$1);
       _f1.subVectors(_v2$3, _v1$4);
       _f2.subVectors(_v0$1, _v2$3);
@@ -10121,10 +10232,6 @@ var THREE = (() => {
         _f2.x,
         0
       ];
-      if (!satForAxes(axes, _v0$1, _v1$4, _v2$3, _extents)) {
-        return false;
-      }
-      axes = [1, 0, 0, 0, 1, 0, 0, 0, 1];
       if (!satForAxes(axes, _v0$1, _v1$4, _v2$3, _extents)) {
         return false;
       }
@@ -10247,7 +10354,7 @@ var THREE = (() => {
       };
     }
     /**
-     * Returns a serialized structure of the bounding box.
+     * Sets this bounding box from the given serialized structure.
      *
      * @param {Object} json - The serialized json to set the box from.
      * @return {Box3} A reference to this bounding box.
@@ -10280,6 +10387,7 @@ var THREE = (() => {
   var _extents = /* @__PURE__ */ new Vector3();
   var _triangleNormal = /* @__PURE__ */ new Vector3();
   var _testAxis = /* @__PURE__ */ new Vector3();
+  var _aabbAxes = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   function satForAxes(axes, v0, v1, v2, extents) {
     for (let i = 0, j = axes.length - 3; i <= j; i += 3) {
       _testAxis.fromArray(axes, i);
@@ -10294,124 +10402,6 @@ var THREE = (() => {
     return true;
   }
   __name(satForAxes, "satForAxes");
-  var _tables = /* @__PURE__ */ _generateTables();
-  function _generateTables() {
-    const buffer = new ArrayBuffer(4);
-    const floatView = new Float32Array(buffer);
-    const uint32View = new Uint32Array(buffer);
-    const baseTable = new Uint32Array(512);
-    const shiftTable = new Uint32Array(512);
-    for (let i = 0; i < 256; ++i) {
-      const e = i - 127;
-      if (e < -27) {
-        baseTable[i] = 0;
-        baseTable[i | 256] = 32768;
-        shiftTable[i] = 24;
-        shiftTable[i | 256] = 24;
-      } else if (e < -14) {
-        baseTable[i] = 1024 >> -e - 14;
-        baseTable[i | 256] = 1024 >> -e - 14 | 32768;
-        shiftTable[i] = -e - 1;
-        shiftTable[i | 256] = -e - 1;
-      } else if (e <= 15) {
-        baseTable[i] = e + 15 << 10;
-        baseTable[i | 256] = e + 15 << 10 | 32768;
-        shiftTable[i] = 13;
-        shiftTable[i | 256] = 13;
-      } else if (e < 128) {
-        baseTable[i] = 31744;
-        baseTable[i | 256] = 64512;
-        shiftTable[i] = 24;
-        shiftTable[i | 256] = 24;
-      } else {
-        baseTable[i] = 31744;
-        baseTable[i | 256] = 64512;
-        shiftTable[i] = 13;
-        shiftTable[i | 256] = 13;
-      }
-    }
-    const mantissaTable = new Uint32Array(2048);
-    const exponentTable = new Uint32Array(64);
-    const offsetTable = new Uint32Array(64);
-    for (let i = 1; i < 1024; ++i) {
-      let m = i << 13;
-      let e = 0;
-      while ((m & 8388608) === 0) {
-        m <<= 1;
-        e -= 8388608;
-      }
-      m &= -8388609;
-      e += 947912704;
-      mantissaTable[i] = m | e;
-    }
-    for (let i = 1024; i < 2048; ++i) {
-      mantissaTable[i] = 939524096 + (i - 1024 << 13);
-    }
-    for (let i = 1; i < 31; ++i) {
-      exponentTable[i] = i << 23;
-    }
-    exponentTable[31] = 1199570944;
-    exponentTable[32] = 2147483648;
-    for (let i = 33; i < 63; ++i) {
-      exponentTable[i] = 2147483648 + (i - 32 << 23);
-    }
-    exponentTable[63] = 3347054592;
-    for (let i = 1; i < 64; ++i) {
-      if (i !== 32) {
-        offsetTable[i] = 1024;
-      }
-    }
-    return {
-      floatView,
-      uint32View,
-      baseTable,
-      shiftTable,
-      mantissaTable,
-      exponentTable,
-      offsetTable
-    };
-  }
-  __name(_generateTables, "_generateTables");
-  function toHalfFloat(val) {
-    if (Math.abs(val) > 65504) warn("DataUtils.toHalfFloat(): Value out of range.");
-    val = clamp(val, -65504, 65504);
-    _tables.floatView[0] = val;
-    const f = _tables.uint32View[0];
-    const e = f >> 23 & 511;
-    return _tables.baseTable[e] + ((f & 8388607) >> _tables.shiftTable[e]);
-  }
-  __name(toHalfFloat, "toHalfFloat");
-  function fromHalfFloat(val) {
-    const m = val >> 10;
-    _tables.uint32View[0] = _tables.mantissaTable[_tables.offsetTable[m] + (val & 1023)] + _tables.exponentTable[m];
-    return _tables.floatView[0];
-  }
-  __name(fromHalfFloat, "fromHalfFloat");
-  var DataUtils = class {
-    static {
-      __name(this, "DataUtils");
-    }
-    /**
-     * Returns a half precision floating point value (FP16) from the given single
-     * precision floating point value (FP32).
-     *
-     * @param {number} val - A single precision floating point value.
-     * @return {number} The FP16 value.
-     */
-    static toHalfFloat(val) {
-      return toHalfFloat(val);
-    }
-    /**
-     * Returns a single precision floating point value (FP32) from the given half
-     * precision floating point value (FP16).
-     *
-     * @param {number} val - A half precision floating point value.
-     * @return {number} The FP32 value.
-     */
-    static fromHalfFloat(val) {
-      return fromHalfFloat(val);
-    }
-  };
   var _vector$a = /* @__PURE__ */ new Vector3();
   var _vector2$1 = /* @__PURE__ */ new Vector2();
   var _id$2 = 0;
@@ -10454,7 +10444,7 @@ var THREE = (() => {
      * Flag to indicate that this attribute has changed and should be re-sent to
      * the GPU. Set this to `true` when you modify the value of the array.
      *
-     * @type {number}
+     * @type {boolean}
      * @default false
      * @param {boolean} value
      */
@@ -10472,9 +10462,10 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Adds a range of data in the data array to be updated on the GPU.
+     * Adds a range of data in the data array to be updated on the GPU. The ranges are
+     * applied with the next upload triggered via `needsUpdate` and cleared afterwards.
      *
-     * @param {number} start - Position at which to start update.
+     * @param {number} start - The index into the array (in elements, not items) at which to start the update.
      * @param {number} count - The number of components to update.
      */
     addUpdateRange(start, count) {
@@ -10964,89 +10955,18 @@ var THREE = (() => {
     /**
      * Constructs a new buffer attribute.
      *
-     * @param {(Array<number>|Uint16Array)} array - The array holding the attribute data.
+     * @param {(Array<number>|Float16Array)} array - The array holding the attribute data.
      * @param {number} itemSize - The item size.
      * @param {boolean} [normalized=false] - Whether the data are normalized or not.
      */
     constructor(array, itemSize, normalized) {
-      super(new Uint16Array(array), itemSize, normalized);
+      if (typeof Float16Array !== "undefined") {
+        super(new Float16Array(array), itemSize, normalized);
+      } else {
+        warnOnce("Float16BufferAttribute: Float16Array is not supported. Falling back to Float32Array.");
+        super(new Float32Array(array), itemSize, normalized);
+      }
       this.isFloat16BufferAttribute = true;
-    }
-    getX(index) {
-      let x = fromHalfFloat(this.array[index * this.itemSize]);
-      if (this.normalized) x = denormalize(x, this.array);
-      return x;
-    }
-    setX(index, x) {
-      if (this.normalized) x = normalize(x, this.array);
-      this.array[index * this.itemSize] = toHalfFloat(x);
-      return this;
-    }
-    getY(index) {
-      let y = fromHalfFloat(this.array[index * this.itemSize + 1]);
-      if (this.normalized) y = denormalize(y, this.array);
-      return y;
-    }
-    setY(index, y) {
-      if (this.normalized) y = normalize(y, this.array);
-      this.array[index * this.itemSize + 1] = toHalfFloat(y);
-      return this;
-    }
-    getZ(index) {
-      let z = fromHalfFloat(this.array[index * this.itemSize + 2]);
-      if (this.normalized) z = denormalize(z, this.array);
-      return z;
-    }
-    setZ(index, z) {
-      if (this.normalized) z = normalize(z, this.array);
-      this.array[index * this.itemSize + 2] = toHalfFloat(z);
-      return this;
-    }
-    getW(index) {
-      let w = fromHalfFloat(this.array[index * this.itemSize + 3]);
-      if (this.normalized) w = denormalize(w, this.array);
-      return w;
-    }
-    setW(index, w) {
-      if (this.normalized) w = normalize(w, this.array);
-      this.array[index * this.itemSize + 3] = toHalfFloat(w);
-      return this;
-    }
-    setXY(index, x, y) {
-      index *= this.itemSize;
-      if (this.normalized) {
-        x = normalize(x, this.array);
-        y = normalize(y, this.array);
-      }
-      this.array[index + 0] = toHalfFloat(x);
-      this.array[index + 1] = toHalfFloat(y);
-      return this;
-    }
-    setXYZ(index, x, y, z) {
-      index *= this.itemSize;
-      if (this.normalized) {
-        x = normalize(x, this.array);
-        y = normalize(y, this.array);
-        z = normalize(z, this.array);
-      }
-      this.array[index + 0] = toHalfFloat(x);
-      this.array[index + 1] = toHalfFloat(y);
-      this.array[index + 2] = toHalfFloat(z);
-      return this;
-    }
-    setXYZW(index, x, y, z, w) {
-      index *= this.itemSize;
-      if (this.normalized) {
-        x = normalize(x, this.array);
-        y = normalize(y, this.array);
-        z = normalize(z, this.array);
-        w = normalize(w, this.array);
-      }
-      this.array[index + 0] = toHalfFloat(x);
-      this.array[index + 1] = toHalfFloat(y);
-      this.array[index + 2] = toHalfFloat(z);
-      this.array[index + 3] = toHalfFloat(w);
-      return this;
     }
   };
   var Float32BufferAttribute = class extends BufferAttribute {
@@ -11095,10 +11015,12 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Computes the minimum bounding sphere for list of points.
+     * Computes a bounding sphere for the given list of points.
      * If the optional center point is given, it is used as the sphere's
      * center. Otherwise, the center of the axis-aligned bounding box
-     * encompassing the points is calculated.
+     * encompassing the points is calculated. The radius is the distance
+     * to the farthest point, so the result is not necessarily the minimal
+     * bounding sphere.
      *
      * @param {Array<Vector3>} points - A list of points in 3D space.
      * @param {Vector3} [optionalCenter] - The center of the sphere.
@@ -11158,7 +11080,7 @@ var THREE = (() => {
      * @return {boolean} Whether this sphere contains the given point or not.
      */
     containsPoint(point) {
-      return point.distanceToSquared(this.center) <= this.radius * this.radius;
+      return this.radius >= 0 && point.distanceToSquared(this.center) <= this.radius * this.radius;
     }
     /**
      * Returns the closest distance from the boundary of the sphere to the
@@ -11178,6 +11100,7 @@ var THREE = (() => {
      * @return {boolean} Whether this sphere intersects with the given one or not.
      */
     intersectsSphere(sphere) {
+      if (this.isEmpty() || sphere.isEmpty()) return false;
       const radiusSum = this.radius + sphere.radius;
       return sphere.center.distanceToSquared(this.center) <= radiusSum * radiusSum;
     }
@@ -11204,7 +11127,7 @@ var THREE = (() => {
      * will clamp it to the closest point on the edge of the sphere. Points
      * already inside the sphere will not be affected.
      *
-     * @param {Vector3} point - The plane to clamp.
+     * @param {Vector3} point - The point to clamp.
      * @param {Vector3} target - The target vector that is used to store the method's result.
      * @return {Vector3} The clamped point.
      */
@@ -11327,7 +11250,7 @@ var THREE = (() => {
       };
     }
     /**
-     * Returns a serialized structure of the bounding sphere.
+     * Sets this bounding sphere from the given serialized structure.
      *
      * @param {Object} json - The serialized json to set the sphere from.
      * @return {Sphere} A reference to this bounding sphere.
@@ -11345,6 +11268,8 @@ var THREE = (() => {
   var _box$2 = /* @__PURE__ */ new Box3();
   var _boxMorphTargets = /* @__PURE__ */ new Box3();
   var _vector$9 = /* @__PURE__ */ new Vector3();
+  var _min = /* @__PURE__ */ new Vector3();
+  var _max = /* @__PURE__ */ new Vector3();
   var BufferGeometry = class _BufferGeometry extends EventDispatcher {
     static {
       __name(this, "BufferGeometry");
@@ -11419,7 +11344,7 @@ var THREE = (() => {
      *
      * @param {string} name - The attribute name.
      * @return {BufferAttribute|InterleavedBufferAttribute|undefined} The buffer attribute.
-     * Returns `undefined` if not attribute has been found.
+     * Returns `undefined` if no attribute has been found.
      */
     getAttribute(name) {
       return this.attributes[name];
@@ -11458,7 +11383,7 @@ var THREE = (() => {
      * Adds a group to this geometry.
      *
      * @param {number} start - The first element in this draw call. That is the first
-     * vertex for non-indexed geometry, otherwise the first triangle index.
+     * vertex for non-indexed geometry, otherwise the offset (in indices) into the index buffer.
      * @param {number} count - Specifies how many vertices (or indices) are part of this group.
      * @param {number} [materialIndex=0] - The material array index to use.
      */
@@ -11478,7 +11403,7 @@ var THREE = (() => {
     /**
      * Sets the draw range for this geometry.
      *
-     * @param {number} start - The first vertex for non-indexed geometry, otherwise the first triangle index.
+     * @param {number} start - The first vertex for non-indexed geometry, otherwise the offset (in indices) into the index buffer.
      * @param {number} count - For non-indexed BufferGeometry, `count` is the number of vertices to render.
      * For indexed BufferGeometry, `count` is the number of indices to render.
      */
@@ -11571,7 +11496,7 @@ var THREE = (() => {
     /**
      * Translates the geometry. This is typically done as a one time
      * operation, and not during a loop. Use {@link Object3D#position} for typical
-     * real-time mesh rotation.
+     * real-time mesh translation.
      *
      * @param {number} x - The x offset.
      * @param {number} y - The y offset.
@@ -11586,7 +11511,7 @@ var THREE = (() => {
     /**
      * Scales the geometry. This is typically done as a one time
      * operation, and not during a loop. Use {@link Object3D#scale} for typical
-     * real-time mesh rotation.
+     * real-time mesh scaling.
      *
      * @param {number} x - The x scale.
      * @param {number} y - The y scale.
@@ -11682,10 +11607,10 @@ var THREE = (() => {
             const morphAttribute = morphAttributesPosition[i];
             _box$2.setFromBufferAttribute(morphAttribute);
             if (this.morphTargetsRelative) {
-              _vector$9.addVectors(this.boundingBox.min, _box$2.min);
-              this.boundingBox.expandByPoint(_vector$9);
-              _vector$9.addVectors(this.boundingBox.max, _box$2.max);
-              this.boundingBox.expandByPoint(_vector$9);
+              _min.addVectors(this.boundingBox.min, _box$2.min);
+              _max.addVectors(this.boundingBox.max, _box$2.max);
+              this.boundingBox.expandByPoint(_min);
+              this.boundingBox.expandByPoint(_max);
             } else {
               this.boundingBox.expandByPoint(_box$2.min);
               this.boundingBox.expandByPoint(_box$2.max);
@@ -11723,10 +11648,10 @@ var THREE = (() => {
             const morphAttribute = morphAttributesPosition[i];
             _boxMorphTargets.setFromBufferAttribute(morphAttribute);
             if (this.morphTargetsRelative) {
-              _vector$9.addVectors(_box$2.min, _boxMorphTargets.min);
-              _box$2.expandByPoint(_vector$9);
-              _vector$9.addVectors(_box$2.max, _boxMorphTargets.max);
-              _box$2.expandByPoint(_vector$9);
+              _min.addVectors(_box$2.min, _boxMorphTargets.min);
+              _max.addVectors(_box$2.max, _boxMorphTargets.max);
+              _box$2.expandByPoint(_min);
+              _box$2.expandByPoint(_max);
             } else {
               _box$2.expandByPoint(_boxMorphTargets.min);
               _box$2.expandByPoint(_boxMorphTargets.max);
@@ -11764,7 +11689,7 @@ var THREE = (() => {
      *
      * The computation is only supported for indexed geometries and if position, normal, and uv attributes
      * are defined. When using a tangent space normal map, prefer the MikkTSpace algorithm provided by
-     * {@link BufferGeometryUtils#computeMikkTSpaceTangents} instead.
+     * {@link module:BufferGeometryUtils~computeMikkTSpaceTangents | BufferGeometryUtils.computeMikkTSpaceTangents()} instead.
      */
     computeTangents() {
       const index = this.index;
@@ -11823,7 +11748,7 @@ var THREE = (() => {
         const group = groups[i];
         const start = group.start;
         const count = group.count;
-        for (let j = start, jl = start + count; j < jl; j += 3) {
+        for (let j = start, jl = Math.min(index.count, start + count); j < jl; j += 3) {
           handleTriangle(
             index.getX(j + 0),
             index.getX(j + 1),
@@ -11839,6 +11764,14 @@ var THREE = (() => {
         const t = tan1[v];
         tmp3.copy(t);
         tmp3.sub(n.multiplyScalar(n.dot(t))).normalize();
+        if (tmp3.lengthSq() === 0) {
+          if (Math.abs(n2.x) < 0.9) {
+            tmp3.set(1, 0, 0);
+          } else {
+            tmp3.set(0, 1, 0);
+          }
+          tmp3.crossVectors(n2, tmp3).normalize();
+        }
         tmp22.crossVectors(n2, t);
         const test = tmp22.dot(tan2[v]);
         const w = test < 0 ? -1 : 1;
@@ -11924,7 +11857,7 @@ var THREE = (() => {
     }
     /**
      * Return a new non-index version of this indexed geometry. If the geometry
-     * is already non-indexed, the method is a NOOP.
+     * is already non-indexed, the method is a NOOP and returns this instance.
      *
      * @return {BufferGeometry} The non-indexed version of this indexed geometry.
      */
@@ -12145,7 +12078,7 @@ var THREE = (() => {
      * Flag to indicate that this attribute has changed and should be re-sent to
      * the GPU. Set this to `true` when you modify the value of the array.
      *
-     * @type {number}
+     * @type {boolean}
      * @default false
      * @param {boolean} value
      */
@@ -12163,9 +12096,10 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Adds a range of data in the data array to be updated on the GPU.
+     * Adds a range of data in the data array to be updated on the GPU. The ranges are
+     * applied with the next upload triggered via `needsUpdate` and cleared afterwards.
      *
-     * @param {number} start - Position at which to start update.
+     * @param {number} start - The index into the array (in elements, not items) at which to start the update.
      * @param {number} count - The number of components to update.
      */
     addUpdateRange(start, count) {
@@ -12222,7 +12156,7 @@ var THREE = (() => {
     /**
      * Returns a new interleaved buffer with copied values from this instance.
      *
-     * @param {Object} [data] - An object with shared array buffers that allows to retain shared structures.
+     * @param {Object} data - An object with shared array buffers that allows to retain shared structures.
      * @return {InterleavedBuffer} A clone of this instance.
      */
     clone(data) {
@@ -12253,7 +12187,7 @@ var THREE = (() => {
     /**
      * Serializes the interleaved buffer into JSON.
      *
-     * @param {Object} [data] - An optional value holding meta information about the serialization.
+     * @param {Object} data - An object holding meta information about the serialization.
      * @return {Object} A JSON object representing the serialized interleaved buffer.
      */
     toJSON(data) {
@@ -12325,7 +12259,7 @@ var THREE = (() => {
      * Flag to indicate that this attribute has changed and should be re-sent to
      * the GPU. Set this to `true` when you modify the value of the array.
      *
-     * @type {number}
+     * @type {boolean}
      * @default false
      * @param {boolean} value
      */
@@ -12589,7 +12523,7 @@ var THREE = (() => {
     /**
      * Serializes the buffer attribute into JSON.
      *
-     * If no parameter is provided, cloning an interleaved buffer attribute will de-interleave buffer data.
+     * If no parameter is provided, serializing an interleaved buffer attribute will de-interleave buffer data.
      *
      * @param {Object} [data] - An optional value holding meta information about the serialization.
      * @return {Object} A JSON object representing the serialized buffer attribute.
@@ -12656,7 +12590,7 @@ var THREE = (() => {
      * Constructs a new plane.
      *
      * @param {Vector3} [normal=(1,0,0)] - A unit length vector defining the normal of the plane.
-     * @param {number} [constant=0] - The signed distance from the origin to the plane.
+     * @param {number} [constant=0] - The signed distance from the plane to the origin.
      */
     constructor(normal = new Vector3(1, 0, 0), constant = 0) {
       this.isPlane = true;
@@ -12751,7 +12685,8 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Returns the signed distance from the given point to this plane.
+     * Returns the signed distance from the given point to this plane. The distance is
+     * positive if the point lies on the side of the plane the normal points to.
      *
      * @param {Vector3} point - The point to compute the distance for.
      * @return {number} The signed distance.
@@ -12851,7 +12786,7 @@ var THREE = (() => {
      * ```
      *
      * @param {Matrix4} matrix - The transformation matrix.
-     * @param {Matrix4} [optionalNormalMatrix] - A pre-computed normal matrix.
+     * @param {Matrix3} [optionalNormalMatrix] - A pre-computed normal matrix.
      * @return {Plane} A reference to this plane.
      */
     applyMatrix4(matrix, optionalNormalMatrix) {
@@ -12977,7 +12912,6 @@ var THREE = (() => {
      * will not be rendered if the opacity is lower than this value.
      *
      * @type {number}
-     * @readonly
      * @default 0
      */
     get alphaTest() {
@@ -13296,7 +13230,7 @@ var THREE = (() => {
       }
       if (json.transmission !== void 0) this.transmission = json.transmission;
       if (json.thickness !== void 0) this.thickness = json.thickness;
-      if (json.attenuationDistance !== void 0) this.attenuationDistance = json.attenuationDistance;
+      if (json.attenuationDistance !== void 0) this.attenuationDistance = json.attenuationDistance === null ? Infinity : json.attenuationDistance;
       if (json.attenuationColor !== void 0 && this.attenuationColor !== void 0) this.attenuationColor.setHex(json.attenuationColor);
       if (json.anisotropy !== void 0) this.anisotropy = json.anisotropy;
       if (json.anisotropyRotation !== void 0) this.anisotropyRotation = json.anisotropyRotation;
@@ -13551,9 +13485,9 @@ var THREE = (() => {
   var _vA$1 = /* @__PURE__ */ new Vector3();
   var _vB$1 = /* @__PURE__ */ new Vector3();
   var _vC$1 = /* @__PURE__ */ new Vector3();
-  var _uvA = /* @__PURE__ */ new Vector2();
-  var _uvB = /* @__PURE__ */ new Vector2();
-  var _uvC = /* @__PURE__ */ new Vector2();
+  var _uvA$1 = /* @__PURE__ */ new Vector2();
+  var _uvB$1 = /* @__PURE__ */ new Vector2();
+  var _uvC$1 = /* @__PURE__ */ new Vector2();
   var Sprite = class extends Object3D {
     static {
       __name(this, "Sprite");
@@ -13637,13 +13571,13 @@ var THREE = (() => {
       transformVertex(_vA$1.set(-0.5, -0.5, 0), _mvPosition, center, _worldScale, sin, cos);
       transformVertex(_vB$1.set(0.5, -0.5, 0), _mvPosition, center, _worldScale, sin, cos);
       transformVertex(_vC$1.set(0.5, 0.5, 0), _mvPosition, center, _worldScale, sin, cos);
-      _uvA.set(0, 0);
-      _uvB.set(1, 0);
-      _uvC.set(1, 1);
+      _uvA$1.set(0, 0);
+      _uvB$1.set(1, 0);
+      _uvC$1.set(1, 1);
       let intersect2 = raycaster.ray.intersectTriangle(_vA$1, _vB$1, _vC$1, false, _intersectPoint);
       if (intersect2 === null) {
         transformVertex(_vB$1.set(-0.5, 0.5, 0), _mvPosition, center, _worldScale, sin, cos);
-        _uvB.set(0, 1);
+        _uvB$1.set(0, 1);
         intersect2 = raycaster.ray.intersectTriangle(_vA$1, _vC$1, _vB$1, false, _intersectPoint);
         if (intersect2 === null) {
           return;
@@ -13654,7 +13588,7 @@ var THREE = (() => {
       intersects2.push({
         distance,
         point: _intersectPoint.clone(),
-        uv: Triangle.getInterpolation(_intersectPoint, _vA$1, _vB$1, _vC$1, _uvA, _uvB, _uvC, new Vector2()),
+        uv: Triangle.getInterpolation(_intersectPoint, _vA$1, _vB$1, _vC$1, _uvA$1, _uvB$1, _uvC$1, new Vector2()),
         face: null,
         object: this
       });
@@ -13663,11 +13597,13 @@ var THREE = (() => {
       super.copy(source, recursive);
       if (source.center !== void 0) this.center.copy(source.center);
       this.material = source.material;
+      this.count = source.count;
       return this;
     }
     toJSON(meta) {
       const data = super.toJSON(meta);
       data.object.center = this.center.toArray();
+      data.object.count = this.count;
       return data;
     }
   };
@@ -13698,6 +13634,7 @@ var THREE = (() => {
       super();
       this.isLOD = true;
       this._currentLevel = 0;
+      this._transitionProgress = 0;
       this.type = "LOD";
       Object.defineProperties(this, {
         /**
@@ -13712,6 +13649,7 @@ var THREE = (() => {
         }
       });
       this.autoUpdate = true;
+      this.transition = false;
     }
     copy(source) {
       super.copy(source, false);
@@ -13721,6 +13659,7 @@ var THREE = (() => {
         this.addLevel(level.object.clone(), level.distance, level.hysteresis);
       }
       this.autoUpdate = source.autoUpdate;
+      this.transition = source.transition;
       return this;
     }
     /**
@@ -13730,6 +13669,7 @@ var THREE = (() => {
      * @param {Object3D} object - The 3D object to display at this level.
      * @param {number} [distance=0] - The distance at which to display this level of detail.
      * @param {number} [hysteresis=0] - Threshold used to avoid flickering at LOD boundaries, as a fraction of distance.
+     * With {@link LOD#transition}, the band before the distance over which this level crossfades with the previous one.
      * @return {LOD} A reference to this instance.
      */
     addLevel(object, distance = 0, hysteresis = 0) {
@@ -13746,7 +13686,7 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Removes an existing level, based on the distance from the camera.
+     * Removes the level whose distance value equals the given distance.
      * Returns `true` when the level has been removed. Otherwise `false`.
      *
      * @param {number} distance - Distance of the level to remove.
@@ -13772,11 +13712,22 @@ var THREE = (() => {
       return this._currentLevel;
     }
     /**
-     * Returns a reference to the first 3D object that is greater than
-     * the given distance.
+     * Returns the progress of the crossfade from the current level to the next one, from `0`
+     * to `1`. `0` when the current level is drawn alone, see {@link LOD#transition}.
+     *
+     * @return {number} The progress of the transition.
+     */
+    getTransitionProgress() {
+      return this._transitionProgress;
+    }
+    /**
+     * Returns a reference to the 3D object of the level that is active at the
+     * given distance, i.e. the last level whose distance (reduced by `distance * hysteresis`
+     * if its object is visible) is less than or equal to the given distance, or the
+     * first level if there is none.
      *
      * @param {number} distance - The LOD distance.
-     * @return {?Object3D} The found 3D object. `null` if no 3D object has been found.
+     * @return {?Object3D} The found 3D object. `null` if no levels are defined.
      */
     getObjectForDistance(distance) {
       const levels = this.levels;
@@ -13784,7 +13735,7 @@ var THREE = (() => {
         let i, l;
         for (i = 1, l = levels.length; i < l; i++) {
           let levelDistance = levels[i].distance;
-          if (levels[i].object.visible) {
+          if (levels[i].object.visible && this.transition === false) {
             levelDistance -= levelDistance * levels[i].hysteresis;
           }
           if (distance < levelDistance) {
@@ -13825,7 +13776,7 @@ var THREE = (() => {
         let i, l;
         for (i = 1, l = levels.length; i < l; i++) {
           let levelDistance = levels[i].distance;
-          if (levels[i].object.visible) {
+          if (levels[i].object.visible && this.transition === false) {
             levelDistance -= levelDistance * levels[i].hysteresis;
           }
           if (distance >= levelDistance) {
@@ -13836,6 +13787,16 @@ var THREE = (() => {
           }
         }
         this._currentLevel = i - 1;
+        this._transitionProgress = 0;
+        if (this.transition === true && i < l && levels[i].hysteresis > 0) {
+          const end = levels[i].distance;
+          const start = end * (1 - Math.min(levels[i].hysteresis, 1));
+          if (distance > start) {
+            levels[i].object.visible = true;
+            this._transitionProgress = (distance - start) / (end - start);
+            i++;
+          }
+        }
         for (; i < l; i++) {
           levels[i].object.visible = false;
         }
@@ -13844,6 +13805,7 @@ var THREE = (() => {
     toJSON(meta) {
       const data = super.toJSON(meta);
       data.object.autoUpdate = this.autoUpdate;
+      data.object.transition = this.transition;
       data.object.levels = [];
       const levels = this.levels;
       for (let i = 0, l = levels.length; i < l; i++) {
@@ -14072,7 +14034,7 @@ var THREE = (() => {
      * does not intersect with the plane.
      *
      * @param {Plane} plane - The plane to compute the distance to.
-     * @return {?number} Whether this ray intersects with the given sphere or not.
+     * @return {?number} The distance from the ray's origin to the plane, or `null` if there is no intersection.
      */
     distanceToPlane(plane) {
       const denominator = plane.normal.dot(this.direction);
@@ -14379,8 +14341,14 @@ var THREE = (() => {
   var _vA = /* @__PURE__ */ new Vector3();
   var _vB = /* @__PURE__ */ new Vector3();
   var _vC = /* @__PURE__ */ new Vector3();
-  var _tempA = /* @__PURE__ */ new Vector3();
-  var _morphA = /* @__PURE__ */ new Vector3();
+  var _nA = /* @__PURE__ */ new Vector3();
+  var _nB = /* @__PURE__ */ new Vector3();
+  var _nC = /* @__PURE__ */ new Vector3();
+  var _uvA = /* @__PURE__ */ new Vector2();
+  var _uvB = /* @__PURE__ */ new Vector2();
+  var _uvC = /* @__PURE__ */ new Vector2();
+  var _tempA = /* @__PURE__ */ new Vector4();
+  var _morphA = /* @__PURE__ */ new Vector4();
   var _intersectionPoint = /* @__PURE__ */ new Vector3();
   var _intersectionPointWorld = /* @__PURE__ */ new Vector3();
   var Mesh = class extends Object3D {
@@ -14418,6 +14386,7 @@ var THREE = (() => {
       }
       this.material = Array.isArray(source.material) ? source.material.slice() : source.material;
       this.geometry = source.geometry;
+      this.count = source.count;
       return this;
     }
     /**
@@ -14450,19 +14419,30 @@ var THREE = (() => {
      * @return {Vector3} The vertex position in local space.
      */
     getVertexPosition(index, target) {
+      return this.getVertexAttribute("position", index, target);
+    }
+    /**
+     * Returns the local-space value of the given vertex attribute at the given index,
+     * taking into account the current animation state of both morph targets and skinning.
+     *
+     * @param {string} name - The attribute name.
+     * @param {number} index - The vertex index.
+     * @param {Vector2|Vector3|Vector4} target - The target object that is used to store the method's result.
+     * @return {Vector2|Vector3|Vector4} The vertex attribute value in local space.
+     */
+    getVertexAttribute(name, index, target) {
       const geometry = this.geometry;
-      const position = geometry.attributes.position;
-      const morphPosition = geometry.morphAttributes.position;
+      const attribute = geometry.attributes[name];
+      const morphAttribute = geometry.morphAttributes[name];
       const morphTargetsRelative = geometry.morphTargetsRelative;
-      target.fromBufferAttribute(position, index);
+      target.fromBufferAttribute(attribute, index);
       const morphInfluences = this.morphTargetInfluences;
-      if (morphPosition && morphInfluences) {
-        _morphA.set(0, 0, 0);
-        for (let i = 0, il = morphPosition.length; i < il; i++) {
+      if (morphAttribute && morphInfluences) {
+        _morphA.setScalar(0);
+        for (let i = 0, il = morphAttribute.length; i < il; i++) {
           const influence = morphInfluences[i];
-          const morphAttribute = morphPosition[i];
           if (influence === 0) continue;
-          _tempA.fromBufferAttribute(morphAttribute, index);
+          _tempA.fromBufferAttribute(morphAttribute[i], index);
           if (morphTargetsRelative) {
             _morphA.addScaledVector(_tempA, influence);
           } else {
@@ -14483,7 +14463,7 @@ var THREE = (() => {
       return frustum.intersectsObject(this);
     }
     /**
-     * Computes intersection points between a casted ray and this line.
+     * Computes intersection points between a casted ray and this mesh.
      *
      * @param {Raycaster} raycaster - The raycaster.
      * @param {Array<Object>} intersects - The target array that holds the intersection points.
@@ -14608,21 +14588,30 @@ var THREE = (() => {
   }
   __name(checkIntersection$1, "checkIntersection$1");
   function checkGeometryIntersection(object, material, raycaster, ray, uv, uv1, normal, a, b, c) {
-    object.getVertexPosition(a, _vA);
-    object.getVertexPosition(b, _vB);
-    object.getVertexPosition(c, _vC);
+    object.getVertexAttribute("position", a, _vA);
+    object.getVertexAttribute("position", b, _vB);
+    object.getVertexAttribute("position", c, _vC);
     const intersection = checkIntersection$1(object, material, raycaster, ray, _vA, _vB, _vC, _intersectionPoint);
     if (intersection) {
       const barycoord = new Vector3();
       Triangle.getBarycoord(_intersectionPoint, _vA, _vB, _vC, barycoord);
       if (uv) {
-        intersection.uv = Triangle.getInterpolatedAttribute(uv, a, b, c, barycoord, new Vector2());
+        object.getVertexAttribute("uv", a, _uvA);
+        object.getVertexAttribute("uv", b, _uvB);
+        object.getVertexAttribute("uv", c, _uvC);
+        intersection.uv = new Vector2().addScaledVector(_uvA, barycoord.x).addScaledVector(_uvB, barycoord.y).addScaledVector(_uvC, barycoord.z);
       }
       if (uv1) {
-        intersection.uv1 = Triangle.getInterpolatedAttribute(uv1, a, b, c, barycoord, new Vector2());
+        object.getVertexAttribute("uv1", a, _uvA);
+        object.getVertexAttribute("uv1", b, _uvB);
+        object.getVertexAttribute("uv1", c, _uvC);
+        intersection.uv1 = new Vector2().addScaledVector(_uvA, barycoord.x).addScaledVector(_uvB, barycoord.y).addScaledVector(_uvC, barycoord.z);
       }
       if (normal) {
-        intersection.normal = Triangle.getInterpolatedAttribute(normal, a, b, c, barycoord, new Vector3());
+        object.getVertexAttribute("normal", a, _nA);
+        object.getVertexAttribute("normal", b, _nB);
+        object.getVertexAttribute("normal", c, _nC);
+        intersection.normal = new Vector3().addScaledVector(_nA, barycoord.x).addScaledVector(_nB, barycoord.y).addScaledVector(_nC, barycoord.z);
         if (intersection.normal.dot(ray.direction) > 0) {
           intersection.normal.multiplyScalar(-1);
         }
@@ -14645,7 +14634,7 @@ var THREE = (() => {
   var _skinIndex = /* @__PURE__ */ new Vector4();
   var _skinWeight = /* @__PURE__ */ new Vector4();
   var _vector4 = /* @__PURE__ */ new Vector4();
-  var _matrix4 = /* @__PURE__ */ new Matrix4();
+  var _direction = /* @__PURE__ */ new Vector4();
   var _vertex = /* @__PURE__ */ new Vector3();
   var _sphere$5 = /* @__PURE__ */ new Sphere();
   var _inverseMatrix$2 = /* @__PURE__ */ new Matrix4();
@@ -14731,9 +14720,17 @@ var THREE = (() => {
       }
       this._computeIntersections(raycaster, intersects2, _ray$2);
     }
-    getVertexPosition(index, target) {
-      super.getVertexPosition(index, target);
-      this.applyBoneTransform(index, target);
+    getVertexAttribute(name, index, target) {
+      super.getVertexAttribute(name, index, target);
+      if (name === "position") {
+        this.applyBoneTransform(index, target);
+      } else if (name === "normal" || name === "tangent") {
+        _direction.set(target.x, target.y, target.z, 0);
+        this.applyBoneTransform(index, _direction);
+        target.x = _direction.x;
+        target.y = _direction.y;
+        target.z = _direction.z;
+      }
       return target;
     }
     /**
@@ -14754,7 +14751,7 @@ var THREE = (() => {
       this.bindMatrixInverse.copy(bindMatrix).invert();
     }
     /**
-     * This method sets the skinned mesh in the rest pose).
+     * This method sets the skinned mesh in the rest pose.
      */
     pose() {
       this.skeleton.pose();
@@ -14813,8 +14810,8 @@ var THREE = (() => {
         const weight = _skinWeight.getComponent(i);
         if (weight !== 0) {
           const boneIndex = _skinIndex.getComponent(i);
-          _matrix4.multiplyMatrices(skeleton.bones[boneIndex].matrixWorld, skeleton.boneInverses[boneIndex]);
-          target.addScaledVector(_vector4.copy(_baseVector).applyMatrix4(_matrix4), weight);
+          _vector4.copy(_baseVector).applyMatrix4(skeleton.boneInverses[boneIndex]).applyMatrix4(skeleton.bones[boneIndex].matrixWorld);
+          target.addScaledVector(_vector4, weight);
         }
       }
       if (target.isVector4) {
@@ -14912,6 +14909,9 @@ var THREE = (() => {
     /**
      * Computes the bone inverse matrices. This method resets {@link Skeleton#boneInverses}
      * and fills it with new matrices.
+     *
+     * The matrices are computed from the current world matrices of the bones. Make sure
+     * they are up to date before calling this method, e.g. via {@link Object3D#updateMatrixWorld}.
      */
     calculateInverses() {
       this.boneInverses.length = 0;
@@ -14947,7 +14947,9 @@ var THREE = (() => {
       }
     }
     /**
-     * Resets the skeleton to the base pose.
+     * Updates the bone matrices from the current world matrices of the bones and
+     * the bone inverse matrices, and flags the bone texture for upload. This method
+     * is automatically called by the renderer.
      */
     update() {
       const bones = this.bones;
@@ -15022,7 +15024,7 @@ var THREE = (() => {
      * Setups the skeleton by the given JSON and bones.
      *
      * @param {Object} json - The skeleton as serialized JSON.
-     * @param {Object<string, Bone>} bones - An array of bones.
+     * @param {Object<string, Bone>} bones - A dictionary of bones, keyed by their UUID.
      * @return {Skeleton} A reference of this instance.
      */
     fromJSON(json, bones) {
@@ -15121,6 +15123,7 @@ var THREE = (() => {
       this.instanceMatrix = new InstancedBufferAttribute(new Float32Array(count * 16), 16);
       this.instanceColor = null;
       this.morphTexture = null;
+      this.previousMorphTexture = null;
       this.count = count;
       this.boundingBox = null;
       this.boundingSphere = null;
@@ -15312,6 +15315,10 @@ var THREE = (() => {
         this.morphTexture.dispose();
         this.morphTexture = null;
       }
+      if (this.previousMorphTexture !== null) {
+        this.previousMorphTexture.dispose();
+        this.previousMorphTexture = null;
+      }
     }
   };
   var _sphere$3 = /* @__PURE__ */ new Sphere();
@@ -15369,10 +15376,12 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Sets the frustum planes from the given projection matrix.
+     * Sets the frustum planes from the given projection matrix. The planes are expressed
+     * in the space the matrix maps from, so pass `camera.projectionMatrix` multiplied by
+     * `camera.matrixWorldInverse` to get world space planes.
      *
      * @param {Matrix4} m - The projection matrix.
-     * @param {(WebGLCoordinateSystem|WebGPUCoordinateSystem)} coordinateSystem - The coordinate system.
+     * @param {(WebGLCoordinateSystem|WebGPUCoordinateSystem)} [coordinateSystem=WebGLCoordinateSystem] - The coordinate system.
      * @param {boolean} [reversedDepth=false] - Whether to use a reversed depth.
      * @return {Frustum} A reference to this frustum.
      */
@@ -15772,11 +15781,11 @@ var THREE = (() => {
       this._mergedDrawInstanceCounts = new Int32Array(maxInstanceCount);
       this._mergedDrawCount = 0;
       this._matricesTexture = null;
-      this._indirectTexture = null;
       this._colorsTexture = null;
+      this._indirectTexture = this._createIndirectTexture();
+      this._indirectTextures = [];
       this._previousMatricesTexture = null;
       this._initMatricesTexture();
-      this._initIndirectTexture();
     }
     /**
      * The maximum number of individual instances that can be stored in the batch.
@@ -15814,6 +15823,31 @@ var THREE = (() => {
     get unusedIndexCount() {
       return this._maxIndexCount - this._nextIndexStart;
     }
+    /**
+     * Returns the indirect texture for the given call depth of the renderer. Nested renders
+     * write their draw order into their own texture since, with the WebGPU backend, the draws
+     * of the outer render are executed when its pass is submitted.
+     *
+     * @private
+     * @param {number} callDepth - The call depth of the renderer.
+     * @return {DataTexture} The indirect texture.
+     */
+    _getIndirectTexture(callDepth) {
+      if (callDepth === 0) return this._indirectTexture;
+      const indirectTextures = this._indirectTextures;
+      let indirectTexture = indirectTextures[callDepth - 1];
+      if (indirectTexture === void 0) {
+        indirectTexture = this._createIndirectTexture();
+        indirectTextures[callDepth - 1] = indirectTexture;
+      }
+      return indirectTexture;
+    }
+    _createIndirectTexture() {
+      let size = Math.sqrt(this._maxInstanceCount);
+      size = Math.ceil(size);
+      const indirectArray = new Uint32Array(size * size);
+      return new DataTexture(indirectArray, size, size, RedIntegerFormat, UnsignedIntType);
+    }
     _initMatricesTexture() {
       let size = Math.sqrt(this._maxInstanceCount * 4);
       size = Math.ceil(size / 4) * 4;
@@ -15821,13 +15855,6 @@ var THREE = (() => {
       const matricesArray = new Float32Array(size * size * 4);
       const matricesTexture = new DataTexture(matricesArray, size, size, RGBAFormat, FloatType);
       this._matricesTexture = matricesTexture;
-    }
-    _initIndirectTexture() {
-      let size = Math.sqrt(this._maxInstanceCount);
-      size = Math.ceil(size);
-      const indirectArray = new Uint32Array(size * size);
-      const indirectTexture = new DataTexture(indirectArray, size, size, RedIntegerFormat, UnsignedIntType);
-      this._indirectTexture = indirectTexture;
     }
     _initColorsTexture() {
       let size = Math.sqrt(this._maxInstanceCount);
@@ -15965,8 +15992,7 @@ var THREE = (() => {
       };
       let drawId = null;
       if (this._availableInstanceIds.length > 0) {
-        this._availableInstanceIds.sort(ascIdSort);
-        drawId = this._availableInstanceIds.shift();
+        drawId = minHeapPop(this._availableInstanceIds);
         this._instanceInfo[drawId] = instanceInfo;
       } else {
         drawId = this._instanceInfo.length;
@@ -16031,8 +16057,7 @@ var THREE = (() => {
       }
       let geometryId;
       if (this._availableGeometryIds.length > 0) {
-        this._availableGeometryIds.sort(ascIdSort);
-        geometryId = this._availableGeometryIds.shift();
+        geometryId = minHeapPop(this._availableGeometryIds);
         geometryInfoList[geometryId] = geometryInfo;
       } else {
         geometryId = this._geometryCount;
@@ -16128,7 +16153,7 @@ var THREE = (() => {
         }
       }
       geometryInfoList[geometryId].active = false;
-      this._availableGeometryIds.push(geometryId);
+      minHeapPush(this._availableGeometryIds, geometryId);
       this._visibilityChanged = true;
       return this;
     }
@@ -16141,7 +16166,7 @@ var THREE = (() => {
     deleteInstance(instanceId) {
       this.validateInstanceId(instanceId);
       this._instanceInfo[instanceId].active = false;
-      this._availableInstanceIds.push(instanceId);
+      minHeapPush(this._availableInstanceIds, instanceId);
       this._visibilityChanged = true;
       return this;
     }
@@ -16439,8 +16464,9 @@ var THREE = (() => {
       const matricesTexture = this._matricesTexture;
       const colorsTexture = this._colorsTexture;
       indirectTexture.dispose();
-      this._initIndirectTexture();
+      this._indirectTexture = this._createIndirectTexture();
       copyArrayContents(indirectTexture.image.data, this._indirectTexture.image.data);
+      this._disposeIndirectTextures();
       matricesTexture.dispose();
       this._initMatricesTexture();
       copyArrayContents(matricesTexture.image.data, this._matricesTexture.image.data);
@@ -16497,6 +16523,10 @@ var THREE = (() => {
       const geometryInfoList = this._geometryInfo;
       const matrixWorld = this.matrixWorld;
       const batchGeometry = this.geometry;
+      if (this.boundingSphere === null) this.computeBoundingSphere();
+      _sphere$2.copy(this.boundingSphere);
+      _sphere$2.applyMatrix4(matrixWorld);
+      if (raycaster.ray.intersectsSphere(_sphere$2) === false) return;
       _mesh.material = this.material;
       _mesh.geometry.index = batchGeometry.index;
       _mesh.geometry.attributes = batchGeometry.attributes;
@@ -16530,13 +16560,14 @@ var THREE = (() => {
       _mesh.geometry.attributes = {};
       _mesh.geometry.setDrawRange(0, Infinity);
     }
-    copy(source) {
-      super.copy(source);
+    copy(source, recursive) {
+      super.copy(source, recursive);
       this.geometry = source.geometry.clone();
       this.perObjectFrustumCulled = source.perObjectFrustumCulled;
       this.sortObjects = source.sortObjects;
       this.boundingBox = source.boundingBox !== null ? source.boundingBox.clone() : null;
       this.boundingSphere = source.boundingSphere !== null ? source.boundingSphere.clone() : null;
+      this.customSort = source.customSort;
       this._geometryInfo = source._geometryInfo.map((info) => ({
         ...info,
         boundingBox: info.boundingBox !== null ? info.boundingBox.clone() : null,
@@ -16548,6 +16579,7 @@ var THREE = (() => {
       this._nextIndexStart = source._nextIndexStart;
       this._nextVertexStart = source._nextVertexStart;
       this._geometryCount = source._geometryCount;
+      this._visibilityChanged = true;
       this._maxInstanceCount = source._maxInstanceCount;
       this._maxVertexCount = source._maxVertexCount;
       this._maxIndexCount = source._maxIndexCount;
@@ -16558,6 +16590,8 @@ var THREE = (() => {
       this._mergedDrawCounts = source._mergedDrawCounts.slice();
       this._mergedDrawStarts = source._mergedDrawStarts.slice();
       this._mergedDrawInstanceCounts = source._mergedDrawInstanceCounts.slice();
+      this._multiDrawCount = source._multiDrawCount;
+      this._mergedDrawCount = source._mergedDrawCount;
       this._indirectTexture = source._indirectTexture.clone();
       this._indirectTexture.image.data = this._indirectTexture.image.data.slice();
       this._matricesTexture = source._matricesTexture.clone();
@@ -16589,6 +16623,13 @@ var THREE = (() => {
         this._previousMatricesTexture.dispose();
         this._previousMatricesTexture = null;
       }
+      this._disposeIndirectTextures();
+    }
+    _disposeIndirectTextures() {
+      for (const texture of this._indirectTextures) {
+        if (texture !== void 0) texture.dispose();
+      }
+      this._indirectTextures = [];
     }
     /**
      * Updates the draw parameters for the next draw. Depending on {@link BatchedMesh#perObjectFrustumCulled}
@@ -16599,8 +16640,9 @@ var THREE = (() => {
      * @param {BufferGeometry} geometry - The batch's geometry.
      * @param {Material} material - The material of the next draw.
      * @param {('multiDraw'|'merged')} [drawFormat='multiDraw'] - The format of the draw parameters.
+     * @param {DataTexture} [indirectTexture=this._indirectTexture] - The indirect texture of the next draw.
      */
-    _updateDrawParameters(camera, geometry, material, drawFormat = "multiDraw") {
+    _updateDrawParameters(camera, geometry, material, drawFormat = "multiDraw", indirectTexture = this._indirectTexture) {
       if (!this._visibilityChanged && !this.perObjectFrustumCulled && !this.sortObjects) {
         return;
       }
@@ -16619,7 +16661,6 @@ var THREE = (() => {
       const mergedDrawInstanceCounts = this._mergedDrawInstanceCounts;
       const geometryInfoList = this._geometryInfo;
       const perObjectFrustumCulled = this.perObjectFrustumCulled;
-      const indirectTexture = this._indirectTexture;
       const indirectArray = indirectTexture.image.data;
       const frustum = camera.isArrayCamera ? _frustumArray : _frustum;
       if (perObjectFrustumCulled) {
@@ -16820,7 +16861,7 @@ var THREE = (() => {
     /**
      * Computes an array of distance values which are necessary for rendering dashed lines.
      * For each vertex in the geometry, the method calculates the cumulative length from the
-     * current point to the very beginning of the line.
+     * current point to the very beginning of the line. Only supported for non-indexed geometries.
      *
      * @return {Line} A reference to this line.
      */
@@ -16868,7 +16909,7 @@ var THREE = (() => {
       if (raycaster.ray.intersectsSphere(_sphere$1) === false) return;
       _inverseMatrix$1.copy(matrixWorld).invert();
       _ray$1.copy(raycaster.ray).applyMatrix4(_inverseMatrix$1);
-      const localThreshold = threshold / ((this.scale.x + this.scale.y + this.scale.z) / 3);
+      const localThreshold = threshold / matrixWorld.getMaxScaleOnAxis();
       const localThresholdSq = localThreshold * localThreshold;
       const step = this.isLineSegments ? 2 : 1;
       const index = geometry.index;
@@ -17108,7 +17149,7 @@ var THREE = (() => {
       if (raycaster.ray.intersectsSphere(_sphere) === false) return;
       _inverseMatrix.copy(matrixWorld).invert();
       _ray.copy(raycaster.ray).applyMatrix4(_inverseMatrix);
-      const localThreshold = threshold / ((this.scale.x + this.scale.y + this.scale.z) / 3);
+      const localThreshold = threshold / matrixWorld.getMaxScaleOnAxis();
       const localThresholdSq = localThreshold * localThreshold;
       const index = geometry.index;
       const attributes = geometry.attributes;
@@ -17335,8 +17376,8 @@ var THREE = (() => {
      * @param {number} width - The width of the texture.
      * @param {number} height - The height of the texture.
      * @param {number} depth - The depth of the texture.
-     * @param {number} [format=RGBAFormat] - The min filter value.
-     * @param {number} [type=UnsignedByteType] - The min filter value.
+     * @param {number} [format=RGBAFormat] - The texture format.
+     * @param {number} [type=UnsignedByteType] - The texture type.
      */
     constructor(mipmaps, width, height, depth, format, type) {
       super(mipmaps, width, height, format, type);
@@ -17762,9 +17803,9 @@ var THREE = (() => {
         const v = Math.max(0, Math.min(1, currentArcLength / totalArcLength));
         let uOffset = 0;
         if (iy === 0) {
-          uOffset = 0.5 / radialSegments;
-        } else if (iy === numVerticalSegments) {
           uOffset = -0.5 / radialSegments;
+        } else if (iy === numVerticalSegments) {
+          uOffset = 0.5 / radialSegments;
         }
         for (let ix = 0; ix <= radialSegments; ix++) {
           const u = ix / radialSegments;
@@ -18990,7 +19031,7 @@ var THREE = (() => {
      *
      * @param {number} [aX=0] - The X center of the ellipse.
      * @param {number} [aY=0] - The Y center of the ellipse.
-     * @param {number} [aRadius=1] - The radius of the ellipse in the x direction.
+     * @param {number} [aRadius=1] - The radius of the arc.
      * @param {number} [aStartAngle=0] - The start angle of the curve in radians starting from the positive X axis.
      * @param {number} [aEndAngle=Math.PI*2] - The end angle of the curve in radians starting from the positive X axis.
      * @param {boolean} [aClockwise=false] - Whether the ellipse is drawn clockwise or not.
@@ -19044,7 +19085,7 @@ var THREE = (() => {
      * @param {Array<Vector3>} [points] - An array of 3D points defining the curve.
      * @param {boolean} [closed=false] - Whether the curve is closed or not.
      * @param {('centripetal'|'chordal'|'catmullrom')} [curveType='centripetal'] - The curve type.
-     * @param {number} [tension=0.5] - Tension of the curve.
+     * @param {number} [tension=0.5] - Tension of the curve. Only used when `curveType` is `'catmullrom'`.
      */
     constructor(points = [], closed = false, curveType = "centripetal", tension = 0.5) {
       super();
@@ -19729,6 +19770,14 @@ var THREE = (() => {
       this.cacheLengths = lengths;
       return lengths;
     }
+    /**
+     * This method samples the curve path via {@link CurvePath#getPoint} and returns an array of
+     * equi-spaced points across the entire path. If {@link CurvePath#autoClose} is `true`, the
+     * first point is appended at the end.
+     *
+     * @param {number} [divisions=40] - The number of divisions.
+     * @return {Array<(Vector2|Vector3)>} An array holding the sampled curve values.
+     */
     getSpacedPoints(divisions = 40) {
       const points = [];
       for (let i = 0; i <= divisions; i++) {
@@ -19739,6 +19788,16 @@ var THREE = (() => {
       }
       return points;
     }
+    /**
+     * This method samples each curve of the path and returns an array of points representing
+     * the path shape. Consecutive duplicate points are removed. If {@link CurvePath#autoClose}
+     * is `true`, the first point is appended at the end if necessary.
+     *
+     * @param {number} [divisions=12] - The number of divisions per curve. Line curves always use
+     * one division, ellipse curves twice this value and {@link SplineCurve} instances this value times their
+     * point count. All other curves use this value.
+     * @return {Array<(Vector2|Vector3)>} An array holding the sampled curve values.
+     */
     getPoints(divisions = 12) {
       const points = [];
       let last;
@@ -19908,8 +19967,8 @@ var THREE = (() => {
      * Adds an arc as an instance of {@link EllipseCurve} to the path, positioned relative
      * to the current point.
      *
-     * @param {number} [aX=0] - The x coordinate of the center of the arc offsetted from the previous curve.
-     * @param {number} [aY=0] - The y coordinate of the center of the arc offsetted from the previous curve.
+     * @param {number} aX - The x offset of the center of the arc from {@link Path#currentPoint}.
+     * @param {number} aY - The y offset of the center of the arc from {@link Path#currentPoint}.
      * @param {number} [aRadius=1] - The radius of the arc.
      * @param {number} [aStartAngle=0] - The start angle in radians.
      * @param {number} [aEndAngle=Math.PI*2] - The end angle in radians.
@@ -19948,8 +20007,8 @@ var THREE = (() => {
      * Adds an ellipse as an instance of {@link EllipseCurve} to the path, positioned relative
      * to the current point
      *
-     * @param {number} [aX=0] - The x coordinate of the center of the ellipse offsetted from the previous curve.
-     * @param {number} [aY=0] - The y coordinate of the center of the ellipse offsetted from the previous curve.
+     * @param {number} aX - The x offset of the center of the ellipse from {@link Path#currentPoint}.
+     * @param {number} aY - The y offset of the center of the ellipse from {@link Path#currentPoint}.
      * @param {number} [xRadius=1] - The radius of the ellipse in the x axis.
      * @param {number} [yRadius=1] - The radius of the ellipse in the y axis.
      * @param {number} [aStartAngle=0] - The start angle in radians.
@@ -20553,10 +20612,11 @@ var THREE = (() => {
       __name(this, "ShapeUtils");
     }
     /**
-     * Calculate area of a ( 2D ) contour polygon.
+     * Calculate the signed area of a ( 2D ) contour polygon. The result is
+     * negative for a clockwise winding order.
      *
      * @param {Array<Vector2>} contour - An array of 2D points.
-     * @return {number} The area.
+     * @return {number} The signed area.
      */
     static area(contour) {
       const n = contour.length;
@@ -20680,11 +20740,11 @@ var THREE = (() => {
         const reverse = !ShapeUtils.isClockWise(vertices);
         if (reverse) {
           vertices = vertices.reverse();
-          for (let h = 0, hl = holes.length; h < hl; h++) {
-            const ahole = holes[h];
-            if (ShapeUtils.isClockWise(ahole)) {
-              holes[h] = ahole.reverse();
-            }
+        }
+        for (let h = 0, hl = holes.length; h < hl; h++) {
+          const ahole = holes[h];
+          if (ShapeUtils.isClockWise(ahole)) {
+            holes[h] = ahole.reverse();
           }
         }
         function mergeOverlappingPoints(points) {
@@ -21558,7 +21618,9 @@ var THREE = (() => {
      * Constructs a new shape geometry.
      *
      * @param {Shape|Array<Shape>} [shapes] - A shape or an array of shapes.
-     * @param {number} [curveSegments=12] - Number of segments per shape.
+     * @param {number} [curveSegments=12] - Number of segments per curve of the shape. Line curves are never
+     * subdivided, ellipse curves use twice this value and spline curves this value times their point count,
+     * see {@link CurvePath#getPoints}.
      */
     constructor(shapes = new Shape([new Vector2(0, 0.5), new Vector2(-0.5, -0.5), new Vector2(0.5, -0.5)]), curveSegments = 12) {
       super();
@@ -21827,8 +21889,9 @@ var THREE = (() => {
      * @param {number} [radialSegments=12] - The number of radial segments.
      * @param {number} [tubularSegments=48] - The number of tubular segments.
      * @param {number} [arc=Math.PI*2] - Central angle in radians.
-     * @param {number} [thetaStart=0] - Start of the tubular sweep in radians.
-     * @param {number} [thetaLength=Math.PI*2] - Length of the tubular sweep in radians.
+     * @param {number} [thetaStart=0] - Start angle of the sweep around the tube's cross-section, in radians.
+     * @param {number} [thetaLength=Math.PI*2] - Central angle of the sweep around the tube's cross-section, in radians.
+     * The default value results in a closed tube.
      */
     constructor(radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI * 2) {
       super();
@@ -22097,6 +22160,9 @@ var THREE = (() => {
     copy(source) {
       super.copy(source);
       this.parameters = Object.assign({}, source.parameters);
+      this.tangents = source.tangents;
+      this.normals = source.normals;
+      this.binormals = source.binormals;
       return this;
     }
     toJSON() {
@@ -22152,7 +22218,7 @@ var THREE = (() => {
             const group = groups[o];
             const groupStart = group.start;
             const groupCount = group.count;
-            for (let i = groupStart, l = groupStart + groupCount; i < l; i += 3) {
+            for (let i = groupStart, l = Math.min(indices.count, groupStart + groupCount); i < l; i += 3) {
               for (let j = 0; j < 3; j++) {
                 const index1 = indices.getX(i + j);
                 const index2 = indices.getX(i + (j + 1) % 3);
@@ -22376,6 +22442,7 @@ var THREE = (() => {
       this.uniforms = cloneUniforms(source.uniforms);
       this.uniformsGroups = cloneUniformsGroups(source.uniformsGroups);
       this.defines = Object.assign({}, source.defines);
+      this.linewidth = source.linewidth;
       this.wireframe = source.wireframe;
       this.wireframeLinewidth = source.wireframeLinewidth;
       this.fog = source.fog;
@@ -22639,14 +22706,6 @@ var THREE = (() => {
       this.clearcoatNormalMap = null;
       this.diffuseRoughnessMap = null;
       this.ior = 1.5;
-      Object.defineProperty(this, "reflectivity", {
-        get: /* @__PURE__ */ __name(function() {
-          return clamp(2.5 * (this.ior - 1) / (this.ior + 1), 0, 1);
-        }, "get"),
-        set: /* @__PURE__ */ __name(function(reflectivity) {
-          this.ior = (1 + 0.4 * reflectivity) / (1 - 0.4 * reflectivity);
-        }, "set")
-      });
       this.iridescenceMap = null;
       this.iridescenceIOR = 1.3;
       this.iridescenceThicknessMinimum = 100;
@@ -22758,6 +22817,22 @@ var THREE = (() => {
       this._dispersion = value;
     }
     /**
+     * Degree of reflectivity, from `0.0` to `1.0`. Default is `0.5`, which
+     * corresponds to an index-of-refraction of `1.5`.
+     *
+     * This models the reflectivity of non-metallic materials. It has no effect
+     * when `metalness` is `1.0`
+     *
+     * @type {number}
+     * @default 0.5
+     */
+    get reflectivity() {
+      return clamp(2.5 * (this.ior - 1) / (this.ior + 1), 0, 1);
+    }
+    set reflectivity(reflectivity) {
+      this.ior = (1 + 0.4 * reflectivity) / (1 - 0.4 * reflectivity);
+    }
+    /**
      * The strength of retroreflection, from `0.0` to `1.0`. A value of `1.0`
      * evaluates the material's microfacet reflection with the view direction
      * reflected about the surface normal, redirecting the specular lobe back
@@ -22776,7 +22851,9 @@ var THREE = (() => {
       this._retroreflectivity = value;
     }
     /**
-     * The intensity of the sheen layer, from `0.0` to `1.0`.
+     * The intensity of the sheen layer, from `0.0` to `1.0`. The sheen color is
+     * `sheenColor * sheen`, so {@link MeshPhysicalMaterial#sheenColor} (black by
+     * default) must also be set for sheen to be visible.
      *
      * @type {number}
      * @default 0
@@ -23481,17 +23558,20 @@ var THREE = (() => {
       }
       const numTimes = targetTrack.times.length;
       for (let j = 0; j < numTimes; ++j) {
-        const valueStart = j * targetValueSize + targetOffset;
         if (referenceTrackType === "quaternion") {
-          Quaternion.multiplyQuaternionsFlat(
-            targetTrack.values,
-            valueStart,
-            referenceValue,
-            0,
-            targetTrack.values,
-            valueStart
-          );
+          for (let k = 0; k < targetValueSize; k += 4) {
+            const offset = j * targetValueSize + k;
+            Quaternion.multiplyQuaternionsFlat(
+              targetTrack.values,
+              offset,
+              referenceValue,
+              0,
+              targetTrack.values,
+              offset
+            );
+          }
         } else {
+          const valueStart = j * targetValueSize + targetOffset;
           const valueEnd = targetValueSize - targetOffset * 2;
           for (let k = 0; k < valueEnd; ++k) {
             targetTrack.values[valueStart + k] -= referenceValue[k];
@@ -23576,10 +23656,10 @@ var THREE = (() => {
      * Creates a new clip, containing only the segment of the original clip between the given frames.
      *
      * @static
-     * @param {AnimationClip} sourceClip - The values to sort.
+     * @param {AnimationClip} sourceClip - The source clip.
      * @param {string} name - The name of the clip.
      * @param {number} startFrame - The start frame.
-     * @param {number} endFrame - The end frame.
+     * @param {number} endFrame - The end frame (exclusive).
      * @param {number} [fps=30] - The FPS.
      * @return {AnimationClip} The new sub clip.
      */
@@ -23607,7 +23687,7 @@ var THREE = (() => {
     /**
      * Constructs a new interpolant.
      *
-     * @param {TypedArray} parameterPositions - The parameter positions hold the interpolation factors.
+     * @param {TypedArray} parameterPositions - The ascending parameter positions of the samples, e.g. keyframe times.
      * @param {TypedArray} sampleValues - The sample values.
      * @param {number} sampleSize - The sample size
      * @param {TypedArray} [resultBuffer] - The result buffer.
@@ -23624,7 +23704,7 @@ var THREE = (() => {
     /**
      * Evaluate the interpolant at position `t`.
      *
-     * @param {number} t - The interpolation factor.
+     * @param {number} t - The parameter position (e.g. time) at which to evaluate.
      * @return {TypedArray} The result buffer.
      */
     evaluate(t) {
@@ -23723,13 +23803,14 @@ var THREE = (() => {
       return result;
     }
     /**
-     * Copies a sample value to the result buffer.
+     * Interpolates between the samples at `i1 - 1` and `i1` and writes the result
+     * to the result buffer.
      *
      * @abstract
      * @param {number} i1 - An index into the sample value buffer.
-     * @param {number} t0 - The previous interpolation factor.
-     * @param {number} t - The current interpolation factor.
-     * @param {number} t1 - The next interpolation factor.
+     * @param {number} t0 - The previous parameter position.
+     * @param {number} t - The current parameter position.
+     * @param {number} t1 - The next parameter position.
      * @return {TypedArray} The result buffer.
      */
     interpolate_() {
@@ -23739,8 +23820,8 @@ var THREE = (() => {
      * Optional method that is executed when the interval has changed.
      *
      * @param {number} i1 - An index into the sample value buffer.
-     * @param {number} t0 - The previous interpolation factor.
-     * @param {number} t1 - The next interpolation factor.
+     * @param {number} t0 - The previous parameter position.
+     * @param {number} t1 - The next parameter position.
      */
     intervalChanged_() {
     }
@@ -23752,7 +23833,7 @@ var THREE = (() => {
     /**
      * Constructs a new cubic interpolant.
      *
-     * @param {TypedArray} parameterPositions - The parameter positions hold the interpolation factors.
+     * @param {TypedArray} parameterPositions - The ascending parameter positions of the samples, e.g. keyframe times.
      * @param {TypedArray} sampleValues - The sample values.
      * @param {number} sampleSize - The sample size
      * @param {TypedArray} [resultBuffer] - The result buffer.
@@ -23826,7 +23907,7 @@ var THREE = (() => {
     /**
      * Constructs a new linear interpolant.
      *
-     * @param {TypedArray} parameterPositions - The parameter positions hold the interpolation factors.
+     * @param {TypedArray} parameterPositions - The ascending parameter positions of the samples, e.g. keyframe times.
      * @param {TypedArray} sampleValues - The sample values.
      * @param {number} sampleSize - The sample size
      * @param {TypedArray} [resultBuffer] - The result buffer.
@@ -23849,7 +23930,7 @@ var THREE = (() => {
     /**
      * Constructs a new discrete interpolant.
      *
-     * @param {TypedArray} parameterPositions - The parameter positions hold the interpolation factors.
+     * @param {TypedArray} parameterPositions - The ascending parameter positions of the samples, e.g. keyframe times.
      * @param {TypedArray} sampleValues - The sample values.
      * @param {number} sampleSize - The sample size
      * @param {TypedArray} [resultBuffer] - The result buffer.
@@ -24323,7 +24404,7 @@ var THREE = (() => {
      * @param {string} name - The keyframe track's name.
      * @param {Array<number>} times - A list of keyframe times.
      * @param {Array<number>} values - A list of keyframe values.
-     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth)} [interpolation] - The interpolation type.
+     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth|InterpolateBezier)} [interpolation] - The interpolation type.
      */
     constructor(name, times, values, interpolation) {
       super(name, times, values, interpolation);
@@ -24340,7 +24421,7 @@ var THREE = (() => {
      * @param {string} name - The keyframe track's name.
      * @param {Array<number>} times - A list of keyframe times.
      * @param {Array<number>} values - A list of keyframe values.
-     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth)} [interpolation] - The interpolation type.
+     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth|InterpolateBezier)} [interpolation] - The interpolation type.
      */
     constructor(name, times, values, interpolation) {
       super(name, times, values, interpolation);
@@ -24354,7 +24435,7 @@ var THREE = (() => {
     /**
      * Constructs a new SLERP interpolant.
      *
-     * @param {TypedArray} parameterPositions - The parameter positions hold the interpolation factors.
+     * @param {TypedArray} parameterPositions - The ascending parameter positions of the samples, e.g. keyframe times.
      * @param {TypedArray} sampleValues - The sample values.
      * @param {number} sampleSize - The sample size
      * @param {TypedArray} [resultBuffer] - The result buffer.
@@ -24381,7 +24462,7 @@ var THREE = (() => {
      * @param {string} name - The keyframe track's name.
      * @param {Array<number>} times - A list of keyframe times.
      * @param {Array<number>} values - A list of keyframe values.
-     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth)} [interpolation] - The interpolation type.
+     * @param {(InterpolateLinear|InterpolateDiscrete)} [interpolation] - The interpolation type. `InterpolateSmooth` is not supported for quaternions.
      */
     constructor(name, times, values, interpolation) {
       super(name, times, values, interpolation);
@@ -24432,7 +24513,7 @@ var THREE = (() => {
      * @param {string} name - The keyframe track's name.
      * @param {Array<number>} times - A list of keyframe times.
      * @param {Array<number>} values - A list of keyframe values.
-     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth)} [interpolation] - The interpolation type.
+     * @param {(InterpolateLinear|InterpolateDiscrete|InterpolateSmooth|InterpolateBezier)} [interpolation] - The interpolation type.
      */
     constructor(name, times, values, interpolation) {
       super(name, times, values, interpolation);
@@ -24453,7 +24534,7 @@ var THREE = (() => {
      * @param {string} [name=''] - The clip's name.
      * @param {number} [duration=-1] - The clip's duration in seconds. If a negative value is passed,
      * the duration will be calculated from the passed keyframes.
-     * @param {Array<KeyframeTrack>} tracks - An array of keyframe tracks.
+     * @param {Array<KeyframeTrack>} [tracks=[]] - An array of keyframe tracks.
      * @param {(NormalAnimationBlendMode|AdditiveAnimationBlendMode)} [blendMode=NormalAnimationBlendMode] - Defines how the animation
      * is blended/combined when two or more animations are simultaneously played.
      */
@@ -24810,8 +24891,8 @@ var THREE = (() => {
      * Constructs a new loading manager.
      *
      * @param {Function} [onLoad] - Executes when all items have been loaded.
-     * @param {Function} [onProgress] - Executes when single items have been loaded.
-     * @param {Function} [onError] - Executes when an error occurs.
+     * @param {Function} [onProgress] - Executes when single items have been loaded. Receives `( url, itemsLoaded, itemsTotal )`.
+     * @param {Function} [onError] - Executes when an error occurs. Receives the `url` of the item that failed.
      */
     constructor(onLoad, onProgress, onError) {
       const scope = this;
@@ -24973,10 +25054,12 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Whether the XMLHttpRequest uses credentials such as cookies, authorization
-     * headers or TLS client certificates, see [XMLHttpRequest.withCredentials](https://developer.mozilla.org/en-US/docs/Web/API/XMLHttpRequest/withCredentials).
+     * Whether `fetch()` requests include credentials such as cookies, authorization
+     * headers or TLS client certificates on cross-origin requests, see [Request.credentials](https://developer.mozilla.org/en-US/docs/Web/API/Request/credentials).
      *
      * Note: This setting has no effect if you are loading files locally or from the same domain.
+     * Loaders using `HTMLImageElement` (e.g. {@link ImageLoader} or {@link TextureLoader}) ignore it,
+     * use {@link Loader#setCrossOrigin} with `'use-credentials'` instead.
      *
      * @param {boolean} value - The `withCredentials` value.
      * @return {Loader} A reference to this instance.
@@ -25317,7 +25400,8 @@ var THREE = (() => {
      * directly be used for material creation. If you do it this way, the texture
      * may pop up in your scene once the respective loading process is finished.
      *
-     * @param {string} url - The path/URL of the file to be loaded. This can also be a data URI.
+     * @param {string|Array<string>} url - The path/URL of the file to be loaded. This can also be a data URI.
+     * Alternatively, an array of six URLs (one per cube face) to load a compressed cube texture.
      * @param {function(CompressedTexture)} onLoad - Executed when the loading process has been finished.
      * @param {onProgressCallback} onProgress - Executed while the loading is in progress.
      * @param {onErrorCallback} onError - Executed when errors occur.
@@ -25412,7 +25496,7 @@ var THREE = (() => {
      * @param {string} url - The path/URL of the file to be loaded. This can also be a data URI.
      * @param {function(Image)} onLoad - Executed when the loading process has been finished.
      * @param {onProgressCallback} onProgress - Unsupported in this loader.
-     * @param {onErrorCallback} onError - Executed when errors occur.
+     * @param {function(Event)} onError - Executed when errors occur. Receives the image's `error` event, not an `Error` instance.
      * @return {Image} The image.
      */
     load(url, onLoad, onProgress, onError) {
@@ -25504,7 +25588,7 @@ var THREE = (() => {
      * neg-x, pos-y, neg-y, pos-z, neg-z. An array of data URIs are allowed as well.
      * @param {function(CubeTexture)} onLoad - Executed when the loading process has been finished.
      * @param {onProgressCallback} onProgress - Unsupported in this loader.
-     * @param {onErrorCallback} onError - Executed when errors occur.
+     * @param {function(Event)} onError - Executed when errors occur. Receives the image's `error` event, not an `Error` instance.
      * @return {CubeTexture} The cube texture.
      */
     load(urls, onLoad, onProgress, onError) {
@@ -25663,7 +25747,7 @@ var THREE = (() => {
      * @param {string} url - The path/URL of the file to be loaded. This can also be a data URI.
      * @param {function(Texture)} [onLoad] - Executed when the loading process has been finished.
      * @param {onProgressCallback} [onProgress] - Unsupported in this loader.
-     * @param {onErrorCallback} [onError] - Executed when errors occur.
+     * @param {function(Event)} [onError] - Executed when errors occur. Receives the image's `error` event, not an `Error` instance.
      * @return {Texture} The texture.
      */
     load(url, onLoad, onProgress, onError) {
@@ -25768,6 +25852,8 @@ var THREE = (() => {
       this.intensity = 1;
       this.bias = 0;
       this.biasNode = null;
+      this.filterNode = null;
+      this.shadowNode = null;
       this.normalBias = 0;
       this.radius = 1;
       this.blurSamples = 8;
@@ -25931,6 +26017,7 @@ var THREE = (() => {
       this.mapSize.copy(source.mapSize);
       this.mapType = source.mapType;
       this.biasNode = source.biasNode;
+      this.filterNode = source.filterNode;
       return this;
     }
     /**
@@ -25953,6 +26040,7 @@ var THREE = (() => {
       object.bias = this.bias;
       object.normalBias = this.normalBias;
       object.radius = this.radius;
+      object.autoUpdate = this.autoUpdate;
       object.blurSamples = this.blurSamples;
       object.mapSize = this.mapSize.toArray();
       object.mapType = this.mapType;
@@ -26020,13 +26108,14 @@ var THREE = (() => {
       }
     }
     updateWorldMatrix(updateParents, updateChildren, force = false) {
-      super.updateWorldMatrix(updateParents, updateChildren, force);
+      const updated = super.updateWorldMatrix(updateParents, updateChildren, force);
       this.matrixWorld.decompose(_position$2, _quaternion$2, _scale$2);
       if (_scale$2.x === 1 && _scale$2.y === 1 && _scale$2.z === 1) {
         this.matrixWorldInverse.copy(this.matrixWorld).invert();
       } else {
         this.matrixWorldInverse.compose(_position$2, _quaternion$2, _scale$2.set(1, 1, 1)).invert();
       }
+      return updated;
     }
     clone() {
       return new this.constructor().copy(this);
@@ -26042,7 +26131,7 @@ var THREE = (() => {
     /**
      * Constructs a new perspective camera.
      *
-     * @param {number} [fov=50] - The vertical field of view.
+     * @param {number} [fov=50] - The vertical field of view, in degrees.
      * @param {number} [aspect=1] - The aspect ratio.
      * @param {number} [near=0.1] - The camera's near plane.
      * @param {number} [far=2000] - The camera's far plane.
@@ -26118,10 +26207,10 @@ var THREE = (() => {
       return this.filmGauge * Math.min(this.aspect, 1);
     }
     /**
-     * Returns the height of the image on the film. If {@link PerspectiveCamera#aspect} is greater than or
-     * equal to one (landscape format), the result equals {@link PerspectiveCamera#filmGauge}.
+     * Returns the height of the image on the film. If {@link PerspectiveCamera#aspect} is less than or
+     * equal to one (portrait format), the result equals {@link PerspectiveCamera#filmGauge}.
      *
-     * @return {number} The film width.
+     * @return {number} The film height.
      */
     getFilmHeight() {
       return this.filmGauge / Math.max(this.aspect, 1);
@@ -26319,7 +26408,7 @@ var THREE = (() => {
      * @param {number} [distance=0] - Maximum range of the light. `0` means no limit.
      * @param {number} [angle=Math.PI/3] - Maximum angle of light dispersion from its direction whose upper bound is `Math.PI/2`.
      * @param {number} [penumbra=0] - Percent of the spotlight cone that is attenuated due to penumbra. Value range is `[0,1]`.
-     * @param {number} [decay=2] - The amount the light dims along the distance of the light.
+     * @param {number} [decay=2] - The exponent of the light's distance falloff.
      */
     constructor(color, intensity, distance = 0, angle = Math.PI / 3, penumbra = 0, decay = 2) {
       super(color, intensity);
@@ -26396,7 +26485,7 @@ var THREE = (() => {
      * @param {(number|Color|string)} [color=0xffffff] - The light's color.
      * @param {number} [intensity=1] - The light's strength/intensity measured in candela (cd).
      * @param {number} [distance=0] - Maximum range of the light. `0` means no limit.
-     * @param {number} [decay=2] - The amount the light dims along the distance of the light.
+     * @param {number} [decay=2] - The exponent of the light's distance falloff.
      */
     constructor(color, intensity, distance = 0, decay = 2) {
       super(color, intensity);
@@ -26591,8 +26680,8 @@ var THREE = (() => {
       super.dispose();
       this.shadow.dispose();
     }
-    copy(source) {
-      super.copy(source);
+    copy(source, recursive) {
+      super.copy(source, recursive);
       this.target = source.target.clone();
       this.shadow = source.shadow.clone();
       return this;
@@ -26628,7 +26717,7 @@ var THREE = (() => {
      * Constructs a new area light.
      *
      * @param {(number|Color|string)} [color=0xffffff] - The light's color.
-     * @param {number} [intensity=1] - The light's strength/intensity.
+     * @param {number} [intensity=1] - The light's strength/intensity measured in nits (cd/m²).
      * @param {number} [width=10] - The width of the light.
      * @param {number} [height=10] - The height of the light.
      */
@@ -26651,8 +26740,8 @@ var THREE = (() => {
     set power(power) {
       this.intensity = power / (this.width * this.height * Math.PI);
     }
-    copy(source) {
-      super.copy(source);
+    copy(source, recursive) {
+      super.copy(source, recursive);
       this.width = source.width;
       this.height = source.height;
       return this;
@@ -26833,7 +26922,7 @@ var THREE = (() => {
      *
      * @param {Array<number>} array - An array holding the SH coefficients.
      * @param {number} [offset=0] - The array offset where to start copying.
-     * @return {SphericalHarmonics3} A clone of this instance.
+     * @return {SphericalHarmonics3} A reference to this spherical harmonics.
      */
     fromArray(array, offset = 0) {
       const coefficients = this.coefficients;
@@ -26883,17 +26972,19 @@ var THREE = (() => {
     /**
      * Constructs a new light probe.
      *
-     * @param {SphericalHarmonics3} sh - The spherical harmonics which represents encoded lighting information.
+     * @deprecated since r188.
+     * @param {SphericalHarmonics3} [sh] - The spherical harmonics which represents encoded lighting information.
      * @param {number} [intensity=1] - The light's strength/intensity.
      */
     constructor(sh = new SphericalHarmonics3(), intensity = 1) {
       super(void 0, intensity);
+      warnOnce('LightProbe: "LightProbe" has been removed. Use "LightProbeGrid" or "Scene.environment" instead.');
       this.isLightProbe = true;
       this.type = "LightProbe";
       this.sh = sh;
     }
-    copy(source) {
-      super.copy(source);
+    copy(source, recursive) {
+      super.copy(source, recursive);
       this.sh.copy(source.sh);
       return this;
     }
@@ -26961,7 +27052,7 @@ var THREE = (() => {
      * Textures are not embedded in the material JSON so they have
      * to be injected before the loading process starts.
      *
-     * @param {Object} value - A dictionary holding textures for material properties.
+     * @param {Object<string,Texture>} value - A dictionary holding textures for material properties, keyed by texture UUID.
      * @return {MaterialLoader} A reference to this material loader.
      */
     setTextures(value) {
@@ -27088,6 +27179,39 @@ var THREE = (() => {
       return data;
     }
   };
+  var InstancedInterleavedBuffer = class extends InterleavedBuffer {
+    static {
+      __name(this, "InstancedInterleavedBuffer");
+    }
+    /**
+     * Constructs a new instanced interleaved buffer.
+     *
+     * @param {TypedArray} array - A typed array with a shared buffer storing attribute data.
+     * @param {number} stride - The number of typed-array elements per vertex.
+     * @param {number} [meshPerAttribute=1] - Defines how often a value of this interleaved buffer should be repeated.
+     */
+    constructor(array, stride, meshPerAttribute = 1) {
+      super(array, stride);
+      this.isInstancedInterleavedBuffer = true;
+      this.meshPerAttribute = meshPerAttribute;
+    }
+    copy(source) {
+      super.copy(source);
+      this.meshPerAttribute = source.meshPerAttribute;
+      return this;
+    }
+    clone(data) {
+      const ib = super.clone(data);
+      ib.meshPerAttribute = this.meshPerAttribute;
+      return ib;
+    }
+    toJSON(data) {
+      const json = super.toJSON(data);
+      json.isInstancedInterleavedBuffer = true;
+      json.meshPerAttribute = this.meshPerAttribute;
+      return json;
+    }
+  };
   var BufferGeometryLoader = class extends Loader {
     static {
       __name(this, "BufferGeometryLoader");
@@ -27144,7 +27268,12 @@ var THREE = (() => {
         const interleavedBuffer = interleavedBuffers[uuid];
         const buffer = getArrayBuffer(json2, interleavedBuffer.buffer);
         const array = getTypedArray(interleavedBuffer.type, buffer);
-        const ib = new InterleavedBuffer(array, interleavedBuffer.stride);
+        let ib;
+        if (interleavedBuffer.isInstancedInterleavedBuffer) {
+          ib = new InstancedInterleavedBuffer(array, interleavedBuffer.stride, interleavedBuffer.meshPerAttribute);
+        } else {
+          ib = new InterleavedBuffer(array, interleavedBuffer.stride);
+        }
         ib.uuid = interleavedBuffer.uuid;
         if (interleavedBuffer.usage !== void 0) ib.setUsage(interleavedBuffer.usage);
         interleavedBufferMap[uuid] = ib;
@@ -27161,6 +27290,9 @@ var THREE = (() => {
       }
       __name(getArrayBuffer, "getArrayBuffer");
       const geometry = json.isInstancedBufferGeometry ? new InstancedBufferGeometry() : new BufferGeometry();
+      if (json.isInstancedBufferGeometry && typeof json.instanceCount === "number") {
+        geometry.instanceCount = json.instanceCount;
+      }
       const index = json.data.index;
       if (index !== void 0) {
         const typedArray = getTypedArray(index.type, index.array);
@@ -27175,8 +27307,11 @@ var THREE = (() => {
           bufferAttribute = new InterleavedBufferAttribute(interleavedBuffer, attribute.itemSize, attribute.offset, attribute.normalized);
         } else {
           const typedArray = getTypedArray(attribute.type, attribute.array);
-          const bufferAttributeConstr = attribute.isInstancedBufferAttribute ? InstancedBufferAttribute : BufferAttribute;
-          bufferAttribute = new bufferAttributeConstr(typedArray, attribute.itemSize, attribute.normalized);
+          if (attribute.isInstancedBufferAttribute) {
+            bufferAttribute = new InstancedBufferAttribute(typedArray, attribute.itemSize, attribute.normalized, attribute.meshPerAttribute);
+          } else {
+            bufferAttribute = new BufferAttribute(typedArray, attribute.itemSize, attribute.normalized);
+          }
         }
         if (attribute.name !== void 0) bufferAttribute.name = attribute.name;
         if (attribute.usage !== void 0) bufferAttribute.setUsage(attribute.usage);
@@ -27214,7 +27349,8 @@ var THREE = (() => {
       if (groups !== void 0) {
         for (let i = 0, n = groups.length; i !== n; ++i) {
           const group = groups[i];
-          geometry.addGroup(group.start, group.count, group.materialIndex);
+          const count = group.count === null ? Infinity : group.count;
+          geometry.addGroup(group.start, count, group.materialIndex);
         }
       }
       const boundingSphere = json.data.boundingSphere;
@@ -27311,7 +27447,7 @@ var THREE = (() => {
      * but can also be used directly to parse a previously loaded JSON structure.
      *
      * @param {Object} json - The serialized 3D object.
-     * @param {onLoad} onLoad - Executed when all resources (e.g. textures) have been fully loaded.
+     * @param {function(Object3D)} [onLoad] - Executed when all resources (e.g. textures) have been fully loaded.
      * @return {Object3D} The parsed 3D object.
      */
     parse(json, onLoad) {
@@ -27364,7 +27500,7 @@ var THREE = (() => {
      *
      * @static
      * @param {string} type - The geometry type.
-     * @param {BufferGeometry.constructor} geometryClass - The geometry class.
+     * @param {BufferGeometry.constructor} geometryClass - The geometry class. It must implement a static `fromJSON( data, shapes )` method.
      */
     static registerGeometry(type, geometryClass) {
       _customGeometries[type] = geometryClass;
@@ -27702,11 +27838,13 @@ var THREE = (() => {
           if (data.filmGauge !== void 0) object.filmGauge = data.filmGauge;
           if (data.filmOffset !== void 0) object.filmOffset = data.filmOffset;
           if (data.view !== void 0) object.view = Object.assign({}, data.view);
+          object.updateProjectionMatrix();
           break;
         case "OrthographicCamera":
           object = new OrthographicCamera(data.left, data.right, data.top, data.bottom, data.near, data.far);
           if (data.zoom !== void 0) object.zoom = data.zoom;
           if (data.view !== void 0) object.view = Object.assign({}, data.view);
+          object.updateProjectionMatrix();
           break;
         case "AmbientLight":
           object = new AmbientLight(data.color, data.intensity);
@@ -27755,6 +27893,7 @@ var THREE = (() => {
           object = new InstancedMesh(geometry, material, count);
           object.instanceMatrix = new InstancedBufferAttribute(new Float32Array(instanceMatrix.array), 16);
           if (instanceColor !== void 0) object.instanceColor = new InstancedBufferAttribute(new Float32Array(instanceColor.array), instanceColor.itemSize);
+          if (data.morphTexture !== void 0) object.morphTexture = getTexture(data.morphTexture.uuid);
           break;
         case "BatchedMesh":
           geometry = getGeometry(data.geometry);
@@ -27781,8 +27920,8 @@ var THREE = (() => {
             };
           });
           object._instanceInfo = data.instanceInfo;
-          object._availableInstanceIds = data.availableInstanceIds;
-          object._availableGeometryIds = data.availableGeometryIds;
+          object._availableInstanceIds = data.availableInstanceIds.slice().sort((a, b) => a - b);
+          object._availableGeometryIds = data.availableGeometryIds.slice().sort((a, b) => a - b);
           object._nextIndexStart = data.nextIndexStart;
           object._nextVertexStart = data.nextVertexStart;
           object._geometryCount = data.geometryCount;
@@ -27847,6 +27986,7 @@ var THREE = (() => {
         if (data.quaternion !== void 0) object.quaternion.fromArray(data.quaternion);
         if (data.scale !== void 0) object.scale.fromArray(data.scale);
       }
+      if (data.matrixWorldAutoUpdate !== void 0) object.matrixWorldAutoUpdate = data.matrixWorldAutoUpdate;
       if (data.up !== void 0) object.up.fromArray(data.up);
       if (data.morphTargetDictionary !== void 0) object.morphTargetDictionary = Object.assign({}, data.morphTargetDictionary);
       if (data.morphTargetInfluences !== void 0) object.morphTargetInfluences = data.morphTargetInfluences.slice();
@@ -27857,6 +27997,7 @@ var THREE = (() => {
         if (data.shadow.bias !== void 0) object.shadow.bias = data.shadow.bias;
         if (data.shadow.normalBias !== void 0) object.shadow.normalBias = data.shadow.normalBias;
         if (data.shadow.radius !== void 0) object.shadow.radius = data.shadow.radius;
+        if (data.shadow.autoUpdate !== void 0) object.shadow.autoUpdate = data.shadow.autoUpdate;
         if (data.shadow.blurSamples !== void 0) object.shadow.blurSamples = data.shadow.blurSamples;
         if (data.shadow.focus !== void 0) object.shadow.focus = data.shadow.focus;
         if (data.shadow.aspect !== void 0) object.shadow.aspect = data.shadow.aspect;
@@ -27868,6 +28009,7 @@ var THREE = (() => {
       if (data.frustumCulled !== void 0) object.frustumCulled = data.frustumCulled;
       if (data.renderOrder !== void 0) object.renderOrder = data.renderOrder;
       if (data.static !== void 0) object.static = data.static;
+      if (data.count !== void 0) object.count = data.count;
       if (data.userData !== void 0) object.userData = data.userData;
       if (data.layers !== void 0) object.layers.mask = data.layers;
       if (data.children !== void 0) {
@@ -27885,6 +28027,7 @@ var THREE = (() => {
       }
       if (data.type === "LOD") {
         if (data.autoUpdate !== void 0) object.autoUpdate = data.autoUpdate;
+        if (data.transition !== void 0) object.transition = data.transition;
         const levels = data.levels;
         for (let l = 0; l < levels.length; l++) {
           const level = levels[l];
@@ -27968,6 +28111,8 @@ var THREE = (() => {
     /**
      * Sets the given loader options. The structure of the object must match the `options` parameter of
      * [createImageBitmap](https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap).
+     * The given object replaces the current options (including the default `premultiplyAlpha: 'none'`),
+     * it is not merged. `colorSpaceConversion` is always set to `'none'`.
      *
      * Note: When caching is enabled, the cache key is based on the URL only. Loading the same URL with
      * different options will return the cached result of the first request.
@@ -28214,7 +28359,7 @@ var THREE = (() => {
      *
      * @param {number} near - The camera's near plane.
      * @param {number} far - The camera's far plane.
-     * @param {WebGLCubeRenderTarget} renderTarget - The cube render target.
+     * @param {(WebGLCubeRenderTarget|CubeRenderTarget)} renderTarget - The cube render target.
      */
     constructor(near, far, renderTarget) {
       super();
@@ -28449,7 +28594,7 @@ var THREE = (() => {
      * once per simulation step and before you perform queries against the timer
      * (e.g. via `getDelta()`).
      *
-     * @param {number} timestamp - The current time in milliseconds. Can be obtained
+     * @param {number} [timestamp] - The current time in milliseconds. Can be obtained
      * from the `requestAnimationFrame` callback argument. If not provided, the current
      * time will be determined with `performance.now`.
      * @return {Timer} A reference to this timer.
@@ -28676,7 +28821,7 @@ var THREE = (() => {
     /**
      * Sets the given audio buffer as the source of this instance.
      *
-     * {@link Audio#sourceType} is set to `buffer` and {@link Audio#hasPlaybackControl} to `true`.
+     * {@link Audio#sourceType} is set to `buffer`.
      *
      * @param {AudioBuffer} audioBuffer - The audio buffer.
      * @return {Audio} A reference to this instance.
@@ -28935,7 +29080,8 @@ var THREE = (() => {
     }
     /**
      * Sets the loop start value which defines where in the audio buffer the replay should
-     * start, in seconds.
+     * start, in seconds. Only used when {@link Audio#loop} is `true` and {@link Audio#loopEnd}
+     * is greater than this value, and applied on the next call of {@link Audio#play}.
      *
      * @param {number} value - The loop start value.
      * @return {Audio} A reference to this instance.
@@ -28946,7 +29092,9 @@ var THREE = (() => {
     }
     /**
      * Sets the loop end value which defines where in the audio buffer the replay should
-     * stop, in seconds.
+     * stop, in seconds. A value of `0` (the default) loops the whole buffer and also ignores
+     * {@link Audio#loopStart}. Only used when {@link Audio#loop} is `true` and applied on the
+     * next call of {@link Audio#play}.
      *
      * @param {number} value - The loop end value.
      * @return {Audio} A reference to this instance.
@@ -29111,11 +29259,12 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Sets the directional cone in which the audio can be listened.
+     * Sets the directional cone in which the audio can be listened. The cone points
+     * along the object's local positive Z axis.
      *
      * @param {number} coneInnerAngle - An angle, in degrees, of a cone inside of which there will be no volume reduction.
      * @param {number} coneOuterAngle - An angle, in degrees, of a cone outside of which the volume will be reduced by a constant value, defined by the `coneOuterGain` parameter.
-     * @param {number} coneOuterGain - The amount of volume reduction outside the cone defined by the `coneOuterAngle`. When set to `0`, no sound can be heard.
+     * @param {number} coneOuterGain - The gain (linear, `[0, 1]`) applied outside the cone defined by the `coneOuterAngle`. `1` means no volume reduction, `0` means no sound can be heard.
      * @return {PositionalAudio} A reference to this instance.
      */
     setDirectionalCone(coneInnerAngle, coneOuterAngle, coneOuterGain) {
@@ -29163,10 +29312,10 @@ var THREE = (() => {
     /**
      * Returns an array with frequency data of the audio.
      *
-     * Each item in the array represents the decibel value for a specific frequency.
-     * The frequencies are spread linearly from 0 to 1/2 of the sample rate.
-     * For example, for 48000 sample rate, the last item of the array will represent
-     * the decibel value for 24000 Hz.
+     * Each item in the array is an unsigned byte in the range `[0, 255]`, linearly
+     * mapped from `analyser.minDecibels` to `analyser.maxDecibels`. Item `k` represents
+     * the frequency `k * sampleRate / fftSize`, so the frequencies are spread linearly
+     * from `0` up to just below half the sample rate.
      *
      * @return {Uint8Array} The frequency data.
      */
@@ -29175,9 +29324,10 @@ var THREE = (() => {
       return this.data;
     }
     /**
-     * Returns the average of the frequencies returned by {@link AudioAnalyser#getFrequencyData}.
+     * Returns the average of the frequency data returned by {@link AudioAnalyser#getFrequencyData},
+     * i.e. the mean magnitude across all frequency bins.
      *
-     * @return {number} The average frequency.
+     * @return {number} The average magnitude in the range `[0, 255]`.
      */
     getAverageFrequency() {
       let value = 0;
@@ -29379,6 +29529,7 @@ var THREE = (() => {
     "^" + _directoryRe + _nodeRe + _objectRe + _propertyRe + "$"
   );
   var _supportedObjectNames = ["material", "materials", "bones", "map"];
+  var _unsafeKeys = ["__proto__", "constructor", "prototype"];
   var Composite = class {
     static {
       __name(this, "Composite");
@@ -29468,7 +29619,7 @@ var THREE = (() => {
      * - uuid.objectName[objectIndex].propertyName[propertyIndex]
      * - parentName/nodeName.property
      * - parentName/parentName/nodeName.property[index]
-     * - .bone[Armature.DEF_cog].position
+     * - .bones[Armature.DEF_cog].position
      * - scene:helium_balloon_model:helium_balloon_model.position
      *
      * @static
@@ -29645,6 +29796,10 @@ var THREE = (() => {
         warn("PropertyBinding: No target node found for track: " + this.path + ".");
         return;
       }
+      if (_unsafeKeys.includes(objectName) || _unsafeKeys.includes(parsedPath.objectIndex) || _unsafeKeys.includes(propertyName) || _unsafeKeys.includes(propertyIndex)) {
+        error("PropertyBinding: Can not bind to unsafe property for track: " + this.path + ".");
+        return;
+      }
       if (objectName) {
         let objectIndex = parsedPath.objectIndex;
         switch (objectName) {
@@ -29729,6 +29884,10 @@ var THREE = (() => {
           if (targetObject.morphTargetDictionary[propertyIndex] !== void 0) {
             propertyIndex = targetObject.morphTargetDictionary[propertyIndex];
           }
+        }
+        if (nodeProperty[propertyIndex] === void 0) {
+          error("PropertyBinding: Trying to update property index for track: " + this.path + " but it wasn't found.", targetObject);
+          return;
         }
         bindingType = this.BindingType.ArrayElement;
         this.resolvedProperty = nodeProperty;
@@ -30077,7 +30236,9 @@ var THREE = (() => {
       return this._mixer._isActiveAction(this);
     }
     /**
-     * Defines the time when the animation should start.
+     * Defines the time when the animation should start. The time is compared against
+     * the global mixer time (see {@link AnimationMixer#time}), so to start after a delay,
+     * pass `mixer.time + delay`.
      *
      * @param {number} time - The start time in seconds.
      * @return {AnimationAction} A reference to this animation action.
@@ -30132,7 +30293,8 @@ var THREE = (() => {
     }
     /**
      * Fades the animation out by decreasing its weight gradually from `1` to `0`,
-     * within the passed time interval.
+     * within the passed time interval. When the fade completes, {@link AnimationAction#enabled}
+     * is set to `false`, so call {@link AnimationAction#reset} before fading the action in again.
      *
      * @param {number} duration - The duration of the fade.
      * @return {AnimationAction} A reference to this animation action.
@@ -30465,6 +30627,8 @@ var THREE = (() => {
     }
     _setEndings(atStart, atEnd, pingPong) {
       const settings = this._interpolantSettings;
+      const endingStart = settings.endingStart;
+      const endingEnd = settings.endingEnd;
       if (pingPong) {
         settings.endingStart = ZeroSlopeEnding;
         settings.endingEnd = ZeroSlopeEnding;
@@ -30478,6 +30642,12 @@ var THREE = (() => {
           settings.endingEnd = this.zeroSlopeAtEnd ? ZeroSlopeEnding : ZeroCurvatureEnding;
         } else {
           settings.endingEnd = WrapAroundEnding;
+        }
+      }
+      if (settings.endingStart !== endingStart || settings.endingEnd !== endingEnd) {
+        const interpolants = this._interpolants;
+        for (let i = 0, n = interpolants.length; i !== n; ++i) {
+          interpolants[i]._cachedIndex = 0;
         }
       }
     }
@@ -30519,14 +30689,14 @@ var THREE = (() => {
     }
     _bindAction(action, prototypeAction) {
       const root = action._localRoot || this._root, tracks = action._clip.tracks, nTracks = tracks.length, bindings = action._propertyBindings, interpolants = action._interpolants, rootUuid = root.uuid, bindingsByRoot = this._bindingsByRootAndName;
-      let bindingsByName = bindingsByRoot[rootUuid];
+      let bindingsByName = bindingsByRoot.get(rootUuid);
       if (bindingsByName === void 0) {
-        bindingsByName = {};
-        bindingsByRoot[rootUuid] = bindingsByName;
+        bindingsByName = /* @__PURE__ */ new Map();
+        bindingsByRoot.set(rootUuid, bindingsByName);
       }
       for (let i = 0; i !== nTracks; ++i) {
         const track = tracks[i], trackName = track.name;
-        let binding = bindingsByName[trackName];
+        let binding = bindingsByName.get(trackName);
         if (binding !== void 0) {
           ++binding.referenceCount;
           bindings[i] = binding;
@@ -30555,7 +30725,7 @@ var THREE = (() => {
     _activateAction(action) {
       if (!this._isActiveAction(action)) {
         if (action._cacheIndex === null) {
-          const rootUuid = (action._localRoot || this._root).uuid, clipUuid = action._clip.uuid, actionsForClip = this._actionsByClip[clipUuid];
+          const rootUuid = (action._localRoot || this._root).uuid, clipUuid = action._clip.uuid, actionsForClip = this._actionsByClip.get(clipUuid);
           this._bindAction(
             action,
             actionsForClip && actionsForClip.knownActions[0]
@@ -30590,10 +30760,10 @@ var THREE = (() => {
     _initMemoryManager() {
       this._actions = [];
       this._nActiveActions = 0;
-      this._actionsByClip = {};
+      this._actionsByClip = /* @__PURE__ */ new Map();
       this._bindings = [];
       this._nActiveBindings = 0;
-      this._bindingsByRootAndName = {};
+      this._bindingsByRootAndName = /* @__PURE__ */ new Map();
       this._controlInterpolants = [];
       this._nActiveControlInterpolants = 0;
       const scope = this;
@@ -30631,14 +30801,14 @@ var THREE = (() => {
     }
     _addInactiveAction(action, clipUuid, rootUuid) {
       const actions = this._actions, actionsByClip = this._actionsByClip;
-      let actionsForClip = actionsByClip[clipUuid];
+      let actionsForClip = actionsByClip.get(clipUuid);
       if (actionsForClip === void 0) {
         actionsForClip = {
           knownActions: [action],
-          actionByRoot: {}
+          actionByRoot: /* @__PURE__ */ new Map()
         };
         action._byClipCacheIndex = 0;
-        actionsByClip[clipUuid] = actionsForClip;
+        actionsByClip.set(clipUuid, actionsForClip);
       } else {
         const knownActions = actionsForClip.knownActions;
         action._byClipCacheIndex = knownActions.length;
@@ -30646,7 +30816,7 @@ var THREE = (() => {
       }
       action._cacheIndex = actions.length;
       actions.push(action);
-      actionsForClip.actionByRoot[rootUuid] = action;
+      actionsForClip.actionByRoot.set(rootUuid, action);
     }
     _removeInactiveAction(action) {
       const actions = this._actions, lastInactiveAction = actions[actions.length - 1], cacheIndex = action._cacheIndex;
@@ -30654,15 +30824,15 @@ var THREE = (() => {
       actions[cacheIndex] = lastInactiveAction;
       actions.pop();
       action._cacheIndex = null;
-      const clipUuid = action._clip.uuid, actionsByClip = this._actionsByClip, actionsForClip = actionsByClip[clipUuid], knownActionsForClip = actionsForClip.knownActions, lastKnownAction = knownActionsForClip[knownActionsForClip.length - 1], byClipCacheIndex = action._byClipCacheIndex;
+      const clipUuid = action._clip.uuid, actionsByClip = this._actionsByClip, actionsForClip = actionsByClip.get(clipUuid), knownActionsForClip = actionsForClip.knownActions, lastKnownAction = knownActionsForClip[knownActionsForClip.length - 1], byClipCacheIndex = action._byClipCacheIndex;
       lastKnownAction._byClipCacheIndex = byClipCacheIndex;
       knownActionsForClip[byClipCacheIndex] = lastKnownAction;
       knownActionsForClip.pop();
       action._byClipCacheIndex = null;
       const actionByRoot = actionsForClip.actionByRoot, rootUuid = (action._localRoot || this._root).uuid;
-      delete actionByRoot[rootUuid];
+      actionByRoot.delete(rootUuid);
       if (knownActionsForClip.length === 0) {
-        delete actionsByClip[clipUuid];
+        actionsByClip.delete(clipUuid);
       }
       this._removeInactiveBindingsForAction(action);
     }
@@ -30692,23 +30862,23 @@ var THREE = (() => {
     // Memory management for PropertyMixer objects
     _addInactiveBinding(binding, rootUuid, trackName) {
       const bindingsByRoot = this._bindingsByRootAndName, bindings = this._bindings;
-      let bindingByName = bindingsByRoot[rootUuid];
+      let bindingByName = bindingsByRoot.get(rootUuid);
       if (bindingByName === void 0) {
-        bindingByName = {};
-        bindingsByRoot[rootUuid] = bindingByName;
+        bindingByName = /* @__PURE__ */ new Map();
+        bindingsByRoot.set(rootUuid, bindingByName);
       }
-      bindingByName[trackName] = binding;
+      bindingByName.set(trackName, binding);
       binding._cacheIndex = bindings.length;
       bindings.push(binding);
     }
     _removeInactiveBinding(binding) {
-      const bindings = this._bindings, propBinding = binding.binding, rootUuid = propBinding.rootNode.uuid, trackName = propBinding.path, bindingsByRoot = this._bindingsByRootAndName, bindingByName = bindingsByRoot[rootUuid], lastInactiveBinding = bindings[bindings.length - 1], cacheIndex = binding._cacheIndex;
+      const bindings = this._bindings, propBinding = binding.binding, rootUuid = propBinding.rootNode.uuid, trackName = propBinding.path, bindingsByRoot = this._bindingsByRootAndName, bindingByName = bindingsByRoot.get(rootUuid), lastInactiveBinding = bindings[bindings.length - 1], cacheIndex = binding._cacheIndex;
       lastInactiveBinding._cacheIndex = cacheIndex;
       bindings[cacheIndex] = lastInactiveBinding;
       bindings.pop();
-      delete bindingByName[trackName];
-      if (Object.keys(bindingByName).length === 0) {
-        delete bindingsByRoot[rootUuid];
+      bindingByName.delete(trackName);
+      if (bindingByName.size === 0) {
+        bindingsByRoot.delete(rootUuid);
       }
     }
     _lendBinding(binding) {
@@ -30764,7 +30934,7 @@ var THREE = (() => {
       const root = optionalRoot || this._root, rootUuid = root.uuid;
       let clipObject = typeof clip === "string" ? AnimationClip.findByName(root, clip) : clip;
       const clipUuid = clipObject !== null ? clipObject.uuid : clip;
-      const actionsForClip = this._actionsByClip[clipUuid];
+      const actionsForClip = this._actionsByClip.get(clipUuid);
       let prototypeAction = null;
       if (blendMode === void 0) {
         if (clipObject !== null) {
@@ -30774,7 +30944,7 @@ var THREE = (() => {
         }
       }
       if (actionsForClip !== void 0) {
-        const existingAction = actionsForClip.actionByRoot[rootUuid];
+        const existingAction = actionsForClip.actionByRoot.get(rootUuid);
         if (existingAction !== void 0 && existingAction.blendMode === blendMode) {
           return existingAction;
         }
@@ -30796,9 +30966,9 @@ var THREE = (() => {
      * @return {?AnimationAction} The animation action. Returns `null` if no action was found.
      */
     existingAction(clip, optionalRoot) {
-      const root = optionalRoot || this._root, rootUuid = root.uuid, clipObject = typeof clip === "string" ? AnimationClip.findByName(root, clip) : clip, clipUuid = clipObject ? clipObject.uuid : clip, actionsForClip = this._actionsByClip[clipUuid];
+      const root = optionalRoot || this._root, rootUuid = root.uuid, clipObject = typeof clip === "string" ? AnimationClip.findByName(root, clip) : clip, clipUuid = clipObject ? clipObject.uuid : clip, actionsForClip = this._actionsByClip.get(clipUuid);
       if (actionsForClip !== void 0) {
-        return actionsForClip.actionByRoot[rootUuid] || null;
+        return actionsForClip.actionByRoot.get(rootUuid) || null;
       }
       return null;
     }
@@ -30818,7 +30988,7 @@ var THREE = (() => {
      * Advances the global mixer time and updates the animation.
      *
      * This is usually done in the render loop by passing the delta
-     * time from {@link Clock} or {@link Timer}.
+     * time from {@link Timer}.
      *
      * @param {number} deltaTime - The delta time in seconds.
      * @return {AnimationMixer} A reference to this animation mixer.
@@ -30849,6 +31019,7 @@ var THREE = (() => {
       this.time = 0;
       for (let i = 0; i < this._actions.length; i++) {
         this._actions[i].time = 0;
+        this._actions[i]._loopCount = -1;
       }
       return this.update(time);
     }
@@ -30867,7 +31038,7 @@ var THREE = (() => {
      * @param {AnimationClip} clip - The clip to uncache.
      */
     uncacheClip(clip) {
-      const actions = this._actions, clipUuid = clip.uuid, actionsByClip = this._actionsByClip, actionsForClip = actionsByClip[clipUuid];
+      const actions = this._actions, clipUuid = clip.uuid, actionsByClip = this._actionsByClip, actionsForClip = actionsByClip.get(clipUuid);
       if (actionsForClip !== void 0) {
         const actionsToRemove = actionsForClip.knownActions;
         for (let i = 0, n = actionsToRemove.length; i !== n; ++i) {
@@ -30881,7 +31052,7 @@ var THREE = (() => {
           actions.pop();
           this._removeInactiveBindingsForAction(action);
         }
-        delete actionsByClip[clipUuid];
+        actionsByClip.delete(clipUuid);
       }
     }
     /**
@@ -30894,17 +31065,16 @@ var THREE = (() => {
      */
     uncacheRoot(root) {
       const rootUuid = root.uuid, actionsByClip = this._actionsByClip;
-      for (const clipUuid in actionsByClip) {
-        const actionByRoot = actionsByClip[clipUuid].actionByRoot, action = actionByRoot[rootUuid];
+      for (const actionsForClip of actionsByClip.values()) {
+        const action = actionsForClip.actionByRoot.get(rootUuid);
         if (action !== void 0) {
           this._deactivateAction(action);
           this._removeInactiveAction(action);
         }
       }
-      const bindingsByRoot = this._bindingsByRootAndName, bindingByName = bindingsByRoot[rootUuid];
+      const bindingsByRoot = this._bindingsByRootAndName, bindingByName = bindingsByRoot.get(rootUuid);
       if (bindingByName !== void 0) {
-        for (const trackName in bindingByName) {
-          const binding = bindingByName[trackName];
+        for (const binding of bindingByName.values()) {
           binding.restoreOriginalState();
           this._removeInactiveBinding(binding);
         }
@@ -30935,7 +31105,7 @@ var THREE = (() => {
      *
      * @param {number} [width=1] - The width of the render target.
      * @param {number} [height=1] - The height of the render target.
-     * @param {number} [depth=1] - The height of the render target.
+     * @param {number} [depth=1] - The depth of the render target.
      * @param {RenderTarget~Options} [options] - The configuration object.
      */
     constructor(width = 1, height = 1, depth = 1, options = {}) {
@@ -31034,7 +31204,7 @@ var THREE = (() => {
      * Frees the GPU-related resources allocated by this instance. Call this
      * method whenever this instance is no longer used in your app.
      *
-     * @fires Texture#dispose
+     * @fires UniformsGroup#dispose
      */
     dispose() {
       this.dispatchEvent({ type: "dispose" });
@@ -31069,39 +31239,6 @@ var THREE = (() => {
       return new this.constructor().copy(this);
     }
   };
-  var InstancedInterleavedBuffer = class extends InterleavedBuffer {
-    static {
-      __name(this, "InstancedInterleavedBuffer");
-    }
-    /**
-     * Constructs a new instanced interleaved buffer.
-     *
-     * @param {TypedArray} array - A typed array with a shared buffer storing attribute data.
-     * @param {number} stride - The number of typed-array elements per vertex.
-     * @param {number} [meshPerAttribute=1] - Defines how often a value of this interleaved buffer should be repeated.
-     */
-    constructor(array, stride, meshPerAttribute = 1) {
-      super(array, stride);
-      this.isInstancedInterleavedBuffer = true;
-      this.meshPerAttribute = meshPerAttribute;
-    }
-    copy(source) {
-      super.copy(source);
-      this.meshPerAttribute = source.meshPerAttribute;
-      return this;
-    }
-    clone(data) {
-      const ib = super.clone(data);
-      ib.meshPerAttribute = this.meshPerAttribute;
-      return ib;
-    }
-    toJSON(data) {
-      const json = super.toJSON(data);
-      json.isInstancedInterleavedBuffer = true;
-      json.meshPerAttribute = this.meshPerAttribute;
-      return json;
-    }
-  };
   var GLBufferAttribute = class {
     static {
       __name(this, "GLBufferAttribute");
@@ -31128,10 +31265,10 @@ var THREE = (() => {
       this.version = 0;
     }
     /**
-     * Flag to indicate that this attribute has changed and should be re-sent to
-     * the GPU. Set this to `true` when you modify the value of the array.
+     * Flag to indicate that this attribute has changed. Setting it to `true` increments
+     * {@link GLBufferAttribute#version}.
      *
-     * @type {number}
+     * @type {boolean}
      * @default false
      * @param {boolean} value
      */
@@ -31142,7 +31279,7 @@ var THREE = (() => {
      * Sets the given native WebGL buffer.
      *
      * @param {WebGLBuffer} buffer - The buffer to set.
-     * @return {BufferAttribute} A reference to this instance.
+     * @return {GLBufferAttribute} A reference to this instance.
      */
     setBuffer(buffer) {
       this.buffer = buffer;
@@ -31153,7 +31290,7 @@ var THREE = (() => {
      *
      * @param {number} type - The native data type (e.g. `gl.FLOAT`).
      * @param {number} elementSize - The corresponding size (in bytes) for the given `type` parameter.
-     * @return {BufferAttribute} A reference to this instance.
+     * @return {GLBufferAttribute} A reference to this instance.
      */
     setType(type, elementSize) {
       this.type = type;
@@ -31164,7 +31301,7 @@ var THREE = (() => {
      * Sets the item size.
      *
      * @param {number} itemSize - The item size.
-     * @return {BufferAttribute} A reference to this instance.
+     * @return {GLBufferAttribute} A reference to this instance.
      */
     setItemSize(itemSize) {
       this.itemSize = itemSize;
@@ -31174,7 +31311,7 @@ var THREE = (() => {
      * Sets the count (the expected number of vertices in VBO).
      *
      * @param {number} count - The count.
-     * @return {BufferAttribute} A reference to this instance.
+     * @return {GLBufferAttribute} A reference to this instance.
      */
     setCount(count) {
       this.count = count;
@@ -31240,7 +31377,9 @@ var THREE = (() => {
     /**
      * Uses the given WebXR controller to compute a new origin and direction for the internal ray.
      *
-     * @param {WebXRController} controller - The controller to copy the position and direction from.
+     * @param {Group} controller - The target ray space of the controller, as returned by {@link WebXRManager#getController}
+     * or {@link XRManager#getController}.
+     * The ray's origin and direction are copied from its world matrix.
      * @return {Raycaster} A reference to this raycaster.
      */
     setFromXRController(controller) {
@@ -31256,12 +31395,14 @@ var THREE = (() => {
      * @property {number} distanceToRay -  Some 3D objects e.g. {@link Points} provide the distance of the
      * intersection to the nearest point on the ray. For other objects it will be `undefined`.
      * @property {Vector3} point - The intersection point, in world coordinates.
-     * @property {Object} face - The face that has been intersected.
+     * @property {?Object} face - The face that has been intersected. Its `normal` is defined in the local space
+     * of the intersected geometry. `null` for 3D objects without faces like points, lines or sprites.
      * @property {number} faceIndex - The face index.
      * @property {Object3D} object - The 3D object that has been intersected.
      * @property {Vector2} uv - U,V coordinates at point of intersection.
      * @property {Vector2} uv1 - Second set of U,V coordinates at point of intersection.
-     * @property {Vector3} normal - Interpolated normal vector at point of intersection.
+     * @property {Vector3} normal - Interpolated normal vector at point of intersection, in the local space of the
+     * intersected geometry (not in world space). The normal is flipped so it faces against the ray's direction.
      * @property {number} instanceId - The index number of the instance where the ray
      * intersects the {@link InstancedMesh}.
      * @property {number} batchId - The index number of the instance where the ray
@@ -31406,7 +31547,7 @@ var THREE = (() => {
      *
      * @param {number} [radius=1] - The radius, or the Euclidean distance (straight-line distance) from the point to the origin.
      * @param {number} [phi=0] - The polar angle in radians from the y (up) axis.
-     * @param {number} [theta=0] - The equator/azimuthal angle in radians around the y (up) axis.
+     * @param {number} [theta=0] - The equator/azimuthal angle in radians around the y (up) axis, measured from the positive z-axis towards the positive x-axis.
      */
     constructor(radius = 1, phi = 0, theta = 0) {
       this.radius = radius;
@@ -31440,7 +31581,7 @@ var THREE = (() => {
       return this;
     }
     /**
-     * Restricts the polar angle [page:.phi phi] to be between `0.000001` and pi -
+     * Restricts the polar angle {@link Spherical#phi} to be between `0.000001` and pi -
      * `0.000001`.
      *
      * @return {Spherical} A reference to this spherical.
@@ -31544,8 +31685,8 @@ var THREE = (() => {
      * Sets the cylindrical components from the given Cartesian coordinates.
      *
      * @param {number} x - The x value.
-     * @param {number} y - The x value.
-     * @param {number} z - The x value.
+     * @param {number} y - The y value.
+     * @param {number} z - The z value.
      * @return {Cylindrical} A reference to this cylindrical.
      */
     setFromCartesianCoords(x, y, z) {
@@ -32112,7 +32253,7 @@ var THREE = (() => {
     /**
      * Constructs a new spot light helper.
      *
-     * @param {HemisphereLight} light - The light to be visualized.
+     * @param {SpotLight} light - The light to be visualized.
      * @param {number|Color|string} [color] - The helper's color. If not set, the helper will take
      * the color of the light.
      */
@@ -32541,7 +32682,7 @@ var THREE = (() => {
      * Constructs a new directional light helper.
      *
      * @param {DirectionalLight} light - The light to be visualized.
-     * @param {number} [size=1] - The dimensions of the plane.
+     * @param {number} [size=1] - Half the side length of the plane.
      * @param {number|Color|string} [color] - The helper's color. If not set, the helper will take
      * the color of the light.
      */
@@ -32621,7 +32762,7 @@ var THREE = (() => {
       __name(this, "CameraHelper");
     }
     /**
-     * Constructs a new arrow helper.
+     * Constructs a new camera helper.
      *
      * @param {Camera} camera - The camera to visualize.
      */
@@ -32983,8 +33124,8 @@ var THREE = (() => {
       super.updateMatrixWorld(force);
     }
     /**
-     * Updates the helper to match the position and direction of the
-     * light being visualized.
+     * Frees the GPU-related resources allocated by this instance. Call this
+     * method whenever this instance is no longer used in your app.
      */
     dispose() {
       super.dispose();
@@ -33414,6 +33555,126 @@ var THREE = (() => {
     update() {
     }
   };
+  var _tables = /* @__PURE__ */ _generateTables();
+  function _generateTables() {
+    const buffer = new ArrayBuffer(4);
+    const floatView = new Float32Array(buffer);
+    const uint32View = new Uint32Array(buffer);
+    const baseTable = new Uint32Array(512);
+    const shiftTable = new Uint32Array(512);
+    for (let i = 0; i < 256; ++i) {
+      const e = i - 127;
+      if (e < -27) {
+        baseTable[i] = 0;
+        baseTable[i | 256] = 32768;
+        shiftTable[i] = 24;
+        shiftTable[i | 256] = 24;
+      } else if (e < -14) {
+        baseTable[i] = 1024 >> -e - 14;
+        baseTable[i | 256] = 1024 >> -e - 14 | 32768;
+        shiftTable[i] = -e - 1;
+        shiftTable[i | 256] = -e - 1;
+      } else if (e <= 15) {
+        baseTable[i] = e + 15 << 10;
+        baseTable[i | 256] = e + 15 << 10 | 32768;
+        shiftTable[i] = 13;
+        shiftTable[i | 256] = 13;
+      } else if (e < 128) {
+        baseTable[i] = 31744;
+        baseTable[i | 256] = 64512;
+        shiftTable[i] = 24;
+        shiftTable[i | 256] = 24;
+      } else {
+        baseTable[i] = 31744;
+        baseTable[i | 256] = 64512;
+        shiftTable[i] = 13;
+        shiftTable[i | 256] = 13;
+      }
+    }
+    const mantissaTable = new Uint32Array(2048);
+    const exponentTable = new Uint32Array(64);
+    const offsetTable = new Uint32Array(64);
+    for (let i = 1; i < 1024; ++i) {
+      let m = i << 13;
+      let e = 0;
+      while ((m & 8388608) === 0) {
+        m <<= 1;
+        e -= 8388608;
+      }
+      m &= -8388609;
+      e += 947912704;
+      mantissaTable[i] = m | e;
+    }
+    for (let i = 1024; i < 2048; ++i) {
+      mantissaTable[i] = 939524096 + (i - 1024 << 13);
+    }
+    for (let i = 1; i < 31; ++i) {
+      exponentTable[i] = i << 23;
+    }
+    exponentTable[31] = 1199570944;
+    exponentTable[32] = 2147483648;
+    for (let i = 33; i < 63; ++i) {
+      exponentTable[i] = 2147483648 + (i - 32 << 23);
+    }
+    exponentTable[63] = 3347054592;
+    for (let i = 1; i < 64; ++i) {
+      if (i !== 32) {
+        offsetTable[i] = 1024;
+      }
+    }
+    return {
+      floatView,
+      uint32View,
+      baseTable,
+      shiftTable,
+      mantissaTable,
+      exponentTable,
+      offsetTable
+    };
+  }
+  __name(_generateTables, "_generateTables");
+  function toHalfFloat(val) {
+    if (Math.abs(val) > 65504) warn("DataUtils.toHalfFloat(): Value out of range.");
+    val = clamp(val, -65504, 65504);
+    _tables.floatView[0] = val;
+    const f = _tables.uint32View[0];
+    const e = f >> 23 & 511;
+    return _tables.baseTable[e] + ((f & 8388607) >> _tables.shiftTable[e]);
+  }
+  __name(toHalfFloat, "toHalfFloat");
+  function fromHalfFloat(val) {
+    const m = val >> 10;
+    _tables.uint32View[0] = _tables.mantissaTable[_tables.offsetTable[m] + (val & 1023)] + _tables.exponentTable[m];
+    return _tables.floatView[0];
+  }
+  __name(fromHalfFloat, "fromHalfFloat");
+  var DataUtils = class {
+    static {
+      __name(this, "DataUtils");
+    }
+    /**
+     * Returns a half precision floating point value (FP16) from the given single
+     * precision floating point value (FP32). The result is the FP16 bit pattern as
+     * an integer in the range `[0, 65535]`, e.g. for a `Uint16Array` used with
+     * `HalfFloatType`. Values are clamped to `[-65504, 65504]`.
+     *
+     * @param {number} val - A single precision floating point value.
+     * @return {number} The FP16 bit pattern.
+     */
+    static toHalfFloat(val) {
+      return toHalfFloat(val);
+    }
+    /**
+     * Returns a single precision floating point value (FP32) from the given half
+     * precision floating point value (FP16).
+     *
+     * @param {number} val - A FP16 bit pattern, e.g. an element of a `Uint16Array`.
+     * @return {number} The FP32 value.
+     */
+    static fromHalfFloat(val) {
+      return fromHalfFloat(val);
+    }
+  };
   function contain(texture, aspect2) {
     const imageAspect = texture.image && texture.image.width ? texture.image.width / texture.image.height : 1;
     if (imageAspect > aspect2) {
@@ -33578,7 +33839,7 @@ var THREE = (() => {
      * the texture. Akin to CSS `object-fit: contain`
      *
      * @param {Texture} texture - The texture.
-     * @param {number} aspect - The texture's aspect ratio.
+     * @param {number} aspect - The aspect ratio (width / height) of the surface the texture is displayed on.
      * @return {Texture} The updated texture.
      */
     static contain(texture, aspect2) {
@@ -33590,7 +33851,7 @@ var THREE = (() => {
      * Akin to CSS `object-fit: cover`.
      *
      * @param {Texture} texture - The texture.
-     * @param {number} aspect - The texture's aspect ratio.
+     * @param {number} aspect - The aspect ratio (width / height) of the surface the texture is displayed on.
      * @return {Texture} The updated texture.
      */
     static cover(texture, aspect2) {
@@ -33684,11 +33945,7 @@ var THREE = (() => {
       } else if (typeof Float16Array !== "undefined" && array instanceof Float16Array) {
         type = gl.HALF_FLOAT;
       } else if (array instanceof Uint16Array) {
-        if (attribute.isFloat16BufferAttribute) {
-          type = gl.HALF_FLOAT;
-        } else {
-          type = gl.UNSIGNED_SHORT;
-        }
+        type = gl.UNSIGNED_SHORT;
       } else if (array instanceof Int16Array) {
         type = gl.SHORT;
       } else if (array instanceof Uint32Array) {
@@ -33720,7 +33977,7 @@ var THREE = (() => {
       if (updateRanges.length === 0) {
         gl.bufferSubData(bufferType, 0, array);
       } else {
-        updateRanges.sort((a, b) => a.start - b.start);
+        updateRanges.sort(ascStartSort);
         let mergeIndex = 0;
         for (let i = 1; i < updateRanges.length; i++) {
           const previousRange = updateRanges[mergeIndex];
@@ -33751,6 +34008,10 @@ var THREE = (() => {
       attribute.onUploadCallback();
     }
     __name(updateBuffer, "updateBuffer");
+    function ascStartSort(a, b) {
+      return a.start - b.start;
+    }
+    __name(ascStartSort, "ascStartSort");
     function get(attribute) {
       if (attribute.isInterleavedBufferAttribute) attribute = attribute.data;
       return buffers.get(attribute);
@@ -33804,7 +34065,7 @@ var THREE = (() => {
   var alphamap_pars_fragment = "#ifdef USE_ALPHAMAP\n	uniform sampler2D alphaMap;\n#endif";
   var alphatest_fragment = "#ifdef USE_ALPHATEST\n	#ifdef ALPHA_TO_COVERAGE\n	diffuseColor.a = smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a );\n	if ( diffuseColor.a == 0.0 ) discard;\n	#else\n	if ( diffuseColor.a < alphaTest ) discard;\n	#endif\n#endif";
   var alphatest_pars_fragment = "#ifdef USE_ALPHATEST\n	uniform float alphaTest;\n#endif";
-  var aomap_fragment = "#ifdef USE_AOMAP\n	float ambientOcclusion = ( texture2D( aoMap, vAoMapUv ).r - 1.0 ) * aoMapIntensity + 1.0;\n	reflectedLight.indirectDiffuse *= ambientOcclusion;\n	#if defined( USE_CLEARCOAT ) \n		clearcoatSpecularIndirect *= ambientOcclusion;\n	#endif\n	#if defined( USE_SHEEN ) \n		sheenSpecularIndirect *= ambientOcclusion;\n	#endif\n	#if defined( USE_ENVMAP ) && defined( STANDARD )\n		float dotNV = saturate( dot( geometryNormal, geometryViewDir ) );\n		reflectedLight.indirectSpecular *= computeSpecularOcclusion( dotNV, ambientOcclusion, material.roughness );\n	#endif\n#endif";
+  var aomap_fragment = "#ifdef USE_AOMAP\n	float ambientOcclusion = ( texture2D( aoMap, vAoMapUv ).r - 1.0 ) * aoMapIntensity + 1.0;\n	#if defined( STANDARD )\n		reflectedLight.indirectDiffuse *= computeMultiBounceOcclusion( ambientOcclusion, material.diffuseContribution );\n	#else\n		reflectedLight.indirectDiffuse *= ambientOcclusion;\n	#endif\n	#if defined( USE_CLEARCOAT ) \n		clearcoatSpecularIndirect *= computeSpecularOcclusion( saturate( dot( geometryClearcoatNormal, geometryViewDir ) ), ambientOcclusion, material.clearcoatRoughness );\n	#endif\n	#if defined( USE_SHEEN ) \n		sheenSpecularIndirect *= ambientOcclusion;\n	#endif\n	#if defined( STANDARD )\n		float dotNV = saturate( dot( geometryNormal, geometryViewDir ) );\n		float specularOcclusion = computeSpecularOcclusion( dotNV, ambientOcclusion, material.roughness );\n		reflectedLight.indirectSpecular *= computeMultiBounceOcclusion( specularOcclusion, material.specularColorBlended );\n	#endif\n#endif";
   var aomap_pars_fragment = "#ifdef USE_AOMAP\n	uniform sampler2D aoMap;\n	uniform float aoMapIntensity;\n#endif";
   var batching_pars_vertex = "#ifdef USE_BATCHING\n	#if ! defined( GL_ANGLE_multi_draw )\n	#define gl_DrawID _gl_DrawID\n	uniform int _gl_DrawID;\n	#endif\n	uniform highp sampler2D batchingTexture;\n	uniform highp usampler2D batchingIdTexture;\n	mat4 getBatchingMatrix( const in float i ) {\n		int size = textureSize( batchingTexture, 0 ).x;\n		int j = int( i ) * 4;\n		int x = j % size;\n		int y = j / size;\n		vec4 v1 = texelFetch( batchingTexture, ivec2( x, y ), 0 );\n		vec4 v2 = texelFetch( batchingTexture, ivec2( x + 1, y ), 0 );\n		vec4 v3 = texelFetch( batchingTexture, ivec2( x + 2, y ), 0 );\n		vec4 v4 = texelFetch( batchingTexture, ivec2( x + 3, y ), 0 );\n		return mat4( v1, v2, v3, v4 );\n	}\n	float getIndirectIndex( const in int i ) {\n		int size = textureSize( batchingIdTexture, 0 ).x;\n		int x = i % size;\n		int y = i / size;\n		return float( texelFetch( batchingIdTexture, ivec2( x, y ), 0 ).r );\n	}\n#endif\n#ifdef USE_BATCHING_COLOR\n	uniform sampler2D batchingColorTexture;\n	vec4 getBatchingColor( const in float i ) {\n		int size = textureSize( batchingColorTexture, 0 ).x;\n		int j = int( i );\n		int x = j % size;\n		int y = j / size;\n		return texelFetch( batchingColorTexture, ivec2( x, y ), 0 );\n	}\n#endif";
   var batching_vertex = "#ifdef USE_BATCHING\n	mat4 batchingMatrix = getBatchingMatrix( getIndirectIndex( gl_DrawID ) );\n#endif";
@@ -33838,22 +34099,22 @@ var THREE = (() => {
   var fog_pars_vertex = "#ifdef USE_FOG\n	varying float vFogDepth;\n#endif";
   var fog_fragment = "#ifdef USE_FOG\n	#ifdef FOG_EXP2\n		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );\n	#else\n		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );\n	#endif\n	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );\n#endif";
   var fog_pars_fragment = "#ifdef USE_FOG\n	uniform vec3 fogColor;\n	varying float vFogDepth;\n	#ifdef FOG_EXP2\n		uniform float fogDensity;\n	#else\n		uniform float fogNear;\n		uniform float fogFar;\n	#endif\n#endif";
-  var gradientmap_pars_fragment = "#ifdef USE_GRADIENTMAP\n	uniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n	float dotNL = dot( normal, lightDirection );\n	vec2 coord = vec2( dotNL * 0.5 + 0.5, 0.0 );\n	#ifdef USE_GRADIENTMAP\n		return vec3( texture2D( gradientMap, coord ).r );\n	#else\n		vec2 fw = fwidth( coord ) * 0.5;\n		return mix( vec3( 0.7 ), vec3( 1.0 ), smoothstep( 0.7 - fw.x, 0.7 + fw.x, coord.x ) );\n	#endif\n}";
+  var gradientmap_pars_fragment = "#ifdef USE_GRADIENTMAP\n	uniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n	float dotNL = dot( normal, lightDirection );\n	vec2 coord = vec2( dotNL * 0.5 + 0.5, 0.0 );\n	#ifdef USE_GRADIENTMAP\n		return vec3( textureLod( gradientMap, coord, 0.0 ).r );\n	#else\n		vec2 fw = fwidth( coord ) * 0.5;\n		return mix( vec3( 0.7 ), vec3( 1.0 ), smoothstep( 0.7 - fw.x, 0.7 + fw.x, coord.x ) );\n	#endif\n}";
   var lightmap_pars_fragment = "#ifdef USE_LIGHTMAP\n	uniform sampler2D lightMap;\n	uniform float lightMapIntensity;\n#endif";
   var lights_lambert_fragment = "LambertMaterial material;\nmaterial.diffuseColor = diffuseColor.rgb;\nmaterial.specularStrength = specularStrength;";
   var lights_lambert_pars_fragment = "varying vec3 vViewPosition;\nstruct LambertMaterial {\n	vec3 diffuseColor;\n	float specularStrength;\n};\nvoid RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {\n	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n	vec3 irradiance = dotNL * directLight.color;\n	reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n}\nvoid RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {\n	reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n}\n#define RE_Direct				RE_Direct_Lambert\n#define RE_IndirectDiffuse		RE_IndirectDiffuse_Lambert";
-  var lights_pars_begin = "uniform bool receiveShadow;\nuniform vec3 ambientLightColor;\n#if defined( USE_LIGHT_PROBES )\n	uniform vec3 lightProbe[ 9 ];\n#endif\nvec3 shGetIrradianceAt( in vec3 normal, in vec3 shCoefficients[ 9 ] ) {\n	float x = normal.x, y = normal.y, z = normal.z;\n	vec3 result = shCoefficients[ 0 ] * 0.886227;\n	result += shCoefficients[ 1 ] * 2.0 * 0.511664 * y;\n	result += shCoefficients[ 2 ] * 2.0 * 0.511664 * z;\n	result += shCoefficients[ 3 ] * 2.0 * 0.511664 * x;\n	result += shCoefficients[ 4 ] * 2.0 * 0.429043 * x * y;\n	result += shCoefficients[ 5 ] * 2.0 * 0.429043 * y * z;\n	result += shCoefficients[ 6 ] * ( 0.743125 * z * z - 0.247708 );\n	result += shCoefficients[ 7 ] * 2.0 * 0.429043 * x * z;\n	result += shCoefficients[ 8 ] * 0.429043 * ( x * x - y * y );\n	return result;\n}\nvec3 getLightProbeIrradiance( const in vec3 lightProbe[ 9 ], const in vec3 normal ) {\n	vec3 worldNormal = transformNormalByInverseViewMatrix( normal, viewMatrix );\n	vec3 irradiance = shGetIrradianceAt( worldNormal, lightProbe );\n	return irradiance;\n}\nvec3 getAmbientLightIrradiance( const in vec3 ambientLightColor ) {\n	vec3 irradiance = ambientLightColor;\n	return irradiance;\n}\nfloat getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {\n	float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );\n	if ( cutoffDistance > 0.0 ) {\n		distanceFalloff *= pow2( saturate( 1.0 - pow4( lightDistance / cutoffDistance ) ) );\n	}\n	return distanceFalloff;\n}\nfloat getSpotAttenuation( const in float coneCosine, const in float penumbraCosine, const in float angleCosine ) {\n	return smoothstep( coneCosine, penumbraCosine, angleCosine );\n}\n#if NUM_SUN_LIGHTS > 0\n	struct SunLight {\n		vec3 direction;\n		vec3 color;\n	};\n	uniform SunLight sunLights[ NUM_SUN_LIGHTS ];\n	void getSunLightInfo( const in SunLight sunLight, out IncidentLight light ) {\n		light.color = sunLight.color;\n		light.direction = sunLight.direction;\n		light.visible = true;\n	}\n#endif\n#if NUM_DIR_LIGHTS > 0\n	struct DirectionalLight {\n		vec3 direction;\n		vec3 color;\n	};\n	uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];\n	void getDirectionalLightInfo( const in DirectionalLight directionalLight, out IncidentLight light ) {\n		light.color = directionalLight.color;\n		light.direction = directionalLight.direction;\n		light.visible = true;\n	}\n#endif\n#if NUM_POINT_LIGHTS > 0\n	struct PointLight {\n		vec3 position;\n		vec3 color;\n		float distance;\n		float decay;\n	};\n	uniform PointLight pointLights[ NUM_POINT_LIGHTS ];\n	void getPointLightInfo( const in PointLight pointLight, const in vec3 geometryPosition, out IncidentLight light ) {\n		vec3 lVector = pointLight.position - geometryPosition;\n		light.direction = normalize( lVector );\n		float lightDistance = length( lVector );\n		light.color = pointLight.color;\n		light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay );\n		light.visible = ( light.color != vec3( 0.0 ) );\n	}\n#endif\n#if NUM_SPOT_LIGHTS > 0\n	struct SpotLight {\n		vec3 position;\n		vec3 direction;\n		vec3 color;\n		float distance;\n		float decay;\n		float coneCos;\n		float penumbraCos;\n	};\n	uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];\n	void getSpotLightInfo( const in SpotLight spotLight, const in vec3 geometryPosition, out IncidentLight light ) {\n		vec3 lVector = spotLight.position - geometryPosition;\n		light.direction = normalize( lVector );\n		float angleCos = dot( light.direction, spotLight.direction );\n		float spotAttenuation = getSpotAttenuation( spotLight.coneCos, spotLight.penumbraCos, angleCos );\n		if ( spotAttenuation > 0.0 ) {\n			float lightDistance = length( lVector );\n			light.color = spotLight.color * spotAttenuation;\n			light.color *= getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay );\n			light.visible = ( light.color != vec3( 0.0 ) );\n		} else {\n			light.color = vec3( 0.0 );\n			light.visible = false;\n		}\n	}\n#endif\n#if NUM_RECT_AREA_LIGHTS > 0\n	struct RectAreaLight {\n		vec3 color;\n		vec3 position;\n		vec3 halfWidth;\n		vec3 halfHeight;\n	};\n	uniform sampler2D ltc_1;	uniform sampler2D ltc_2;\n	uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];\n#endif\n#if NUM_HEMI_LIGHTS > 0\n	struct HemisphereLight {\n		vec3 direction;\n		vec3 skyColor;\n		vec3 groundColor;\n	};\n	uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];\n	vec3 getHemisphereLightIrradiance( const in HemisphereLight hemiLight, const in vec3 normal ) {\n		float dotNL = dot( normal, hemiLight.direction );\n		float hemiDiffuseWeight = 0.5 * dotNL + 0.5;\n		vec3 irradiance = mix( hemiLight.groundColor, hemiLight.skyColor, hemiDiffuseWeight );\n		return irradiance;\n	}\n#endif\n#include <lightprobes_pars_fragment>";
-  var envmap_physical_pars_fragment = "#ifdef USE_ENVMAP\n	vec3 getIBLIrradiance( const in vec3 normal ) {\n		#ifdef ENVMAP_TYPE_PMREM\n			vec3 worldNormal = transformNormalByInverseViewMatrix( normal, viewMatrix );\n			vec4 envMapColor = textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD );\n			return PI * envMapColor.rgb * envMapIntensity;\n		#else\n			return vec3( 0.0 );\n		#endif\n	}\n	vec3 getIBLRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {\n		#ifdef ENVMAP_TYPE_PMREM\n			vec3 reflectVec = reflect( - viewDir, normal );\n			reflectVec = normalize( mix( reflectVec, normal, pow4( roughness ) ) );\n			reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );\n			vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );\n			return envMapColor.rgb * envMapIntensity;\n		#else\n			return vec3( 0.0 );\n		#endif\n	}\n	#ifdef USE_RETROREFLECTION\n		vec3 getIBLRetroRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {\n			#ifdef ENVMAP_TYPE_PMREM\n				vec3 retroVec = normalize( mix( viewDir, normal, pow4( roughness ) ) );\n				retroVec = transformDirectionByInverseViewMatrix( retroVec, viewMatrix );\n				vec4 envMapColor = textureLod( envMap, envMapRotation * retroVec, roughnessToMip( roughness ) );\n				return envMapColor.rgb * envMapIntensity;\n			#else\n				return vec3( 0.0 );\n			#endif\n		}\n	#endif\n	#ifdef USE_ANISOTROPY\n		vec3 getIBLAnisotropyRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness, const in vec3 bitangent, const in float anisotropy ) {\n			#ifdef ENVMAP_TYPE_PMREM\n				vec3 bentNormal = cross( bitangent, viewDir );\n				bentNormal = normalize( cross( bentNormal, bitangent ) );\n				bentNormal = normalize( mix( bentNormal, normal, pow2( pow2( 1.0 - anisotropy * ( 1.0 - roughness ) ) ) ) );\n				return getIBLRadiance( viewDir, bentNormal, roughness );\n			#else\n				return vec3( 0.0 );\n			#endif\n		}\n		#ifdef USE_RETROREFLECTION\n			vec3 getIBLAnisotropyRetroRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness, const in vec3 bitangent, const in float anisotropy ) {\n				#ifdef ENVMAP_TYPE_PMREM\n					vec3 bentNormal = cross( bitangent, viewDir );\n					bentNormal = normalize( cross( bentNormal, bitangent ) );\n					bentNormal = normalize( mix( bentNormal, normal, pow2( pow2( 1.0 - anisotropy * ( 1.0 - roughness ) ) ) ) );\n					return getIBLRetroRadiance( viewDir, bentNormal, roughness );\n				#else\n					return vec3( 0.0 );\n				#endif\n			}\n		#endif\n	#endif\n#endif";
+  var lights_pars_begin = "uniform bool receiveShadow;\nuniform vec3 ambientLightColor;\nvec3 getAmbientLightIrradiance( const in vec3 ambientLightColor ) {\n	vec3 irradiance = ambientLightColor;\n	return irradiance;\n}\nfloat getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {\n	float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );\n	if ( cutoffDistance > 0.0 ) {\n		distanceFalloff *= pow2( saturate( 1.0 - pow4( lightDistance / cutoffDistance ) ) );\n	}\n	return distanceFalloff;\n}\nfloat getSpotAttenuation( const in float coneCosine, const in float penumbraCosine, const in float angleCosine ) {\n	return smoothstep( coneCosine, penumbraCosine, angleCosine );\n}\n#if NUM_SUN_LIGHTS > 0\n	struct SunLight {\n		vec3 direction;\n		vec3 color;\n	};\n	uniform SunLight sunLights[ NUM_SUN_LIGHTS ];\n	void getSunLightInfo( const in SunLight sunLight, out IncidentLight light ) {\n		light.color = sunLight.color;\n		light.direction = sunLight.direction;\n		light.visible = true;\n	}\n#endif\n#if NUM_DIR_LIGHTS > 0\n	struct DirectionalLight {\n		vec3 direction;\n		vec3 color;\n	};\n	uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];\n	void getDirectionalLightInfo( const in DirectionalLight directionalLight, out IncidentLight light ) {\n		light.color = directionalLight.color;\n		light.direction = directionalLight.direction;\n		light.visible = true;\n	}\n#endif\n#if NUM_POINT_LIGHTS > 0\n	struct PointLight {\n		vec3 position;\n		vec3 color;\n		float distance;\n		float decay;\n	};\n	uniform PointLight pointLights[ NUM_POINT_LIGHTS ];\n	void getPointLightInfo( const in PointLight pointLight, const in vec3 geometryPosition, out IncidentLight light ) {\n		vec3 lVector = pointLight.position - geometryPosition;\n		light.direction = normalize( lVector );\n		float lightDistance = length( lVector );\n		light.color = pointLight.color;\n		light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay );\n		light.visible = ( light.color != vec3( 0.0 ) );\n	}\n#endif\n#if NUM_SPOT_LIGHTS > 0\n	struct SpotLight {\n		vec3 position;\n		vec3 direction;\n		vec3 color;\n		float distance;\n		float decay;\n		float coneCos;\n		float penumbraCos;\n	};\n	uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];\n	void getSpotLightInfo( const in SpotLight spotLight, const in vec3 geometryPosition, out IncidentLight light ) {\n		vec3 lVector = spotLight.position - geometryPosition;\n		light.direction = normalize( lVector );\n		float angleCos = dot( light.direction, spotLight.direction );\n		float spotAttenuation = getSpotAttenuation( spotLight.coneCos, spotLight.penumbraCos, angleCos );\n		if ( spotAttenuation > 0.0 ) {\n			float lightDistance = length( lVector );\n			light.color = spotLight.color * spotAttenuation;\n			light.color *= getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay );\n			light.visible = ( light.color != vec3( 0.0 ) );\n		} else {\n			light.color = vec3( 0.0 );\n			light.visible = false;\n		}\n	}\n#endif\n#if NUM_RECT_AREA_LIGHTS > 0\n	struct RectAreaLight {\n		vec3 color;\n		vec3 position;\n		vec3 halfWidth;\n		vec3 halfHeight;\n	};\n	uniform sampler2D ltc_1;	uniform sampler2D ltc_2;\n	uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];\n#endif\n#if NUM_HEMI_LIGHTS > 0\n	struct HemisphereLight {\n		vec3 direction;\n		vec3 skyColor;\n		vec3 groundColor;\n	};\n	uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];\n	vec3 getHemisphereLightIrradiance( const in HemisphereLight hemiLight, const in vec3 normal ) {\n		float dotNL = dot( normal, hemiLight.direction );\n		float hemiDiffuseWeight = 0.5 * dotNL + 0.5;\n		vec3 irradiance = mix( hemiLight.groundColor, hemiLight.skyColor, hemiDiffuseWeight );\n		return irradiance;\n	}\n	vec3 getHemisphereLightRadiance( const in HemisphereLight hemiLight, const in vec3 radianceVec, const in float roughness ) {\n		float alpha = pow2( roughness );\n		float t = 2.0 * alpha / ( 1.0 + alpha );\n		float dotRL = dot( radianceVec, hemiLight.direction );\n		float pixelHalfWidth = 0.5 * length( vec2( dFdx( dotRL ), dFdy( dotRL ) ) );\n		float lobeWidth2 = pow2( t ) * ( 1.0 - pow2( dotRL ) );\n		float upper = sqrt( pow2( dotRL + pixelHalfWidth ) + lobeWidth2 );\n		float lower = sqrt( pow2( dotRL - pixelHalfWidth ) + lobeWidth2 );\n		float hemiSpecularWeight = saturate( dotRL / max( upper + lower, 2e-4 ) + 0.5 );\n		return mix( hemiLight.groundColor, hemiLight.skyColor, hemiSpecularWeight ) * RECIPROCAL_PI;\n	}\n#endif\nvec3 getIndirectLightRadiance( const in vec3 lookupVec, const in vec3 lookupNormal, const in float roughness ) {\n	vec3 radiance = getAmbientLightIrradiance( ambientLightColor ) * RECIPROCAL_PI;\n	#if ( NUM_HEMI_LIGHTS > 0 )\n		vec3 radianceVec = normalize( mix( lookupVec, lookupNormal, pow4( roughness ) ) );\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {\n			radiance += getHemisphereLightRadiance( hemisphereLights[ i ], radianceVec, roughness );\n		}\n		#pragma unroll_loop_end\n	#endif\n	return radiance;\n}\n#include <lightprobes_pars_fragment>";
+  var envmap_physical_pars_fragment = "#ifdef USE_ANISOTROPY\n	vec3 getAnisotropyBentNormal( const in vec3 viewDir, const in vec3 normal, const in float roughness, const in vec3 bitangent, const in float anisotropy ) {\n		vec3 bentNormal = cross( bitangent, viewDir );\n		bentNormal = normalize( cross( bentNormal, bitangent ) );\n		return normalize( mix( bentNormal, normal, pow2( pow2( 1.0 - anisotropy * ( 1.0 - roughness ) ) ) ) );\n	}\n#endif\n#ifdef USE_ENVMAP\n	vec3 getIBLIrradiance( const in vec3 normal ) {\n		#ifdef ENVMAP_TYPE_PMREM\n			vec3 worldNormal = transformNormalByInverseViewMatrix( normal, viewMatrix );\n			vec4 envMapColor = textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD );\n			return PI * envMapColor.rgb * envMapIntensity;\n		#else\n			return vec3( 0.0 );\n		#endif\n	}\n	vec3 getIBLRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {\n		#ifdef ENVMAP_TYPE_PMREM\n			vec3 reflectVec = reflect( - viewDir, normal );\n			reflectVec = normalize( mix( reflectVec, normal, pow4( roughness ) ) );\n			reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );\n			vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );\n			return envMapColor.rgb * envMapIntensity;\n		#else\n			return vec3( 0.0 );\n		#endif\n	}\n	#ifdef USE_RETROREFLECTION\n		vec3 getIBLRetroRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {\n			#ifdef ENVMAP_TYPE_PMREM\n				vec3 retroVec = normalize( mix( viewDir, normal, pow4( roughness ) ) );\n				retroVec = transformDirectionByInverseViewMatrix( retroVec, viewMatrix );\n				vec4 envMapColor = textureLod( envMap, envMapRotation * retroVec, roughnessToMip( roughness ) );\n				return envMapColor.rgb * envMapIntensity;\n			#else\n				return vec3( 0.0 );\n			#endif\n		}\n	#endif\n	#ifdef USE_ANISOTROPY\n		vec3 getIBLAnisotropyRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness, const in vec3 bitangent, const in float anisotropy ) {\n			#ifdef ENVMAP_TYPE_PMREM\n				return getIBLRadiance( viewDir, getAnisotropyBentNormal( viewDir, normal, roughness, bitangent, anisotropy ), roughness );\n			#else\n				return vec3( 0.0 );\n			#endif\n		}\n		#ifdef USE_RETROREFLECTION\n			vec3 getIBLAnisotropyRetroRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness, const in vec3 bitangent, const in float anisotropy ) {\n				#ifdef ENVMAP_TYPE_PMREM\n					return getIBLRetroRadiance( viewDir, getAnisotropyBentNormal( viewDir, normal, roughness, bitangent, anisotropy ), roughness );\n				#else\n					return vec3( 0.0 );\n				#endif\n			}\n		#endif\n	#endif\n#endif";
   var lights_toon_fragment = "ToonMaterial material;\nmaterial.diffuseColor = diffuseColor.rgb;";
   var lights_toon_pars_fragment = "varying vec3 vViewPosition;\nstruct ToonMaterial {\n	vec3 diffuseColor;\n};\nvoid RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {\n	vec3 irradiance = getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color;\n	reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n}\nvoid RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {\n	reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n}\n#define RE_Direct				RE_Direct_Toon\n#define RE_IndirectDiffuse		RE_IndirectDiffuse_Toon";
   var lights_phong_fragment = "BlinnPhongMaterial material;\nmaterial.diffuseColor = diffuseColor.rgb;\nmaterial.specularColor = specular;\nmaterial.specularShininess = shininess;\nmaterial.specularStrength = specularStrength;";
   var lights_phong_pars_fragment = "varying vec3 vViewPosition;\nstruct BlinnPhongMaterial {\n	vec3 diffuseColor;\n	vec3 specularColor;\n	float specularShininess;\n	float specularStrength;\n};\nvoid RE_Direct_BlinnPhong( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in BlinnPhongMaterial material, inout ReflectedLight reflectedLight ) {\n	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n	vec3 irradiance = dotNL * directLight.color;\n	reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n	reflectedLight.directSpecular += irradiance * BRDF_BlinnPhong( directLight.direction, geometryViewDir, geometryNormal, material.specularColor, material.specularShininess ) * material.specularStrength;\n}\nvoid RE_IndirectDiffuse_BlinnPhong( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in BlinnPhongMaterial material, inout ReflectedLight reflectedLight ) {\n	reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );\n}\n#define RE_Direct				RE_Direct_BlinnPhong\n#define RE_IndirectDiffuse		RE_IndirectDiffuse_BlinnPhong";
   var lights_physical_fragment = "PhysicalMaterial material;\nmaterial.diffuseColor = diffuseColor.rgb;\nmaterial.diffuseContribution = diffuseColor.rgb * ( 1.0 - metalnessFactor );\nmaterial.metalness = metalnessFactor;\nvec3 dxy = max( abs( dFdx( nonPerturbedNormal ) ), abs( dFdy( nonPerturbedNormal ) ) );\nfloat geometryRoughness = max( max( dxy.x, dxy.y ), dxy.z );\nmaterial.roughness = max( roughnessFactor, 0.045 );\nmaterial.roughness += geometryRoughness;\nmaterial.roughness = min( material.roughness, 1.0 );\n#ifdef USE_DIFFUSE_ROUGHNESS\n	float diffuseRoughnessFactor = diffuseRoughness;\n	#ifdef USE_DIFFUSE_ROUGHNESSMAP\n		diffuseRoughnessFactor *= texture2D( diffuseRoughnessMap, vDiffuseRoughnessMapUv ).r;\n	#endif\n	material.diffuseRoughness = saturate( diffuseRoughnessFactor );\n#endif\n#ifdef IOR\n	material.ior = ior;\n	#ifdef USE_SPECULAR\n		float specularIntensityFactor = specularIntensity;\n		vec3 specularColorFactor = specularColor;\n		#ifdef USE_SPECULAR_COLORMAP\n			specularColorFactor *= texture2D( specularColorMap, vSpecularColorMapUv ).rgb;\n		#endif\n		#ifdef USE_SPECULAR_INTENSITYMAP\n			specularIntensityFactor *= texture2D( specularIntensityMap, vSpecularIntensityMapUv ).a;\n		#endif\n		material.specularF90 = mix( specularIntensityFactor, 1.0, metalnessFactor );\n	#else\n		float specularIntensityFactor = 1.0;\n		vec3 specularColorFactor = vec3( 1.0 );\n		material.specularF90 = 1.0;\n	#endif\n	material.specularColor = min( pow2( ( material.ior - 1.0 ) / ( material.ior + 1.0 ) ) * specularColorFactor, vec3( 1.0 ) ) * specularIntensityFactor;\n	material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );\n#else\n	material.specularColor = vec3( 0.04 );\n	material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );\n	material.specularF90 = 1.0;\n#endif\n#ifdef USE_CLEARCOAT\n	material.clearcoat = clearcoat;\n	material.clearcoatRoughness = clearcoatRoughness;\n	material.clearcoatF0 = vec3( 0.04 );\n	material.clearcoatF90 = 1.0;\n	#ifdef USE_CLEARCOATMAP\n		material.clearcoat *= texture2D( clearcoatMap, vClearcoatMapUv ).x;\n	#endif\n	#ifdef USE_CLEARCOAT_ROUGHNESSMAP\n		material.clearcoatRoughness *= texture2D( clearcoatRoughnessMap, vClearcoatRoughnessMapUv ).y;\n	#endif\n	material.clearcoat = saturate( material.clearcoat );	material.clearcoatRoughness = max( material.clearcoatRoughness, 0.045 );\n	material.clearcoatRoughness += geometryRoughness;\n	material.clearcoatRoughness = min( material.clearcoatRoughness, 1.0 );\n#endif\n#ifdef USE_DISPERSION\n	material.dispersion = dispersion;\n#endif\n#ifdef USE_RETROREFLECTION\n	material.retroreflectivity = retroreflectivity;\n#endif\n#ifdef USE_IRIDESCENCE\n	material.iridescence = iridescence;\n	material.iridescenceIOR = iridescenceIOR;\n	#ifdef USE_IRIDESCENCEMAP\n		material.iridescence *= texture2D( iridescenceMap, vIridescenceMapUv ).r;\n	#endif\n	#ifdef USE_IRIDESCENCE_THICKNESSMAP\n		material.iridescenceThickness = (iridescenceThicknessMaximum - iridescenceThicknessMinimum) * texture2D( iridescenceThicknessMap, vIridescenceThicknessMapUv ).g + iridescenceThicknessMinimum;\n	#else\n		material.iridescenceThickness = iridescenceThicknessMaximum;\n	#endif\n#endif\n#ifdef USE_SHEEN\n	material.sheenColor = sheenColor;\n	#ifdef USE_SHEEN_COLORMAP\n		material.sheenColor *= texture2D( sheenColorMap, vSheenColorMapUv ).rgb;\n	#endif\n	material.sheenRoughness = clamp( sheenRoughness, 0.0001, 1.0 );\n	#ifdef USE_SHEEN_ROUGHNESSMAP\n		material.sheenRoughness *= texture2D( sheenRoughnessMap, vSheenRoughnessMapUv ).a;\n	#endif\n#endif\n#ifdef USE_ANISOTROPY\n	#ifdef USE_ANISOTROPYMAP\n		mat2 anisotropyMat = mat2( anisotropyVector.x, anisotropyVector.y, - anisotropyVector.y, anisotropyVector.x );\n		vec3 anisotropyPolar = texture2D( anisotropyMap, vAnisotropyMapUv ).rgb;\n		vec2 anisotropyV = anisotropyMat * normalize( 2.0 * anisotropyPolar.rg - vec2( 1.0 ) ) * anisotropyPolar.b;\n	#else\n		vec2 anisotropyV = anisotropyVector;\n	#endif\n	material.anisotropy = length( anisotropyV );\n	if( material.anisotropy == 0.0 ) {\n		anisotropyV = vec2( 1.0, 0.0 );\n	} else {\n		anisotropyV /= material.anisotropy;\n		material.anisotropy = saturate( material.anisotropy );\n	}\n	material.alphaT = mix( pow2( material.roughness ), 1.0, pow2( material.anisotropy ) );\n	material.anisotropyT = tbn[ 0 ] * anisotropyV.x + tbn[ 1 ] * anisotropyV.y;\n	material.anisotropyB = tbn[ 1 ] * anisotropyV.x - tbn[ 0 ] * anisotropyV.y;\n#endif";
-  var lights_physical_pars_fragment = "uniform sampler2D dfgLUT;\nstruct PhysicalMaterial {\n	vec3 diffuseColor;\n	vec3 diffuseContribution;\n	vec3 specularColor;\n	vec3 specularColorBlended;\n	float roughness;\n	float metalness;\n	float specularF90;\n	float dispersion;\n	vec2 dfg;\n	vec3 multiScatteringCompensation;\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		float diffuseRoughness;\n	#endif\n	#ifdef USE_RETROREFLECTION\n		float retroreflectivity;\n	#endif\n	#ifdef USE_CLEARCOAT\n		float clearcoat;\n		float clearcoatRoughness;\n		vec3 clearcoatF0;\n		float clearcoatF90;\n	#endif\n	#ifdef USE_IRIDESCENCE\n		float iridescence;\n		float iridescenceIOR;\n		float iridescenceThickness;\n		vec3 iridescenceFresnel;\n		vec3 iridescenceF0Dielectric;\n		vec3 iridescenceF0Metallic;\n	#endif\n	#ifdef USE_SHEEN\n		vec3 sheenColor;\n		float sheenRoughness;\n	#endif\n	#ifdef IOR\n		float ior;\n	#endif\n	#ifdef USE_TRANSMISSION\n		float transmission;\n		float transmissionAlpha;\n		float thickness;\n		float attenuationDistance;\n		vec3 attenuationColor;\n	#endif\n	#ifdef USE_ANISOTROPY\n		float anisotropy;\n		float alphaT;\n		vec3 anisotropyT;\n		vec3 anisotropyB;\n	#endif\n};\nvec3 clearcoatSpecularDirect = vec3( 0.0 );\nvec3 clearcoatSpecularIndirect = vec3( 0.0 );\nvec3 sheenSpecularDirect = vec3( 0.0 );\nvec3 sheenSpecularIndirect = vec3(0.0 );\nvec3 Schlick_to_F0( const in vec3 f, const in float f90, const in float dotVH ) {\n    float x = clamp( 1.0 - dotVH, 0.0, 1.0 );\n    float x2 = x * x;\n    float x5 = clamp( x * x2 * x2, 0.0, 0.9999 );\n    return ( f - vec3( f90 ) * x5 ) / ( 1.0 - x5 );\n}\n#ifdef USE_DIFFUSE_ROUGHNESS\n	const float EON_EPSILON = 1e-7;\n	float FON_DirectionalAlbedo( const in float mu, const in float roughness, const in float A ) {\n		float muComp = 1.0 - mu;\n		float gOverPi = muComp * ( 0.0571085289 + muComp * ( 0.491881867 + muComp * ( - 0.332181442 + muComp * 0.0714429953 ) ) );\n		return A * ( 1.0 + roughness * gOverPi );\n	}\n	vec3 BRDF_EON( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in vec3 diffuseColor, const in float roughness ) {\n		vec3 rho = saturate( diffuseColor );\n		if ( roughness <= EON_EPSILON ) return BRDF_Lambert( rho );\n		float dotNL = saturate( dot( normal, lightDir ) );\n		float dotNV = saturate( dot( normal, viewDir ) );\n		float s = dot( lightDir, viewDir ) - dotNL * dotNV;\n		float sOverT = ( s > 0.0 ) ? s / max( max( dotNL, dotNV ), EON_EPSILON ) : s;\n		float A = 1.0 / ( 1.0 + ( 0.5 - 2.0 / ( 3.0 * PI ) ) * roughness );\n		vec3 singleScatter = rho * RECIPROCAL_PI * A * ( 1.0 + roughness * sOverT );\n		float averageAlbedo = A * ( 1.0 + ( 2.0 / 3.0 - 28.0 / ( 15.0 * PI ) ) * roughness );\n		float albedoV = FON_DirectionalAlbedo( dotNV, roughness, A );\n		float albedoL = FON_DirectionalAlbedo( dotNL, roughness, A );\n		vec3 rhoMultiScatter = rho * rho * averageAlbedo / max( vec3( EON_EPSILON ), vec3( 1.0 ) - rho * ( 1.0 - averageAlbedo ) );\n		vec3 multiScatter = rhoMultiScatter * RECIPROCAL_PI\n			* max( EON_EPSILON, 1.0 - albedoV )\n			* max( EON_EPSILON, 1.0 - albedoL )\n			/ max( EON_EPSILON, 1.0 - averageAlbedo );\n		return singleScatter + multiScatter;\n	}\n	vec3 EON_DirectionalAlbedo( const in vec3 diffuseColor, const in float roughness, const in float dotNV ) {\n		vec3 rho = saturate( diffuseColor );\n		if ( roughness <= EON_EPSILON ) return rho;\n		float A = 1.0 / ( 1.0 + ( 0.5 - 2.0 / ( 3.0 * PI ) ) * roughness );\n		float directionalAlbedo = FON_DirectionalAlbedo( dotNV, roughness, A );\n		float averageAlbedo = A * ( 1.0 + ( 2.0 / 3.0 - 28.0 / ( 15.0 * PI ) ) * roughness );\n		vec3 rhoMultiScatter = rho * rho * averageAlbedo / max( vec3( EON_EPSILON ), vec3( 1.0 ) - rho * ( 1.0 - averageAlbedo ) );\n		return rho * directionalAlbedo + rhoMultiScatter * ( 1.0 - directionalAlbedo );\n	}\n#endif\nfloat V_GGX_SmithCorrelated( const in float alpha, const in float dotNL, const in float dotNV ) {\n	float a2 = pow2( alpha );\n	float gv = dotNL * sqrt( a2 + ( 1.0 - a2 ) * pow2( dotNV ) );\n	float gl = dotNV * sqrt( a2 + ( 1.0 - a2 ) * pow2( dotNL ) );\n	return 0.5 / max( gv + gl, EPSILON );\n}\nfloat D_GGX( const in float alpha, const in float dotNH ) {\n	float a2 = pow2( alpha );\n	float denom = pow2( dotNH ) * ( a2 - 1.0 ) + 1.0;\n	return RECIPROCAL_PI * a2 / pow2( denom );\n}\n#ifdef USE_ANISOTROPY\n	float V_GGX_SmithCorrelated_Anisotropic( const in float alphaT, const in float alphaB, const in float dotTV, const in float dotBV, const in float dotTL, const in float dotBL, const in float dotNV, const in float dotNL ) {\n		float gv = dotNL * length( vec3( alphaT * dotTV, alphaB * dotBV, dotNV ) );\n		float gl = dotNV * length( vec3( alphaT * dotTL, alphaB * dotBL, dotNL ) );\n		return 0.5 / max( gv + gl, EPSILON );\n	}\n	float D_GGX_Anisotropic( const in float alphaT, const in float alphaB, const in float dotNH, const in float dotTH, const in float dotBH ) {\n		float a2 = alphaT * alphaB;\n		highp vec3 v = vec3( alphaB * dotTH, alphaT * dotBH, a2 * dotNH );\n		highp float v2 = dot( v, v );\n		float w2 = a2 / v2;\n		return RECIPROCAL_PI * a2 * pow2 ( w2 );\n	}\n#endif\n#ifdef USE_CLEARCOAT\n	vec3 BRDF_GGX_Clearcoat( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in PhysicalMaterial material) {\n		vec3 f0 = material.clearcoatF0;\n		float f90 = material.clearcoatF90;\n		float roughness = max( material.clearcoatRoughness, 0.045 );\n		float alpha = pow2( roughness );\n		vec3 halfDir = normalize( lightDir + viewDir );\n		float dotNL = saturate( dot( normal, lightDir ) );\n		float dotNV = saturate( dot( normal, viewDir ) );\n		float dotNH = saturate( dot( normal, halfDir ) );\n		float dotVH = saturate( dot( viewDir, halfDir ) );\n		vec3 F = F_Schlick( f0, f90, dotVH );\n		float V = V_GGX_SmithCorrelated( alpha, dotNL, dotNV );\n		float D = D_GGX( alpha, dotNH );\n		return F * ( V * D );\n	}\n#endif\nvec3 BRDF_GGX( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in PhysicalMaterial material ) {\n	vec3 f0 = material.specularColorBlended;\n	float f90 = material.specularF90;\n	float roughness = max( material.roughness, 0.045 );\n	float alpha = pow2( roughness );\n	vec3 halfDir = normalize( lightDir + viewDir );\n	float dotNL = saturate( dot( normal, lightDir ) );\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float dotNH = saturate( dot( normal, halfDir ) );\n	float dotVH = saturate( dot( viewDir, halfDir ) );\n	vec3 F = F_Schlick( f0, f90, dotVH );\n	#ifdef USE_IRIDESCENCE\n		F = mix( F, material.iridescenceFresnel, material.iridescence );\n	#endif\n	#ifdef USE_ANISOTROPY\n		float dotTL = dot( material.anisotropyT, lightDir );\n		float dotTV = dot( material.anisotropyT, viewDir );\n		float dotTH = dot( material.anisotropyT, halfDir );\n		float dotBL = dot( material.anisotropyB, lightDir );\n		float dotBV = dot( material.anisotropyB, viewDir );\n		float dotBH = dot( material.anisotropyB, halfDir );\n		float alphaT = max( material.alphaT, alpha );\n		float V = V_GGX_SmithCorrelated_Anisotropic( alphaT, alpha, dotTV, dotBV, dotTL, dotBL, dotNV, dotNL );\n		float D = D_GGX_Anisotropic( alphaT, alpha, dotNH, dotTH, dotBH );\n	#else\n		float V = V_GGX_SmithCorrelated( alpha, dotNL, dotNV );\n		float D = D_GGX( alpha, dotNH );\n	#endif\n	return F * ( V * D );\n}\nvec2 LTC_Uv( const in vec3 N, const in vec3 V, const in float roughness ) {\n	const float LUT_SIZE = 64.0;\n	const float LUT_SCALE = ( LUT_SIZE - 1.0 ) / LUT_SIZE;\n	const float LUT_BIAS = 0.5 / LUT_SIZE;\n	float dotNV = saturate( dot( N, V ) );\n	vec2 uv = vec2( roughness, sqrt( 1.0 - dotNV ) );\n	uv = uv * LUT_SCALE + LUT_BIAS;\n	return uv;\n}\nfloat LTC_ClippedSphereFormFactor( const in vec3 f ) {\n	float l = length( f );\n	return max( ( l * l + f.z ) / ( l + 1.0 ), 0.0 );\n}\nvec3 LTC_EdgeVectorFormFactor( const in vec3 v1, const in vec3 v2 ) {\n	float x = dot( v1, v2 );\n	float y = abs( x );\n	float a = 0.8543985 + ( 0.4965155 + 0.0145206 * y ) * y;\n	float b = 3.4175940 + ( 4.1616724 + y ) * y;\n	float v = a / b;\n	float theta_sintheta = ( x > 0.0 ) ? v : 0.5 * inversesqrt( max( 1.0 - x * x, 1e-7 ) ) - v;\n	return cross( v1, v2 ) * theta_sintheta;\n}\nvec3 LTC_Evaluate( const in vec3 N, const in vec3 V, const in vec3 P, const in mat3 mInv, const in vec3 rectCoords[ 4 ] ) {\n	vec3 v1 = rectCoords[ 1 ] - rectCoords[ 0 ];\n	vec3 v2 = rectCoords[ 3 ] - rectCoords[ 0 ];\n	vec3 lightNormal = cross( v1, v2 );\n	if( dot( lightNormal, P - rectCoords[ 0 ] ) < 0.0 ) return vec3( 0.0 );\n	vec3 T1, T2;\n	T1 = normalize( V - N * dot( V, N ) );\n	T2 = - cross( N, T1 );\n	mat3 mat = mInv * transpose( mat3( T1, T2, N ) );\n	vec3 coords[ 4 ];\n	coords[ 0 ] = mat * ( rectCoords[ 0 ] - P );\n	coords[ 1 ] = mat * ( rectCoords[ 1 ] - P );\n	coords[ 2 ] = mat * ( rectCoords[ 2 ] - P );\n	coords[ 3 ] = mat * ( rectCoords[ 3 ] - P );\n	coords[ 0 ] = normalize( coords[ 0 ] );\n	coords[ 1 ] = normalize( coords[ 1 ] );\n	coords[ 2 ] = normalize( coords[ 2 ] );\n	coords[ 3 ] = normalize( coords[ 3 ] );\n	vec3 vectorFormFactor = vec3( 0.0 );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 0 ], coords[ 1 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 1 ], coords[ 2 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 2 ], coords[ 3 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 3 ], coords[ 0 ] );\n	float result = LTC_ClippedSphereFormFactor( vectorFormFactor );\n	return vec3( result );\n}\n#if defined( USE_SHEEN )\nfloat D_Charlie( float roughness, float dotNH ) {\n	float alpha = pow2( roughness );\n	float invAlpha = 1.0 / alpha;\n	float cos2h = dotNH * dotNH;\n	float sin2h = max( 1.0 - cos2h, 0.0078125 );\n	return ( 2.0 + invAlpha ) * pow( sin2h, invAlpha * 0.5 ) / ( 2.0 * PI );\n}\nfloat V_Neubelt( float dotNV, float dotNL ) {\n	return saturate( 1.0 / ( 4.0 * ( dotNL + dotNV - dotNL * dotNV ) ) );\n}\nvec3 BRDF_Sheen( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, vec3 sheenColor, const in float sheenRoughness ) {\n	vec3 halfDir = normalize( lightDir + viewDir );\n	float dotNL = saturate( dot( normal, lightDir ) );\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float dotNH = saturate( dot( normal, halfDir ) );\n	float D = D_Charlie( sheenRoughness, dotNH );\n	float V = V_Neubelt( dotNV, dotNL );\n	return sheenColor * ( D * V );\n}\n#endif\nfloat IBLSheenBRDF( const in vec3 normal, const in vec3 viewDir, const in float roughness ) {\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float r2 = roughness * roughness;\n	float rInv = 1.0 / ( roughness + 0.1 );\n	float a = -1.9362 + 1.0678 * roughness + 0.4573 * r2 - 0.8469 * rInv;\n	float b = -0.6014 + 0.5538 * roughness - 0.4670 * r2 - 0.1255 * rInv;\n	float DG = exp( a * dotNV + b );\n	return saturate( DG );\n}\nvec3 EnvironmentBRDF( const in vec3 normal, const in vec3 viewDir, const in vec3 specularColor, const in float specularF90, const in float roughness ) {\n	float dotNV = saturate( dot( normal, viewDir ) );\n	vec2 fab = texture2D( dfgLUT, vec2( roughness, dotNV ) ).rg;\n	return specularColor * fab.x + specularF90 * fab.y;\n}\n#ifdef USE_IRIDESCENCE\nvoid computeMultiscatteringIridescence( const in vec2 fab, const in vec3 specularColor, const in float specularF90, const in float iridescence, const in vec3 iridescenceF0, inout vec3 singleScatter, inout vec3 multiScatter ) {\n#else\nvoid computeMultiscattering( const in vec2 fab, const in vec3 specularColor, const in float specularF90, inout vec3 singleScatter, inout vec3 multiScatter ) {\n#endif\n	#ifdef USE_IRIDESCENCE\n		vec3 Fr = mix( specularColor, iridescenceF0, iridescence );\n	#else\n		vec3 Fr = specularColor;\n	#endif\n	vec3 FssEss = Fr * fab.x + specularF90 * fab.y;\n	float Ess = fab.x + fab.y;\n	float Ems = 1.0 - Ess;\n	vec3 Favg = Fr + ( 1.0 - Fr ) * 0.047619;	vec3 Fms = FssEss * Favg / ( 1.0 - Ems * Favg );\n	singleScatter += FssEss;\n	multiScatter += Fms * Ems;\n}\n#if NUM_RECT_AREA_LIGHTS > 0\n	void RE_Direct_RectArea_Physical( const in RectAreaLight rectAreaLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n		vec3 normal = geometryNormal;\n		vec3 viewDir = geometryViewDir;\n		vec3 position = geometryPosition;\n		vec3 lightPos = rectAreaLight.position;\n		vec3 halfWidth = rectAreaLight.halfWidth;\n		vec3 halfHeight = rectAreaLight.halfHeight;\n		vec3 lightColor = rectAreaLight.color;\n		float roughness = material.roughness;\n		vec3 rectCoords[ 4 ];\n		rectCoords[ 0 ] = lightPos + halfWidth - halfHeight;		rectCoords[ 1 ] = lightPos - halfWidth - halfHeight;\n		rectCoords[ 2 ] = lightPos - halfWidth + halfHeight;\n		rectCoords[ 3 ] = lightPos + halfWidth + halfHeight;\n		vec2 uv = LTC_Uv( normal, viewDir, roughness );\n		vec4 t1 = texture2D( ltc_1, uv );\n		vec4 t2 = texture2D( ltc_2, uv );\n		mat3 mInv = mat3(\n			vec3( t1.x, 0, t1.y ),\n			vec3(    0, 1,    0 ),\n			vec3( t1.z, 0, t1.w )\n		);\n		vec3 fresnel = ( material.specularColorBlended * t2.x + ( material.specularF90 - material.specularColorBlended ) * t2.y );\n		reflectedLight.directSpecular += lightColor * fresnel * LTC_Evaluate( normal, viewDir, position, mInv, rectCoords );\n		reflectedLight.directDiffuse += lightColor * material.diffuseContribution * LTC_Evaluate( normal, viewDir, position, mat3( 1.0 ), rectCoords );\n		#ifdef USE_CLEARCOAT\n			vec3 Ncc = geometryClearcoatNormal;\n			vec2 uvClearcoat = LTC_Uv( Ncc, viewDir, material.clearcoatRoughness );\n			vec4 t1Clearcoat = texture2D( ltc_1, uvClearcoat );\n			vec4 t2Clearcoat = texture2D( ltc_2, uvClearcoat );\n			mat3 mInvClearcoat = mat3(\n				vec3( t1Clearcoat.x, 0, t1Clearcoat.y ),\n				vec3(             0, 1,             0 ),\n				vec3( t1Clearcoat.z, 0, t1Clearcoat.w )\n			);\n			vec3 fresnelClearcoat = material.clearcoatF0 * t2Clearcoat.x + ( material.clearcoatF90 - material.clearcoatF0 ) * t2Clearcoat.y;\n			clearcoatSpecularDirect += lightColor * fresnelClearcoat * LTC_Evaluate( Ncc, viewDir, position, mInvClearcoat, rectCoords );\n		#endif\n	}\n#endif\nvoid RE_Direct_Physical( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n	vec3 irradiance = dotNL * directLight.color;\n	#ifdef USE_CLEARCOAT\n		float dotNLcc = saturate( dot( geometryClearcoatNormal, directLight.direction ) );\n		vec3 ccIrradiance = dotNLcc * directLight.color;\n		clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, material );\n	#endif\n	#ifdef USE_SHEEN\n \n 		sheenSpecularDirect += irradiance * BRDF_Sheen( directLight.direction, geometryViewDir, geometryNormal, material.sheenColor, material.sheenRoughness );\n \n 		float sheenAlbedoV = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n 		float sheenAlbedoL = IBLSheenBRDF( geometryNormal, directLight.direction, material.sheenRoughness );\n \n 		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * max( sheenAlbedoV, sheenAlbedoL );\n \n 		irradiance *= sheenEnergyComp;\n \n 	#endif\n	vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );\n	#ifdef USE_RETROREFLECTION\n		vec3 retroViewDir = reflect( - geometryViewDir, geometryNormal );\n		vec3 retroSpecularBRDF = BRDF_GGX( directLight.direction, retroViewDir, geometryNormal, material );\n		specularBRDF = mix( specularBRDF, retroSpecularBRDF, saturate( material.retroreflectivity ) );\n	#endif\n	reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;\n	vec3 halfDir = normalize( directLight.direction + geometryViewDir );\n	float dotVH = saturate( dot( geometryViewDir, halfDir ) );\n	vec3 F = F_Schlick( material.specularColor, material.specularF90, dotVH );\n	#ifdef USE_RETROREFLECTION\n		vec3 retroHalfDir = normalize( directLight.direction + retroViewDir );\n		float dotRetroVH = saturate( dot( retroViewDir, retroHalfDir ) );\n		vec3 retroF = F_Schlick( material.specularColor, material.specularF90, dotRetroVH );\n		F = mix( F, retroF, saturate( material.retroreflectivity ) );\n	#endif\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		vec3 diffuseBRDF = BRDF_EON( directLight.direction, geometryViewDir, geometryNormal, material.diffuseColor, material.diffuseRoughness ) * ( 1.0 - material.metalness );\n	#else\n		vec3 diffuseBRDF = BRDF_Lambert( material.diffuseContribution );\n	#endif\n	reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );\n}\nvoid RE_IndirectDiffuse_Physical( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n	vec3 singleScattering = vec3( 0.0 );\n	vec3 multiScattering = vec3( 0.0 );\n	#ifdef USE_IRIDESCENCE\n		computeMultiscatteringIridescence( material.dfg, material.specularColor, material.specularF90, material.iridescence, material.iridescenceF0Dielectric, singleScattering, multiScattering );\n	#else\n		computeMultiscattering( material.dfg, material.specularColor, material.specularF90, singleScattering, multiScattering );\n	#endif\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		float dotNV = saturate( dot( geometryNormal, geometryViewDir ) );\n		vec3 diffuseAlbedo = EON_DirectionalAlbedo( material.diffuseColor, material.diffuseRoughness, dotNV ) * ( 1.0 - material.metalness );\n		vec3 diffuse = irradiance * RECIPROCAL_PI * diffuseAlbedo * ( 1.0 - singleScattering - multiScattering );\n	#else\n		vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - singleScattering - multiScattering );\n	#endif\n	#ifdef USE_SHEEN\n		float sheenAlbedo = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n		sheenSpecularIndirect += irradiance * material.sheenColor * sheenAlbedo * RECIPROCAL_PI;\n		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * sheenAlbedo;\n		diffuse *= sheenEnergyComp;\n	#endif\n	reflectedLight.indirectDiffuse += diffuse;\n}\nvoid RE_IndirectSpecular_Physical( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {\n	#ifdef USE_CLEARCOAT\n		clearcoatSpecularIndirect += clearcoatRadiance * EnvironmentBRDF( geometryClearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness );\n	#endif\n	#ifdef USE_SHEEN\n		sheenSpecularIndirect += irradiance * material.sheenColor * IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness ) * RECIPROCAL_PI;\n 	#endif\n	vec3 singleScatteringDielectric = vec3( 0.0 );\n	vec3 multiScatteringDielectric = vec3( 0.0 );\n	vec3 singleScatteringMetallic = vec3( 0.0 );\n	vec3 multiScatteringMetallic = vec3( 0.0 );\n	#ifdef USE_IRIDESCENCE\n		computeMultiscatteringIridescence( material.dfg, material.specularColor, material.specularF90, material.iridescence, material.iridescenceF0Dielectric, singleScatteringDielectric, multiScatteringDielectric );\n		computeMultiscatteringIridescence( material.dfg, material.diffuseColor, material.specularF90, material.iridescence, material.iridescenceF0Metallic, singleScatteringMetallic, multiScatteringMetallic );\n	#else\n		computeMultiscattering( material.dfg, material.specularColor, material.specularF90, singleScatteringDielectric, multiScatteringDielectric );\n		computeMultiscattering( material.dfg, material.diffuseColor, material.specularF90, singleScatteringMetallic, multiScatteringMetallic );\n	#endif\n	vec3 singleScattering = mix( singleScatteringDielectric, singleScatteringMetallic, material.metalness );\n	vec3 multiScattering = mix( multiScatteringDielectric, multiScatteringMetallic, material.metalness );\n	vec3 totalScatteringDielectric = singleScatteringDielectric + multiScatteringDielectric;\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		float dotNV = saturate( dot( geometryNormal, geometryViewDir ) );\n		vec3 diffuse = EON_DirectionalAlbedo( material.diffuseColor, material.diffuseRoughness, dotNV ) * ( 1.0 - material.metalness ) * ( 1.0 - totalScatteringDielectric );\n	#else\n		vec3 diffuse = material.diffuseContribution * ( 1.0 - totalScatteringDielectric );\n	#endif\n	vec3 cosineWeightedIrradiance = irradiance * RECIPROCAL_PI;\n	vec3 indirectSpecular = radiance * singleScattering;\n	indirectSpecular += multiScattering * cosineWeightedIrradiance;\n	vec3 indirectDiffuse = diffuse * cosineWeightedIrradiance;\n	#ifdef USE_SHEEN\n		float sheenAlbedo = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * sheenAlbedo;\n		indirectSpecular *= sheenEnergyComp;\n		indirectDiffuse *= sheenEnergyComp;\n	#endif\n	reflectedLight.indirectSpecular += indirectSpecular;\n	reflectedLight.indirectDiffuse += indirectDiffuse;\n}\n#define RE_Direct				RE_Direct_Physical\n#define RE_Direct_RectArea		RE_Direct_RectArea_Physical\n#define RE_IndirectDiffuse		RE_IndirectDiffuse_Physical\n#define RE_IndirectSpecular		RE_IndirectSpecular_Physical\nfloat computeSpecularOcclusion( const in float dotNV, const in float ambientOcclusion, const in float roughness ) {\n	return saturate( pow( dotNV + ambientOcclusion, exp2( - 16.0 * roughness - 1.0 ) ) - 1.0 + ambientOcclusion );\n}";
-  var lights_fragment_begin = "\nvec3 geometryPosition = - vViewPosition;\nvec3 geometryNormal = normal;\nvec3 geometryViewDir = ( isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( vViewPosition );\nvec3 geometryClearcoatNormal = vec3( 0.0 );\n#ifdef USE_CLEARCOAT\n	geometryClearcoatNormal = clearcoatNormal;\n#endif\n#ifdef USE_IRIDESCENCE\n	float dotNVi = saturate( dot( normal, geometryViewDir ) );\n	if ( material.iridescenceThickness == 0.0 ) {\n		material.iridescence = 0.0;\n	} else {\n		material.iridescence = saturate( material.iridescence );\n	}\n	if ( material.iridescence > 0.0 ) {\n		vec3 iridescenceFresnelDielectric = evalIridescence( 1.0, material.iridescenceIOR, dotNVi, material.iridescenceThickness, material.specularColor );\n		vec3 iridescenceFresnelMetallic = evalIridescence( 1.0, material.iridescenceIOR, dotNVi, material.iridescenceThickness, material.diffuseColor );\n		material.iridescenceFresnel = mix( iridescenceFresnelDielectric, iridescenceFresnelMetallic, material.metalness );\n		material.iridescenceF0Dielectric = Schlick_to_F0( iridescenceFresnelDielectric, 1.0, dotNVi );\n		material.iridescenceF0Metallic = Schlick_to_F0( iridescenceFresnelMetallic, 1.0, dotNVi );\n	}\n#endif\n#ifdef STANDARD\n	float dotNVms = saturate( dot( geometryNormal, geometryViewDir ) );\n	material.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;\n	#if ( NUM_SUN_LIGHTS > 0 || NUM_DIR_LIGHTS > 0 || NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 )\n		float EssMs = material.dfg.x + material.dfg.y;\n		material.multiScatteringCompensation = 1.0 + material.specularColorBlended * ( 1.0 / EssMs - 1.0 );\n	#endif\n#endif\nIncidentLight directLight;\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )\n	PointLight pointLight;\n	#if defined( USE_SHADOWMAP ) && NUM_POINT_LIGHT_SHADOWS > 0\n	PointLightShadow pointLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {\n		pointLight = pointLights[ i ];\n		getPointLightInfo( pointLight, geometryPosition, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )\n		pointLightShadow = pointLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getPointShadow( pointShadowMap[ i ], pointLightShadow.shadowMapSize, pointLightShadow.shadowIntensity, pointLightShadow.shadowBias, pointLightShadow.shadowRadius, vPointShadowCoord[ i ], pointLightShadow.shadowCameraNear, pointLightShadow.shadowCameraFar ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )\n	SpotLight spotLight;\n	vec4 spotColor;\n	vec3 spotLightCoord;\n	bool inSpotLightMap;\n	#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0\n	SpotLightShadow spotLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {\n		spotLight = spotLights[ i ];\n		getSpotLightInfo( spotLight, geometryPosition, directLight );\n		#if ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )\n		#define SPOT_LIGHT_MAP_INDEX UNROLLED_LOOP_INDEX\n		#elif ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )\n		#define SPOT_LIGHT_MAP_INDEX NUM_SPOT_LIGHT_MAPS\n		#else\n		#define SPOT_LIGHT_MAP_INDEX ( UNROLLED_LOOP_INDEX - NUM_SPOT_LIGHT_SHADOWS + NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )\n		#endif\n		#if ( SPOT_LIGHT_MAP_INDEX < NUM_SPOT_LIGHT_MAPS )\n			spotLightCoord = vSpotLightCoord[ i ].xyz / vSpotLightCoord[ i ].w;\n			inSpotLightMap = all( lessThan( abs( spotLightCoord * 2. - 1. ), vec3( 1.0 ) ) );\n			spotColor = texture2D( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy );\n			directLight.color = inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color;\n		#endif\n		#undef SPOT_LIGHT_MAP_INDEX\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )\n		spotLightShadow = spotLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )\n	SunLight sunLight;\n	#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0\n	SunLightShadow sunLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SUN_LIGHTS; i ++ ) {\n		sunLight = sunLights[ i ];\n		getSunLightInfo( sunLight, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SUN_LIGHT_SHADOWS )\n		sunLightShadow = sunLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getSunShadow( sunShadowMap[ i ], sunLightShadow, UNROLLED_LOOP_INDEX ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )\n	DirectionalLight directionalLight;\n	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n	DirectionalLightShadow directionalLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {\n		directionalLight = directionalLights[ i ];\n		getDirectionalLightInfo( directionalLight, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )\n		directionalLightShadow = directionalLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )\n	RectAreaLight rectAreaLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_RECT_AREA_LIGHTS; i ++ ) {\n		rectAreaLight = rectAreaLights[ i ];\n		RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if defined( RE_IndirectDiffuse )\n	vec3 iblIrradiance = vec3( 0.0 );\n	vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );\n	#if defined( USE_LIGHT_PROBES )\n		irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );\n	#endif\n	#if ( NUM_HEMI_LIGHTS > 0 )\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {\n			irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );\n		}\n		#pragma unroll_loop_end\n	#endif\n	#if NUM_LIGHT_PROBE_GRIDS > 0\n		vec3 probeWorldPos = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\n		vec3 probeWorldNormal = transformNormalByInverseViewMatrix( geometryNormal, viewMatrix );\n		int probeGrid = - 1;\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_LIGHT_PROBE_GRIDS; i ++ ) {\n			if ( isInsideLightProbeGrid( probeWorldPos, probeWorldNormal, probesMin[ i ], probesMax[ i ], probesResolution[ i ] ) ) probeGrid = UNROLLED_LOOP_INDEX;\n		}\n		#pragma unroll_loop_end\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_LIGHT_PROBE_GRIDS; i ++ ) {\n			if ( probeGrid == UNROLLED_LOOP_INDEX ) irradiance += getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal );\n		}\n		#pragma unroll_loop_end\n	#endif\n#endif\n#if defined( RE_IndirectSpecular )\n	vec3 radiance = vec3( 0.0 );\n	vec3 clearcoatRadiance = vec3( 0.0 );\n#endif";
-  var lights_fragment_maps = "#if defined( RE_IndirectDiffuse )\n	#ifdef USE_LIGHTMAP\n		vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n		vec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;\n		irradiance += lightMapIrradiance;\n	#endif\n	#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )\n		#if defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )\n			iblIrradiance += getIBLIrradiance( geometryNormal );\n		#endif\n	#endif\n#endif\n#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )\n	#ifdef USE_ANISOTROPY\n		vec3 iblRadiance = getIBLAnisotropyRadiance( geometryViewDir, geometryNormal, material.roughness, material.anisotropyB, material.anisotropy );\n	#else\n		vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );\n	#endif\n	#ifdef USE_RETROREFLECTION\n		#ifdef USE_ANISOTROPY\n			vec3 retroIBLRadiance = getIBLAnisotropyRetroRadiance( geometryViewDir, geometryNormal, material.roughness, material.anisotropyB, material.anisotropy );\n		#else\n			vec3 retroIBLRadiance = getIBLRetroRadiance( geometryViewDir, geometryNormal, material.roughness );\n		#endif\n		iblRadiance = mix( iblRadiance, retroIBLRadiance, saturate( material.retroreflectivity ) );\n	#endif\n	radiance += iblRadiance;\n	#ifdef USE_CLEARCOAT\n		clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n	#endif\n#endif";
-  var lights_fragment_end = "#if defined( RE_IndirectDiffuse )\n	#if defined( LAMBERT ) || defined( PHONG )\n		irradiance += iblIrradiance;\n	#endif\n	RE_IndirectDiffuse( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n#endif\n#if defined( RE_IndirectSpecular )\n	RE_IndirectSpecular( radiance, iblIrradiance, clearcoatRadiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n#endif";
-  var lightprobes_pars_fragment = "#if NUM_LIGHT_PROBE_GRIDS > 0\nuniform highp sampler3D probesSH[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesMin[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesMax[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesResolution[ NUM_LIGHT_PROBE_GRIDS ];\nbool isInsideLightProbeGrid( vec3 worldPos, vec3 worldNormal, vec3 probesMin, vec3 probesMax, vec3 probesResolution ) {\n	vec3 spacing = ( probesMax - probesMin ) / probesResolution;\n	vec3 samplePos = worldPos + worldNormal * spacing * 0.5;\n	vec3 margin = spacing * 0.01;\n	return all( greaterThanEqual( samplePos, probesMin - margin ) ) && all( lessThanEqual( samplePos, probesMax + margin ) );\n}\nvec3 getLightProbeGridIrradiance( highp sampler3D probesSH, vec3 probesMin, vec3 probesMax, vec3 probesResolution, vec3 worldPos, vec3 worldNormal ) {\n	vec3 res = probesResolution;\n	vec3 gridRange = probesMax - probesMin;\n	vec3 probeSpacing = gridRange / res;\n	vec3 samplePos = worldPos + worldNormal * probeSpacing * 0.5;\n	vec3 uvw = clamp( ( samplePos - probesMin ) / gridRange, 0.5 / res, 1.0 - 0.5 / res );\n	float nz          = res.z;\n	float paddedSlices = nz + 2.0;\n	float atlasDepth  = 7.0 * paddedSlices;\n	float uvZBase     = uvw.z * nz + 1.0;\n	vec4 s0 = texture( probesSH, vec3( uvw.xy, ( uvZBase                       ) / atlasDepth ) );\n	vec4 s1 = texture( probesSH, vec3( uvw.xy, ( uvZBase +       paddedSlices   ) / atlasDepth ) );\n	vec4 s2 = texture( probesSH, vec3( uvw.xy, ( uvZBase + 2.0 * paddedSlices   ) / atlasDepth ) );\n	vec4 s3 = texture( probesSH, vec3( uvw.xy, ( uvZBase + 3.0 * paddedSlices   ) / atlasDepth ) );\n	vec4 s4 = texture( probesSH, vec3( uvw.xy, ( uvZBase + 4.0 * paddedSlices   ) / atlasDepth ) );\n	vec4 s5 = texture( probesSH, vec3( uvw.xy, ( uvZBase + 5.0 * paddedSlices   ) / atlasDepth ) );\n	vec4 s6 = texture( probesSH, vec3( uvw.xy, ( uvZBase + 6.0 * paddedSlices   ) / atlasDepth ) );\n	vec3 c0 = s0.xyz;\n	vec3 c1 = vec3( s0.w, s1.xy );\n	vec3 c2 = vec3( s1.zw, s2.x );\n	vec3 c3 = s2.yzw;\n	vec3 c4 = s3.xyz;\n	vec3 c5 = vec3( s3.w, s4.xy );\n	vec3 c6 = vec3( s4.zw, s5.x );\n	vec3 c7 = s5.yzw;\n	vec3 c8 = s6.xyz;\n	float x = worldNormal.x, y = worldNormal.y, z = worldNormal.z;\n	vec3 result = c0 * 0.886227;\n	result += c1 * 2.0 * 0.511664 * y;\n	result += c2 * 2.0 * 0.511664 * z;\n	result += c3 * 2.0 * 0.511664 * x;\n	result += c4 * 2.0 * 0.429043 * x * y;\n	result += c5 * 2.0 * 0.429043 * y * z;\n	result += c6 * ( 0.743125 * z * z - 0.247708 );\n	result += c7 * 2.0 * 0.429043 * x * z;\n	result += c8 * 0.429043 * ( x * x - y * y );\n	return max( result, vec3( 0.0 ) );\n}\n#endif";
+  var lights_physical_pars_fragment = "uniform sampler2D dfgLUT;\nstruct PhysicalMaterial {\n	vec3 diffuseColor;\n	vec3 diffuseContribution;\n	vec3 specularColor;\n	vec3 specularColorBlended;\n	float roughness;\n	float metalness;\n	float specularF90;\n	float dispersion;\n	vec2 dfg;\n	vec3 multiScatteringCompensation;\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		float diffuseRoughness;\n	#endif\n	#ifdef USE_RETROREFLECTION\n		float retroreflectivity;\n	#endif\n	#ifdef USE_CLEARCOAT\n		float clearcoat;\n		float clearcoatRoughness;\n		vec3 clearcoatF0;\n		float clearcoatF90;\n	#endif\n	#ifdef USE_IRIDESCENCE\n		float iridescence;\n		float iridescenceIOR;\n		float iridescenceThickness;\n		vec3 iridescenceFresnel;\n		vec3 iridescenceF0Dielectric;\n		vec3 iridescenceF0Metallic;\n	#endif\n	#ifdef USE_SHEEN\n		vec3 sheenColor;\n		float sheenRoughness;\n	#endif\n	#ifdef IOR\n		float ior;\n	#endif\n	#ifdef USE_TRANSMISSION\n		float transmission;\n		float transmissionAlpha;\n		float thickness;\n		float attenuationDistance;\n		vec3 attenuationColor;\n	#endif\n	#ifdef USE_ANISOTROPY\n		float anisotropy;\n		float alphaT;\n		vec3 anisotropyT;\n		vec3 anisotropyB;\n	#endif\n};\nvec3 clearcoatSpecularDirect = vec3( 0.0 );\nvec3 clearcoatSpecularIndirect = vec3( 0.0 );\nvec3 sheenSpecularDirect = vec3( 0.0 );\nvec3 sheenSpecularIndirect = vec3(0.0 );\nvec3 Schlick_to_F0( const in vec3 f, const in float f90, const in float dotVH ) {\n    float x = clamp( 1.0 - dotVH, 0.0, 1.0 );\n    float x2 = x * x;\n    float x5 = clamp( x * x2 * x2, 0.0, 0.9999 );\n    return ( f - vec3( f90 ) * x5 ) / ( 1.0 - x5 );\n}\n#ifdef USE_DIFFUSE_ROUGHNESS\n	const float EON_EPSILON = 1e-7;\n	float FON_DirectionalAlbedo( const in float mu, const in float roughness, const in float A ) {\n		float muComp = 1.0 - mu;\n		float gOverPi = muComp * ( 0.0571085289 + muComp * ( 0.491881867 + muComp * ( - 0.332181442 + muComp * 0.0714429953 ) ) );\n		return A * ( 1.0 + roughness * gOverPi );\n	}\n	vec3 BRDF_EON( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in vec3 diffuseColor, const in float roughness ) {\n		vec3 rho = saturate( diffuseColor );\n		if ( roughness <= EON_EPSILON ) return BRDF_Lambert( rho );\n		float dotNL = saturate( dot( normal, lightDir ) );\n		float dotNV = saturate( dot( normal, viewDir ) );\n		float s = dot( lightDir, viewDir ) - dotNL * dotNV;\n		float sOverT = ( s > 0.0 ) ? s / max( max( dotNL, dotNV ), EON_EPSILON ) : s;\n		float A = 1.0 / ( 1.0 + ( 0.5 - 2.0 / ( 3.0 * PI ) ) * roughness );\n		vec3 singleScatter = rho * RECIPROCAL_PI * A * ( 1.0 + roughness * sOverT );\n		float averageAlbedo = A * ( 1.0 + ( 2.0 / 3.0 - 28.0 / ( 15.0 * PI ) ) * roughness );\n		float albedoV = FON_DirectionalAlbedo( dotNV, roughness, A );\n		float albedoL = FON_DirectionalAlbedo( dotNL, roughness, A );\n		vec3 rhoMultiScatter = rho * rho * averageAlbedo / max( vec3( EON_EPSILON ), vec3( 1.0 ) - rho * ( 1.0 - averageAlbedo ) );\n		vec3 multiScatter = rhoMultiScatter * RECIPROCAL_PI\n			* max( EON_EPSILON, 1.0 - albedoV )\n			* max( EON_EPSILON, 1.0 - albedoL )\n			/ max( EON_EPSILON, 1.0 - averageAlbedo );\n		return singleScatter + multiScatter;\n	}\n	vec3 EON_DirectionalAlbedo( const in vec3 diffuseColor, const in float roughness, const in float dotNV ) {\n		vec3 rho = saturate( diffuseColor );\n		if ( roughness <= EON_EPSILON ) return rho;\n		float A = 1.0 / ( 1.0 + ( 0.5 - 2.0 / ( 3.0 * PI ) ) * roughness );\n		float directionalAlbedo = FON_DirectionalAlbedo( dotNV, roughness, A );\n		float averageAlbedo = A * ( 1.0 + ( 2.0 / 3.0 - 28.0 / ( 15.0 * PI ) ) * roughness );\n		vec3 rhoMultiScatter = rho * rho * averageAlbedo / max( vec3( EON_EPSILON ), vec3( 1.0 ) - rho * ( 1.0 - averageAlbedo ) );\n		return rho * directionalAlbedo + rhoMultiScatter * ( 1.0 - directionalAlbedo );\n	}\n#endif\nfloat V_GGX_SmithCorrelated( const in float alpha, const in float dotNL, const in float dotNV ) {\n	float a2 = pow2( alpha );\n	float gv = dotNL * sqrt( a2 + ( 1.0 - a2 ) * pow2( dotNV ) );\n	float gl = dotNV * sqrt( a2 + ( 1.0 - a2 ) * pow2( dotNL ) );\n	return 0.5 / max( gv + gl, EPSILON );\n}\nfloat D_GGX( const in float alpha, const in float dotNH ) {\n	float a2 = pow2( alpha );\n	float denom = pow2( dotNH ) * ( a2 - 1.0 ) + 1.0;\n	return RECIPROCAL_PI * a2 / pow2( denom );\n}\n#ifdef USE_ANISOTROPY\n	float V_GGX_SmithCorrelated_Anisotropic( const in float alphaT, const in float alphaB, const in float dotTV, const in float dotBV, const in float dotTL, const in float dotBL, const in float dotNV, const in float dotNL ) {\n		float gv = dotNL * length( vec3( alphaT * dotTV, alphaB * dotBV, dotNV ) );\n		float gl = dotNV * length( vec3( alphaT * dotTL, alphaB * dotBL, dotNL ) );\n		return 0.5 / max( gv + gl, EPSILON );\n	}\n	float D_GGX_Anisotropic( const in float alphaT, const in float alphaB, const in float dotNH, const in float dotTH, const in float dotBH ) {\n		float a2 = alphaT * alphaB;\n		highp vec3 v = vec3( alphaB * dotTH, alphaT * dotBH, a2 * dotNH );\n		highp float v2 = dot( v, v );\n		float w2 = a2 / v2;\n		return RECIPROCAL_PI * a2 * pow2 ( w2 );\n	}\n#endif\n#ifdef USE_CLEARCOAT\n	vec3 BRDF_GGX_Clearcoat( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in PhysicalMaterial material) {\n		vec3 f0 = material.clearcoatF0;\n		float f90 = material.clearcoatF90;\n		float roughness = max( material.clearcoatRoughness, 0.045 );\n		float alpha = pow2( roughness );\n		vec3 halfDir = normalize( lightDir + viewDir );\n		float dotNL = saturate( dot( normal, lightDir ) );\n		float dotNV = saturate( dot( normal, viewDir ) );\n		float dotNH = saturate( dot( normal, halfDir ) );\n		float dotVH = saturate( dot( viewDir, halfDir ) );\n		vec3 F = F_Schlick( f0, f90, dotVH );\n		float V = V_GGX_SmithCorrelated( alpha, dotNL, dotNV );\n		float D = D_GGX( alpha, dotNH );\n		return F * ( V * D );\n	}\n#endif\nvec3 BRDF_GGX( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in PhysicalMaterial material ) {\n	vec3 f0 = material.specularColorBlended;\n	float f90 = material.specularF90;\n	float roughness = max( material.roughness, 0.045 );\n	float alpha = pow2( roughness );\n	vec3 halfDir = normalize( lightDir + viewDir );\n	float dotNL = saturate( dot( normal, lightDir ) );\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float dotNH = saturate( dot( normal, halfDir ) );\n	float dotVH = saturate( dot( viewDir, halfDir ) );\n	vec3 F = F_Schlick( f0, f90, dotVH );\n	#ifdef USE_IRIDESCENCE\n		F = mix( F, material.iridescenceFresnel, material.iridescence );\n	#endif\n	#ifdef USE_ANISOTROPY\n		float dotTL = dot( material.anisotropyT, lightDir );\n		float dotTV = dot( material.anisotropyT, viewDir );\n		float dotTH = dot( material.anisotropyT, halfDir );\n		float dotBL = dot( material.anisotropyB, lightDir );\n		float dotBV = dot( material.anisotropyB, viewDir );\n		float dotBH = dot( material.anisotropyB, halfDir );\n		float alphaT = max( material.alphaT, alpha );\n		float V = V_GGX_SmithCorrelated_Anisotropic( alphaT, alpha, dotTV, dotBV, dotTL, dotBL, dotNV, dotNL );\n		float D = D_GGX_Anisotropic( alphaT, alpha, dotNH, dotTH, dotBH );\n	#else\n		float V = V_GGX_SmithCorrelated( alpha, dotNL, dotNV );\n		float D = D_GGX( alpha, dotNH );\n	#endif\n	return F * ( V * D );\n}\nvec2 LTC_Uv( const in vec3 N, const in vec3 V, const in float roughness ) {\n	const float LUT_SIZE = 64.0;\n	const float LUT_SCALE = ( LUT_SIZE - 1.0 ) / LUT_SIZE;\n	const float LUT_BIAS = 0.5 / LUT_SIZE;\n	float dotNV = saturate( dot( N, V ) );\n	vec2 uv = vec2( roughness, sqrt( 1.0 - dotNV ) );\n	uv = uv * LUT_SCALE + LUT_BIAS;\n	return uv;\n}\nfloat LTC_ClippedSphereFormFactor( const in vec3 f ) {\n	float l = length( f );\n	return max( ( l * l + f.z ) / ( l + 1.0 ), 0.0 );\n}\nvec3 LTC_EdgeVectorFormFactor( const in vec3 v1, const in vec3 v2 ) {\n	float x = dot( v1, v2 );\n	float y = abs( x );\n	float a = 0.8543985 + ( 0.4965155 + 0.0145206 * y ) * y;\n	float b = 3.4175940 + ( 4.1616724 + y ) * y;\n	float v = a / b;\n	float theta_sintheta = ( x > 0.0 ) ? v : 0.5 * inversesqrt( max( 1.0 - x * x, 1e-7 ) ) - v;\n	return cross( v1, v2 ) * theta_sintheta;\n}\nvec3 LTC_Evaluate( const in vec3 N, const in vec3 V, const in vec3 P, const in mat3 mInv, const in vec3 rectCoords[ 4 ] ) {\n	vec3 v1 = rectCoords[ 1 ] - rectCoords[ 0 ];\n	vec3 v2 = rectCoords[ 3 ] - rectCoords[ 0 ];\n	vec3 lightNormal = cross( v1, v2 );\n	if( dot( lightNormal, P - rectCoords[ 0 ] ) < 0.0 ) return vec3( 0.0 );\n	vec3 T1, T2;\n	T1 = normalize( V - N * dot( V, N ) );\n	T2 = - cross( N, T1 );\n	mat3 mat = mInv * transpose( mat3( T1, T2, N ) );\n	vec3 coords[ 4 ];\n	coords[ 0 ] = mat * ( rectCoords[ 0 ] - P );\n	coords[ 1 ] = mat * ( rectCoords[ 1 ] - P );\n	coords[ 2 ] = mat * ( rectCoords[ 2 ] - P );\n	coords[ 3 ] = mat * ( rectCoords[ 3 ] - P );\n	coords[ 0 ] = normalize( coords[ 0 ] );\n	coords[ 1 ] = normalize( coords[ 1 ] );\n	coords[ 2 ] = normalize( coords[ 2 ] );\n	coords[ 3 ] = normalize( coords[ 3 ] );\n	vec3 vectorFormFactor = vec3( 0.0 );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 0 ], coords[ 1 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 1 ], coords[ 2 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 2 ], coords[ 3 ] );\n	vectorFormFactor += LTC_EdgeVectorFormFactor( coords[ 3 ], coords[ 0 ] );\n	float result = LTC_ClippedSphereFormFactor( vectorFormFactor );\n	return vec3( result );\n}\n#if defined( USE_SHEEN )\nfloat D_Charlie( float roughness, float dotNH ) {\n	float alpha = pow2( roughness );\n	float invAlpha = 1.0 / alpha;\n	float cos2h = dotNH * dotNH;\n	float sin2h = max( 1.0 - cos2h, 0.0078125 );\n	return ( 2.0 + invAlpha ) * pow( sin2h, invAlpha * 0.5 ) / ( 2.0 * PI );\n}\nfloat V_Neubelt( float dotNV, float dotNL ) {\n	return saturate( 1.0 / ( 4.0 * ( dotNL + dotNV - dotNL * dotNV ) ) );\n}\nvec3 BRDF_Sheen( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, vec3 sheenColor, const in float sheenRoughness ) {\n	vec3 halfDir = normalize( lightDir + viewDir );\n	float dotNL = saturate( dot( normal, lightDir ) );\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float dotNH = saturate( dot( normal, halfDir ) );\n	float D = D_Charlie( sheenRoughness, dotNH );\n	float V = V_Neubelt( dotNV, dotNL );\n	return sheenColor * ( D * V );\n}\n#endif\nfloat IBLSheenBRDF( const in vec3 normal, const in vec3 viewDir, const in float roughness ) {\n	float dotNV = saturate( dot( normal, viewDir ) );\n	float r2 = roughness * roughness;\n	float rInv = 1.0 / ( roughness + 0.1 );\n	float a = -1.9362 + 1.0678 * roughness + 0.4573 * r2 - 0.8469 * rInv;\n	float b = -0.6014 + 0.5538 * roughness - 0.4670 * r2 - 0.1255 * rInv;\n	float DG = exp( a * dotNV + b );\n	return saturate( DG );\n}\nvec3 EnvironmentBRDF( const in vec3 normal, const in vec3 viewDir, const in vec3 specularColor, const in float specularF90, const in float roughness ) {\n	float dotNV = saturate( dot( normal, viewDir ) );\n	vec2 fab = textureLod( dfgLUT, vec2( roughness, dotNV ), 0.0 ).rg;\n	return specularColor * fab.x + specularF90 * fab.y;\n}\n#ifdef USE_IRIDESCENCE\nvoid computeMultiscatteringIridescence( const in vec2 fab, const in vec3 specularColor, const in float specularF90, const in float iridescence, const in vec3 iridescenceF0, inout vec3 singleScatter, inout vec3 multiScatter ) {\n#else\nvoid computeMultiscattering( const in vec2 fab, const in vec3 specularColor, const in float specularF90, inout vec3 singleScatter, inout vec3 multiScatter ) {\n#endif\n	#ifdef USE_IRIDESCENCE\n		vec3 Fr = mix( specularColor, iridescenceF0, iridescence );\n	#else\n		vec3 Fr = specularColor;\n	#endif\n	vec3 FssEss = Fr * fab.x + specularF90 * fab.y;\n	float Ess = fab.x + fab.y;\n	float Ems = 1.0 - Ess;\n	vec3 Favg = Fr + ( 1.0 - Fr ) * 0.047619;	vec3 Fms = FssEss * Favg / ( 1.0 - Ems * Favg );\n	singleScatter += FssEss;\n	multiScatter += Fms * Ems;\n}\n#if NUM_RECT_AREA_LIGHTS > 0\n	void RE_Direct_RectArea_Physical( const in RectAreaLight rectAreaLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n		vec3 normal = geometryNormal;\n		vec3 viewDir = geometryViewDir;\n		vec3 position = geometryPosition;\n		vec3 lightPos = rectAreaLight.position;\n		vec3 halfWidth = rectAreaLight.halfWidth;\n		vec3 halfHeight = rectAreaLight.halfHeight;\n		vec3 lightColor = rectAreaLight.color;\n		float roughness = material.roughness;\n		vec3 rectCoords[ 4 ];\n		rectCoords[ 0 ] = lightPos + halfWidth - halfHeight;		rectCoords[ 1 ] = lightPos - halfWidth - halfHeight;\n		rectCoords[ 2 ] = lightPos - halfWidth + halfHeight;\n		rectCoords[ 3 ] = lightPos + halfWidth + halfHeight;\n		vec2 uv = LTC_Uv( normal, viewDir, roughness );\n		vec4 t1 = textureLod( ltc_1, uv, 0.0 );\n		vec4 t2 = textureLod( ltc_2, uv, 0.0 );\n		mat3 mInv = mat3(\n			vec3( t1.x, 0, t1.y ),\n			vec3(    0, 1,    0 ),\n			vec3( t1.z, 0, t1.w )\n		);\n		vec3 fresnel = ( material.specularColorBlended * t2.x + ( material.specularF90 - material.specularColorBlended ) * t2.y );\n		reflectedLight.directSpecular += lightColor * fresnel * LTC_Evaluate( normal, viewDir, position, mInv, rectCoords );\n		reflectedLight.directDiffuse += lightColor * material.diffuseContribution * LTC_Evaluate( normal, viewDir, position, mat3( 1.0 ), rectCoords );\n		#ifdef USE_CLEARCOAT\n			vec3 Ncc = geometryClearcoatNormal;\n			vec2 uvClearcoat = LTC_Uv( Ncc, viewDir, material.clearcoatRoughness );\n			vec4 t1Clearcoat = textureLod( ltc_1, uvClearcoat, 0.0 );\n			vec4 t2Clearcoat = textureLod( ltc_2, uvClearcoat, 0.0 );\n			mat3 mInvClearcoat = mat3(\n				vec3( t1Clearcoat.x, 0, t1Clearcoat.y ),\n				vec3(             0, 1,             0 ),\n				vec3( t1Clearcoat.z, 0, t1Clearcoat.w )\n			);\n			vec3 fresnelClearcoat = material.clearcoatF0 * t2Clearcoat.x + ( material.clearcoatF90 - material.clearcoatF0 ) * t2Clearcoat.y;\n			clearcoatSpecularDirect += lightColor * fresnelClearcoat * LTC_Evaluate( Ncc, viewDir, position, mInvClearcoat, rectCoords );\n		#endif\n	}\n#endif\nvoid RE_Direct_Physical( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n	vec3 irradiance = dotNL * directLight.color;\n	#ifdef USE_CLEARCOAT\n		float dotNLcc = saturate( dot( geometryClearcoatNormal, directLight.direction ) );\n		vec3 ccIrradiance = dotNLcc * directLight.color;\n		clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, material );\n	#endif\n	#ifdef USE_SHEEN\n \n 		sheenSpecularDirect += irradiance * BRDF_Sheen( directLight.direction, geometryViewDir, geometryNormal, material.sheenColor, material.sheenRoughness );\n \n 		float sheenAlbedoV = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n 		float sheenAlbedoL = IBLSheenBRDF( geometryNormal, directLight.direction, material.sheenRoughness );\n \n 		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * max( sheenAlbedoV, sheenAlbedoL );\n \n 		irradiance *= sheenEnergyComp;\n \n 	#endif\n	vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );\n	#ifdef USE_RETROREFLECTION\n		vec3 retroViewDir = reflect( - geometryViewDir, geometryNormal );\n		vec3 retroSpecularBRDF = BRDF_GGX( directLight.direction, retroViewDir, geometryNormal, material );\n		specularBRDF = mix( specularBRDF, retroSpecularBRDF, saturate( material.retroreflectivity ) );\n	#endif\n	reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;\n	vec3 halfDir = normalize( directLight.direction + geometryViewDir );\n	float dotVH = saturate( dot( geometryViewDir, halfDir ) );\n	vec3 F = F_Schlick( material.specularColor, material.specularF90, dotVH );\n	#ifdef USE_RETROREFLECTION\n		vec3 retroHalfDir = normalize( directLight.direction + retroViewDir );\n		float dotRetroVH = saturate( dot( retroViewDir, retroHalfDir ) );\n		vec3 retroF = F_Schlick( material.specularColor, material.specularF90, dotRetroVH );\n		F = mix( F, retroF, saturate( material.retroreflectivity ) );\n	#endif\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		vec3 diffuseBRDF = BRDF_EON( directLight.direction, geometryViewDir, geometryNormal, material.diffuseColor, material.diffuseRoughness ) * ( 1.0 - material.metalness );\n	#else\n		vec3 diffuseBRDF = BRDF_Lambert( material.diffuseContribution );\n	#endif\n	reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );\n}\nvoid RE_IndirectDiffuse_Physical( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {\n	vec3 singleScattering = vec3( 0.0 );\n	vec3 multiScattering = vec3( 0.0 );\n	#ifdef USE_IRIDESCENCE\n		computeMultiscatteringIridescence( material.dfg, material.specularColor, material.specularF90, material.iridescence, material.iridescenceF0Dielectric, singleScattering, multiScattering );\n	#else\n		computeMultiscattering( material.dfg, material.specularColor, material.specularF90, singleScattering, multiScattering );\n	#endif\n	#ifdef USE_DIFFUSE_ROUGHNESS\n		float dotNV = saturate( dot( geometryNormal, geometryViewDir ) );\n		vec3 diffuseAlbedo = EON_DirectionalAlbedo( material.diffuseColor, material.diffuseRoughness, dotNV ) * ( 1.0 - material.metalness );\n		vec3 diffuse = irradiance * RECIPROCAL_PI * diffuseAlbedo * ( 1.0 - singleScattering - multiScattering );\n	#else\n		vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - singleScattering - multiScattering );\n	#endif\n	#ifdef USE_SHEEN\n		float sheenAlbedo = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n		sheenSpecularIndirect += irradiance * material.sheenColor * sheenAlbedo * RECIPROCAL_PI;\n		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * sheenAlbedo;\n		diffuse *= sheenEnergyComp;\n	#endif\n	reflectedLight.indirectDiffuse += diffuse;\n}\nvoid RE_IndirectSpecular_Physical( const in vec3 radiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {\n	#ifdef USE_CLEARCOAT\n		clearcoatSpecularIndirect += clearcoatRadiance * EnvironmentBRDF( geometryClearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness );\n	#endif\n	vec3 singleScatteringDielectric = vec3( 0.0 );\n	vec3 multiScatteringDielectric = vec3( 0.0 );\n	vec3 singleScatteringMetallic = vec3( 0.0 );\n	vec3 multiScatteringMetallic = vec3( 0.0 );\n	#ifdef USE_IRIDESCENCE\n		computeMultiscatteringIridescence( material.dfg, material.specularColor, material.specularF90, material.iridescence, material.iridescenceF0Dielectric, singleScatteringDielectric, multiScatteringDielectric );\n		computeMultiscatteringIridescence( material.dfg, material.diffuseColor, material.specularF90, material.iridescence, material.iridescenceF0Metallic, singleScatteringMetallic, multiScatteringMetallic );\n	#else\n		computeMultiscattering( material.dfg, material.specularColor, material.specularF90, singleScatteringDielectric, multiScatteringDielectric );\n		computeMultiscattering( material.dfg, material.diffuseColor, material.specularF90, singleScatteringMetallic, multiScatteringMetallic );\n	#endif\n	vec3 singleScattering = mix( singleScatteringDielectric, singleScatteringMetallic, material.metalness );\n	vec3 multiScattering = mix( multiScatteringDielectric, multiScatteringMetallic, material.metalness );\n	vec3 indirectSpecular = radiance * ( singleScattering + multiScattering );\n	#ifdef USE_SHEEN\n		float sheenAlbedo = IBLSheenBRDF( geometryNormal, geometryViewDir, material.sheenRoughness );\n		float sheenEnergyComp = 1.0 - max3( material.sheenColor ) * sheenAlbedo;\n		indirectSpecular *= sheenEnergyComp;\n	#endif\n	reflectedLight.indirectSpecular += indirectSpecular;\n}\n#define RE_Direct				RE_Direct_Physical\n#define RE_Direct_RectArea		RE_Direct_RectArea_Physical\n#define RE_IndirectDiffuse		RE_IndirectDiffuse_Physical\n#define RE_IndirectSpecular		RE_IndirectSpecular_Physical\nfloat computeSpecularOcclusion( const in float dotNV, const in float ambientOcclusion, const in float roughness ) {\n	return saturate( pow( dotNV + ambientOcclusion, exp2( - 16.0 * roughness - 1.0 ) ) - 1.0 + ambientOcclusion );\n}\nvec3 computeMultiBounceOcclusion( const in float visibility, const in vec3 albedo ) {\n	vec3 a = 2.0404 * albedo - 0.3324;\n	vec3 b = - 4.7951 * albedo + 0.6417;\n	vec3 c = 2.7552 * albedo + 0.6903;\n	return max( vec3( visibility ), ( ( visibility * a + b ) * visibility + c ) * visibility );\n}";
+  var lights_fragment_begin = "\nvec3 geometryPosition = - vViewPosition;\nvec3 geometryNormal = normal;\nvec3 geometryViewDir = ( isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( vViewPosition );\nvec3 geometryClearcoatNormal = vec3( 0.0 );\n#ifdef USE_CLEARCOAT\n	geometryClearcoatNormal = clearcoatNormal;\n#endif\n#ifdef USE_IRIDESCENCE\n	float dotNVi = saturate( dot( normal, geometryViewDir ) );\n	if ( material.iridescenceThickness == 0.0 ) {\n		material.iridescence = 0.0;\n	} else {\n		material.iridescence = saturate( material.iridescence );\n	}\n	if ( material.iridescence > 0.0 ) {\n		vec3 iridescenceFresnelDielectric = evalIridescence( 1.0, material.iridescenceIOR, dotNVi, material.iridescenceThickness, material.specularColor );\n		vec3 iridescenceFresnelMetallic = evalIridescence( 1.0, material.iridescenceIOR, dotNVi, material.iridescenceThickness, material.diffuseColor );\n		material.iridescenceFresnel = mix( iridescenceFresnelDielectric, iridescenceFresnelMetallic, material.metalness );\n		material.iridescenceF0Dielectric = Schlick_to_F0( iridescenceFresnelDielectric, 1.0, dotNVi );\n		material.iridescenceF0Metallic = Schlick_to_F0( iridescenceFresnelMetallic, 1.0, dotNVi );\n	}\n#endif\n#ifdef STANDARD\n	float dotNVms = saturate( dot( geometryNormal, geometryViewDir ) );\n	material.dfg = textureLod( dfgLUT, vec2( material.roughness, dotNVms ), 0.0 ).rg;\n	#if ( NUM_SUN_LIGHTS > 0 || NUM_DIR_LIGHTS > 0 || NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 )\n		float EssMs = material.dfg.x + material.dfg.y;\n		material.multiScatteringCompensation = 1.0 + material.specularColorBlended * ( 1.0 / EssMs - 1.0 );\n	#endif\n#endif\nIncidentLight directLight;\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )\n	PointLight pointLight;\n	#if defined( USE_SHADOWMAP ) && NUM_POINT_LIGHT_SHADOWS > 0\n	PointLightShadow pointLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {\n		pointLight = pointLights[ i ];\n		getPointLightInfo( pointLight, geometryPosition, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )\n		pointLightShadow = pointLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getPointShadow( pointShadowMap[ i ], pointLightShadow.shadowMapSize, pointLightShadow.shadowIntensity, pointLightShadow.shadowBias, pointLightShadow.shadowRadius, vPointShadowCoord[ i ], pointLightShadow.shadowCameraNear, pointLightShadow.shadowCameraFar ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )\n	SpotLight spotLight;\n	vec4 spotColor;\n	vec3 spotLightCoord;\n	bool inSpotLightMap;\n	#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0\n	SpotLightShadow spotLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {\n		spotLight = spotLights[ i ];\n		getSpotLightInfo( spotLight, geometryPosition, directLight );\n		#if ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )\n		#define SPOT_LIGHT_MAP_INDEX UNROLLED_LOOP_INDEX\n		#elif ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )\n		#define SPOT_LIGHT_MAP_INDEX NUM_SPOT_LIGHT_MAPS\n		#else\n		#define SPOT_LIGHT_MAP_INDEX ( UNROLLED_LOOP_INDEX - NUM_SPOT_LIGHT_SHADOWS + NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS )\n		#endif\n		#if ( SPOT_LIGHT_MAP_INDEX < NUM_SPOT_LIGHT_MAPS )\n			spotLightCoord = vSpotLightCoord[ i ].xyz / vSpotLightCoord[ i ].w;\n			inSpotLightMap = all( lessThan( abs( spotLightCoord * 2. - 1. ), vec3( 1.0 ) ) );\n			spotColor = texture2D( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy );\n			directLight.color = inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color;\n		#endif\n		#undef SPOT_LIGHT_MAP_INDEX\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )\n		spotLightShadow = spotLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )\n	SunLight sunLight;\n	#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0\n	SunLightShadow sunLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SUN_LIGHTS; i ++ ) {\n		sunLight = sunLights[ i ];\n		getSunLightInfo( sunLight, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SUN_LIGHT_SHADOWS )\n		sunLightShadow = sunLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getSunShadow( sunShadowMap[ i ], sunLightShadow, UNROLLED_LOOP_INDEX ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )\n	DirectionalLight directionalLight;\n	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n	DirectionalLightShadow directionalLightShadow;\n	#endif\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {\n		directionalLight = directionalLights[ i ];\n		getDirectionalLightInfo( directionalLight, directLight );\n		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )\n		directionalLightShadow = directionalLightShadows[ i ];\n		directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;\n		#endif\n		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )\n	RectAreaLight rectAreaLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_RECT_AREA_LIGHTS; i ++ ) {\n		rectAreaLight = rectAreaLights[ i ];\n		RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n	}\n	#pragma unroll_loop_end\n#endif\n#if defined( RE_IndirectDiffuse )\n	vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );\n	#if ( NUM_HEMI_LIGHTS > 0 )\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {\n			irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );\n		}\n		#pragma unroll_loop_end\n	#endif\n	#if NUM_LIGHT_PROBE_GRIDS > 0\n		vec3 probeWorldPos = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\n		vec3 probeWorldNormal = transformNormalByInverseViewMatrix( geometryNormal, viewMatrix );\n		int probeGrid = - 1;\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_LIGHT_PROBE_GRIDS; i ++ ) {\n			if ( isInsideLightProbeGrid( probeWorldPos, probeWorldNormal, probesMin[ i ], probesMax[ i ], probesResolution[ i ] ) ) probeGrid = UNROLLED_LOOP_INDEX;\n		}\n		#pragma unroll_loop_end\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_LIGHT_PROBE_GRIDS; i ++ ) {\n			if ( probeGrid == UNROLLED_LOOP_INDEX ) irradiance += getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal ) * probesIntensity[ i ];\n		}\n		#pragma unroll_loop_end\n	#endif\n#endif\n#if defined( RE_IndirectSpecular )\n	#ifdef USE_ANISOTROPY\n		vec3 radianceNormal = getAnisotropyBentNormal( geometryViewDir, geometryNormal, material.roughness, material.anisotropyB, material.anisotropy );\n	#else\n		vec3 radianceNormal = geometryNormal;\n	#endif\n	vec3 radiance = getIndirectLightRadiance( reflect( - geometryViewDir, radianceNormal ), radianceNormal, material.roughness );\n	#ifdef USE_RETROREFLECTION\n		radiance = mix( radiance, getIndirectLightRadiance( geometryViewDir, radianceNormal, material.roughness ), saturate( material.retroreflectivity ) );\n	#endif\n	vec3 clearcoatRadiance = vec3( 0.0 );\n	#ifdef USE_CLEARCOAT\n		clearcoatRadiance += getIndirectLightRadiance( reflect( - geometryViewDir, geometryClearcoatNormal ), geometryClearcoatNormal, material.clearcoatRoughness );\n	#endif\n#endif";
+  var lights_fragment_maps = "#if defined( RE_IndirectDiffuse )\n	#ifdef USE_LIGHTMAP\n		vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n		vec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;\n		irradiance += lightMapIrradiance;\n	#endif\n	#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )\n		#if defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )\n			irradiance += getIBLIrradiance( geometryNormal );\n		#endif\n	#endif\n#endif\n#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )\n	#ifdef USE_ANISOTROPY\n		vec3 iblRadiance = getIBLAnisotropyRadiance( geometryViewDir, geometryNormal, material.roughness, material.anisotropyB, material.anisotropy );\n	#else\n		vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );\n	#endif\n	#ifdef USE_RETROREFLECTION\n		#ifdef USE_ANISOTROPY\n			vec3 retroIBLRadiance = getIBLAnisotropyRetroRadiance( geometryViewDir, geometryNormal, material.roughness, material.anisotropyB, material.anisotropy );\n		#else\n			vec3 retroIBLRadiance = getIBLRetroRadiance( geometryViewDir, geometryNormal, material.roughness );\n		#endif\n		iblRadiance = mix( iblRadiance, retroIBLRadiance, saturate( material.retroreflectivity ) );\n	#endif\n	radiance += iblRadiance;\n	#ifdef USE_CLEARCOAT\n		clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );\n	#endif\n#endif";
+  var lights_fragment_end = "#if defined( RE_IndirectDiffuse )\n	RE_IndirectDiffuse( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n#endif\n#if defined( RE_IndirectSpecular )\n	RE_IndirectSpecular( radiance, clearcoatRadiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );\n#endif";
+  var lightprobes_pars_fragment = "#if NUM_LIGHT_PROBE_GRIDS > 0\nuniform highp sampler3D probesSH[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesMin[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesMax[ NUM_LIGHT_PROBE_GRIDS ];\nuniform vec3 probesResolution[ NUM_LIGHT_PROBE_GRIDS ];\nuniform float probesIntensity[ NUM_LIGHT_PROBE_GRIDS ];\nbool isInsideLightProbeGrid( vec3 worldPos, vec3 worldNormal, vec3 probesMin, vec3 probesMax, vec3 probesResolution ) {\n	vec3 spacing = ( probesMax - probesMin ) / probesResolution;\n	vec3 samplePos = worldPos + worldNormal * spacing * 0.5 * step( 1.5, probesResolution );\n	vec3 margin = spacing * 0.01;\n	return all( greaterThanEqual( samplePos, probesMin - margin ) ) && all( lessThanEqual( samplePos, probesMax + margin ) );\n}\nvec3 getLightProbeGridIrradiance( highp sampler3D probesSH, vec3 probesMin, vec3 probesMax, vec3 probesResolution, vec3 worldPos, vec3 worldNormal ) {\n	vec3 res = probesResolution;\n	vec3 gridRange = probesMax - probesMin;\n	vec3 probeSpacing = gridRange / res;\n	vec3 samplePos = worldPos + worldNormal * probeSpacing * 0.5;\n	vec3 uvw = clamp( ( samplePos - probesMin ) / gridRange, 0.5 / res, 1.0 - 0.5 / res );\n	float nz          = res.z;\n	float paddedSlices = nz + 2.0;\n	float atlasDepth  = 7.0 * paddedSlices;\n	float uvZBase     = uvw.z * nz + 1.0;\n	vec4 s0 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase                       ) / atlasDepth ), 0.0 );\n	vec4 s1 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase +       paddedSlices   ) / atlasDepth ), 0.0 );\n	vec4 s2 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase + 2.0 * paddedSlices   ) / atlasDepth ), 0.0 );\n	vec4 s3 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase + 3.0 * paddedSlices   ) / atlasDepth ), 0.0 );\n	vec4 s4 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase + 4.0 * paddedSlices   ) / atlasDepth ), 0.0 );\n	vec4 s5 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase + 5.0 * paddedSlices   ) / atlasDepth ), 0.0 );\n	vec4 s6 = textureLod( probesSH, vec3( uvw.xy, ( uvZBase + 6.0 * paddedSlices   ) / atlasDepth ), 0.0 );\n	vec3 c0 = s0.xyz;\n	vec3 c1 = vec3( s0.w, s1.xy );\n	vec3 c2 = vec3( s1.zw, s2.x );\n	vec3 c3 = s2.yzw;\n	vec3 c4 = s3.xyz;\n	vec3 c5 = vec3( s3.w, s4.xy );\n	vec3 c6 = vec3( s4.zw, s5.x );\n	vec3 c7 = s5.yzw;\n	vec3 c8 = s6.xyz;\n	float x = worldNormal.x, y = worldNormal.y, z = worldNormal.z;\n	vec3 result = c0 * 0.886227;\n	result += c1 * 2.0 * 0.511664 * y;\n	result += c2 * 2.0 * 0.511664 * z;\n	result += c3 * 2.0 * 0.511664 * x;\n	result += c4 * 2.0 * 0.429043 * x * y;\n	result += c5 * 2.0 * 0.429043 * y * z;\n	result += c6 * ( 0.743125 * z * z - 0.247708 );\n	result += c7 * 2.0 * 0.429043 * x * z;\n	result += c8 * 0.429043 * ( x * x - y * y );\n	return max( result, vec3( 0.0 ) );\n}\n#endif";
   var logdepthbuf_fragment = "#if defined( USE_LOGARITHMIC_DEPTH_BUFFER )\n	gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2( vFragDepth ) * logDepthBufFC * 0.5;\n#endif";
   var logdepthbuf_pars_fragment = "#if defined( USE_LOGARITHMIC_DEPTH_BUFFER )\n	uniform float logDepthBufFC;\n	varying float vFragDepth;\n	varying float vIsPerspective;\n#endif";
   var logdepthbuf_pars_vertex = "#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\n	varying float vFragDepth;\n	varying float vIsPerspective;\n#endif";
@@ -33887,7 +34148,7 @@ var THREE = (() => {
   var dithering_pars_fragment = "#ifdef DITHERING\n	vec3 dithering( vec3 color ) {\n		float grid_position = rand( gl_FragCoord.xy );\n		vec3 dither_shift_RGB = vec3( 0.25 / 255.0, -0.25 / 255.0, 0.25 / 255.0 );\n		dither_shift_RGB = mix( 2.0 * dither_shift_RGB, -2.0 * dither_shift_RGB, grid_position );\n		return color + dither_shift_RGB;\n	}\n#endif";
   var roughnessmap_fragment = "float roughnessFactor = roughness;\n#ifdef USE_ROUGHNESSMAP\n	vec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );\n	roughnessFactor *= texelRoughness.g;\n#endif";
   var roughnessmap_pars_fragment = "#ifdef USE_ROUGHNESSMAP\n	uniform sampler2D roughnessMap;\n#endif";
-  var shadowmap_pars_fragment = "#if NUM_SPOT_LIGHT_COORDS > 0\n	varying vec4 vSpotLightCoord[ NUM_SPOT_LIGHT_COORDS ];\n#endif\n#if NUM_SPOT_LIGHT_MAPS > 0\n	uniform sampler2D spotLightMap[ NUM_SPOT_LIGHT_MAPS ];\n#endif\n#ifdef USE_SHADOWMAP\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		#define SUN_LIGHT_CASCADES 2\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ];\n		#endif\n		uniform mat4 sunShadowMatrix[ NUM_SUN_LIGHT_SHADOWS * SUN_LIGHT_CASCADES ];\n		uniform vec4 sunShadowCascade[ NUM_SUN_LIGHT_SHADOWS * SUN_LIGHT_CASCADES ];\n		varying vec4 vSunShadowWorldPosition;\n		varying vec3 vSunShadowWorldNormal;\n		struct SunLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform SunLightShadow sunLightShadows[ NUM_SUN_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_DIR_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n		#endif\n		varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];\n		struct DirectionalLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_SPOT_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow spotShadowMap[ NUM_SPOT_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D spotShadowMap[ NUM_SPOT_LIGHT_SHADOWS ];\n		#endif\n		struct SpotLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform samplerCubeShadow pointShadowMap[ NUM_POINT_LIGHT_SHADOWS ];\n		#elif defined( SHADOWMAP_TYPE_BASIC )\n			uniform samplerCube pointShadowMap[ NUM_POINT_LIGHT_SHADOWS ];\n		#endif\n		varying vec4 vPointShadowCoord[ NUM_POINT_LIGHT_SHADOWS ];\n		struct PointLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n			float shadowCameraNear;\n			float shadowCameraFar;\n		};\n		uniform PointLightShadow pointLightShadows[ NUM_POINT_LIGHT_SHADOWS ];\n	#endif\n	#if defined( SHADOWMAP_TYPE_PCF )\n		float interleavedGradientNoise( vec2 position ) {\n			return fract( 52.9829189 * fract( dot( position, vec2( 0.06711056, 0.00583715 ) ) ) );\n		}\n		vec2 vogelDiskSample( int sampleIndex, int samplesCount, float phi ) {\n			const float goldenAngle = 2.399963229728653;\n			float r = sqrt( ( float( sampleIndex ) + 0.5 ) / float( samplesCount ) );\n			float theta = float( sampleIndex ) * goldenAngle + phi;\n			return vec2( cos( theta ), sin( theta ) ) * r;\n		}\n	#endif\n	#if defined( SHADOWMAP_TYPE_PCF )\n		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				vec2 texelSize = vec2( 1.0 ) / shadowMapSize;\n				vec2 radius = shadowRadius * texelSize;\n				float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n				shadow = (\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 5, phi ) * radius, shadowCoord.z ) )\n				) * 0.2;\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#elif defined( SHADOWMAP_TYPE_VSM )\n		float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				vec2 distribution = texture2D( shadowMap, shadowCoord.xy ).rg;\n				float mean = distribution.x;\n				float variance = distribution.y * distribution.y;\n				#ifdef USE_REVERSED_DEPTH_BUFFER\n					float hard_shadow = step( mean, shadowCoord.z );\n				#else\n					float hard_shadow = step( shadowCoord.z, mean );\n				#endif\n				\n				if ( hard_shadow == 1.0 ) {\n					shadow = 1.0;\n				} else {\n					variance = max( variance, 0.0000001 );\n					float d = shadowCoord.z - mean;\n					float p_max = variance / ( variance + d * d );\n					p_max = clamp( ( p_max - 0.3 ) / 0.65, 0.0, 1.0 );\n					shadow = max( hard_shadow, p_max );\n				}\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#else\n		float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				float depth = texture2D( shadowMap, shadowCoord.xy ).r;\n				#ifdef USE_REVERSED_DEPTH_BUFFER\n					shadow = step( depth, shadowCoord.z );\n				#else\n					shadow = step( shadowCoord.z, depth );\n				#endif\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#endif\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		float getSunShadow(\n			#if defined( SHADOWMAP_TYPE_PCF )\n				sampler2DShadow shadowMap,\n			#else\n				sampler2D shadowMap,\n			#endif\n			SunLightShadow sunLightShadow,\n			int shadowIndex\n		) {\n			vec4 shadowWorldPosition = vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias, 1.0 );\n			float viewDepth = vSunShadowWorldPosition.w;\n			int cascadeOffset = shadowIndex * SUN_LIGHT_CASCADES;\n			float shadow = 1.0;\n			for ( int i = SUN_LIGHT_CASCADES - 1; i >= 0; i -- ) {\n				vec4 cascade = sunShadowCascade[ cascadeOffset + i ];\n				if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {\n					float cascadeShadow = getShadow(\n						shadowMap,\n						sunLightShadow.shadowMapSize,\n						sunLightShadow.shadowIntensity,\n						sunLightShadow.shadowBias,\n						sunLightShadow.shadowRadius,\n						sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition\n					);\n					shadow = mix( cascadeShadow, shadow, smoothstep( cascade.z, cascade.y, viewDepth ) );\n				}\n			}\n			return shadow;\n		}\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n	#if defined( SHADOWMAP_TYPE_PCF )\n	float getPointShadow( samplerCubeShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord, float shadowCameraNear, float shadowCameraFar ) {\n		float shadow = 1.0;\n		vec3 lightToPosition = shadowCoord.xyz;\n		vec3 bd3D = normalize( lightToPosition );\n		vec3 absVec = abs( lightToPosition );\n		float viewSpaceZ = max( max( absVec.x, absVec.y ), absVec.z );\n		if ( viewSpaceZ - shadowCameraFar <= 0.0 && viewSpaceZ - shadowCameraNear >= 0.0 ) {\n			float lightDistance = length( lightToPosition );\n			float depthRange = shadowCameraFar - shadowCameraNear;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				float depthA = - shadowCameraNear / depthRange - shadowBias;\n				float depthB = shadowCameraNear * shadowCameraFar / ( depthRange * lightDistance );\n			#else\n				float depthA = shadowCameraFar / depthRange + shadowBias;\n				float depthB = - shadowCameraNear * shadowCameraFar / ( depthRange * lightDistance );\n			#endif\n			float texelSize = shadowRadius / shadowMapSize.x;\n			vec3 absDir = abs( bd3D );\n			vec3 tangent = absDir.x > absDir.z ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );\n			tangent = normalize( cross( bd3D, tangent ) );\n			vec3 bitangent = cross( bd3D, tangent );\n			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n			shadow = 0.0;\n			for ( int i = 0; i < 5; i ++ ) {\n				vec2 offset = vogelDiskSample( i, 5, phi );\n				vec3 direction = bd3D + ( tangent * offset.x + bitangent * offset.y ) * texelSize;\n				vec3 absDirection = abs( direction );\n				float dp = depthA + depthB / max( max( absDirection.x, absDirection.y ), absDirection.z );\n				shadow += texture( shadowMap, vec4( direction, dp ) );\n			}\n			shadow *= 0.2;\n		}\n		return mix( 1.0, shadow, shadowIntensity );\n	}\n	#elif defined( SHADOWMAP_TYPE_BASIC )\n	float getPointShadow( samplerCube shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord, float shadowCameraNear, float shadowCameraFar ) {\n		float shadow = 1.0;\n		vec3 lightToPosition = shadowCoord.xyz;\n		vec3 absVec = abs( lightToPosition );\n		float viewSpaceZ = max( max( absVec.x, absVec.y ), absVec.z );\n		if ( viewSpaceZ - shadowCameraFar <= 0.0 && viewSpaceZ - shadowCameraNear >= 0.0 ) {\n			float dp = ( shadowCameraFar * ( viewSpaceZ - shadowCameraNear ) ) / ( viewSpaceZ * ( shadowCameraFar - shadowCameraNear ) );\n			dp += shadowBias;\n			vec3 bd3D = normalize( lightToPosition );\n			float depth = textureCube( shadowMap, bd3D ).r;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				depth = 1.0 - depth;\n			#endif\n			shadow = step( dp, depth );\n		}\n		return mix( 1.0, shadow, shadowIntensity );\n	}\n	#endif\n	#endif\n#endif";
+  var shadowmap_pars_fragment = "#if NUM_SPOT_LIGHT_COORDS > 0\n	varying vec4 vSpotLightCoord[ NUM_SPOT_LIGHT_COORDS ];\n#endif\n#if NUM_SPOT_LIGHT_MAPS > 0\n	uniform sampler2D spotLightMap[ NUM_SPOT_LIGHT_MAPS ];\n#endif\n#ifdef USE_SHADOWMAP\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		#define SUN_LIGHT_CASCADES 2\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ];\n		#endif\n		uniform mat4 sunShadowMatrix[ NUM_SUN_LIGHT_SHADOWS * SUN_LIGHT_CASCADES ];\n		uniform vec4 sunShadowCascade[ NUM_SUN_LIGHT_SHADOWS * SUN_LIGHT_CASCADES ];\n		varying vec4 vSunShadowWorldPosition;\n		varying vec3 vSunShadowWorldNormal;\n		struct SunLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform SunLightShadow sunLightShadows[ NUM_SUN_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_DIR_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n		#endif\n		varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];\n		struct DirectionalLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_SPOT_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform sampler2DShadow spotShadowMap[ NUM_SPOT_LIGHT_SHADOWS ];\n		#else\n			uniform sampler2D spotShadowMap[ NUM_SPOT_LIGHT_SHADOWS ];\n		#endif\n		struct SpotLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n		#if defined( SHADOWMAP_TYPE_PCF )\n			uniform samplerCubeShadow pointShadowMap[ NUM_POINT_LIGHT_SHADOWS ];\n		#elif defined( SHADOWMAP_TYPE_BASIC )\n			uniform samplerCube pointShadowMap[ NUM_POINT_LIGHT_SHADOWS ];\n		#endif\n		varying vec4 vPointShadowCoord[ NUM_POINT_LIGHT_SHADOWS ];\n		struct PointLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n			float shadowCameraNear;\n			float shadowCameraFar;\n		};\n		uniform PointLightShadow pointLightShadows[ NUM_POINT_LIGHT_SHADOWS ];\n	#endif\n	#if defined( SHADOWMAP_TYPE_PCF )\n		float interleavedGradientNoise( vec2 position ) {\n			return fract( 52.9829189 * fract( dot( position, vec2( 0.06711056, 0.00583715 ) ) ) );\n		}\n		vec2 vogelDiskSample( int sampleIndex, int samplesCount, float phi ) {\n			const float goldenAngle = 2.399963229728653;\n			float r = sqrt( ( float( sampleIndex ) + 0.5 ) / float( samplesCount ) );\n			float theta = float( sampleIndex ) * goldenAngle + phi;\n			return vec2( cos( theta ), sin( theta ) ) * r;\n		}\n	#endif\n	#if defined( SHADOWMAP_TYPE_PCF )\n		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				vec2 texelSize = vec2( 1.0 ) / shadowMapSize;\n				vec2 radius = shadowRadius * texelSize;\n				float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n				shadow = (\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 5, phi ) * radius, shadowCoord.z ) ) +\n					texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 5, phi ) * radius, shadowCoord.z ) )\n				) * 0.2;\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#elif defined( SHADOWMAP_TYPE_VSM )\n		float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				vec2 distribution = textureLod( shadowMap, shadowCoord.xy, 0.0 ).rg;\n				float mean = distribution.x;\n				float variance = distribution.y * distribution.y;\n				#ifdef USE_REVERSED_DEPTH_BUFFER\n					float hard_shadow = step( mean, shadowCoord.z );\n				#else\n					float hard_shadow = step( shadowCoord.z, mean );\n				#endif\n				\n				if ( hard_shadow == 1.0 ) {\n					shadow = 1.0;\n				} else {\n					variance = max( variance, 0.0000001 );\n					float d = shadowCoord.z - mean;\n					float p_max = variance / ( variance + d * d );\n					p_max = clamp( ( p_max - 0.3 ) / 0.65, 0.0, 1.0 );\n					shadow = max( hard_shadow, p_max );\n				}\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#else\n		float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {\n			float shadow = 1.0;\n			shadowCoord.xyz /= shadowCoord.w;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				shadowCoord.z -= shadowBias;\n			#else\n				shadowCoord.z += shadowBias;\n			#endif\n			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;\n			bool frustumTest = inFrustum && shadowCoord.z <= 1.0;\n			if ( frustumTest ) {\n				float depth = textureLod( shadowMap, shadowCoord.xy, 0.0 ).r;\n				#ifdef USE_REVERSED_DEPTH_BUFFER\n					shadow = step( depth, shadowCoord.z );\n				#else\n					shadow = step( shadowCoord.z, depth );\n				#endif\n			}\n			return mix( 1.0, shadow, shadowIntensity );\n		}\n	#endif\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		float getSunShadow(\n			#if defined( SHADOWMAP_TYPE_PCF )\n				sampler2DShadow shadowMap,\n			#else\n				sampler2D shadowMap,\n			#endif\n			SunLightShadow sunLightShadow,\n			int shadowIndex\n		) {\n			vec4 shadowWorldPosition = vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias, 1.0 );\n			float viewDepth = vSunShadowWorldPosition.w;\n			int cascadeOffset = shadowIndex * SUN_LIGHT_CASCADES;\n			float shadow = 1.0;\n			for ( int i = SUN_LIGHT_CASCADES - 1; i >= 0; i -- ) {\n				vec4 cascade = sunShadowCascade[ cascadeOffset + i ];\n				if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {\n					float cascadeShadow = getShadow(\n						shadowMap,\n						sunLightShadow.shadowMapSize,\n						sunLightShadow.shadowIntensity,\n						sunLightShadow.shadowBias,\n						sunLightShadow.shadowRadius,\n						sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition\n					);\n					shadow = mix( cascadeShadow, shadow, smoothstep( cascade.z, cascade.y, viewDepth ) );\n				}\n			}\n			return shadow;\n		}\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n	#if defined( SHADOWMAP_TYPE_PCF )\n	float getPointShadow( samplerCubeShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord, float shadowCameraNear, float shadowCameraFar ) {\n		float shadow = 1.0;\n		vec3 lightToPosition = shadowCoord.xyz;\n		vec3 bd3D = normalize( lightToPosition );\n		vec3 absVec = abs( lightToPosition );\n		float viewSpaceZ = max( max( absVec.x, absVec.y ), absVec.z );\n		if ( viewSpaceZ - shadowCameraFar <= 0.0 && viewSpaceZ - shadowCameraNear >= 0.0 ) {\n			float lightDistance = length( lightToPosition );\n			float depthRange = shadowCameraFar - shadowCameraNear;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				float depthA = - shadowCameraNear / depthRange - shadowBias;\n				float depthB = shadowCameraNear * shadowCameraFar / ( depthRange * lightDistance );\n			#else\n				float depthA = shadowCameraFar / depthRange + shadowBias;\n				float depthB = - shadowCameraNear * shadowCameraFar / ( depthRange * lightDistance );\n			#endif\n			float texelSize = shadowRadius / shadowMapSize.x;\n			vec3 absDir = abs( bd3D );\n			vec3 tangent = absDir.x > absDir.z ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );\n			tangent = normalize( cross( bd3D, tangent ) );\n			vec3 bitangent = cross( bd3D, tangent );\n			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n			shadow = 0.0;\n			for ( int i = 0; i < 5; i ++ ) {\n				vec2 offset = vogelDiskSample( i, 5, phi );\n				vec3 direction = bd3D + ( tangent * offset.x + bitangent * offset.y ) * texelSize;\n				vec3 absDirection = abs( direction );\n				float dp = depthA + depthB / max( max( absDirection.x, absDirection.y ), absDirection.z );\n				shadow += texture( shadowMap, vec4( direction, dp ) );\n			}\n			shadow *= 0.2;\n		}\n		return mix( 1.0, shadow, shadowIntensity );\n	}\n	#elif defined( SHADOWMAP_TYPE_BASIC )\n	float getPointShadow( samplerCube shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord, float shadowCameraNear, float shadowCameraFar ) {\n		float shadow = 1.0;\n		vec3 lightToPosition = shadowCoord.xyz;\n		vec3 absVec = abs( lightToPosition );\n		float viewSpaceZ = max( max( absVec.x, absVec.y ), absVec.z );\n		if ( viewSpaceZ - shadowCameraFar <= 0.0 && viewSpaceZ - shadowCameraNear >= 0.0 ) {\n			float dp = ( shadowCameraFar * ( viewSpaceZ - shadowCameraNear ) ) / ( viewSpaceZ * ( shadowCameraFar - shadowCameraNear ) );\n			dp += shadowBias;\n			vec3 bd3D = normalize( lightToPosition );\n			float depth = textureLod( shadowMap, bd3D, 0.0 ).r;\n			#ifdef USE_REVERSED_DEPTH_BUFFER\n				depth = 1.0 - depth;\n			#endif\n			shadow = step( dp, depth );\n		}\n		return mix( 1.0, shadow, shadowIntensity );\n	}\n	#endif\n	#endif\n#endif";
   var shadowmap_pars_vertex = "#if NUM_SPOT_LIGHT_COORDS > 0\n	uniform mat4 spotLightMatrix[ NUM_SPOT_LIGHT_COORDS ];\n	varying vec4 vSpotLightCoord[ NUM_SPOT_LIGHT_COORDS ];\n#endif\n#ifdef USE_SHADOWMAP\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		varying vec4 vSunShadowWorldPosition;\n		varying vec3 vSunShadowWorldNormal;\n	#endif\n	#if NUM_DIR_LIGHT_SHADOWS > 0\n		uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n		varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];\n		struct DirectionalLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_SPOT_LIGHT_SHADOWS > 0\n		struct SpotLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n		};\n		uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n		uniform mat4 pointShadowMatrix[ NUM_POINT_LIGHT_SHADOWS ];\n		varying vec4 vPointShadowCoord[ NUM_POINT_LIGHT_SHADOWS ];\n		struct PointLightShadow {\n			float shadowIntensity;\n			float shadowBias;\n			float shadowNormalBias;\n			float shadowRadius;\n			vec2 shadowMapSize;\n			float shadowCameraNear;\n			float shadowCameraFar;\n		};\n		uniform PointLightShadow pointLightShadows[ NUM_POINT_LIGHT_SHADOWS ];\n	#endif\n#endif";
   var shadowmap_vertex = "#if ( defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 || NUM_SUN_LIGHT_SHADOWS > 0 || NUM_POINT_LIGHT_SHADOWS > 0 ) ) || ( NUM_SPOT_LIGHT_COORDS > 0 )\n	#ifdef HAS_NORMAL\n		vec3 shadowWorldNormal = transformNormalByInverseViewMatrix( transformedNormal, viewMatrix );\n	#else\n		vec3 shadowWorldNormal = vec3( 0.0 );\n	#endif\n	vec4 shadowWorldPosition;\n#endif\n#if defined( USE_SHADOWMAP )\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n		vSunShadowWorldPosition = vec4( worldPosition.xyz, - mvPosition.z );\n		vSunShadowWorldNormal = shadowWorldNormal;\n	#endif\n	#if NUM_DIR_LIGHT_SHADOWS > 0\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {\n			shadowWorldPosition = worldPosition + vec4( shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias, 0 );\n			vDirectionalShadowCoord[ i ] = directionalShadowMatrix[ i ] * shadowWorldPosition;\n		}\n		#pragma unroll_loop_end\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0\n		#pragma unroll_loop_start\n		for ( int i = 0; i < NUM_POINT_LIGHT_SHADOWS; i ++ ) {\n			shadowWorldPosition = worldPosition + vec4( shadowWorldNormal * pointLightShadows[ i ].shadowNormalBias, 0 );\n			vPointShadowCoord[ i ] = pointShadowMatrix[ i ] * shadowWorldPosition;\n		}\n		#pragma unroll_loop_end\n	#endif\n#endif\n#if NUM_SPOT_LIGHT_COORDS > 0\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SPOT_LIGHT_COORDS; i ++ ) {\n		shadowWorldPosition = worldPosition;\n		#if ( defined( USE_SHADOWMAP ) && UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )\n			shadowWorldPosition.xyz += shadowWorldNormal * spotLightShadows[ i ].shadowNormalBias;\n		#endif\n		vSpotLightCoord[ i ] = spotLightMatrix[ i ] * shadowWorldPosition;\n	}\n	#pragma unroll_loop_end\n#endif";
   var shadowmask_pars_fragment = "float getShadowMask() {\n	float shadow = 1.0;\n	#ifdef USE_SHADOWMAP\n	#if NUM_SUN_LIGHT_SHADOWS > 0\n	SunLightShadow sunLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SUN_LIGHT_SHADOWS; i ++ ) {\n		sunLight = sunLightShadows[ i ];\n		shadow *= receiveShadow ? getSunShadow( sunShadowMap[ i ], sunLight, UNROLLED_LOOP_INDEX ) : 1.0;\n	}\n	#pragma unroll_loop_end\n	#endif\n	#if NUM_DIR_LIGHT_SHADOWS > 0\n	DirectionalLightShadow directionalLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {\n		directionalLight = directionalLightShadows[ i ];\n		shadow *= receiveShadow ? getShadow( directionalShadowMap[ i ], directionalLight.shadowMapSize, directionalLight.shadowIntensity, directionalLight.shadowBias, directionalLight.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;\n	}\n	#pragma unroll_loop_end\n	#endif\n	#if NUM_SPOT_LIGHT_SHADOWS > 0\n	SpotLightShadow spotLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_SPOT_LIGHT_SHADOWS; i ++ ) {\n		spotLight = spotLightShadows[ i ];\n		shadow *= receiveShadow ? getShadow( spotShadowMap[ i ], spotLight.shadowMapSize, spotLight.shadowIntensity, spotLight.shadowBias, spotLight.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;\n	}\n	#pragma unroll_loop_end\n	#endif\n	#if NUM_POINT_LIGHT_SHADOWS > 0 && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )\n	PointLightShadow pointLight;\n	#pragma unroll_loop_start\n	for ( int i = 0; i < NUM_POINT_LIGHT_SHADOWS; i ++ ) {\n		pointLight = pointLightShadows[ i ];\n		shadow *= receiveShadow ? getPointShadow( pointShadowMap[ i ], pointLight.shadowMapSize, pointLight.shadowIntensity, pointLight.shadowBias, pointLight.shadowRadius, vPointShadowCoord[ i ], pointLight.shadowCameraNear, pointLight.shadowCameraFar ) : 1.0;\n	}\n	#pragma unroll_loop_end\n	#endif\n	#endif\n	return shadow;\n}";
@@ -33908,7 +34169,7 @@ var THREE = (() => {
   var vertex$h = "varying vec2 vUv;\nuniform mat3 uvTransform;\nvoid main() {\n	vUv = ( uvTransform * vec3( uv, 1 ) ).xy;\n	gl_Position = vec4( position.xy, 1.0, 1.0 );\n}";
   var fragment$h = "uniform sampler2D t2D;\nuniform float backgroundIntensity;\nvarying vec2 vUv;\nvoid main() {\n	vec4 texColor = texture2D( t2D, vUv );\n	#ifdef DECODE_VIDEO_TEXTURE\n		texColor = vec4( mix( pow( texColor.rgb * 0.9478672986 + vec3( 0.0521327014 ), vec3( 2.4 ) ), texColor.rgb * 0.0773993808, vec3( lessThanEqual( texColor.rgb, vec3( 0.04045 ) ) ) ), texColor.w );\n	#endif\n	texColor.rgb *= backgroundIntensity;\n	gl_FragColor = texColor;\n	#include <tonemapping_fragment>\n	#include <colorspace_fragment>\n}";
   var vertex$g = "varying vec3 vWorldDirection;\n#include <common>\nvoid main() {\n	vWorldDirection = transformDirection( position, modelMatrix );\n	#include <begin_vertex>\n	#include <project_vertex>\n	gl_Position.z = gl_Position.w;\n}";
-  var fragment$g = "uniform float backgroundBlurriness;\nuniform float backgroundIntensity;\nuniform mat3 backgroundRotation;\nvarying vec3 vWorldDirection;\n#include <envmap_common_pars_fragment>\nvoid main() {\n	#ifdef ENVMAP_TYPE_PMREM\n		vec4 texColor = textureLod( envMap, backgroundRotation * vWorldDirection, roughnessToMip( backgroundBlurriness ) );\n	#else\n		vec4 texColor = textureCube( envMap, backgroundRotation * vWorldDirection );\n	#endif\n	texColor.rgb *= backgroundIntensity;\n	gl_FragColor = texColor;\n	#include <tonemapping_fragment>\n	#include <colorspace_fragment>\n}";
+  var fragment$g = "uniform float backgroundBlurriness;\nuniform float backgroundIntensity;\nuniform mat3 backgroundRotation;\nvarying vec3 vWorldDirection;\n#include <envmap_common_pars_fragment>\n#ifndef ENVMAP_TYPE_PMREM\nvec3 cubeDirection( int axis, float side, vec2 uv ) {\n	vec3 d = vec3( 2.0 * uv - 1.0, side );\n	return axis == 0 ? d.zxy : axis == 1 ? d.yzx : d;\n}\nvec4 sampleBlurred( vec3 direction ) {\n	vec3 a = abs( direction );\n	int axis = a.x > a.z && a.x > a.y ? 0 : a.z > a.y ? 2 : 1;\n	vec3 d = direction / max( max( a.x, a.y ), a.z );\n	float side = d[ axis ];\n	vec2 uv = 0.5 * ( axis == 0 ? d.yz : axis == 1 ? d.zx : d.xy ) + 0.5;\n	float size = float( textureSize( envMap, 0 ).x );\n	vec2 p = uv * size - 0.5;\n	vec2 i = floor( p );\n	vec2 f = p - i;\n	vec2 s1 = ( 1.0 + f * ( 3.0 + f * ( 3.0 - 2.0 * f ) ) ) / 6.0;\n	vec2 s0 = 1.0 - s1;\n	vec2 q = 1.0 - f;\n	vec2 t0 = ( i + 0.5 - q * q * q / ( 6.0 * s0 ) ) / size;\n	vec2 t1 = ( i + 1.5 + f * f * f / ( 6.0 * s1 ) ) / size;\n	return mix(\n		mix( textureCube( envMap, cubeDirection( axis, side, t0 ) ), textureCube( envMap, cubeDirection( axis, side, vec2( t1.x, t0.y ) ) ), s1.x ),\n		mix( textureCube( envMap, cubeDirection( axis, side, vec2( t0.x, t1.y ) ) ), textureCube( envMap, cubeDirection( axis, side, t1 ) ), s1.x ),\n		s1.y\n	);\n}\n#endif\nvoid main() {\n	#ifdef ENVMAP_TYPE_PMREM\n		vec4 texColor = textureLod( envMap, backgroundRotation * vWorldDirection, roughnessToMip( backgroundBlurriness ) );\n	#else\n		vec3 direction = backgroundRotation * vWorldDirection;\n		vec4 texColor;\n		if ( backgroundBlurriness > 0.0 ) {\n			texColor = sampleBlurred( direction );\n		} else {\n			texColor = textureCube( envMap, direction );\n		}\n	#endif\n	texColor.rgb *= backgroundIntensity;\n	gl_FragColor = texColor;\n	#include <tonemapping_fragment>\n	#include <colorspace_fragment>\n}";
   var vertex$f = "varying vec3 vWorldDirection;\n#include <common>\nvoid main() {\n	vWorldDirection = transformDirection( position, modelMatrix );\n	#include <begin_vertex>\n	#include <project_vertex>\n	gl_Position.z = gl_Position.w;\n}";
   var fragment$f = "uniform samplerCube tCube;\nuniform float tFlip;\nuniform float opacity;\nvarying vec3 vWorldDirection;\nvoid main() {\n	vec4 texColor = textureCube( tCube, vec3( tFlip * vWorldDirection.x, vWorldDirection.yz ) );\n	gl_FragColor = texColor;\n	gl_FragColor.a *= opacity;\n	#include <tonemapping_fragment>\n	#include <colorspace_fragment>\n}";
   var vertex$e = "#include <common>\n#include <batching_pars_vertex>\n#include <uv_pars_vertex>\n#include <displacementmap_pars_vertex>\n#include <morphtarget_pars_vertex>\n#include <skinning_pars_vertex>\n#include <logdepthbuf_pars_vertex>\n#include <clipping_planes_pars_vertex>\nvarying vec2 vHighPrecisionZW;\nvoid main() {\n	#include <uv_vertex>\n	#include <batching_vertex>\n	#include <skinbase_vertex>\n	#include <morphinstance_vertex>\n	#ifdef USE_DISPLACEMENTMAP\n		#include <beginnormal_vertex>\n		#include <morphnormal_vertex>\n		#include <skinnormal_vertex>\n	#endif\n	#include <begin_vertex>\n	#include <morphtarget_vertex>\n	#include <skinning_vertex>\n	#include <displacementmap_vertex>\n	#include <project_vertex>\n	#include <logdepthbuf_vertex>\n	#include <clipping_planes_vertex>\n	vHighPrecisionZW = gl_Position.zw;\n}";
@@ -34082,6 +34343,504 @@ var THREE = (() => {
     sprite_vert: vertex$1,
     sprite_frag: fragment$1
   };
+  var WebGLCubeRenderTarget = class extends WebGLRenderTarget {
+    static {
+      __name(this, "WebGLCubeRenderTarget");
+    }
+    /**
+     * Constructs a new cube render target.
+     *
+     * @param {number} [size=1] - The size of the render target.
+     * @param {RenderTarget~Options} [options] - The configuration object.
+     */
+    constructor(size = 1, options = {}) {
+      super(size, size, options);
+      this.isWebGLCubeRenderTarget = true;
+      const image = { width: size, height: size, depth: 1 };
+      const images = [image, image, image, image, image, image];
+      this.texture = new CubeTexture(images);
+      this._setTextureOptions(options);
+      this.texture.isRenderTargetTexture = true;
+    }
+    /**
+     * Converts the given equirectangular texture to a cube map.
+     *
+     * @param {WebGLRenderer} renderer - The renderer.
+     * @param {Texture} texture - The equirectangular texture.
+     * @return {WebGLCubeRenderTarget} A reference to this cube render target.
+     */
+    fromEquirectangularTexture(renderer, texture) {
+      this.texture.type = texture.type;
+      this.texture.colorSpace = texture.colorSpace;
+      this.texture.generateMipmaps = texture.generateMipmaps;
+      this.texture.minFilter = texture.minFilter;
+      this.texture.magFilter = texture.magFilter;
+      const shader = {
+        uniforms: {
+          tEquirect: { value: null }
+        },
+        vertexShader: (
+          /* glsl */
+          `
+
+				varying vec3 vWorldDirection;
+
+				vec3 transformDirection( in vec3 dir, in mat4 matrix ) {
+
+					return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
+
+				}
+
+				void main() {
+
+					vWorldDirection = transformDirection( position, modelMatrix );
+
+					#include <begin_vertex>
+					#include <project_vertex>
+
+				}
+			`
+        ),
+        fragmentShader: (
+          /* glsl */
+          `
+
+				uniform sampler2D tEquirect;
+
+				varying vec3 vWorldDirection;
+
+				#include <common>
+
+				void main() {
+
+					vec3 direction = normalize( vWorldDirection );
+
+					vec2 sampleUV = equirectUv( direction );
+
+					gl_FragColor = texture2D( tEquirect, sampleUV );
+
+				}
+			`
+        )
+      };
+      const geometry = new BoxGeometry(5, 5, 5);
+      const material = new ShaderMaterial({
+        name: "CubemapFromEquirect",
+        uniforms: cloneUniforms(shader.uniforms),
+        vertexShader: shader.vertexShader,
+        fragmentShader: shader.fragmentShader,
+        side: BackSide,
+        blending: NoBlending
+      });
+      material.uniforms.tEquirect.value = texture;
+      const mesh = new Mesh(geometry, material);
+      const currentMinFilter = texture.minFilter;
+      if (texture.minFilter === LinearMipmapLinearFilter) texture.minFilter = LinearFilter;
+      const camera = new CubeCamera(1, 10, this);
+      camera.update(renderer, mesh);
+      texture.minFilter = currentMinFilter;
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      return this;
+    }
+    /**
+     * Clears this cube render target.
+     *
+     * @param {WebGLRenderer} renderer - The renderer.
+     * @param {boolean} [color=true] - Whether the color buffer should be cleared or not.
+     * @param {boolean} [depth=true] - Whether the depth buffer should be cleared or not.
+     * @param {boolean} [stencil=true] - Whether the stencil buffer should be cleared or not.
+     */
+    clear(renderer, color = true, depth = true, stencil = true) {
+      const currentRenderTarget = renderer.getRenderTarget();
+      for (let i = 0; i < 6; i++) {
+        renderer.setRenderTarget(this, i);
+        renderer.clear(color, depth, stencil);
+      }
+      renderer.setRenderTarget(currentRenderTarget);
+    }
+  };
+  var CubeMapGenerator = class {
+    static {
+      __name(this, "CubeMapGenerator");
+    }
+    /**
+     * Constructs a new cube map generator.
+     *
+     * @param {WebGLRenderer} renderer - The renderer.
+     * @param {string} name - A prefix for the names of the two copy materials.
+     */
+    constructor(renderer, name) {
+      this._renderer = renderer;
+      this._name = name;
+      this._cubeCamera = new CubeCamera(1, 10, null);
+      this._boxMesh = new Mesh(new BoxGeometry(5, 5, 5), null);
+      this._cubemapMaterial = null;
+      this._equirectMaterial = null;
+    }
+    /**
+     * Copies an equirectangular or cube texture into the first mip level of a cube render target.
+     *
+     * @param {Texture} texture - The equirectangular or cube texture.
+     * @param {WebGLCubeRenderTarget} renderTarget - The render target.
+     * @return {WebGLCubeRenderTarget} The render target.
+     */
+    fromTexture(texture, renderTarget) {
+      let material;
+      if (texture.mapping === CubeReflectionMapping || texture.mapping === CubeRefractionMapping) {
+        if (this._cubemapMaterial === null) {
+          this._cubemapMaterial = _getCubemapMaterial(this._name);
+        }
+        material = this._cubemapMaterial;
+        material.uniforms.flipEnvMap.value = texture.isRenderTargetTexture === false ? -1 : 1;
+      } else {
+        if (this._equirectMaterial === null) {
+          this._equirectMaterial = _getEquirectMaterial(this._name);
+        }
+        material = this._equirectMaterial;
+      }
+      material.uniforms.envMap.value = texture;
+      this.render(renderTarget, 0, material);
+      return renderTarget;
+    }
+    /**
+     * Renders the box mesh with the given material into all six faces of a cube render target.
+     *
+     * @param {WebGLCubeRenderTarget} target - The render target.
+     * @param {number} lod - The mip level to render into.
+     * @param {ShaderMaterial} material - The material.
+     */
+    render(target, lod, material) {
+      const boxMesh = this._boxMesh;
+      const cubeCamera = this._cubeCamera;
+      boxMesh.material = material;
+      cubeCamera.renderTarget = target;
+      cubeCamera.activeMipmapLevel = lod;
+      const size = target.width >> lod;
+      target.viewport.set(0, 0, size, size);
+      cubeCamera.update(this._renderer, boxMesh);
+      target.viewport.set(0, 0, target.width, target.height);
+    }
+    /**
+     * Pre-compiles the shader that copies cube textures.
+     */
+    compileCubemapShader() {
+      if (this._cubemapMaterial === null) {
+        this._cubemapMaterial = _getCubemapMaterial(this._name);
+        this._compileMaterial(this._cubemapMaterial);
+      }
+    }
+    /**
+     * Pre-compiles the shader that copies equirectangular textures.
+     */
+    compileEquirectangularShader() {
+      if (this._equirectMaterial === null) {
+        this._equirectMaterial = _getEquirectMaterial(this._name);
+        this._compileMaterial(this._equirectMaterial);
+      }
+    }
+    /**
+     * Frees the GPU-related resources allocated by this instance.
+     */
+    dispose() {
+      if (this._cubemapMaterial !== null) this._cubemapMaterial.dispose();
+      if (this._equirectMaterial !== null) this._equirectMaterial.dispose();
+      this._boxMesh.geometry.dispose();
+    }
+    _compileMaterial(material) {
+      this._boxMesh.material = material;
+      this._renderer.compile(this._boxMesh, this._cubeCamera.children[0]);
+    }
+  };
+  function createCubeRenderTarget(size, generateMipmaps, depthBuffer) {
+    return new WebGLCubeRenderTarget(size, {
+      minFilter: LinearMipmapLinearFilter,
+      generateMipmaps,
+      type: HalfFloatType,
+      colorSpace: LinearSRGBColorSpace,
+      depthBuffer
+    });
+  }
+  __name(createCubeRenderTarget, "createCubeRenderTarget");
+  function createCubeMaterial(name, uniforms, fragmentShader) {
+    return new ShaderMaterial({
+      name,
+      uniforms,
+      vertexShader: ShaderChunk.cube_vert,
+      fragmentShader,
+      side: BackSide,
+      blending: NoBlending,
+      depthTest: false,
+      depthWrite: false
+    });
+  }
+  __name(createCubeMaterial, "createCubeMaterial");
+  function _getEquirectMaterial(name) {
+    return createCubeMaterial(
+      name + "EquirectangularToCubemap",
+      {
+        "envMap": { value: null }
+      },
+      /* glsl */
+      `
+
+		varying vec3 vWorldDirection;
+
+		uniform sampler2D envMap;
+
+		#include <common>
+
+		void main() {
+
+			// Average four subpixel samples to preserve small, bright features.
+			vec3 direction = normalize( vWorldDirection );
+			vec3 dx = dFdx( direction ) * 0.25;
+			vec3 dy = dFdy( direction ) * 0.25;
+
+			vec3 color = textureLod( envMap, equirectUv( normalize( direction - dx - dy ) ), 0.0 ).rgb;
+			color += textureLod( envMap, equirectUv( normalize( direction + dx - dy ) ), 0.0 ).rgb;
+			color += textureLod( envMap, equirectUv( normalize( direction - dx + dy ) ), 0.0 ).rgb;
+			color += textureLod( envMap, equirectUv( normalize( direction + dx + dy ) ), 0.0 ).rgb;
+			gl_FragColor = vec4( color * 0.25, 1.0 );
+
+		}
+	`
+    );
+  }
+  __name(_getEquirectMaterial, "_getEquirectMaterial");
+  function _getCubemapMaterial(name) {
+    return createCubeMaterial(
+      name + "CubemapToCubemap",
+      {
+        "envMap": { value: null },
+        "flipEnvMap": { value: -1 }
+      },
+      /* glsl */
+      `
+
+		varying vec3 vWorldDirection;
+
+		uniform samplerCube envMap;
+		uniform float flipEnvMap;
+
+		void main() {
+
+			gl_FragColor = vec4( textureLod( envMap, vec3( flipEnvMap * vWorldDirection.x, vWorldDirection.yz ), 0.0 ).rgb, 1.0 );
+
+		}
+	`
+    );
+  }
+  __name(_getCubemapMaterial, "_getCubemapMaterial");
+  var MAX_SIZE = 256;
+  var MIN_SOURCE_SIZE = 256;
+  var MAX_SOURCE_SIZE = 512;
+  var BackgroundBlurGenerator = class {
+    static {
+      __name(this, "BackgroundBlurGenerator");
+    }
+    /**
+     * Constructs a new background blur generator.
+     *
+     * @param {WebGLRenderer} renderer - The renderer.
+     */
+    constructor(renderer) {
+      this._cubeMapGenerator = new CubeMapGenerator(renderer, "BackgroundBlur");
+      this._sourceTarget = null;
+      this._blurMaterial = null;
+    }
+    /**
+     * Blurs an equirectangular or cube texture.
+     *
+     * @param {Texture} texture - The equirectangular or cube texture.
+     * @param {number} blurriness - The blur amount in the `[0, 1]` range, see `Scene.backgroundBlurriness`.
+     * @param {?WebGLCubeRenderTarget} [renderTarget=null] - A previous result to reuse. It is replaced when the blur needs another size.
+     * @return {WebGLCubeRenderTarget} The blurred environment.
+     */
+    fromTexture(texture, blurriness, renderTarget = null) {
+      const t = blurriness * 9 - 1;
+      const sigma = (t < 0 ? Math.max(t + 1, 0) : Math.pow(2, t)) / 64;
+      const size = Math.min(Math.max(floorPowerOfTwo(6 / sigma), 16), MAX_SIZE);
+      const sourceSize = Math.min(2 * size, MIN_SOURCE_SIZE);
+      const spacing = 2 / sourceSize;
+      const texel = 2 / size;
+      const bakeSigma = Math.max(Math.sqrt(Math.max(sigma * sigma - texel * texel / 3 - spacing * spacing / 6, 0)), 0.25 * texel);
+      if (renderTarget !== null && renderTarget.width !== size) {
+        renderTarget.dispose();
+        renderTarget = null;
+      }
+      if (renderTarget === null) {
+        renderTarget = createCubeRenderTarget(size, false, false);
+        renderTarget.texture.minFilter = LinearFilter;
+      }
+      const sourceTarget = this._getSourceTarget(texture);
+      if (this._blurMaterial === null) {
+        this._blurMaterial = _getBlurMaterial$1();
+      }
+      const uniforms = this._blurMaterial.uniforms;
+      uniforms.envMap.value = sourceTarget.texture;
+      uniforms.falloff.value = -0.5 / (bakeSigma * bakeSigma);
+      uniforms.level.value = Math.log2(sourceTarget.width / sourceSize);
+      uniforms.sourceSize.value = sourceSize;
+      uniforms.radius.value = size > 16 ? Math.ceil(4 * bakeSigma / spacing) : 0;
+      this._cubeMapGenerator.render(renderTarget, 0, this._blurMaterial);
+      return renderTarget;
+    }
+    /**
+     * Frees the GPU-related resources allocated by this instance. The blurred
+     * environments it returned belong to the caller and are not disposed.
+     */
+    dispose() {
+      if (this._sourceTarget !== null) this._sourceTarget.dispose();
+      if (this._blurMaterial !== null) this._blurMaterial.dispose();
+      this._cubeMapGenerator.dispose();
+    }
+    /**
+     * Captures the texture into the mipmapped cube map the blur reads from.
+     *
+     * @private
+     * @param {Texture} texture - The equirectangular or cube texture.
+     * @return {WebGLCubeRenderTarget} The source.
+     */
+    _getSourceTarget(texture) {
+      const image = texture.image;
+      const isCubeMap = texture.mapping === CubeReflectionMapping || texture.mapping === CubeRefractionMapping;
+      const detail = isCubeMap ? image[0].width || image[0].image.width : image.width / 8;
+      const size = Math.min(Math.max(floorPowerOfTwo(detail), MIN_SOURCE_SIZE), MAX_SOURCE_SIZE);
+      if (this._sourceTarget !== null && this._sourceTarget.width !== size) {
+        this._sourceTarget.dispose();
+        this._sourceTarget = null;
+      }
+      if (this._sourceTarget === null) {
+        this._sourceTarget = createCubeRenderTarget(size, true, false);
+      }
+      this._cubeMapGenerator.fromTexture(texture, this._sourceTarget);
+      return this._sourceTarget;
+    }
+  };
+  function _getBlurMaterial$1() {
+    return createCubeMaterial(
+      "BackgroundBlur",
+      {
+        "envMap": { value: null },
+        "falloff": { value: 0 },
+        "level": { value: 0 },
+        "sourceSize": { value: 0 },
+        "radius": { value: 0 }
+      },
+      /* glsl */
+      `
+
+		#include <common>
+
+		uniform samplerCube envMap;
+		uniform float falloff;
+		uniform float level;
+		uniform int sourceSize;
+		uniform int radius;
+
+		varying vec3 vWorldDirection;
+
+		// The texels of a cube map get smaller towards the edges of a face.
+		// Taps read a coarser level there, so that they do not skip texels.
+		vec3 sampleSource( vec3 tap ) {
+
+			vec3 a = abs( tap );
+
+			float m = max( a.x, max( a.y, a.z ) );
+
+			return textureLod( envMap, tap, m < 1.0 ? level - 2.0 * log2( m ) : level ).rgb;
+
+		}
+
+		void main() {
+
+			vec3 direction = normalize( vWorldDirection );
+			float spacing = 2.0 / float( sourceSize );
+			vec3 color = vec3( 0.0 );
+			float weightSum = 0.0;
+
+			if ( radius > 0 ) {
+
+				vec3 up = abs( direction.z ) < 0.999 ? vec3( 0.0, 0.0, 1.0 ) : vec3( 1.0, 0.0, 0.0 );
+				vec3 tangent = normalize( cross( up, direction ) );
+				vec3 bitangent = cross( direction, tangent );
+
+				// Weight tangent-plane taps by angular Gaussian and solid angle.
+				// Uniform bounds prevent loop unrolling.
+				int radius2 = radius * radius;
+
+				for ( int i = - radius; i <= radius; i ++ ) {
+
+					int jMax = int( sqrt( float( radius2 - i * i ) + 0.5 ) );
+					float ox = float( i ) * spacing;
+					vec3 row = direction + ox * tangent;
+
+					for ( int j = 0; j <= jMax; j ++ ) {
+
+						float oy = float( j ) * spacing;
+						float r2 = ox * ox + oy * oy;
+						float theta = atan( sqrt( r2 ) );
+						float invR = inversesqrt( 1.0 + r2 );
+						float weight = exp( falloff * theta * theta ) * invR * invR * invR;
+						vec3 dy = oy * bitangent;
+
+						color += weight * sampleSource( row + dy );
+						weightSum += weight;
+
+						// Mirrored taps share Gaussian and solid angle weights.
+						if ( j > 0 ) {
+
+							color += weight * sampleSource( row - dy );
+							weightSum += weight;
+
+						}
+
+					}
+
+				}
+
+			} else {
+
+				// Wide blurs pair every texel of the source with its antipode.
+				for ( int axis = 0; axis < 3; axis ++ ) {
+
+					for ( int y = 0; y < sourceSize; y ++ ) {
+
+						for ( int x = 0; x < sourceSize; x ++ ) {
+
+							vec2 st = ( vec2( float( x ), float( y ) ) + 0.5 ) * spacing - 1.0;
+
+							vec3 d = axis == 0 ? vec3( 1.0, st ) : axis == 1 ? vec3( st.x, 1.0, st.y ) : vec3( st, 1.0 );
+							float r2 = dot( d, d );
+							float solidAngle = inversesqrt( r2 * r2 * r2 );
+							float theta = acos( clamp( dot( direction, d * inversesqrt( r2 ) ), - 1.0, 1.0 ) );
+							float weight = exp( falloff * theta * theta ) * solidAngle;
+
+							color += weight * textureLod( envMap, d, level ).rgb;
+							weightSum += weight;
+
+							theta = PI - theta;
+							weight = exp( falloff * theta * theta ) * solidAngle;
+
+							color += weight * textureLod( envMap, - d, level ).rgb;
+							weightSum += weight;
+
+						}
+
+					}
+
+				}
+
+			}
+
+			gl_FragColor = vec4( color / weightSum, 1.0 );
+
+		}
+	`
+    );
+  }
+  __name(_getBlurMaterial$1, "_getBlurMaterial$1");
   var UniformsLib = {
     common: {
       diffuse: { value: /* @__PURE__ */ new Color(16777215) },
@@ -34157,7 +34916,6 @@ var THREE = (() => {
     },
     lights: {
       ambientLightColor: { value: [] },
-      lightProbe: { value: [] },
       sunLights: { value: [], properties: {
         direction: {},
         color: {}
@@ -34234,7 +34992,8 @@ var THREE = (() => {
       probesSH: { value: [] },
       probesMin: { value: [] },
       probesMax: { value: [] },
-      probesResolution: { value: [] }
+      probesResolution: { value: [] },
+      probesIntensity: { value: [] }
     },
     points: {
       diffuse: { value: /* @__PURE__ */ new Color(16777215) },
@@ -34553,15 +35312,58 @@ var THREE = (() => {
     let currentBackground = null;
     let currentBackgroundVersion = 0;
     let currentTonemapping = null;
+    let blurredMaps = /* @__PURE__ */ new WeakMap();
+    let blurGenerator = null;
     function getBackground(scene) {
       let background = scene.isScene === true ? scene.background : null;
       if (background && background.isTexture) {
-        const usePMREM = scene.backgroundBlurriness > 0;
-        background = environments.get(background, usePMREM);
+        const mapping = background.mapping;
+        const isEnvironmentMap = mapping === CubeReflectionMapping || mapping === CubeRefractionMapping || mapping === EquirectangularReflectionMapping || mapping === EquirectangularRefractionMapping;
+        if (isEnvironmentMap && scene.backgroundBlurriness > 0 && background.isPMREMTexture === false) {
+          background = getBlurred(scene);
+        } else {
+          background = environments.get(background);
+        }
       }
       return background;
     }
     __name(getBackground, "getBackground");
+    function getBlurred(scene) {
+      const texture = scene.background;
+      let entry = blurredMaps.get(scene);
+      if (entry === void 0) {
+        entry = {
+          texture: null,
+          version: 0,
+          blurriness: 0,
+          renderTarget: null,
+          onTextureDispose: /* @__PURE__ */ __name(function() {
+            entry.texture.removeEventListener("dispose", entry.onTextureDispose);
+            entry.texture = null;
+            entry.renderTarget.dispose();
+            entry.renderTarget = null;
+          }, "onTextureDispose")
+        };
+        blurredMaps.set(scene, entry);
+      }
+      const blurriness = scene.backgroundBlurriness;
+      if (entry.texture !== texture || entry.version !== texture.pmremVersion || entry.blurriness !== blurriness) {
+        const image = texture.image;
+        const isReady = image && (texture.isCubeTexture === true ? image.length === 6 && image.includes(void 0) === false : image.height > 0);
+        if (!isReady) return null;
+        if (blurGenerator === null) blurGenerator = new BackgroundBlurGenerator(renderer);
+        entry.renderTarget = blurGenerator.fromTexture(texture, blurriness, entry.renderTarget);
+        if (entry.texture !== texture) {
+          if (entry.texture !== null) entry.texture.removeEventListener("dispose", entry.onTextureDispose);
+          texture.addEventListener("dispose", entry.onTextureDispose);
+          entry.texture = texture;
+        }
+        entry.version = texture.pmremVersion;
+        entry.blurriness = blurriness;
+      }
+      return entry.renderTarget.texture;
+    }
+    __name(getBlurred, "getBlurred");
     function render(scene) {
       let forceClear = false;
       const background = getBackground(scene);
@@ -34688,6 +35490,11 @@ var THREE = (() => {
         planeMesh.geometry.dispose();
         planeMesh.material.dispose();
         planeMesh = void 0;
+      }
+      blurredMaps = /* @__PURE__ */ new WeakMap();
+      if (blurGenerator !== null) {
+        blurGenerator.dispose();
+        blurGenerator = null;
       }
     }
     __name(dispose, "dispose");
@@ -35305,123 +36112,6 @@ var THREE = (() => {
     __name(projectPlanes, "projectPlanes");
   }
   __name(WebGLClipping, "WebGLClipping");
-  var WebGLCubeRenderTarget = class extends WebGLRenderTarget {
-    static {
-      __name(this, "WebGLCubeRenderTarget");
-    }
-    /**
-     * Constructs a new cube render target.
-     *
-     * @param {number} [size=1] - The size of the render target.
-     * @param {RenderTarget~Options} [options] - The configuration object.
-     */
-    constructor(size = 1, options = {}) {
-      super(size, size, options);
-      this.isWebGLCubeRenderTarget = true;
-      const image = { width: size, height: size, depth: 1 };
-      const images = [image, image, image, image, image, image];
-      this.texture = new CubeTexture(images);
-      this._setTextureOptions(options);
-      this.texture.isRenderTargetTexture = true;
-    }
-    /**
-     * Converts the given equirectangular texture to a cube map.
-     *
-     * @param {WebGLRenderer} renderer - The renderer.
-     * @param {Texture} texture - The equirectangular texture.
-     * @return {WebGLCubeRenderTarget} A reference to this cube render target.
-     */
-    fromEquirectangularTexture(renderer, texture) {
-      this.texture.type = texture.type;
-      this.texture.colorSpace = texture.colorSpace;
-      this.texture.generateMipmaps = texture.generateMipmaps;
-      this.texture.minFilter = texture.minFilter;
-      this.texture.magFilter = texture.magFilter;
-      const shader = {
-        uniforms: {
-          tEquirect: { value: null }
-        },
-        vertexShader: (
-          /* glsl */
-          `
-
-				varying vec3 vWorldDirection;
-
-				vec3 transformDirection( in vec3 dir, in mat4 matrix ) {
-
-					return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
-
-				}
-
-				void main() {
-
-					vWorldDirection = transformDirection( position, modelMatrix );
-
-					#include <begin_vertex>
-					#include <project_vertex>
-
-				}
-			`
-        ),
-        fragmentShader: (
-          /* glsl */
-          `
-
-				uniform sampler2D tEquirect;
-
-				varying vec3 vWorldDirection;
-
-				#include <common>
-
-				void main() {
-
-					vec3 direction = normalize( vWorldDirection );
-
-					vec2 sampleUV = equirectUv( direction );
-
-					gl_FragColor = texture2D( tEquirect, sampleUV );
-
-				}
-			`
-        )
-      };
-      const geometry = new BoxGeometry(5, 5, 5);
-      const material = new ShaderMaterial({
-        name: "CubemapFromEquirect",
-        uniforms: cloneUniforms(shader.uniforms),
-        vertexShader: shader.vertexShader,
-        fragmentShader: shader.fragmentShader,
-        side: BackSide,
-        blending: NoBlending
-      });
-      material.uniforms.tEquirect.value = texture;
-      const mesh = new Mesh(geometry, material);
-      const currentMinFilter = texture.minFilter;
-      if (texture.minFilter === LinearMipmapLinearFilter) texture.minFilter = LinearFilter;
-      const camera = new CubeCamera(1, 10, this);
-      camera.update(renderer, mesh);
-      texture.minFilter = currentMinFilter;
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-      return this;
-    }
-    /**
-     * Clears this cube render target.
-     *
-     * @param {WebGLRenderer} renderer - The renderer.
-     * @param {boolean} [color=true] - Whether the color buffer should be cleared or not.
-     * @param {boolean} [depth=true] - Whether the depth buffer should be cleared or not.
-     * @param {boolean} [stencil=true] - Whether the stencil buffer should be cleared or not.
-     */
-    clear(renderer, color = true, depth = true, stencil = true) {
-      const currentRenderTarget = renderer.getRenderTarget();
-      for (let i = 0; i < 6; i++) {
-        renderer.setRenderTarget(this, i);
-        renderer.clear(color, depth, stencil);
-      }
-      renderer.setRenderTarget(currentRenderTarget);
-    }
-  };
   var MIN_SIZE = 256;
   var LOD_MIN = 3;
   var BLUR_SAMPLES = 20;
@@ -35443,10 +36133,7 @@ var THREE = (() => {
       this._renderer = renderer;
       this._cubeSize = 0;
       this._sourceTarget = null;
-      this._cubeCamera = new CubeCamera(1, 10, null);
-      this._boxMesh = new Mesh(new BoxGeometry(5, 5, 5), null);
-      this._cubemapMaterial = null;
-      this._equirectMaterial = null;
+      this._cubeMapGenerator = new CubeMapGenerator(renderer, "PMREM");
       this._blurMaterial = null;
       this._ggxMaterial = null;
       this._integrationMaterial = null;
@@ -35507,7 +36194,7 @@ var THREE = (() => {
      * at least 256.
      *
      * @param {Texture} equirectangular - The equirectangular texture to be converted.
-     * @param {?WebGLCubeRenderTarget} [renderTarget=null] - The render target to use.
+     * @param {?WebGLCubeRenderTarget} [renderTarget=null] - A PMREM previously returned by this generator to reuse. Its size must match the PMREM being generated.
      * @return {WebGLCubeRenderTarget} The resulting PMREM.
      */
     fromEquirectangular(equirectangular, renderTarget = null) {
@@ -35518,7 +36205,7 @@ var THREE = (() => {
      * the input, rounded down to a power of two and at least 256.
      *
      * @param {Texture} cubemap - The cubemap texture to be converted.
-     * @param {?WebGLCubeRenderTarget} [renderTarget=null] - The render target to use.
+     * @param {?WebGLCubeRenderTarget} [renderTarget=null] - A PMREM previously returned by this generator to reuse. Its size must match the PMREM being generated.
      * @return {WebGLCubeRenderTarget} The resulting PMREM.
      */
     fromCubemap(cubemap, renderTarget = null) {
@@ -35529,20 +36216,14 @@ var THREE = (() => {
      * your texture's network fetch for increased concurrency.
      */
     compileCubemapShader() {
-      if (this._cubemapMaterial === null) {
-        this._cubemapMaterial = _getCubemapMaterial();
-        this._compileMaterial(this._cubemapMaterial);
-      }
+      this._cubeMapGenerator.compileCubemapShader();
     }
     /**
      * Pre-compiles the equirectangular shader. You can get faster start-up by invoking this method during
      * your texture's network fetch for increased concurrency.
      */
     compileEquirectangularShader() {
-      if (this._equirectMaterial === null) {
-        this._equirectMaterial = _getEquirectMaterial();
-        this._compileMaterial(this._equirectMaterial);
-      }
+      this._cubeMapGenerator.compileEquirectangularShader();
     }
     /**
      * Disposes of the PMREMGenerator's internal memory. The PMREMs it returned
@@ -35550,12 +36231,10 @@ var THREE = (() => {
      */
     dispose() {
       if (this._sourceTarget !== null) this._sourceTarget.dispose();
-      if (this._cubemapMaterial !== null) this._cubemapMaterial.dispose();
-      if (this._equirectMaterial !== null) this._equirectMaterial.dispose();
       if (this._blurMaterial !== null) this._blurMaterial.dispose();
       if (this._ggxMaterial !== null) this._ggxMaterial.dispose();
       if (this._integrationMaterial !== null) this._integrationMaterial.dispose();
-      this._boxMesh.geometry.dispose();
+      this._cubeMapGenerator.dispose();
     }
     /**
      * Returns the roughness a mip level of a PMREM has been prefiltered for.
@@ -35579,13 +36258,13 @@ var THREE = (() => {
         this._setSize(texture.image.width / 4);
       }
       const pmremTarget = renderTarget || this._allocateTarget();
-      this._textureToCubemap(texture);
+      this._cubeMapGenerator.fromTexture(texture, this._getSourceTarget());
       this._applyPMREM(pmremTarget);
       return pmremTarget;
     }
     _allocateTarget() {
       const size = this._cubeSize;
-      const pmremTarget = _createRenderTarget(size, false, false);
+      const pmremTarget = createCubeRenderTarget(size, false, false);
       const maxLod = Math.log2(size) - LOD_MIN;
       for (let lod = 0; lod <= maxLod; lod++) {
         pmremTarget.texture.mipmaps.push({ width: size >> lod, height: size >> lod });
@@ -35599,49 +36278,9 @@ var THREE = (() => {
       const sourceTarget = this._sourceTarget;
       if (sourceTarget === null || sourceTarget.width !== size || depthBuffer && sourceTarget.depthBuffer === false) {
         if (sourceTarget !== null) sourceTarget.dispose();
-        this._sourceTarget = _createRenderTarget(size, true, depthBuffer);
+        this._sourceTarget = createCubeRenderTarget(size, true, depthBuffer);
       }
       return this._sourceTarget;
-    }
-    _compileMaterial(material) {
-      this._boxMesh.material = material;
-      this._renderer.compile(this._boxMesh, this._cubeCamera.children[0]);
-    }
-    /**
-     * Renders the box mesh with the given material into all six faces of a cube render target.
-     *
-     * @private
-     * @param {WebGLCubeRenderTarget} target - The render target.
-     * @param {number} lod - The mip level to render into.
-     * @param {ShaderMaterial} material - The material.
-     */
-    _renderCube(target, lod, material) {
-      const boxMesh = this._boxMesh;
-      const cubeCamera = this._cubeCamera;
-      boxMesh.material = material;
-      cubeCamera.renderTarget = target;
-      cubeCamera.activeMipmapLevel = lod;
-      const size = target.width >> lod;
-      target.viewport.set(0, 0, size, size);
-      cubeCamera.update(this._renderer, boxMesh);
-      target.viewport.set(0, 0, target.width, target.height);
-    }
-    _textureToCubemap(texture) {
-      let material;
-      if (texture.mapping === CubeReflectionMapping || texture.mapping === CubeRefractionMapping) {
-        if (this._cubemapMaterial === null) {
-          this._cubemapMaterial = _getCubemapMaterial();
-        }
-        material = this._cubemapMaterial;
-        material.uniforms.flipEnvMap.value = texture.isRenderTargetTexture === false ? -1 : 1;
-      } else {
-        if (this._equirectMaterial === null) {
-          this._equirectMaterial = _getEquirectMaterial();
-        }
-        material = this._equirectMaterial;
-      }
-      material.uniforms.envMap.value = texture;
-      this._renderCube(this._getSourceTarget(), 0, material);
     }
     /**
      * Prefilters the source cubemap into the mip levels of the PMREM. The sharp levels
@@ -35668,12 +36307,12 @@ var THREE = (() => {
         const roughness = _PMREMGenerator.lodToRoughness(lod, maxLod);
         if (lod > maxLod - INTEGRATION_LEVELS) {
           integrationUniforms.roughness.value = roughness;
-          this._renderCube(pmremTarget, lod, this._integrationMaterial);
+          this._cubeMapGenerator.render(pmremTarget, lod, this._integrationMaterial);
         } else {
           const lodBias = roughness > 0 ? Math.log2(size) + 0.5 * Math.log2(6 / (GGX_SAMPLES * Math.pow(roughness, 4))) + 0.5 : 0;
           ggxUniforms.roughness.value = roughness;
           ggxUniforms.lodBias.value = lodBias;
-          this._renderCube(pmremTarget, lod, this._ggxMaterial);
+          this._cubeMapGenerator.render(pmremTarget, lod, this._ggxMaterial);
         }
       }
     }
@@ -35694,36 +36333,13 @@ var THREE = (() => {
       const sourceTarget = this._sourceTarget;
       uniforms.sigma.value = Math.min(sigma, Math.PI) / Math.SQRT2;
       uniforms.envMap.value = sourceTarget.texture;
-      this._renderCube(pmremTarget, 0, material);
+      this._cubeMapGenerator.render(pmremTarget, 0, material);
       uniforms.envMap.value = pmremTarget.texture;
-      this._renderCube(sourceTarget, 0, material);
+      this._cubeMapGenerator.render(sourceTarget, 0, material);
     }
   };
-  function _createRenderTarget(size, generateMipmaps, depthBuffer) {
-    return new WebGLCubeRenderTarget(size, {
-      minFilter: LinearMipmapLinearFilter,
-      generateMipmaps,
-      type: HalfFloatType,
-      colorSpace: LinearSRGBColorSpace,
-      depthBuffer
-    });
-  }
-  __name(_createRenderTarget, "_createRenderTarget");
-  function _getMaterial(name, uniforms, fragmentShader) {
-    return new ShaderMaterial({
-      name,
-      uniforms,
-      vertexShader: ShaderChunk.cube_vert,
-      fragmentShader,
-      side: BackSide,
-      blending: NoBlending,
-      depthTest: false,
-      depthWrite: false
-    });
-  }
-  __name(_getMaterial, "_getMaterial");
   function _getGGXMaterial() {
-    return _getMaterial(
+    return createCubeMaterial(
       "PMREMGGXConvolution",
       {
         "envMap": { value: null },
@@ -35820,7 +36436,7 @@ var THREE = (() => {
   }
   __name(_getGGXMaterial, "_getGGXMaterial");
   function _getIntegrationMaterial() {
-    return _getMaterial(
+    return createCubeMaterial(
       "PMREMGGXIntegration",
       {
         "envMap": { value: null },
@@ -35888,7 +36504,7 @@ var THREE = (() => {
   }
   __name(_getIntegrationMaterial, "_getIntegrationMaterial");
   function _getBlurMaterial() {
-    return _getMaterial(
+    return createCubeMaterial(
       "PMREMSphericalGaussianBlur",
       {
         "envMap": { value: null },
@@ -35947,63 +36563,6 @@ var THREE = (() => {
     );
   }
   __name(_getBlurMaterial, "_getBlurMaterial");
-  function _getEquirectMaterial() {
-    return _getMaterial(
-      "PMREMEquirectangularToCubemap",
-      {
-        "envMap": { value: null }
-      },
-      /* glsl */
-      `
-
-		varying vec3 vWorldDirection;
-
-		uniform sampler2D envMap;
-
-		#include <common>
-
-		void main() {
-
-			// Average four subpixel samples to preserve small, bright features.
-			vec3 direction = normalize( vWorldDirection );
-			vec3 dx = dFdx( direction ) * 0.25;
-			vec3 dy = dFdy( direction ) * 0.25;
-
-			vec3 color = textureLod( envMap, equirectUv( normalize( direction - dx - dy ) ), 0.0 ).rgb;
-			color += textureLod( envMap, equirectUv( normalize( direction + dx - dy ) ), 0.0 ).rgb;
-			color += textureLod( envMap, equirectUv( normalize( direction - dx + dy ) ), 0.0 ).rgb;
-			color += textureLod( envMap, equirectUv( normalize( direction + dx + dy ) ), 0.0 ).rgb;
-			gl_FragColor = vec4( color * 0.25, 1.0 );
-
-		}
-	`
-    );
-  }
-  __name(_getEquirectMaterial, "_getEquirectMaterial");
-  function _getCubemapMaterial() {
-    return _getMaterial(
-      "PMREMCubemapToCubemap",
-      {
-        "envMap": { value: null },
-        "flipEnvMap": { value: -1 }
-      },
-      /* glsl */
-      `
-
-		varying vec3 vWorldDirection;
-
-		uniform samplerCube envMap;
-		uniform float flipEnvMap;
-
-		void main() {
-
-			gl_FragColor = vec4( textureCube( envMap, vec3( flipEnvMap * vWorldDirection.x, vWorldDirection.yz ) ).rgb, 1.0 );
-
-		}
-	`
-    );
-  }
-  __name(_getCubemapMaterial, "_getCubemapMaterial");
   function WebGLEnvironments(renderer) {
     let cubeMaps = /* @__PURE__ */ new WeakMap();
     let pmremMaps = /* @__PURE__ */ new WeakMap();
@@ -36215,7 +36774,7 @@ var THREE = (() => {
       if (geometryPosition === void 0) {
         return;
       }
-      const count = geometryIndex !== null ? geometryIndex.array.length : geometryPosition.array.length / 3 - 1;
+      const count = geometryIndex !== null ? geometryIndex.count : geometryPosition.count - 1;
       const IndexBufferAttribute = geometryPosition.count >= 65535 ? Uint32BufferAttribute : Uint16BufferAttribute;
       const attribute = new IndexBufferAttribute(Math.ceil(count / 3) * 6, 1);
       const indices = attribute.array;
@@ -36618,6 +37177,7 @@ var THREE = (() => {
     let _savedRenderTarget = null;
     let _effects = [];
     let _hasRenderPass = false;
+    let _lastTime = performance.now();
     this.setSize = function(width2, height2) {
       targetScene.setSize(width2, height2);
       if (targetA !== null) targetA.setSize(width2, height2);
@@ -36677,9 +37237,12 @@ var THREE = (() => {
     this.hasRenderPass = function() {
       return _hasRenderPass;
     };
-    this.end = function(renderer, deltaTime) {
+    this.end = function(renderer) {
       renderer.toneMapping = _savedToneMapping;
       _isCompositing = true;
+      const time = performance.now();
+      const deltaTime = (time - _lastTime) / 1e3;
+      _lastTime = time;
       let readBuffer = targetScene;
       let writeBuffer = targetA;
       for (let i = 0; i < _effects.length; i++) {
@@ -36713,6 +37276,7 @@ var THREE = (() => {
       targetScene.dispose();
       if (targetA !== null) targetA.dispose();
       if (targetB !== null) targetB.dispose();
+      if (depthTexture !== null) depthTexture.dispose();
       geometry.dispose();
       material.dispose();
     };
@@ -36883,6 +37447,7 @@ var THREE = (() => {
   __name(setValueM4, "setValueM4");
   function setValueV1i(gl, v) {
     const cache = this.cache;
+    v = Number(v);
     if (cache[0] === v) return;
     gl.uniform1i(this.addr, v);
     cache[0] = v;
@@ -37818,7 +38383,6 @@ var THREE = (() => {
         parameters.shadowMapEnabled ? "#define USE_SHADOWMAP" : "",
         parameters.shadowMapEnabled ? "#define " + shadowMapTypeDefine : "",
         parameters.sizeAttenuation ? "#define USE_SIZEATTENUATION" : "",
-        parameters.numLightProbes > 0 ? "#define USE_LIGHT_PROBES" : "",
         parameters.logarithmicDepthBuffer ? "#define USE_LOGARITHMIC_DEPTH_BUFFER" : "",
         parameters.reversedDepthBuffer ? "#define USE_REVERSED_DEPTH_BUFFER" : "",
         "uniform mat4 modelMatrix;",
@@ -37928,7 +38492,6 @@ var THREE = (() => {
         parameters.shadowMapEnabled ? "#define USE_SHADOWMAP" : "",
         parameters.shadowMapEnabled ? "#define " + shadowMapTypeDefine : "",
         parameters.premultipliedAlpha ? "#define PREMULTIPLIED_ALPHA" : "",
-        parameters.numLightProbes > 0 ? "#define USE_LIGHT_PROBES" : "",
         parameters.decodeVideoTexture ? "#define DECODE_VIDEO_TEXTURE" : "",
         parameters.decodeVideoTextureEmissive ? "#define DECODE_VIDEO_TEXTURE_EMISSIVE" : "",
         parameters.logarithmicDepthBuffer ? "#define USE_LOGARITHMIC_DEPTH_BUFFER" : "",
@@ -38388,7 +38951,6 @@ var THREE = (() => {
         numPointLightShadows: lights.pointShadowMap.length,
         numSpotLightShadows: lights.spotShadowMap.length,
         numSpotLightShadowsWithMaps: lights.numSpotLightShadowsWithMaps,
-        numLightProbes: lights.numLightProbes,
         numLightProbeGrids: lightProbeGrids.filter((grid) => grid.texture !== null).length,
         numClippingPlanes: clipping.numPlanes,
         numClipIntersection: clipping.numIntersection,
@@ -38433,7 +38995,6 @@ var THREE = (() => {
       if (parameters.isRawShaderMaterial === false) {
         getProgramCacheKeyParameters(array, parameters);
         getProgramCacheKeyBooleans(array, parameters);
-        array.push(renderer.outputColorSpace);
       }
       array.push(parameters.customProgramCacheKey);
       return array.join();
@@ -38486,7 +39047,6 @@ var THREE = (() => {
       array.push(parameters.numPointLightShadows);
       array.push(parameters.numSpotLightShadows);
       array.push(parameters.numSpotLightShadowsWithMaps);
-      array.push(parameters.numLightProbes);
       array.push(parameters.numLightProbeGrids);
       array.push(parameters.shadowMapType);
       array.push(parameters.toneMapping);
@@ -38977,11 +39537,9 @@ var THREE = (() => {
         numDirectionalShadows: -1,
         numPointShadows: -1,
         numSpotShadows: -1,
-        numSpotMaps: -1,
-        numLightProbes: -1
+        numSpotMaps: -1
       },
       ambient: [0, 0, 0],
-      probe: [],
       sun: [],
       sunShadow: [],
       sunShadowMap: [],
@@ -39004,16 +39562,13 @@ var THREE = (() => {
       pointShadowMap: [],
       pointShadowMatrix: [],
       hemi: [],
-      numSpotLightShadowsWithMaps: 0,
-      numLightProbes: 0
+      numSpotLightShadowsWithMaps: 0
     };
-    for (let i = 0; i < 9; i++) state.probe.push(new Vector3());
     const vector3 = new Vector3();
     const matrix4 = new Matrix4();
     const matrix42 = new Matrix4();
     function setup(lights) {
       let r = 0, g = 0, b = 0;
-      for (let i = 0; i < 9; i++) state.probe[i].set(0, 0, 0);
       let sunLength = 0;
       let numSunShadows = 0;
       let numSunShadowCascades = 0;
@@ -39027,7 +39582,6 @@ var THREE = (() => {
       let numSpotShadows = 0;
       let numSpotMaps = 0;
       let numSpotShadowsWithMaps = 0;
-      let numLightProbes = 0;
       lights.sort(shadowCastingAndTexturingLightsFirst);
       for (let i = 0, l = lights.length; i < l; i++) {
         const light = lights[i];
@@ -39046,11 +39600,6 @@ var THREE = (() => {
           r += color.r * intensity;
           g += color.g * intensity;
           b += color.b * intensity;
-        } else if (light.isLightProbe) {
-          for (let j = 0; j < 9; j++) {
-            state.probe[j].addScaledVector(light.sh.coefficients[j], intensity);
-          }
-          numLightProbes++;
         } else if (light.isSunLight) {
           const uniforms = cache.get(light);
           uniforms.color.copy(light.color).multiplyScalar(light.intensity);
@@ -39171,7 +39720,7 @@ var THREE = (() => {
       state.ambient[1] = g;
       state.ambient[2] = b;
       const hash = state.hash;
-      if (hash.sunLength !== sunLength || hash.directionalLength !== directionalLength || hash.pointLength !== pointLength || hash.spotLength !== spotLength || hash.rectAreaLength !== rectAreaLength || hash.hemiLength !== hemiLength || hash.numSunShadows !== numSunShadows || hash.numDirectionalShadows !== numDirectionalShadows || hash.numPointShadows !== numPointShadows || hash.numSpotShadows !== numSpotShadows || hash.numSpotMaps !== numSpotMaps || hash.numLightProbes !== numLightProbes) {
+      if (hash.sunLength !== sunLength || hash.directionalLength !== directionalLength || hash.pointLength !== pointLength || hash.spotLength !== spotLength || hash.rectAreaLength !== rectAreaLength || hash.hemiLength !== hemiLength || hash.numSunShadows !== numSunShadows || hash.numDirectionalShadows !== numDirectionalShadows || hash.numPointShadows !== numPointShadows || hash.numSpotShadows !== numSpotShadows || hash.numSpotMaps !== numSpotMaps) {
         state.sun.length = sunLength;
         state.directional.length = directionalLength;
         state.spot.length = spotLength;
@@ -39193,7 +39742,6 @@ var THREE = (() => {
         state.spotLightMatrix.length = numSpotShadows + numSpotMaps - numSpotShadowsWithMaps;
         state.spotLightMap.length = numSpotMaps;
         state.numSpotLightShadowsWithMaps = numSpotShadowsWithMaps;
-        state.numLightProbes = numLightProbes;
         hash.sunLength = sunLength;
         hash.directionalLength = directionalLength;
         hash.pointLength = pointLength;
@@ -39205,7 +39753,6 @@ var THREE = (() => {
         hash.numPointShadows = numPointShadows;
         hash.numSpotShadows = numSpotShadows;
         hash.numSpotMaps = numSpotMaps;
-        hash.numLightProbes = numLightProbes;
         state.version = nextVersion++;
       }
     }
@@ -39357,7 +39904,7 @@ var THREE = (() => {
   }
   __name(WebGLRenderStates, "WebGLRenderStates");
   var vertex = "void main() {\n	gl_Position = vec4( position, 1.0 );\n}";
-  var fragment = "uniform sampler2D shadow_pass;\nuniform vec2 resolution;\nuniform float radius;\nvoid main() {\n	const float samples = float( VSM_SAMPLES );\n	float mean = 0.0;\n	float squared_mean = 0.0;\n	float uvStride = samples <= 1.0 ? 0.0 : 2.0 / ( samples - 1.0 );\n	float uvStart = samples <= 1.0 ? 0.0 : - 1.0;\n	for ( float i = 0.0; i < samples; i ++ ) {\n		float uvOffset = uvStart + i * uvStride;\n		#ifdef HORIZONTAL_PASS\n			vec2 distribution = texture2D( shadow_pass, ( gl_FragCoord.xy + vec2( uvOffset, 0.0 ) * radius ) / resolution ).rg;\n			mean += distribution.x;\n			squared_mean += distribution.y * distribution.y + distribution.x * distribution.x;\n		#else\n			float depth = texture2D( shadow_pass, ( gl_FragCoord.xy + vec2( 0.0, uvOffset ) * radius ) / resolution ).r;\n			mean += depth;\n			squared_mean += depth * depth;\n		#endif\n	}\n	mean = mean / samples;\n	squared_mean = squared_mean / samples;\n	float std_dev = sqrt( max( 0.0, squared_mean - mean * mean ) );\n	gl_FragColor = vec4( mean, std_dev, 0.0, 1.0 );\n}";
+  var fragment = "uniform sampler2D shadow_pass;\nuniform vec2 resolution;\nuniform float radius;\nvoid main() {\n	const float samples = float( VSM_SAMPLES );\n	float mean = 0.0;\n	float squared_mean = 0.0;\n	float uvStride = samples <= 1.0 ? 0.0 : 2.0 / ( samples - 1.0 );\n	float uvStart = samples <= 1.0 ? 0.0 : - 1.0;\n	for ( float i = 0.0; i < samples; i ++ ) {\n		float uvOffset = uvStart + i * uvStride;\n		#ifdef HORIZONTAL_PASS\n			vec2 distribution = textureLod( shadow_pass, ( gl_FragCoord.xy + vec2( uvOffset, 0.0 ) * radius ) / resolution, 0.0 ).rg;\n			mean += distribution.x;\n			squared_mean += distribution.y * distribution.y + distribution.x * distribution.x;\n		#else\n			float depth = textureLod( shadow_pass, ( gl_FragCoord.xy + vec2( 0.0, uvOffset ) * radius ) / resolution, 0.0 ).r;\n			mean += depth;\n			squared_mean += depth * depth;\n		#endif\n	}\n	mean = mean / samples;\n	squared_mean = squared_mean / samples;\n	float std_dev = sqrt( max( 0.0, squared_mean - mean * mean ) );\n	gl_FragColor = vec4( mean, std_dev, 0.0, 1.0 );\n}";
   var _cubeDirections = [
     /* @__PURE__ */ new Vector3(1, 0, 0),
     /* @__PURE__ */ new Vector3(-1, 0, 0),
@@ -39984,20 +40531,24 @@ var THREE = (() => {
     }
     __name(disable, "disable");
     function bindFramebuffer(target, framebuffer) {
-      if (currentBoundFramebuffers[target] !== framebuffer) {
-        gl.bindFramebuffer(target, framebuffer);
-        currentBoundFramebuffers[target] = framebuffer;
-        if (target === gl.DRAW_FRAMEBUFFER) {
-          currentBoundFramebuffers[gl.FRAMEBUFFER] = framebuffer;
-        }
-        if (target === gl.FRAMEBUFFER) {
-          currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER] = framebuffer;
-        }
+      if (target === gl.FRAMEBUFFER) {
+        if (currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER] === framebuffer && currentBoundFramebuffers[gl.READ_FRAMEBUFFER] === framebuffer) return false;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER] = framebuffer;
+        currentBoundFramebuffers[gl.READ_FRAMEBUFFER] = framebuffer;
         return true;
       }
-      return false;
+      if (currentBoundFramebuffers[target] === framebuffer) return false;
+      gl.bindFramebuffer(target, framebuffer);
+      currentBoundFramebuffers[target] = framebuffer;
+      return true;
     }
     __name(bindFramebuffer, "bindFramebuffer");
+    function getBoundFramebuffer(target) {
+      if (target === gl.FRAMEBUFFER) target = gl.DRAW_FRAMEBUFFER;
+      return currentBoundFramebuffers[target] || null;
+    }
+    __name(getBoundFramebuffer, "getBoundFramebuffer");
     function drawBuffers(renderTarget, framebuffer) {
       let drawBuffers2 = defaultDrawbuffers;
       let needsUpdate = false;
@@ -40492,6 +41043,7 @@ var THREE = (() => {
       enable,
       disable,
       bindFramebuffer,
+      getBoundFramebuffer,
       drawBuffers,
       useProgram,
       setBlending,
@@ -40572,6 +41124,9 @@ var THREE = (() => {
     }
     __name(resizeImage, "resizeImage");
     function textureNeedsGenerateMipmaps(texture) {
+      if (texture.type === FloatType && (extensions.has("OES_texture_float_linear") === false || extensions.has("EXT_color_buffer_float") === false)) {
+        return false;
+      }
       return texture.generateMipmaps;
     }
     __name(textureNeedsGenerateMipmaps, "textureNeedsGenerateMipmaps");
@@ -40938,16 +41493,22 @@ var THREE = (() => {
       [NotEqualCompare]: _gl.NOTEQUAL
     };
     function setTextureParameters(textureType, texture) {
-      if (texture.type === FloatType && extensions.has("OES_texture_float_linear") === false && (texture.magFilter === LinearFilter || texture.magFilter === LinearMipmapNearestFilter || texture.magFilter === NearestMipmapLinearFilter || texture.magFilter === LinearMipmapLinearFilter || texture.minFilter === LinearFilter || texture.minFilter === LinearMipmapNearestFilter || texture.minFilter === NearestMipmapLinearFilter || texture.minFilter === LinearMipmapLinearFilter)) {
-        warn("WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device.");
+      let magFilter = texture.magFilter;
+      let minFilter = texture.minFilter;
+      if (texture.type === FloatType && texture.format !== DepthFormat && texture.format !== DepthStencilFormat && extensions.has("OES_texture_float_linear") === false) {
+        if (magFilter !== NearestFilter || minFilter !== NearestFilter && minFilter !== NearestMipmapNearestFilter) {
+          warnOnce("WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device. Falling back to nearest filtering.");
+        }
+        magFilter = NearestFilter;
+        minFilter = minFilter !== NearestFilter && minFilter !== LinearFilter && texture.mipmaps.length > 0 ? NearestMipmapNearestFilter : NearestFilter;
       }
       _gl.texParameteri(textureType, _gl.TEXTURE_WRAP_S, wrappingToGL[texture.wrapS]);
       _gl.texParameteri(textureType, _gl.TEXTURE_WRAP_T, wrappingToGL[texture.wrapT]);
       if (textureType === _gl.TEXTURE_3D || textureType === _gl.TEXTURE_2D_ARRAY) {
         _gl.texParameteri(textureType, _gl.TEXTURE_WRAP_R, wrappingToGL[texture.wrapR]);
       }
-      _gl.texParameteri(textureType, _gl.TEXTURE_MAG_FILTER, filterToGL[texture.magFilter]);
-      _gl.texParameteri(textureType, _gl.TEXTURE_MIN_FILTER, filterToGL[texture.minFilter]);
+      _gl.texParameteri(textureType, _gl.TEXTURE_MAG_FILTER, filterToGL[magFilter]);
+      _gl.texParameteri(textureType, _gl.TEXTURE_MIN_FILTER, filterToGL[minFilter]);
       if (texture.compareFunction) {
         _gl.texParameteri(textureType, _gl.TEXTURE_COMPARE_MODE, _gl.COMPARE_REF_TO_TEXTURE);
         _gl.texParameteri(textureType, _gl.TEXTURE_COMPARE_FUNC, compareToGL[texture.compareFunction]);
@@ -41240,11 +41801,10 @@ var THREE = (() => {
             }
           }
         } else if (texture.isHTMLTexture) {
-          if ("texElementImage2D" in _gl) {
+          if (typeof _gl.texElementSubImage2D === "function") {
             const canvas = _gl.canvas;
-            if (!canvas.hasAttribute("layoutsubtree")) {
-              canvas.setAttribute("layoutsubtree", "true");
-            }
+            if (canvas.getAttribute("content") !== "drawable") canvas.setAttribute("content", "drawable");
+            if (!image.hasAttribute("drawable")) image.setAttribute("drawable", "");
             if (image.parentNode !== canvas) {
               canvas.appendChild(image);
               _htmlTextures.add(texture);
@@ -41259,15 +41819,23 @@ var THREE = (() => {
               canvas.requestPaint();
               return;
             }
-            if (_gl.texElementImage2D.length === 3) {
-              _gl.texElementImage2D(_gl.TEXTURE_2D, _gl.RGBA8, image);
-            } else {
-              const level = 0;
-              const internalFormat = _gl.RGBA;
-              const srcFormat = _gl.RGBA;
-              const srcType = _gl.UNSIGNED_BYTE;
-              _gl.texElementImage2D(_gl.TEXTURE_2D, level, internalFormat, srcFormat, srcType, image);
+            let size;
+            try {
+              size = canvas.getElementImageDefaultSize(image);
+            } catch (e) {
+              if (e.name !== "InvalidStateError") throw e;
+              canvas.requestPaint();
+              return;
             }
+            const width = Math.ceil(size.width);
+            const height = Math.ceil(size.height);
+            if (width === 0 || height === 0) return;
+            if (allocateMemory || textureProperties.__width !== width || textureProperties.__height !== height) {
+              state.texImage2D(_gl.TEXTURE_2D, 0, _gl.RGBA8, width, height, 0, _gl.RGBA, _gl.UNSIGNED_BYTE, null);
+              textureProperties.__width = width;
+              textureProperties.__height = height;
+            }
+            _gl.texElementSubImage2D(_gl.TEXTURE_2D, 0, 0, 0, image, { width, height });
             _gl.texParameteri(_gl.TEXTURE_2D, _gl.TEXTURE_MIN_FILTER, _gl.LINEAR);
             _gl.texParameteri(_gl.TEXTURE_2D, _gl.TEXTURE_WRAP_S, _gl.CLAMP_TO_EDGE);
             _gl.texParameteri(_gl.TEXTURE_2D, _gl.TEXTURE_WRAP_T, _gl.CLAMP_TO_EDGE);
@@ -42076,10 +42644,11 @@ void main() {
       }
     }
     /**
-     * Returns a plane mesh that visualizes the depth texture.
+     * Returns a plane mesh that writes the depth of the user's environment into the
+     * depth buffer so real-world surfaces occlude virtual objects.
      *
      * @param {ArrayCamera} cameraXR - The XR camera.
-     * @return {?Mesh} The plane mesh.
+     * @return {?Mesh} The plane mesh. Returns `null` if no depth texture is available.
      */
     getMesh(cameraXR) {
       if (this.texture !== null) {
@@ -42120,7 +42689,7 @@ void main() {
       __name(this, "WebXRManager");
     }
     /**
-     * Constructs a new WebGL renderer.
+     * Constructs a new XR manager.
      *
      * @param {WebGLRenderer} renderer - The renderer.
      * @param {WebGL2RenderingContext} gl - The rendering context.
@@ -43748,7 +44317,7 @@ void main() {
       ]);
       const uintClearColor = new Uint32Array(4);
       const intClearColor = new Int32Array(4);
-      const lightProbeGridUniforms = { textures: [], min: [], max: [], resolution: [] };
+      const lightProbeGridUniforms = { textures: [], min: [], max: [], resolution: [], intensity: [] };
       let currentRenderList = null;
       let currentRenderState = null;
       const renderListStack = [];
@@ -43931,7 +44500,7 @@ void main() {
         return _pixelRatio;
       };
       this.setPixelRatio = function(value) {
-        if (value === void 0) return;
+        if (value === void 0 || value === _pixelRatio) return;
         _pixelRatio = value;
         this.setSize(_width, _height, false);
       };
@@ -43965,6 +44534,9 @@ void main() {
         _pixelRatio = pixelRatio;
         canvas.width = Math.floor(width * pixelRatio);
         canvas.height = Math.floor(height * pixelRatio);
+        if (output !== null) {
+          output.setSize(canvas.width, canvas.height);
+        }
         this.setViewport(0, 0, width, height);
       };
       this.setEffects = function(effects) {
@@ -44093,6 +44665,7 @@ void main() {
         canvas.removeEventListener("webglcontextlost", onContextLost, false);
         canvas.removeEventListener("webglcontextrestored", onContextRestore, false);
         canvas.removeEventListener("webglcontextcreationerror", onContextCreationError, false);
+        if (output !== null) output.dispose();
         background.dispose();
         renderLists.dispose();
         renderStates.dispose();
@@ -44152,7 +44725,7 @@ void main() {
           programs.forEach(function(program) {
             programCache.releaseProgram(program);
           });
-          if (material.isShaderMaterial) {
+          if (material.isShaderMaterial || material.isNodeMaterial) {
             programCache.releaseShaderCache(material);
           }
         }
@@ -44696,7 +45269,6 @@ void main() {
         materialProperties.lightsStateVersion = lightsStateVersion;
         if (materialProperties.needsLights) {
           uniforms.ambientLightColor.value = lights.state.ambient;
-          uniforms.lightProbe.value = lights.state.probe;
           uniforms.sunLights.value = lights.state.sun;
           uniforms.sunLightShadows.value = lights.state.sunShadow;
           uniforms.directionalLights.value = lights.state.directional;
@@ -44964,6 +45536,7 @@ void main() {
               grids.min[count] = grid.boundingBox.min;
               grids.max[count] = grid.boundingBox.max;
               grids.resolution[count] = grid.resolution;
+              grids.intensity[count] = grid.intensity;
               count++;
             }
             for (const key in grids) grids[key].length = count;
@@ -44971,6 +45544,7 @@ void main() {
             m_uniforms.probesMin.value = grids.min;
             m_uniforms.probesMax.value = grids.max;
             m_uniforms.probesResolution.value = grids.resolution;
+            m_uniforms.probesIntensity.value = grids.intensity;
           }
           WebGLUniforms.upload(_gl, getUniformList(materialProperties), m_uniforms, textures);
         }
@@ -44997,7 +45571,6 @@ void main() {
       __name(setProgram, "setProgram");
       function markUniformsLightsNeedsUpdate(uniforms, value) {
         uniforms.ambientLightColor.needsUpdate = value;
-        uniforms.lightProbe.needsUpdate = value;
         uniforms.sunLights.needsUpdate = value;
         uniforms.sunLightShadows.needsUpdate = value;
         uniforms.directionalLights.needsUpdate = value;
@@ -45095,8 +45668,8 @@ void main() {
           _currentScissor.copy(renderTarget.scissor);
           _currentScissorTest = renderTarget.scissorTest;
         } else {
-          _currentViewport.copy(_viewport).multiplyScalar(_pixelRatio).floor();
-          _currentScissor.copy(_scissor).multiplyScalar(_pixelRatio).floor();
+          _currentViewport.copy(_viewport).multiplyScalar(_pixelRatio).round();
+          _currentScissor.copy(_scissor).multiplyScalar(_pixelRatio).round();
           _currentScissorTest = _scissorTest;
         }
         if (activeMipmapLevel !== 0) {
@@ -45143,10 +45716,11 @@ void main() {
         let framebuffer = properties.get(renderTarget).__webglFramebuffer;
         if (renderTarget.isWebGLCubeRenderTarget && activeCubeFaceIndex !== void 0) {
           framebuffer = framebuffer[activeCubeFaceIndex];
-          if (Array.isArray(framebuffer)) framebuffer = framebuffer[0];
         }
+        if (Array.isArray(framebuffer)) framebuffer = framebuffer[0];
         if (framebuffer) {
-          state.bindFramebuffer(_gl.FRAMEBUFFER, framebuffer);
+          const currentFramebuffer = state.getBoundFramebuffer(_gl.READ_FRAMEBUFFER);
+          state.bindFramebuffer(_gl.READ_FRAMEBUFFER, framebuffer);
           try {
             const texture = renderTarget.textures[textureIndex];
             const textureFormat = texture.format;
@@ -45165,8 +45739,7 @@ void main() {
               _gl.readPixels(x, y, width, height, utils.convert(textureFormat), utils.convert(textureType), buffer);
             }
           } finally {
-            const framebuffer2 = _currentRenderTarget !== null ? properties.get(_currentRenderTarget).__webglFramebuffer : null;
-            state.bindFramebuffer(_gl.FRAMEBUFFER, framebuffer2);
+            state.bindFramebuffer(_gl.READ_FRAMEBUFFER, currentFramebuffer);
           }
         }
       };
@@ -45177,11 +45750,12 @@ void main() {
         let framebuffer = properties.get(renderTarget).__webglFramebuffer;
         if (renderTarget.isWebGLCubeRenderTarget && activeCubeFaceIndex !== void 0) {
           framebuffer = framebuffer[activeCubeFaceIndex];
-          if (Array.isArray(framebuffer)) framebuffer = framebuffer[0];
         }
+        if (Array.isArray(framebuffer)) framebuffer = framebuffer[0];
         if (framebuffer) {
           if (x >= 0 && x <= renderTarget.width - width && (y >= 0 && y <= renderTarget.height - height)) {
-            state.bindFramebuffer(_gl.FRAMEBUFFER, framebuffer);
+            const currentFramebuffer = state.getBoundFramebuffer(_gl.READ_FRAMEBUFFER);
+            state.bindFramebuffer(_gl.READ_FRAMEBUFFER, framebuffer);
             const texture = renderTarget.textures[textureIndex];
             const textureFormat = texture.format;
             const textureType = texture.type;
@@ -45198,8 +45772,7 @@ void main() {
             _gl.bufferData(_gl.PIXEL_PACK_BUFFER, buffer.byteLength, _gl.STREAM_READ);
             _gl.readPixels(x, y, width, height, utils.convert(textureFormat), utils.convert(textureType), 0);
             _gl.bindBuffer(_gl.PIXEL_PACK_BUFFER, null);
-            const currFramebuffer = _currentRenderTarget !== null ? properties.get(_currentRenderTarget).__webglFramebuffer : null;
-            state.bindFramebuffer(_gl.FRAMEBUFFER, currFramebuffer);
+            state.bindFramebuffer(_gl.READ_FRAMEBUFFER, currentFramebuffer);
             const sync = _gl.fenceSync(_gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
             _gl.flush();
             await probeAsync(_gl, sync, 4);
@@ -45221,6 +45794,7 @@ void main() {
         const x = position !== null ? position.x : 0;
         const y = position !== null ? position.y : 0;
         textures.setTexture2D(texture, 0);
+        state.activeTexture(_gl.TEXTURE0);
         _gl.copyTexSubImage2D(_gl.TEXTURE_2D, level, 0, 0, x, y, width, height);
         state.unbindTexture();
       };
@@ -45237,8 +45811,8 @@ void main() {
           minZ = srcRegion.isBox3 ? srcRegion.min.z : 0;
         } else {
           const levelScale = Math.pow(2, -srcLevel);
-          width = Math.floor(image.width * levelScale);
-          height = Math.floor(image.height * levelScale);
+          width = Math.floor(srcTexture.width * levelScale);
+          height = Math.floor(srcTexture.height * levelScale);
           if (srcTexture.isDataArrayTexture) {
             depth2 = image.depth;
           } else if (srcTexture.isData3DTexture) {
@@ -45335,7 +45909,7 @@ void main() {
             if (srcTexture.isDataTexture || srcTexture.isData3DTexture) {
               _gl.texSubImage3D(glTarget, dstLevel, dstX, dstY, dstZ, width, height, depth2, glFormat, glType, image.data);
             } else if (dstTexture.isCompressedArrayTexture) {
-              _gl.compressedTexSubImage3D(glTarget, dstLevel, dstX, dstY, dstZ, width, height, depth2, glFormat, image.data);
+              _gl.compressedTexSubImage3D(glTarget, dstLevel, dstX, dstY, dstZ, image.width, image.height, depth2, glFormat, image.data);
             } else {
               _gl.texSubImage3D(glTarget, dstLevel, dstX, dstY, dstZ, width, height, depth2, glFormat, glType, image);
             }
@@ -45401,6 +45975,9 @@ void main() {
     }
     /**
      * Defines the output color space of the renderer.
+     *
+     * The output color space is only applied when rendering to the screen or into an XR render
+     * target. When a custom render target is set, the output is in the working color space.
      *
      * @type {SRGBColorSpace|LinearSRGBColorSpace}
      * @default SRGBColorSpace

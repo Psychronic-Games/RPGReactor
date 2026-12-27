@@ -73,10 +73,10 @@ test('a tooltip gains its key once', () => {
     assert.equal(shortcuts.withKey('Fill Tool (F)', 'fill'), 'Fill Tool (F)');
     assert.equal(shortcuts.withKey('Playtest', 'playtest'), 'Playtest');
     assert.equal(shortcuts.withKey('', 'fill'), '');
-    // Every key in the table is a button the toolbar has.
-    const html = read('index.html');
+    // Every key in the table is a button: the toolbar's, or under the palette for those that flip and turn the brush.
+    const html = read('index.html'), palette = read('src/TilesetPaletteViewer.js');
     for (const name of Object.keys(shortcuts.KEY_OF)) {
-        assert.ok(html.includes(`data-tool="${name}"`) || html.includes(`data-action="${name}"`), `${name} is a toolbar button`);
+        assert.ok(html.includes(`data-tool="${name}"`) || html.includes(`data-action="${name}"`) || palette.includes(`op: '${name}'`), `${name} is a button`);
     }
     assert.ok(html.indexOf('src/utils/MapShortcuts.js') > 0 && html.indexOf('src/utils/MapShortcuts.js') < html.indexOf('src/I18nManager.js'),
         'loaded before the translator that writes the tooltips');
@@ -251,6 +251,56 @@ test('the map takes its keys and routes them like the toolbar buttons', () => {
     assert.equal(ui.handleMapShortcut(key('ArrowRight', { target: target() })), true);
     assert.equal(ui.handleMapShortcut(key('q', { target: target() })), false);
     assert.deepEqual(calls.filter(c => c[0] !== 'sync'), [['tool', 'fill'], ['action', 'eraser'], ['zoom', 'out'], ['scroll', 1, 0]]);
+});
+
+test('X, Y and Z and the buttons under the palette turn the brush, or say why not', () => {
+    const { ui } = uiFixture();
+    const notes = [], turned = [];
+    let problem = null;
+    const editor = { enabled: true, brushTurnProblem: () => problem, transformBrush: op => { turned.push(op); return true; } };
+    ui.callbacks = { getMapEditor: () => editor };
+    ui.showMapNote = text => notes.push(text);
+    assert.equal(ui.handleMapShortcut(key('x', { target: target() })), true);
+    assert.equal(ui.handleMapShortcut(key('Z', { shiftKey: true, target: target() })), true);
+    assert.equal(ui.turnBrush('flipV', true), true);
+    assert.deepEqual(turned, ['flipH', 'rotateCCW', 'flipV']);
+    assert.deepEqual(notes, []);
+
+    problem = 'autotile';
+    assert.equal(ui.handleMapShortcut(key('x', { target: target() })), true);
+    assert.match(notes.pop(), /^Autotiles /, 'an autotile took the key and did nothing, without a word');
+    problem = 'nothing';
+    assert.equal(ui.handleMapShortcut(key('x', { target: target() })), false);
+    assert.deepEqual(notes, [], 'a letter with nothing in hand is nobody\'s business');
+    ui.turnBrush('flipH', true);
+    assert.match(notes.pop(), /^Pick a tile first/);
+
+    problem = null;
+    editor.enabled = false;
+    assert.equal(ui.turnBrush('flipH'), false, 'Event mode');
+    const flying = uiFixture({ threeD: true }).ui;
+    flying.callbacks = { getMapEditor: () => ({ ...editor, enabled: true }) };
+    flying.showMapNote = text => notes.push(text);
+    assert.equal(flying.turnBrush('flipH', true), false);
+    assert.match(notes.pop(), /flat view only/);
+    assert.equal(turned.length, 3);
+});
+
+test('the buttons that turn the brush name their keys', () => {
+    const buttons = {}, texts = [];
+    const document = { querySelector: selector => {
+        const op = /data-turn="(\w+)"/.exec(selector)[1];
+        return buttons[op] || (buttons[op] = { setAttribute(name, value) { this[name] = value; } });
+    } };
+    const Viewer = vm.runInNewContext(read('src/TilesetPaletteViewer.js') + '\nTilesetPaletteViewer', { console, document, RRMapShortcuts: shortcuts,
+        window: { I18n: { tText: text => { texts.push(text); return text; } } } });
+    Viewer.prototype.labelTurnButtons();
+    assert.deepEqual(Object.fromEntries(Object.entries(buttons).map(([op, button]) => [op, button.title])), {
+        flipH: 'Flip Horizontally (X)', flipV: 'Flip Vertically (Y)', rotateCCW: 'Rotate Counterclockwise (Shift+Z)', rotateCW: 'Rotate Clockwise (Z)'
+    });
+    assert.equal(buttons.flipH['aria-label'], buttons.flipH.title);
+    assert.equal(texts.length, 4, 'each goes through the translator');
+    assert.equal((Viewer.turnButtonsHtml().match(/class="rr-brush-turn"/g) || []).length, 4);
 });
 
 test('the keys stay with whoever else needs them', () => {

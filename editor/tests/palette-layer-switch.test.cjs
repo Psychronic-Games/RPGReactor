@@ -11,7 +11,7 @@ const sheetsSource = fs.readFileSync(path.join(editorRoot, 'src', 'utils', 'Tile
 function viewerOn(layer, selection) {
     const info = { innerHTML: '', style: {} };
     const elements = {
-        'selection-info': info,
+        'selection-info-text': info,
         'tileset-preview-container': { style: {} },
         'region-ui-container': { style: {} }
     };

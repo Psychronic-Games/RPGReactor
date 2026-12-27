@@ -23,6 +23,7 @@
         unsellableItems: ["rrFeatures.unsellableItems", true],
         enemyRanges: ["rrFeatures.enemyRanges", true],
         spriteTransforms: ["rrFeatures.spriteTransforms", true],
+        animationFit: ["rrFeatures.animationFit", false],
         commonEventHooks: ["rrFeatures.commonEventHooks", true],
         customResourcePools: ["rrFeatures.customResourcePools", true],
         subgridTiles: ["rrFeatures.subgridTiles", true],
@@ -30,6 +31,10 @@
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],
         enemyItems: ["rrFeatures.enemyItems", false],
+        enemyLevels: ["rrFeatures.enemyLevels", false],
+        enemyForesight: ["rrFeatures.enemyForesight", false],
+        hitAnimations: ["rrFeatures.hitAnimations", false],
+        hitFrames: ["rrFeatures.hitFrames", false],
         higherLimits: ["rrHigherLimits", false],
         multiFrames: ["rrMultiFrames", true],
         skipTitle: ["rrSkipTitle", false]

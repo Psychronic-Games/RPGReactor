@@ -3142,7 +3142,89 @@ JsonEx.parse = function(json) {
  * @returns {object} The copied object.
  */
 JsonEx.makeDeepCopy = function(object) {
+    if (this.DIRECT_COPY && this._copiesAsJson()) {
+        const copy = this._copy(object);
+        if (copy !== undefined) return copy;
+    }
     return this.parse(this.stringify(object));
+};
+
+/**
+ * makeDeepCopy builds the copy straight from the object: the same copy that
+ * writing it as text and reading the text back gives. False goes through text.
+ *
+ * @type boolean
+ */
+JsonEx.DIRECT_COPY = true;
+
+/**
+ * Whether stringify and parse are still the ones the direct copy stands in for.
+ * A plugin's own, or RPG Maker MV's format in an MV game, is used as it is.
+ *
+ * @returns {boolean} True if copying directly gives the same.
+ */
+JsonEx._copiesAsJson = function() {
+    return !!(this.stringify._rrPlain && this.parse._rrPlain && this._encode._rrPlain && this._decode._rrPlain);
+};
+
+/** What a value JSON leaves out is copied as, and what stops a direct copy. */
+JsonEx._LEFT_OUT = Object.freeze({});
+JsonEx._NOT_PLAIN = Object.freeze({});
+
+/**
+ * The copy, or undefined when the object holds something only the text path
+ * settles (a Date, a typed array, MV's own keys: ordinary game data holds none).
+ */
+JsonEx._copy = function(object) {
+    if (!object || typeof object !== "object") return undefined;
+    try {
+        const copy = this._copyValue(object, 0);
+        return copy === this._LEFT_OUT ? undefined : copy;
+    } catch (e) {
+        if (e === this._NOT_PLAIN) return undefined;
+        throw e;
+    }
+};
+
+JsonEx._copyValue = function(value, depth) {
+    if (depth >= JsonEx.maxDepth) throw JsonEx._NOT_PLAIN;
+    const type = typeof value;
+    if (type === "string" || type === "boolean" || value === null) return value;
+    // JSON has no NaN or Infinity, and writes -0 as 0.
+    if (type === "number") return Number.isFinite(value) ? value + 0 : null;
+    if (type === "undefined" || type === "function" || type === "symbol") return JsonEx._LEFT_OUT;
+    if (type !== "object" || value.toJSON !== undefined) throw JsonEx._NOT_PLAIN;
+    if (Array.isArray(value)) {
+        if (value.constructor !== Array) throw JsonEx._NOT_PLAIN;
+        const list = [];
+        for (let i = 0; i < value.length; i++) {
+            const item = JsonEx._copyValue(value[i], depth + 1);
+            list.push(item === JsonEx._LEFT_OUT ? null : item);
+        }
+        return list;
+    }
+    if (value instanceof Set || value instanceof Map) {
+        // JSON writes neither's entries.
+        if (Object.keys(value).length > 0) throw JsonEx._NOT_PLAIN;
+        return {};
+    }
+    if (Object.prototype.toString.call(value) !== "[object Object]") throw JsonEx._NOT_PLAIN;
+    if (JsonEx._isLiveObject(value)) return JsonEx._LEFT_OUT;
+    const className = value.constructor ? value.constructor.name : "Object";
+    // stringify leaves this mark on the object it is given, and so does this.
+    if (className !== "Object" && className !== "Array") value["@"] = className;
+    const copy = {};
+    for (const key of Object.keys(value)) {
+        // "@a", "@c" and "@r" belong to RPG Maker MV's format.
+        if (key === "__proto__" || (key.length === 2 && key[0] === "@")) throw JsonEx._NOT_PLAIN;
+        const item = JsonEx._copyValue(value[key], depth + 1);
+        if (item !== JsonEx._LEFT_OUT) copy[key] = item;
+    }
+    if (copy["@"]) {
+        const constructor = window[copy["@"]];
+        if (constructor) Object.setPrototypeOf(copy, constructor.prototype);
+    }
+    return copy;
 };
 
 JsonEx._encode = function(value, depth) {
@@ -3151,6 +3233,9 @@ JsonEx._encode = function(value, depth) {
     if (depth >= this.maxDepth) {
         throw new Error("Object too deep");
     }
+    // Nine in ten values of a save are plain ones: nothing to look into (a third off the collecting of a save).
+    const kind = typeof value;
+    if (value === null || kind === "number" || kind === "string" || kind === "boolean" || kind === "undefined") return value;
     const type = Object.prototype.toString.call(value);
     if (type === "[object Object]" || type === "[object Array]") {
         if (this._isLiveObject(value)) {
@@ -3184,5 +3269,8 @@ JsonEx._decode = function(value) {
     }
     return value;
 };
+
+// The four that makeDeepCopy's direct copy stands in for: see JsonEx._copiesAsJson.
+for (const method of ["stringify", "parse", "_encode", "_decode"]) JsonEx[method]._rrPlain = true;
 
 //-----------------------------------------------------------------------------

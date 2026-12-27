@@ -1278,8 +1278,8 @@ test('a preview that runs every frame stops while its card is folded', () => {
     assert.match(read('src/database/DatabaseCommonEventEditor.js'), /section\.dataset\.sectionFold = 'off';/);
     // The two groups of the Tilesets side column fold like cards.
     const tilesets = read('src/database/DatabaseTilesetEditor.js');
-    assert.match(tilesets, /<div class="rr-db-fold-header" data-section-key="layers"[^>]*>\s*<h3[^>]*>\$\{tt\('Tileset Layers'\)\}/);
-    assert.match(tilesets, /<div class="rr-db-fold-header" data-section-key="flags"[^>]*>\s*<h4[^>]*>\$\{tt\('Flags'\)\}/);
+    assert.match(tilesets, /<div class="rr-db-fold-header[^"]*" data-section-key="layers"[^>]*>\s*<h3[^>]*>\$\{tt\('Tileset Layers'\)\}/);
+    assert.match(tilesets, /<div class="rr-db-fold-header[^"]*" data-section-key="flags"[^>]*>\s*<h4[^>]*>\$\{tt\('Flags'\)\}/);
 });
 
 test('the 3D Models page keeps its own sections in the same memory', () => {

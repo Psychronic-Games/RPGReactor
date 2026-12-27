@@ -35,6 +35,13 @@ class Object3DManager {
          * cells that already belong to an object, not a number of its own.
          */
         this.groundMode = false;
+        /*
+         * Painting per-cell wall height overrides (1..20 tiles) so the same
+         * wall tile can stand at different heights on the same map (e.g. a
+         * 3-tile wing next to a 5-tile tower).
+         */
+        this.wallHeightMode = false;
+        this.wallHeightValue = 3;
 
         this.objectColors = this.generateObjectColors();
         this.canvas = null;
@@ -118,6 +125,10 @@ class Object3DManager {
         const store = this.store();
         const map = this.currentMap();
         if (!store || !map) return false;
+        if (this.wallHeightMode) {
+            return typeof store.setWallHeightAt === 'function'
+                ? store.setWallHeightAt(map, x, y, this.wallHeightValue) : false;
+        }
         let changed = false;
         for (const layer of this.layersAt(x, y)) {
             changed = this.groundMode
@@ -127,16 +138,17 @@ class Object3DManager {
         return changed;
     }
 
-    /** What a cell shows in the overlay: its object number, and whether it is footing. */
+    /** What a cell shows in the overlay: its object number, footing flag, and wall height override. */
     readCell(x, y) {
         const store = this.store();
         const map = this.currentMap();
-        if (!store || !map) return { id: 0, ground: false };
+        if (!store || !map) return { id: 0, ground: false, wallHeight: 0 };
+        const wallHeight = typeof store.wallHeightAt === 'function' ? store.wallHeightAt(map, x, y) : 0;
         for (let layer = 3; layer >= 0; layer--) {
             const id = store.at(map, x, y, layer);
-            if (id) return { id, ground: store.groundAt(map, x, y, layer) };
+            if (id) return { id, ground: store.groundAt(map, x, y, layer), wallHeight };
         }
-        return { id: 0, ground: false };
+        return { id: 0, ground: false, wallHeight };
     }
 
     //-------------------------------------------------------------------------
@@ -175,21 +187,29 @@ class Object3DManager {
         const tileH = this.tilemapManager.TILE_HEIGHT;
         const graphics = new PIXI.Graphics();
         const labels = [];
+        const heightLabels = [];
 
         for (let y = 0; y < map.height; y++) {
             for (let x = 0; x < map.width; x++) {
-                const { id, ground } = this.readCell(x, y);
-                if (!id) continue;
-                const colour = this.objectColors[id] || 0xffffff;
-                graphics.rect(x * tileW, y * tileH, tileW, tileH);
-                // Footing is drawn fainter and outlined, so a building's
-                // ground reads as part of it without hiding the art.
-                graphics.fill({ color: colour, alpha: ground ? 0.22 : 0.45 });
-                if (ground) {
-                    graphics.rect(x * tileW + 1, y * tileH + 1, tileW - 2, tileH - 2);
-                    graphics.stroke({ color: colour, width: 2, alpha: 0.9 });
+                const { id, ground, wallHeight } = this.readCell(x, y);
+                if (id) {
+                    const colour = this.objectColors[id] || 0xffffff;
+                    graphics.rect(x * tileW, y * tileH, tileW, tileH);
+                    // Footing is drawn fainter and outlined, so a building's
+                    // ground reads as part of it without hiding the art.
+                    graphics.fill({ color: colour, alpha: ground ? 0.22 : 0.45 });
+                    if (ground) {
+                        graphics.rect(x * tileW + 1, y * tileH + 1, tileW - 2, tileH - 2);
+                        graphics.stroke({ color: colour, width: 2, alpha: 0.9 });
+                    }
+                    labels.push({ x, y, id });
                 }
-                labels.push({ x, y, id });
+                if (wallHeight > 0) {
+                    graphics.rect(x * tileW + 1, y * tileH + 1, tileW - 2, tileH - 2);
+                    if (!id) graphics.fill({ color: 0x38bdf8, alpha: 0.30 });
+                    graphics.stroke({ color: 0x38bdf8, width: 2, alpha: 0.92 });
+                    heightLabels.push({ x, y, h: wallHeight, hasId: !!id });
+                }
             }
         }
         this.objectLayer.addChild(graphics);
@@ -210,6 +230,27 @@ class Object3DManager {
             });
             text.x = label.x * tileW + 2;
             text.y = label.y * tileH + 2;
+            this.objectLayer.addChild(text);
+        }
+
+        // Per-cell wall height badges (e.g. "3H", "5H") so varied wall heights
+        // on the same map stay legible at a glance.
+        for (const badge of heightLabels) {
+            const size = Math.max(7, Math.round(Math.min(tileW, tileH) * (badge.hasId ? 0.30 : 0.36)));
+            const text = new PIXI.Text({
+                text: `${badge.h}H`,
+                style: { fontFamily: 'Arial', fontSize: size, fontWeight: 'bold', fill: 0xe0f2fe,
+                    stroke: { color: 0x082f49, width: Math.max(2, Math.round(size / 4)) } }
+            });
+            if (badge.hasId) {
+                text.anchor.set(1, 1);
+                text.x = (badge.x + 1) * tileW - 2;
+                text.y = (badge.y + 1) * tileH - 1;
+            } else {
+                text.anchor.set(0.5, 0.5);
+                text.x = badge.x * tileW + tileW / 2;
+                text.y = badge.y * tileH + tileH / 2;
+            }
             this.objectLayer.addChild(text);
         }
     }
@@ -266,6 +307,16 @@ class Object3DManager {
                             border: 1px solid var(--color-border-input); border-radius: 3px;"
                             title="${tt('Start a new object on the lowest number nothing is using yet')}">${tt('New object')}</button>
                     </div>
+                    <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--color-border); flex-wrap: wrap;">
+                        <label style="font-size: 10px; color: var(--color-text); cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"
+                            title="${tt('Paint a custom height per tile on the map so the same wall can be different heights in different places')}">
+                            <input type="checkbox" id="object3d-wall-height-mode"> ${tt('Wall height')}
+                        </label>
+                        <input type="number" id="object3d-wall-height-value" min="1" max="512" step="1" value="${this.wallHeightValue}"
+                            aria-label="${tt('Wall height')}"
+                            style="width: 54px; padding: 2px 5px; font-size: 11px; text-align: center; background: var(--color-bg-panel); color: var(--color-text-strong); border: 1px solid var(--color-accent-border); border-radius: 3px;">
+                        <span style="font-size: 9px; color: var(--color-text-dim);">${tt('Eraser resets')}</span>
+                    </div>
                 </div>
                 <div id="object3d-palette-scroll" style="flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; position: relative; min-height: 0; background-color: var(--color-bg-menubar);">
                     <canvas id="object3d-palette-canvas" style="display: block; cursor: pointer; width: 100%; height: auto;"></canvas>
@@ -287,9 +338,40 @@ class Object3DManager {
             layer.addEventListener('change', () => { this.targetLayer = layer.value; });
         }
         const ground = document.getElementById('object3d-ground');
+        const wallMode = document.getElementById('object3d-wall-height-mode');
+        const wallVal = document.getElementById('object3d-wall-height-value');
         if (ground) {
             ground.checked = this.groundMode;
-            ground.addEventListener('change', () => { this.groundMode = ground.checked; });
+            ground.addEventListener('change', () => {
+                this.groundMode = ground.checked;
+                if (this.groundMode && wallMode) {
+                    this.wallHeightMode = false;
+                    wallMode.checked = false;
+                }
+            });
+        }
+        if (wallMode) {
+            wallMode.checked = this.wallHeightMode;
+            wallMode.addEventListener('change', () => {
+                this.wallHeightMode = wallMode.checked;
+                if (this.wallHeightMode && ground) {
+                    this.groundMode = false;
+                    ground.checked = false;
+                }
+            });
+        }
+        if (wallVal) {
+            wallVal.value = String(this.wallHeightValue);
+            wallVal.addEventListener('change', () => {
+                const h = Math.round(Number(wallVal.value));
+                this.wallHeightValue = Number.isFinite(h) ? Math.max(1, Math.min(512, h)) : 3;
+                wallVal.value = String(this.wallHeightValue);
+                if (!this.wallHeightMode && wallMode) {
+                    this.wallHeightMode = true;
+                    wallMode.checked = true;
+                    if (ground) { this.groundMode = false; ground.checked = false; }
+                }
+            });
         }
         const fresh = document.getElementById('object3d-new');
         if (fresh) {
@@ -409,6 +491,11 @@ class Object3DManager {
     selectObject(id) {
         if (window.reactor?.mapTool !== 'paint') window.reactor?.tilesetPaletteViewer?.selectLayer('O');
         if (this.mapEditor?.mapStamp) this.mapEditor.clearMapStamp();
+        if (this.wallHeightMode) {
+            this.wallHeightMode = false;
+            const wallMode = document.getElementById('object3d-wall-height-mode');
+            if (wallMode) wallMode.checked = false;
+        }
         this.selectedObject = Math.max(0, Math.min(255, id));
         const label = document.getElementById('selected-object3d-number');
         if (label) label.textContent = String(this.selectedObject);

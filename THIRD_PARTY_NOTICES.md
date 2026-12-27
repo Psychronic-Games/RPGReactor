@@ -15,7 +15,7 @@ under BSD-3-Clause.
 
 ## Three.js
 
-- Component: Three.js 0.187.0 (r187)
+- Component: Three.js 0.188.0 (r188)
 - Bundled file: `runtime/libs/three.js`
 - Copyright: 2010-2026 Three.js Authors
 - License: MIT
@@ -24,7 +24,7 @@ under BSD-3-Clause.
 
 ## Basis Universal
 
-- Component: Basis Universal transcoder, as shipped with Three.js 0.187.0 (`examples/jsm/libs/basis`)
+- Component: Basis Universal transcoder, as shipped with Three.js 0.188.0 (`examples/jsm/libs/basis`)
 - Bundled files: `runtime/libs/basis/basis_transcoder.js` and `runtime/libs/basis/basis_transcoder.wasm`
 - Copyright: 2016-2026 Binomial LLC
 - License: Apache License 2.0

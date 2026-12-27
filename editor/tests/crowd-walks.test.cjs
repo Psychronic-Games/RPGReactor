@@ -111,8 +111,8 @@ test('a caster\'s triangle count is kept by its own level, not by every body\'s 
     // Its own level, the levels ready and the distance, compared in place as three numbers (one text of them was a string made per caster, per frame).
     const lighting = read('reactor_3d_lighting.js');
     assert.match(lighting, /lod = data\.lodLevel \|\| 0, ready = detail \? detail\.levelsReady : 0;/);
-    assert.match(lighting, /if \(data\.rrShadowTris !== undefined && data\.rrShadowTrisLod === lod && data\.rrShadowTrisReady === ready && data\.rrShadowTrisAt === distance\) return data\.rrShadowTris;/);
-    assert.match(lighting, /data\.rrShadowTrisLod = lod; data\.rrShadowTrisReady = ready; data\.rrShadowTrisAt = distance;/);
+    assert.match(lighting, /if \(data\.rrShadowTris !== undefined && data\.rrShadowTrisLod === lod && data\.rrShadowTrisReady === ready && data\.rrShadowTrisAt === distKey\) return data\.rrShadowTris;/);
+    assert.match(lighting, /data\.rrShadowTrisLod = lod; data\.rrShadowTrisReady = ready; data\.rrShadowTrisAt = this\.silhouetteShadows && anySkinned \? -1 : distance;/);
     const S = R.Shadows, root = new T.Group();
     root.add(new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()));
     const first = S._casterTriangles(root, 3);
@@ -146,5 +146,5 @@ test('a sprite its model draws is updated in the last update of a frame only, an
     assert.match(sprites, /if \(this\._rrDrawnByModel && typeof SceneManager !== "undefined" && SceneManager\._finalUpdateOfFrame === false\) return;/);
     assert.match(sprites, /if \(last !== undefined && now >= last && now - last < every\) return;/);
     const models = read('reactor_3d_models.js');
-    assert.match(models, /if \(holder\.bareAt === undefined \|\| tick - holder\.bareAt >= bareBones\.EVERY \|\| tick < holder\.bareAt\) \{ holder\.bareAt = tick; bareBones\.apply\(object\); \}/);
+    assert.match(models, /else if \(tick - holder\.bareAt >= bareBones\.EVERY \|\| tick < holder\.bareAt\) \{\s*holder\.bareAt = tick;\s*bareBones\.apply\(object\);\s*\}/);
 });

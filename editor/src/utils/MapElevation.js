@@ -383,6 +383,8 @@
             && Object.keys(sidecar3d.objects).some(layer =>
                 Array.isArray(sidecar3d.objects[layer])
                 && sidecar3d.objects[layer].some(value => value)));
+        const walled = !!(sidecar3d && Array.isArray(sidecar3d.wallHeights)
+            && sidecar3d.wallHeights.some(value => value > 0));
         const modeled = !!(sidecar3d && sidecar3d.events
             && Object.keys(sidecar3d.events).some(id => {
                 const pages = sidecar3d.events[id];
@@ -413,7 +415,7 @@
             || (typeof sidecar3d.mode === 'string' && sidecar3d.mode !== MODE_3D)));
         const previousOpenings = options.linkBack && root.RRMapEdges && root.RRMapEdges.readSavedOpenings
             ? root.RRMapEdges.readSavedOpenings(fs, filePath) : [];
-        if (isFlat(mapData) && !said && !grouped && !media && !modeled && !lifted && !previewed && !roomed && !propped && !built && !lit && !sized && !physical && !planted
+        if (isFlat(mapData) && !said && !grouped && !walled && !media && !modeled && !lifted && !previewed && !roomed && !propped && !built && !lit && !sized && !physical && !planted
             && !grounded && !bordered && !fought && !(sidecar3d && sidecar3d.camera)) {
             if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
             if (options.linkBack && previousOpenings.length && root.RRMapEdges && root.RRMapEdges.linkBack) {
@@ -1860,6 +1862,10 @@
         };
         if (Array.isArray(sidecar.elevation) && sidecar.elevation.length === oldWidth * oldHeight) {
             sidecar.elevation = shiftGrid(sidecar.elevation, oldWidth, oldHeight, W, H, MIN);
+        }
+        if (Array.isArray(sidecar.wallHeights) && sidecar.wallHeights.length === oldWidth * oldHeight) {
+            sidecar.wallHeights = shiftGrid(sidecar.wallHeights, oldWidth, oldHeight, W, H, 0);
+            if (!sidecar.wallHeights.some(v => v > 0)) delete sidecar.wallHeights;
         }
         if (Array.isArray(sidecar.terrain)) {
             const tw = Number(sidecar.terrainWidth) > 0 ? Number(sidecar.terrainWidth) : oldWidth;

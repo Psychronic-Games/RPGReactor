@@ -308,6 +308,55 @@ A step can address **User**, **Current Target** (the first target), **All Target
 
 If the action is skipped, the hit is still applied once. If it is cancelled, hits that have not landed are not applied.
 
+## Animations by the result of a hit
+
+Off by default: tick **Hit Animations** in **Database › Reactor Features**. Skills, Items, Weapons, Enemies and **System 1** then have a **Hit Animations** section.
+
+| Row | Plays on the target when |
+| --- | --- |
+| **Normal Hit** | the hit deals damage |
+| **Critical Hit** | a critical hit deals damage; the Normal Hit one if none is set |
+| **Draining Hit** | a drain deals damage; the Normal Hit one if none is set |
+| **Absorbed Hit** | the damage heals the target instead, as an absorbed element does |
+| **Blocked by a Barrier** | a barrier plugin's barrier (VisuStella Anti-Damage Barriers) takes all of the damage |
+
+They play on the frame the damage lands and the battle does not wait for them. Hits that land on a target together show the same animation once. A miss, an evasion, an immune target and a healing skill play nothing. The first of these that sets an animation is used: the skill or item, the enemy attacking, its weapon, the element (absorbed hits only), **System 1**. A weapon counts only for an action whose animation is **Normal Attack**.
+
+**Database › Elements** (shown while Hit Animations is on) gives each element the animation of an absorbed hit, so absorbing Fire can look different from absorbing Ice whichever skill it comes from. Names stay on **Database › Types**. It goes by the elements the action carries: the skill's own, the attacker's for **Normal Attack**, several at once, and those VisuStella's Element Core adds with its note tags or in an action sequence. A hit with several plays one animation: of the elements that set one, that of the element the target absorbs most, the first in the action's order when equal.
+
+**Critical Attack** (Weapons, Enemies and System 1) is shown in place of the attack animation when the attack is going to be critical. It needs an action whose animation is **Normal Attack**. The critical is rolled just before the animation, with the same chance as always, and the hit uses that roll.
+
+Limits:
+
+- A critical attack animation can still end in a miss: whether the attack hits is decided afterwards.
+- A battler that takes the hit for another, or counters it, has its critical rolled again.
+- When one animation covers several hits on the same target, the first hit goes by the roll the animation showed; the others roll on their own.
+- An enemy whose own attack animation differs from its weapon's does not show the weapon's Critical Attack.
+- An assigned Action Sequence plays the animations in its own steps, so Critical Attack does not apply to it. Nor does it to the animation steps of a VisuStella action sequence, except its Action Set steps. The hit's own animations play in both.
+- Battles on the battle screen only, not battles on the map.
+
+They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }`, animation ids, on the record or in `System.json`; an element's are in `System.json` under `rrElements: { "2": { rrHitAnimations: {…} } }`, by element id. Only what is set is stored.
+
+## Hit frames
+
+Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Database › Animations** then has a **Hit Frames** box above the timings. It takes frame numbers, such as `6, 14, 22`, counted as the timings below it are. **Hit Here**, beside the preview's buttons, marks the frame the preview shows, playing or paused, and a second click on that frame takes the mark off; an effect's scrubber shows the marks in red. A skill, item or weapon showing the animation lands its hits on those frames.
+
+- A target's first hit lands on the first frame, its second on the second. Hits past the last one land on the last one; frames left over do nothing. The number of hits, their targets and their damage are the skill's own.
+- When the animation plays on several targets, each target is hit on the same frames of it.
+- When the animation plays again for each hit (Attack Times, random targets), each hit lands on the first frame of its own.
+- An animation with an empty box keeps its timing exactly.
+- An action whose animation plays once still ends when it did before, so an early hit does not start the next action early.
+
+With VisuStella Battle Core, a skill with its own action sequence keeps its timing: its **Action Effect** steps say when each hit falls. So does a Reactor Action Sequence. **Database › Reactor Features › Hit Frames** can let the animation decide in VisuStella's instead (`rrSequenceHits: "animation"` in `System.json`):
+
+- After an animation step whose animation has hit frames, a target's first Action Effect lands on the first frame, its second on the second. Every step still runs once and in order.
+- A wait step right before an Action Effect ends early if its frame comes first. The time cut is waited after the last hit, so what follows starts no sooner than before.
+- An Action Effect the sequence reaches after its frame lands at once. Those past the last frame keep the sequence's timing, and so do those after an animation without hit frames, or one shown at a point of the screen.
+
+Without Battle Core, the battle log shows each result before the next hit, so frames close together are stretched.
+
+They time the battle screen only, not battles on the map. They are stored as `rrHitFrames` on the animation in `Animations.json`, ascending and counted from 0.
+
 ## Assigning sequences
 
 Skills, items, weapons, classes, actors and enemies each have an **Action Sequence** card with one choice. The card's priority line shows the lookup order:
@@ -359,6 +408,29 @@ An enemy's **Collapse Effect** (**Traits › Other**) works on models as well as
 In a flat battle these run on the battler's sprite; Shatter cuts the sprite into triangles.
 
 **Collapse Sound**, under Collapse Effect on the Enemies page, sets the sound of that enemy's collapse with its own volume, pitch and pan. It reads **System default** until you choose one. It plays for any collapse effect, including Instant. The same trait on a state or class keeps the engine's sound, because the sound is read from the enemy's own record.
+
+## Animations sized to their target
+
+Off by default: tick **Fit Animations to Target** in **Database › Reactor Features**. **Database › Animations** then has a **Fit to Target** box, under **Align Bottom** for an effect and beside **Position** for a sprite animation. An animation with the box ticked is drawn at its own size × the enemy's height ÷ **Reference Height**, so one animation suits a bat and a giant.
+
+The settings under the feature's tick are for the whole project:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Reference Height (px)** | The enemy height at which an animation keeps its own size | 128 |
+| **Smallest (%)** | The smallest an animation may become | 50 |
+| **Largest (%)** | The largest an animation may become | 400 |
+| **Also fit on actors** | Fits animations that play on side-view actors too | Off |
+
+- The height is the enemy's whole picture as drawn, empty space around it included. An enemy that VisuStella's Battle Core grows or shrinks takes the animation with it.
+- An animation set to the center of all targets uses their average height. One shown at the center of the screen is never resized.
+- The box on Animations says what size the enemy chosen under **Target** in the preview gets, and an effect is previewed at that size. A sprite animation is previewed at its own size.
+- **Offset** is not scaled: it stays the number of pixels typed.
+- On the battle screen only, not in battles on the map. In a Battle Room, the animation steps of an Action Sequence are drawn in the room and keep their own size.
+- An effect is resized as a picture: it looks the same, only bigger or smaller. One with the box ticked is no longer cut off a screen's height away from its target, except on a screen more than twice as wide as it is tall. One without still is.
+- An animation a plugin shows at a point of the screen, or on a projectile, has no battler to fit and keeps its own size.
+
+The box is stored as `rrFitTarget: true` on the animation, the settings in `System.json` as `rrAnimationFit: { reference, min, max, actors }`, each only while it differs from its default. A plugin that sizes animations itself can ask `sprite.reactorFitsTarget()` on an animation's sprite and leave alone the ones the engine fits.
 
 ## Battle messages and the command window
 

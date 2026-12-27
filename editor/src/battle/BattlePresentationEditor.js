@@ -661,7 +661,7 @@ class BattlePresentationEditor {
         const party=()=>[this.db.getSystem()?.testBattlers,this.db.getSystem()?.partyMembers];let signature=JSON.stringify([config,troopEditor.currentTroop.members,party()]);
         let view,raf=0,disposed=false,stopPlacement=()=>{};
         const cleanup=()=>{disposed=true;stopPlacement();cancelAnimationFrame(raf);view?.dispose();this.views.delete(cleanup);
-            if(troopEditor._roomPreviewCleanup===cleanup){troopEditor._roomPreviewCleanup=null;troopEditor._roomPreviewActive=false;troopEditor._renderRoomPreview=null;troopEditor._roomPreviewView=null;}};
+            if(troopEditor._roomPreviewCleanup===cleanup){troopEditor._roomPreviewCleanup=null;troopEditor._roomPreviewActive=false;troopEditor._renderRoomPreview=null;troopEditor._invalidateRoomOverlay=null;troopEditor._roomPreviewView=null;}};
         troopEditor._roomPreviewCleanup=cleanup;troopEditor._roomPreviewActive=true;this.views.add(cleanup);
         troopEditor.enemySpriteBounds=[];
         const current=()=>!disposed&&canvas.isConnected&&this.parent.currentProject===project;
@@ -760,6 +760,11 @@ class BattlePresentationEditor {
             for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up]])canvas.addEventListener(type,fn);
             stopPlacement=()=>{for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up],['keydown',key]])canvas.removeEventListener(type,fn);canvas.style.cursor='';if(this.previewApi?.counts===counts){this.previewApi=null;this.drawUnitFields?.();}};
             const clock={};let moved=false;
+            troopEditor._invalidateRoomOverlay=()=>{moved=true;};
+            if(troopEditor.showBattleUI && project && typeof require!=='undefined'){
+                const path=require('path');
+                troopEditor.loadBattleUIAssets(project,path,()=>{moved=true;});
+            }
             // The canvas's CSS width sets the marker size; it is read when the
             // canvas reports a resize, not every frame (a forced layout each time).
             let cssWidth=Math.max(1,canvas.clientWidth);
@@ -782,7 +787,17 @@ class BattlePresentationEditor {
                         ctx.beginPath();ctx.arc(p.x,p.y,5*scale,0,Math.PI*2);ctx.fill();ctx.font=(12*scale)+'px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+9*scale,p.y+4*scale);
                     }
                     this.drawSelectionBox(ctx,box,scale);
-                    if(troopEditor.showBattleUI){const setup=troopEditor.battleUISetup||troopEditor.refreshBattleUISetup();if(setup)troopEditor.drawBattleUIOverlay(ctx,setup);}
+                    if(troopEditor.showBattleUI){
+                        const setup=troopEditor.battleUISetup||troopEditor.refreshBattleUISetup();
+                        if(setup){
+                            const actorBounds=view.bounds('cast:actors:0');
+                            const actorPt=view.project(ReactorBattleData.position(settings,'actors',0));
+                            const actorTop=actorBounds
+                                ? {x:Math.round(actorBounds.x+actorBounds.width/2),y:Math.round(actorBounds.y)}
+                                : (actorPt?.visible ? {x:Math.round(actorPt.x),y:Math.round(actorPt.y-80*scale)} : null);
+                            troopEditor.drawBattleUIOverlay(ctx,setup,{inRoom:true,actorTop});
+                        }
+                    }
                 }
                 raf=requestAnimationFrame(draw);
             };draw();
