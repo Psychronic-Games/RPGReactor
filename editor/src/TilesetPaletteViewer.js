@@ -60,7 +60,7 @@ class TilesetPaletteViewer {
         // language changes: it sat in English under a Russian editor until
         // the next tileset or map switch happened to rewrite it.
         if (typeof window !== 'undefined') {
-            window.addEventListener('rr-language-changed', () => { this.renderSelectionInfo(); this.labelTurnButtons(); });
+            window.addEventListener('rr-language-changed', () => { this.renderSelectionInfo(); this.labelTurnButtons(); this.labelSnapControls(); });
         }
     }
 
@@ -77,6 +77,7 @@ class TilesetPaletteViewer {
         info.innerHTML = chosen
             ? `<div>${tt('Selected: {width}x{height} tiles ({count} tiles) on layer {layer}').replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(chosen, key) ? String(chosen[key]) : token)}</div>`
             : `<div>${tt('No tiles selected')}</div>`;
+        this.mapEditor?.syncSnapUI?.();
     }
 
     /**
@@ -112,9 +113,26 @@ class TilesetPaletteViewer {
         }
     }
 
+    /** Refresh localized text and tooltips on the palette snap controls. */
+    labelSnapControls() {
+        if (typeof document === 'undefined') return;
+        const t = (key, fallback) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.t(key) : fallback;
+        const label = document.querySelector('#rr-palette-snap-row .rr-palette-snap-label');
+        if (label) label.textContent = t('toolbar.snap.label', 'Snap');
+        const group = document.querySelector('#rr-palette-snap-row .rr-palette-snap-group');
+        if (group) group.setAttribute('aria-label', t('toolbar.title.snapMode', 'Tile Placement Snap'));
+        const keys = { grid: ['toolbar.snap.grid', 'Grid'], half: ['toolbar.snap.half', '1/2'], quarter: ['toolbar.snap.quarter', '1/4'], pixel: ['toolbar.snap.pixel', '1 Pixel'] };
+        document.querySelectorAll('.rr-palette-snap-btn').forEach(btn => {
+            const pair = keys[btn.dataset.snap];
+            if (pair) btn.textContent = t(pair[0], pair[1]);
+        });
+        this.mapEditor?.syncSnapUI?.();
+    }
+
     // Set reference to MapEditor
     setMapEditor(mapEditor) {
         this.mapEditor = mapEditor;
+        this.mapEditor?.syncSnapUI?.();
     }
 
     // Enable or disable palette interaction
@@ -192,6 +210,22 @@ class TilesetPaletteViewer {
                         <div id="selection-info-text"><div>${tt('No tiles selected')}</div></div>
                         <div class="rr-brush-turns">${TilesetPaletteViewer.turnButtonsHtml()}</div>
                     </div>
+                    <div id="rr-palette-snap-row" class="rr-palette-snap-row" data-snap-applicable="true">
+                        <span class="rr-palette-snap-label" data-i18n="toolbar.snap.label">Snap</span>
+                        <div class="rr-palette-snap-group" role="radiogroup" aria-label="Tile Placement Snap" data-i18n-aria="toolbar.title.snapMode">
+                            <button type="button" class="rr-palette-snap-btn is-active" data-snap="grid" role="radio" aria-checked="true" data-i18n="toolbar.snap.grid">Grid</button>
+                            <button type="button" class="rr-palette-snap-btn" data-snap="half" role="radio" aria-checked="false" data-i18n="toolbar.snap.half">1/2</button>
+                            <button type="button" class="rr-palette-snap-btn" data-snap="quarter" role="radio" aria-checked="false" data-i18n="toolbar.snap.quarter">1/4</button>
+                            <button type="button" class="rr-palette-snap-btn" data-snap="pixel" role="radio" aria-checked="false" data-i18n="toolbar.snap.pixel">1 Pixel</button>
+                        </div>
+                        <select id="map-snap-mode" hidden aria-hidden="true" tabindex="-1">
+                            <option value="grid">Grid</option>
+                            <option value="half">1/2</option>
+                            <option value="quarter">1/4</option>
+                            <option value="pixel">1 Pixel</option>
+                        </select>
+                    </div>
+                    <div id="rr-palette-snap-hint" class="rr-palette-snap-hint" style="display: none;"></div>
                 </div>
             </div>
         `;
@@ -377,6 +411,23 @@ class TilesetPaletteViewer {
             button.addEventListener('click', () => window.reactor?.uiManager?.turnBrush(button.dataset.turn, true));
         });
         this.labelTurnButtons();
+
+        const applySnapChoice = (mode) => {
+            window.reactor?.uiManager?.callbacks?.disableEventModeIfActive?.();
+            const mapEditor = this.mapEditor || window.reactor?.uiManager?.callbacks?.getMapEditor?.();
+            if (mapEditor?.setSnapMode) mapEditor.setSnapMode(mode);
+        };
+        document.querySelectorAll('.rr-palette-snap-btn').forEach(button => {
+            button.addEventListener('click', () => {
+                if (button.disabled) return;
+                applySnapChoice(button.dataset.snap);
+            });
+        });
+        const snapProxy = document.getElementById('map-snap-mode');
+        if (snapProxy) {
+            snapProxy.addEventListener('change', () => applySnapChoice(snapProxy.value));
+        }
+        this.labelSnapControls();
 
         // Canvas mouse events for tile selection
         const canvas = document.getElementById('tileset-preview-canvas');

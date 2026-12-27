@@ -394,3 +394,38 @@ test('the game keeps only tiles that can stand off the grid, none with the featu
     world.Spriteset_Map.prototype.createNeighborTilemap.call({ _baseSprite: { children: [], addChildAt() {} } }, { tilesetId: 1, data: [], rrTileDecals: DECALS }, { map: 2 }, 'east');
     assert.deepEqual(given, [DECALS]);
 });
+
+test('the palette snap bar hides on non-tile tabs and disables off-grid buttons when inapplicable', () => {
+    const { editor, system } = makeEditor([{ x: 1, y: 1, layer: 'B' }], { currentLayer: 'B' });
+    // Eligible: B tile with Pencil
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: true, applicable: true, reasonKey: null });
+
+    // Ineligible: A1-A4 autotile on tab A
+    editor.tilesetPaletteViewer.currentLayer = 'A';
+    editor.tilesetPaletteViewer.selectedTiles = [{ x: 0, y: 0, layer: 'A2' }];
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: true, applicable: false, reasonKey: 'toolbar.snap.hint.autotiles' });
+
+    // Eligible: A5 tile on tab A
+    editor.tilesetPaletteViewer.selectedTiles = [{ x: 1, y: 0, layer: 'A5' }];
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: true, applicable: true, reasonKey: null });
+
+    // Ineligible: shape tool on B
+    editor.tilesetPaletteViewer.currentLayer = 'B';
+    editor.tilesetPaletteViewer.selectedTiles = [{ x: 1, y: 1, layer: 'B' }];
+    editor.setTool('rectangle');
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: true, applicable: false, reasonKey: 'toolbar.snap.hint.shapeTool' });
+
+    // Ineligible: F/G extended sheets
+    editor.setTool('pencil');
+    editor.tilesetPaletteViewer.currentLayer = 'F';
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: true, applicable: false, reasonKey: 'toolbar.snap.hint.sheetsOnly' });
+
+    // Hidden: non-tile tabs (Regions, 3D Objects, Structures)
+    editor.tilesetPaletteViewer.currentLayer = 'R';
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: true, onTileTab: false, applicable: false, reasonKey: null });
+
+    // Hidden: feature disabled in Database > Reactor Features
+    editor.tilesetPaletteViewer.currentLayer = 'B';
+    system.rrFeatures = { subgridTiles: false };
+    assert.deepEqual(plain(editor.subgridContextStatus()), { featureOn: false, onTileTab: true, applicable: false, reasonKey: null });
+});

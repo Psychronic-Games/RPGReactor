@@ -147,6 +147,36 @@
         }
         .rr-brush-turn:hover { background: var(--color-bg-hover); color: var(--color-text-strong); border-color: var(--color-accent); }
 
+        /* Sub-grid tile snap bar in the palette footer: only shown on tile sheets, dims off-grid options when inapplicable. */
+        .rr-palette-snap-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--color-border);
+        }
+        .rr-palette-snap-label {
+            font-size: 10px; font-weight: 600; color: var(--color-text-muted); white-space: nowrap; flex-shrink: 0;
+        }
+        .rr-palette-snap-group {
+            display: inline-flex; flex: 1; max-width: 210px; border: 1px solid var(--color-border-input);
+            border-radius: 3px; overflow: hidden; background: var(--color-bg-menubar);
+        }
+        .rr-palette-snap-btn {
+            flex: 1; height: 21px; padding: 0 5px; font-size: 10px; font-weight: 500;
+            background: transparent; color: var(--color-text); border: 0; border-right: 1px solid var(--color-border-input);
+            cursor: pointer; white-space: nowrap; transition: background-color 0.12s ease, color 0.12s ease;
+        }
+        .rr-palette-snap-btn:last-child { border-right: 0; }
+        .rr-palette-snap-btn:hover:not(:disabled) { background: var(--color-bg-hover); color: var(--color-text-strong); }
+        .rr-palette-snap-btn.is-active {
+            background: var(--color-accent); color: var(--color-text-on-accent, #ffffff); font-weight: 600;
+        }
+        .rr-palette-snap-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+        .rr-palette-snap-row[data-snap-applicable="false"] .rr-palette-snap-btn.is-active {
+            background: var(--color-bg-hover); color: var(--color-text-muted);
+        }
+        .rr-palette-snap-hint {
+            margin-top: 4px; font-size: 10px; line-height: 1.25; color: var(--color-text-dim);
+        }
+
         /* Keyboard focus in the menubar and every popup menu. The active row
            shares the pointer hover look; rows take focus so no ring is drawn
            on top of the tint. Headings show a ring only for keyboard focus. */

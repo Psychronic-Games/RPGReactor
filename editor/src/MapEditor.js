@@ -592,6 +592,7 @@ class MapEditor {
         }
         this.hideTilePreview();
         this.clearPreview();
+        this.syncSnapUI();
     }
 
     activateMapStamp(stamp) {
@@ -603,6 +604,7 @@ class MapEditor {
         this.mapStamp = stamp;
         this._mapStampPreviewTexture = this.createMapStampPreviewTexture(stamp);
         this.setTool('pencil', { preserveMapStamp: true });
+        this.syncSnapUI();
 
         if (typeof document !== 'undefined') {
             document.querySelectorAll('.tool-draw-mode').forEach(button => {
@@ -936,14 +938,81 @@ class MapEditor {
         const normalized = helper ? helper.normalizeSnapMode(mode) : 'grid';
         const allowed = this.tilemapManager?.subgridTilesOn?.() === true;
         this.snapMode = allowed ? normalized : 'grid';
-        if (typeof document !== 'undefined') {
-            const sel = document.getElementById('map-snap-mode');
-            if (sel) {
-                sel.value = this.snapMode;
-                sel.disabled = !allowed;
+        this.syncSnapUI();
+        this.hideTilePreview();
+    }
+
+    /**
+     * Whether the palette snap bar should appear and whether off-grid increments apply to the
+     * current tab, tile pick and drawing tool. Keeps the UI truthful to usesSubgridBrush().
+     */
+    subgridContextStatus() {
+        const featureOn = this.tilemapManager?.subgridTilesOn?.() === true;
+        const layer = this.tilesetPaletteViewer?.currentLayer || 'A';
+        const onTileTab = !['R', 'O', 'M', 'T', 'P', 'S'].includes(layer);
+        if (!featureOn || !onTileTab) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: null };
+        }
+        if (this.shadowPenMode) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: 'toolbar.snap.hint.shadowPen' };
+        }
+        if (this.mapStamp) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: 'toolbar.snap.hint.mapStamp' };
+        }
+        if (['rectangle', 'circle', 'fill'].includes(this.currentTool)) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: 'toolbar.snap.hint.shapeTool' };
+        }
+        if (this.eraserMode) {
+            return { featureOn, onTileTab, applicable: true, reasonKey: null };
+        }
+        if (['F', 'G'].includes(layer)) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: 'toolbar.snap.hint.sheetsOnly' };
+        }
+        const picked = this._realSelection || this.tilesetPaletteViewer?.selectedTiles;
+        if (Array.isArray(picked) && picked.length > 0 && globalThis.RRSubgridTiles && this.subgridBrushTiles() === null) {
+            return { featureOn, onTileTab, applicable: false, reasonKey: 'toolbar.snap.hint.autotiles' };
+        }
+        return { featureOn, onTileTab, applicable: true, reasonKey: null };
+    }
+
+    /** Sync the palette snap controls and proxy select with the current snap mode and brush context. */
+    syncSnapUI() {
+        if (typeof document === 'undefined') return;
+        const status = this.subgridContextStatus();
+        const sel = document.getElementById('map-snap-mode');
+        if (sel) {
+            sel.value = this.snapMode;
+            sel.disabled = !status.featureOn;
+        }
+        const row = document.getElementById('rr-palette-snap-row');
+        const hint = document.getElementById('rr-palette-snap-hint');
+        if (!row) return;
+        const show = status.featureOn && status.onTileTab;
+        row.style.display = show ? '' : 'none';
+        row.dataset.snapApplicable = status.applicable ? 'true' : 'false';
+        const t = (key, fallback) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.t(key) : fallback;
+        const reasonText = status.reasonKey ? t(status.reasonKey, '') : '';
+        row.title = status.applicable
+            ? t('toolbar.snap.tooltip', 'Tile placement snap (applies to A5 and B–E tiles with Pencil or Eraser)')
+            : reasonText;
+        const effectiveActive = status.applicable ? this.snapMode : 'grid';
+        row.querySelectorAll?.('.rr-palette-snap-btn').forEach(btn => {
+            const mode = btn.dataset.snap;
+            const disabled = !status.featureOn || (!status.applicable && mode !== 'grid');
+            const active = mode === effectiveActive;
+            btn.disabled = disabled;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+        if (hint) {
+            if (show && !status.applicable && reasonText) {
+                hint.textContent = reasonText;
+                hint.style.display = '';
+            } else {
+                hint.textContent = '';
+                hint.style.display = 'none';
             }
         }
-        this.hideTilePreview();
     }
 
     isSubgridActive() {
@@ -1088,6 +1157,7 @@ class MapEditor {
             this.previousTool = this.currentTool;
         }
         this.currentTool = tool;
+        this.syncSnapUI();
     }
 
     setEraserMode(enabled) {
@@ -1109,6 +1179,7 @@ class MapEditor {
         if (enabled && this.shadowPenMode) {
             this.setShadowPenMode(false);
         }
+        this.syncSnapUI();
     }
 
     setShadowPenMode(enabled) {
@@ -1182,6 +1253,7 @@ class MapEditor {
                 this.tilesetPaletteViewer.setEnabled(true);
             }
         }
+        this.syncSnapUI();
     }
 
     setLayerMode(mode) {

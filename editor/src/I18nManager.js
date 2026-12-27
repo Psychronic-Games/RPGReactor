@@ -17416,24 +17416,168 @@ Object.assign(RR_I18N_STRINGS['vi'], { "menu.mvMzGenerator": "Trình tạo MV/MZ
 Object.assign(RR_I18N_STRINGS['th'], { "menu.mvMzGenerator": "ตัวสร้าง MV/MZ", "forge.mvMzGenerator.description": "เชื่อมต่อโฟลเดอร์ Generator ของ RPG Maker MV/MZ และชุดชิ้นส่วนเพื่อประกอบภาพใบหน้า ตัวละครเดิน และนักสู้" });
 Object.assign(RR_I18N_STRINGS['tr'], { "menu.mvMzGenerator": "MV/MZ Oluşturucu", "forge.mvMzGenerator.description": "Yüz, yürüme ve savaşçı görselleri birleştirmek için RPG Maker MV/MZ Generator klasörlerini ve parça paketlerini bağlayın." });
 // Sub-grid / pixel-snapped tile placement snap selector (all locales).
-Object.assign(RR_I18N_STRINGS['en'], { "toolbar.title.snapMode": "Tile Placement Snap", "toolbar.snap.grid": "Grid", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 Pixel" });
-Object.assign(RR_I18N_STRINGS['ja'], { "toolbar.title.snapMode": "タイル配置スナップ", "toolbar.snap.grid": "グリッド", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1ピクセル" });
-Object.assign(RR_I18N_STRINGS['es'], { "toolbar.title.snapMode": "Ajuste de colocación de casillas", "toolbar.snap.grid": "Cuadrícula", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 píxel" });
-Object.assign(RR_I18N_STRINGS['zh-Hant'], { "toolbar.title.snapMode": "圖塊放置對齊", "toolbar.snap.grid": "格線", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 像素" });
-Object.assign(RR_I18N_STRINGS['zh-Hans'], { "toolbar.title.snapMode": "图块放置对齐", "toolbar.snap.grid": "网格", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 像素" });
-Object.assign(RR_I18N_STRINGS['ru'], { "toolbar.title.snapMode": "Привязка размещения тайлов", "toolbar.snap.grid": "Сетка", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 пиксель" });
-Object.assign(RR_I18N_STRINGS['pt'], { "toolbar.title.snapMode": "Alinhamento de posicionamento de blocos", "toolbar.snap.grid": "Grade", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel" });
-Object.assign(RR_I18N_STRINGS['de'], { "toolbar.title.snapMode": "Kachel-Platzierungsraster", "toolbar.snap.grid": "Raster", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 Pixel" });
-Object.assign(RR_I18N_STRINGS['fr'], { "toolbar.title.snapMode": "Magnétisme de placement des tuiles", "toolbar.snap.grid": "Grille", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel" });
-Object.assign(RR_I18N_STRINGS['el'], { "toolbar.title.snapMode": "Προσκόλληση τοποθέτησης πλακιδίων", "toolbar.snap.grid": "Πλέγμα", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 εικονοστοιχείο" });
-Object.assign(RR_I18N_STRINGS['ko'], { "toolbar.title.snapMode": "타일 배치 스냅", "toolbar.snap.grid": "격자", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1픽셀" });
-Object.assign(RR_I18N_STRINGS['ar'], { "toolbar.title.snapMode": "محاذاة وضع البلاطات", "toolbar.snap.grid": "الشبكة", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 بكسل" });
-Object.assign(RR_I18N_STRINGS['it'], { "toolbar.title.snapMode": "Aggancio posizionamento caselle", "toolbar.snap.grid": "Griglia", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel" });
-Object.assign(RR_I18N_STRINGS['pl'], { "toolbar.title.snapMode": "Przyciąganie umieszczania kafelków", "toolbar.snap.grid": "Siatka", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel" });
-Object.assign(RR_I18N_STRINGS['id'], { "toolbar.title.snapMode": "Pelekatan penempatan ubin", "toolbar.snap.grid": "Kisi", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel" });
-Object.assign(RR_I18N_STRINGS['vi'], { "toolbar.title.snapMode": "Bắt lưới đặt ô bản đồ", "toolbar.snap.grid": "Lưới", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 điểm ảnh" });
-Object.assign(RR_I18N_STRINGS['th'], { "toolbar.title.snapMode": "การจัดแนวการวางไทล์", "toolbar.snap.grid": "ตาราง", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 พิกเซล" });
-Object.assign(RR_I18N_STRINGS['tr'], { "toolbar.title.snapMode": "Karo yerleştirme hizalaması", "toolbar.snap.grid": "Izgara", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel" });
+Object.assign(RR_I18N_STRINGS['en'], {
+    "toolbar.title.snapMode": "Tile Placement Snap", "toolbar.snap.label": "Snap", "toolbar.snap.grid": "Grid", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 Pixel",
+    "toolbar.snap.tooltip": "Tile placement snap (applies to A5 and B–E tiles with Pencil or Eraser)",
+    "toolbar.snap.hint.autotiles": "Grid only — autotiles (use A5 or B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Grid only — A5 and B–E tiles only",
+    "toolbar.snap.hint.shapeTool": "Grid only — switch to Pencil or Eraser",
+    "toolbar.snap.hint.shadowPen": "Grid only — Shadow Pen",
+    "toolbar.snap.hint.mapStamp": "Grid only — copied map area"
+});
+Object.assign(RR_I18N_STRINGS['ja'], {
+    "toolbar.title.snapMode": "タイル配置スナップ", "toolbar.snap.label": "スナップ", "toolbar.snap.grid": "グリッド", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1ピクセル",
+    "toolbar.snap.tooltip": "タイル配置スナップ（鉛筆・消しゴムでA5・B〜Eタイルに適用）",
+    "toolbar.snap.hint.autotiles": "グリッドのみ — オートタイル（A5またはB〜Eを使用）",
+    "toolbar.snap.hint.sheetsOnly": "グリッドのみ — A5およびB〜Eタイルのみ対応",
+    "toolbar.snap.hint.shapeTool": "グリッドのみ — 鉛筆または消しゴムに切替",
+    "toolbar.snap.hint.shadowPen": "グリッドのみ — 影ペン",
+    "toolbar.snap.hint.mapStamp": "グリッドのみ — コピー範囲"
+});
+Object.assign(RR_I18N_STRINGS['es'], {
+    "toolbar.title.snapMode": "Ajuste de colocación de casillas", "toolbar.snap.label": "Ajuste", "toolbar.snap.grid": "Cuadrícula", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 píxel",
+    "toolbar.snap.tooltip": "Ajuste de casillas (se aplica a A5 y B–E con Lápiz o Borrador)",
+    "toolbar.snap.hint.autotiles": "Solo cuadrícula — autocasillas (usa A5 o B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Solo cuadrícula — solo casillas A5 y B–E",
+    "toolbar.snap.hint.shapeTool": "Solo cuadrícula — cambia a Lápiz o Borrador",
+    "toolbar.snap.hint.shadowPen": "Solo cuadrícula — Pluma de sombra",
+    "toolbar.snap.hint.mapStamp": "Solo cuadrícula — área copiada"
+});
+Object.assign(RR_I18N_STRINGS['zh-Hant'], {
+    "toolbar.title.snapMode": "圖塊放置對齊", "toolbar.snap.label": "對齊", "toolbar.snap.grid": "格線", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 像素",
+    "toolbar.snap.tooltip": "圖塊放置對齊（使用鉛筆或橡皮擦繪製 A5 與 B–E 圖塊時生效）",
+    "toolbar.snap.hint.autotiles": "僅格線 — 自動圖塊（請使用 A5 或 B–E）",
+    "toolbar.snap.hint.sheetsOnly": "僅格線 — 僅支援 A5 與 B–E 圖塊",
+    "toolbar.snap.hint.shapeTool": "僅格線 — 請切換為鉛筆或橡皮擦",
+    "toolbar.snap.hint.shadowPen": "僅格線 — 陰影筆",
+    "toolbar.snap.hint.mapStamp": "僅格線 — 複製的地圖區域"
+});
+Object.assign(RR_I18N_STRINGS['zh-Hans'], {
+    "toolbar.title.snapMode": "图块放置对齐", "toolbar.snap.label": "对齐", "toolbar.snap.grid": "网格", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 像素",
+    "toolbar.snap.tooltip": "图块放置对齐（使用铅笔或橡皮擦绘制 A5 与 B–E 图块时生效）",
+    "toolbar.snap.hint.autotiles": "仅网格 — 自动图块（请使用 A5 或 B–E）",
+    "toolbar.snap.hint.sheetsOnly": "仅网格 — 仅支持 A5 与 B–E 图块",
+    "toolbar.snap.hint.shapeTool": "仅网格 — 请切换为铅笔或橡皮擦",
+    "toolbar.snap.hint.shadowPen": "仅网格 — 阴影笔",
+    "toolbar.snap.hint.mapStamp": "仅网格 — 复制的地图区域"
+});
+Object.assign(RR_I18N_STRINGS['ru'], {
+    "toolbar.title.snapMode": "Привязка размещения тайлов", "toolbar.snap.label": "Привязка", "toolbar.snap.grid": "Сетка", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 пиксель",
+    "toolbar.snap.tooltip": "Привязка тайлов (для A5 и B–E с Карандашом или Ластиком)",
+    "toolbar.snap.hint.autotiles": "Только сетка — автотайлы (используйте A5 или B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Только сетка — только тайлы A5 и B–E",
+    "toolbar.snap.hint.shapeTool": "Только сетка — выберите Карандаш или Ластик",
+    "toolbar.snap.hint.shadowPen": "Только сетка — Кисть теней",
+    "toolbar.snap.hint.mapStamp": "Только сетка — скопированная область"
+});
+Object.assign(RR_I18N_STRINGS['pt'], {
+    "toolbar.title.snapMode": "Alinhamento de posicionamento de blocos", "toolbar.snap.label": "Alinhar", "toolbar.snap.grid": "Grade", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel",
+    "toolbar.snap.tooltip": "Alinhamento de blocos (aplica-se a A5 e B–E com Lápis ou Borracha)",
+    "toolbar.snap.hint.autotiles": "Apenas grade — autoblocos (use A5 ou B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Apenas grade — somente blocos A5 e B–E",
+    "toolbar.snap.hint.shapeTool": "Apenas grade — mude para Lápis ou Borracha",
+    "toolbar.snap.hint.shadowPen": "Apenas grade — Caneta de sombra",
+    "toolbar.snap.hint.mapStamp": "Apenas grade — área copiada"
+});
+Object.assign(RR_I18N_STRINGS['de'], {
+    "toolbar.title.snapMode": "Kachel-Platzierungsraster", "toolbar.snap.label": "Rasten", "toolbar.snap.grid": "Raster", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 Pixel",
+    "toolbar.snap.tooltip": "Kachel-Einrasten (gilt für A5- und B–E-Kacheln mit Stift oder Radierer)",
+    "toolbar.snap.hint.autotiles": "Nur Raster — Autotiles (A5 oder B–E verwenden)",
+    "toolbar.snap.hint.sheetsOnly": "Nur Raster — nur A5- und B–E-Kacheln",
+    "toolbar.snap.hint.shapeTool": "Nur Raster — zu Stift oder Radierer wechseln",
+    "toolbar.snap.hint.shadowPen": "Nur Raster — Schattenstift",
+    "toolbar.snap.hint.mapStamp": "Nur Raster — kopierter Bereich"
+});
+Object.assign(RR_I18N_STRINGS['fr'], {
+    "toolbar.title.snapMode": "Magnétisme de placement des tuiles", "toolbar.snap.label": "Aimant", "toolbar.snap.grid": "Grille", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel",
+    "toolbar.snap.tooltip": "Magnétisme des tuiles (tuiles A5 et B–E avec Crayon ou Gomme)",
+    "toolbar.snap.hint.autotiles": "Grille uniquement — tuiles auto (utilisez A5 ou B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Grille uniquement — tuiles A5 et B–E seulement",
+    "toolbar.snap.hint.shapeTool": "Grille uniquement — passez au Crayon ou à la Gomme",
+    "toolbar.snap.hint.shadowPen": "Grille uniquement — Stylo d'ombre",
+    "toolbar.snap.hint.mapStamp": "Grille uniquement — zone copiée"
+});
+Object.assign(RR_I18N_STRINGS['el'], {
+    "toolbar.title.snapMode": "Προσκόλληση τοποθέτησης πλακιδίων", "toolbar.snap.label": "Προσκόλληση", "toolbar.snap.grid": "Πλέγμα", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 εικονοστοιχείο",
+    "toolbar.snap.tooltip": "Προσκόλληση πλακιδίων (ισχύει για πλακίδια A5 και B–E με Μολύβι ή Γόμα)",
+    "toolbar.snap.hint.autotiles": "Μόνο πλέγμα — αυτόματα πλακίδια (χρησιμοποιήστε A5 ή B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Μόνο πλέγμα — μόνο πλακίδια A5 και B–E",
+    "toolbar.snap.hint.shapeTool": "Μόνο πλέγμα — επιλέξτε Μολύβι ή Γόμα",
+    "toolbar.snap.hint.shadowPen": "Μόνο πλέγμα — Πένα σκιάς",
+    "toolbar.snap.hint.mapStamp": "Μόνο πλέγμα — αντιγραμμένη περιοχή"
+});
+Object.assign(RR_I18N_STRINGS['ko'], {
+    "toolbar.title.snapMode": "타일 배치 스냅", "toolbar.snap.label": "스냅", "toolbar.snap.grid": "격자", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1픽셀",
+    "toolbar.snap.tooltip": "타일 배치 스냅(연필·지우개로 A5 및 B–E 타일에 적용)",
+    "toolbar.snap.hint.autotiles": "격자만 가능 — 오토타일(A5 또는 B–E 사용)",
+    "toolbar.snap.hint.sheetsOnly": "격자만 가능 — A5 및 B–E 타일 전용",
+    "toolbar.snap.hint.shapeTool": "격자만 가능 — 연필 또는 지우개로 전환",
+    "toolbar.snap.hint.shadowPen": "격자만 가능 — 그림자 펜",
+    "toolbar.snap.hint.mapStamp": "격자만 가능 — 복사된 영역"
+});
+Object.assign(RR_I18N_STRINGS['ar'], {
+    "toolbar.title.snapMode": "محاذاة وضع البلاطات", "toolbar.snap.label": "محاذاة", "toolbar.snap.grid": "الشبكة", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 بكسل",
+    "toolbar.snap.tooltip": "محاذاة البلاطات (تنطبق على بلاطات A5 وB–E بالقلم أو الممحاة)",
+    "toolbar.snap.hint.autotiles": "الشبكة فقط — بلاطات تلقائية (استخدم A5 أو B–E)",
+    "toolbar.snap.hint.sheetsOnly": "الشبكة فقط — بلاطات A5 وB–E فقط",
+    "toolbar.snap.hint.shapeTool": "الشبكة فقط — بدّل إلى القلم أو الممحاة",
+    "toolbar.snap.hint.shadowPen": "الشبكة فقط — قلم الظل",
+    "toolbar.snap.hint.mapStamp": "الشبكة فقط — منطقة منسوخة"
+});
+Object.assign(RR_I18N_STRINGS['it'], {
+    "toolbar.title.snapMode": "Aggancio posizionamento caselle", "toolbar.snap.label": "Aggancio", "toolbar.snap.grid": "Griglia", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 pixel",
+    "toolbar.snap.tooltip": "Aggancio caselle (valido per caselle A5 e B–E con Matita o Gomma)",
+    "toolbar.snap.hint.autotiles": "Solo griglia — autocaselle (usa A5 o B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Solo griglia — solo caselle A5 e B–E",
+    "toolbar.snap.hint.shapeTool": "Solo griglia — passa a Matita o Gomma",
+    "toolbar.snap.hint.shadowPen": "Solo griglia — Penna ombra",
+    "toolbar.snap.hint.mapStamp": "Solo griglia — area copiata"
+});
+Object.assign(RR_I18N_STRINGS['pl'], {
+    "toolbar.title.snapMode": "Przyciąganie umieszczania kafelków", "toolbar.snap.label": "Przyciąg.", "toolbar.snap.grid": "Siatka", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel",
+    "toolbar.snap.tooltip": "Przyciąganie kafelków (dla kafelków A5 i B–E z Ołówkiem lub Gumką)",
+    "toolbar.snap.hint.autotiles": "Tylko siatka — autokafelki (użyj A5 lub B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Tylko siatka — tylko kafelki A5 i B–E",
+    "toolbar.snap.hint.shapeTool": "Tylko siatka — przełącz na Ołówek lub Gumkę",
+    "toolbar.snap.hint.shadowPen": "Tylko siatka — Pióro cienia",
+    "toolbar.snap.hint.mapStamp": "Tylko siatka — skopiowany obszar"
+});
+Object.assign(RR_I18N_STRINGS['id'], {
+    "toolbar.title.snapMode": "Pelekatan penempatan ubin", "toolbar.snap.label": "Lekat", "toolbar.snap.grid": "Kisi", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel",
+    "toolbar.snap.tooltip": "Pelekatan ubin (berlaku untuk ubin A5 dan B–E dengan Pensil atau Penghapus)",
+    "toolbar.snap.hint.autotiles": "Hanya kisi — ubin otomatis (gunakan A5 atau B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Hanya kisi — hanya ubin A5 dan B–E",
+    "toolbar.snap.hint.shapeTool": "Hanya kisi — beralih ke Pensil atau Penghapus",
+    "toolbar.snap.hint.shadowPen": "Hanya kisi — Pena Bayangan",
+    "toolbar.snap.hint.mapStamp": "Hanya kisi — area salinan"
+});
+Object.assign(RR_I18N_STRINGS['vi'], {
+    "toolbar.title.snapMode": "Bắt lưới đặt ô bản đồ", "toolbar.snap.label": "Bắt lưới", "toolbar.snap.grid": "Lưới", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 điểm ảnh",
+    "toolbar.snap.tooltip": "Bắt lưới đặt ô (áp dụng cho ô A5 và B–E với Bút chì hoặc Tẩy)",
+    "toolbar.snap.hint.autotiles": "Chỉ theo lưới — ô tự động (dùng A5 hoặc B–E)",
+    "toolbar.snap.hint.sheetsOnly": "Chỉ theo lưới — chỉ hỗ trợ ô A5 và B–E",
+    "toolbar.snap.hint.shapeTool": "Chỉ theo lưới — chuyển sang Bút chì hoặc Tẩy",
+    "toolbar.snap.hint.shadowPen": "Chỉ theo lưới — Bút bóng",
+    "toolbar.snap.hint.mapStamp": "Chỉ theo lưới — vùng đã sao chép"
+});
+Object.assign(RR_I18N_STRINGS['th'], {
+    "toolbar.title.snapMode": "การจัดแนวการวางไทล์", "toolbar.snap.label": "จัดแนว", "toolbar.snap.grid": "ตาราง", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 พิกเซล",
+    "toolbar.snap.tooltip": "การจัดแนวไทล์ (ใช้ได้กับไทล์ A5 และ B–E ด้วยดินสอหรือยางลบ)",
+    "toolbar.snap.hint.autotiles": "เฉพาะตาราง — ไทล์อัตโนมัติ (ใช้ A5 หรือ B–E)",
+    "toolbar.snap.hint.sheetsOnly": "เฉพาะตาราง — เฉพาะไทล์ A5 และ B–E",
+    "toolbar.snap.hint.shapeTool": "เฉพาะตาราง — เปลี่ยนเป็นดินสอหรือยางลบ",
+    "toolbar.snap.hint.shadowPen": "เฉพาะตาราง — ปากกาเงา",
+    "toolbar.snap.hint.mapStamp": "เฉพาะตาราง — พื้นที่ที่คัดลอก"
+});
+Object.assign(RR_I18N_STRINGS['tr'], {
+    "toolbar.title.snapMode": "Karo yerleştirme hizalaması", "toolbar.snap.label": "Hizala", "toolbar.snap.grid": "Izgara", "toolbar.snap.half": "1/2", "toolbar.snap.quarter": "1/4", "toolbar.snap.pixel": "1 piksel",
+    "toolbar.snap.tooltip": "Karo hizalaması (Kalem veya Silgi ile A5 ve B–E karolarında geçerlidir)",
+    "toolbar.snap.hint.autotiles": "Yalnızca ızgara — otomatik karolar (A5 veya B–E kullanın)",
+    "toolbar.snap.hint.sheetsOnly": "Yalnızca ızgara — yalnızca A5 ve B–E karoları",
+    "toolbar.snap.hint.shapeTool": "Yalnızca ızgara — Kalem veya Silgiye geçin",
+    "toolbar.snap.hint.shadowPen": "Yalnızca ızgara — Gölge Kalemi",
+    "toolbar.snap.hint.mapStamp": "Yalnızca ızgara — kopyalanan alan"
+});
 // Lighting panel r10: cards, ids, position and rotation groups, the tag dropdown, the laser.
 Object.assign(RR_I18N_STRINGS['en'], { "lit.tray": "Add a Light", "lit.list": "Lights", "lit.selected": "Selected Light", "lit.id": "ID", "lit.idBad": "IDs use letters, digits, - and _, and must be unique on this map", "lit.beam": "Laser beam", "lit.preset.laser": "Laser", "lit.width": "Beam Width (tiles)", "lit.section.light": "Light", "lit.position": "Position", "lit.offsetPlayer": "Offset from the Player", "lit.offsetEvent": "Offset from the Event", "lit.rotation": "Rotation", "lit.animation": "Animation", "lit.group": "Grouping", "lit.x": "X (tiles)", "lit.y": "Y (tiles)", "lit.tagNone": "(none)", "lit.tagNew": "New tag…", "lit.tagPlaceholder": "Tag name, Enter to keep" });
 Object.assign(RR_I18N_STRINGS['ja'], { "lit.tray": "照明を追加", "lit.list": "照明一覧", "lit.selected": "選択中の照明", "lit.id": "ID", "lit.idBad": "IDは英数字と - _ のみで、このマップ内で重複できません", "lit.beam": "レーザービーム", "lit.preset.laser": "レーザー", "lit.width": "ビーム幅（タイル）", "lit.section.light": "光", "lit.position": "位置", "lit.offsetPlayer": "プレイヤーからの位置", "lit.offsetEvent": "イベントからの位置", "lit.rotation": "回転", "lit.animation": "アニメーション", "lit.group": "グループ", "lit.x": "X（タイル）", "lit.y": "Y（タイル）", "lit.tagNone": "（なし）", "lit.tagNew": "新しいタグ…", "lit.tagPlaceholder": "タグ名を入力してEnter" });
