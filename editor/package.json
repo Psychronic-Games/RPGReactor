@@ -79,8 +79,8 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "nw-builder": "^4.17.13",
-    "png-to-ico": "^3.0.1"
+    "nw-builder": "^4.28.2",
+    "png-to-ico": "^3.0.2"
   },
   "overrides": {
     "nw-builder": {

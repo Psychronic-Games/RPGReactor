@@ -5,18 +5,20 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { phrase, render } = require('./build-phrases.cjs');
 
+// From numbered releases (appimagetool 1.9.1, type2-runtime 20251108): files of the "continuous" ones are deleted
+// whenever upstream builds again, and a pinned download with them.
 const ASSETS = {
     tool: {
-        name: 'appimagetool-x86_64-324406882.AppImage',
-        url: 'https://api.github.com/repos/AppImage/appimagetool/releases/assets/324406882',
-        sha256: 'a6d71e2b6cd66f8e8d16c37ad164658985e0cf5fcaa950c90a482890cb9d13e0',
+        name: 'appimagetool-x86_64-324406736.AppImage',
+        url: 'https://api.github.com/repos/AppImage/appimagetool/releases/assets/324406736',
+        sha256: 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0',
         commit: '8c8c91f762b412a19f4e8d2c4b35afb98f2d7c81',
     },
     runtime: {
-        name: 'runtime-x86_64-456065460',
-        url: 'https://api.github.com/repos/AppImage/type2-runtime/releases/assets/456065460',
-        sha256: '1cc49bcf1e2ccd593c379adb17c9f85a36d619088296504de95b1d06215aebbf',
-        commit: '75849dce7cc37e4319b633df1f116ca895c71a12',
+        name: 'runtime-x86_64-326011592',
+        url: 'https://api.github.com/repos/AppImage/type2-runtime/releases/assets/326011592',
+        sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d',
+        commit: 'dd6cebedcbddde9c82f89b011e8e1d40b6e43868',
     },
 };
 
