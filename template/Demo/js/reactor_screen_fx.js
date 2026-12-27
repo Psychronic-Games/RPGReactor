@@ -1292,13 +1292,47 @@ void main() {
     finalColor = vec4(clamp(colour, 0.0, 1.0), 1.0);
 }`;
 
+    const OPS = ["=", ">=", "<="];
+
+    function normalizeWhen(when) {
+        if (!when || typeof when !== "object") return null;
+        const variable = Math.floor(Number(when.variable) || 0);
+        if (variable < 1) return null;
+        const op = OPS.includes(when.op) ? when.op : "=";
+        const raw = Number(when.value);
+        return { variable, op, value: Number.isFinite(raw) ? raw : 0 };
+    }
+
     /** A map's setting made safe to use; null where there is nothing to draw. */
     function normalize(setting) {
         if (!setting || typeof setting !== "object" || !Object.prototype.hasOwnProperty.call(TYPES, setting.type)) return null;
         const given = setting.strength === undefined || setting.strength === null || setting.strength === "" ? 100 : Number(setting.strength);
         const strength = Number.isFinite(given) ? Math.max(0, Math.min(100, given)) : 100;
         const camera = setting.camera === true;
-        return strength > 0 || camera ? { type: setting.type, strength, camera } : null;
+        if (!(strength > 0 || camera)) return null;
+        const out = { type: setting.type, strength, camera };
+        const sw = Math.floor(Number(setting.switch) || 0);
+        if (sw > 0) out.switch = sw;
+        const when = normalizeWhen(setting.when);
+        if (when) out.when = when;
+        return out;
+    }
+
+    /** Whether a normalized screen filter's switch/variable conditions currently pass. */
+    function isShown(record) {
+        if (!record) return false;
+        if (record.switch > 0) {
+            if (typeof $gameSwitches === "undefined" || !$gameSwitches || !$gameSwitches.value(record.switch)) return false;
+        }
+        if (record.when) {
+            if (typeof $gameVariables === "undefined" || !$gameVariables) return false;
+            const actual = Number($gameVariables.value(record.when.variable));
+            const target = record.when.value;
+            if (record.when.op === ">=") { if (!(actual >= target)) return false; }
+            else if (record.when.op === "<=") { if (!(actual <= target)) return false; }
+            else if (actual !== target) return false;
+        }
+        return true;
     }
 
     /** The shader's values for a look at a strength: each part runs from nothing to its full amount. */
@@ -1329,7 +1363,7 @@ void main() {
         } catch (e) { console.error("Screen filter unavailable", e); return null; }
     }
 
-    globalThis.ReactorScreenFilter = { TYPES, normalize, uniforms, create };
+    globalThis.ReactorScreenFilter = { TYPES, OPS, normalize, isShown, uniforms, create };
 
     const two = n => String(n).padStart(2, "0");
 
@@ -1361,18 +1395,25 @@ void main() {
     };
 
     // Looked at each update, not once at the start: play can cross into
-    // another map without a new spriteset.
+    // another map without a new spriteset, and switch/variable conditions can flip mid-map.
     Spriteset_Map.prototype._rrUpdateScreenFilter = function() {
         const setting = $dataMap ? $dataMap.screenFilter : null;
         if (setting !== this._rrScreenFilterSetting) {
             this._rrScreenFilterSetting = setting;
+            this._rrScreenFilterRecord = normalize(setting);
+            this._rrScreenFilterShown = undefined;
+        }
+        const record = this._rrScreenFilterRecord;
+        const shown = !!(record && isShown(record));
+        if (shown !== this._rrScreenFilterShown) {
+            this._rrScreenFilterShown = shown;
             this._rrClearScreenFilter();
-            const wanted = normalize(setting);
+            const wanted = shown ? record : null;
             if (wanted && wanted.strength > 0) {
                 this._rrScreenFilter = create(wanted.type, wanted.strength);
                 if (this._rrScreenFilter) this.filters = [this._rrScreenFilter].concat(this.filters || []);
             }
-            // Seamless neighbor crossing into/out of a filtered WebGPU 3D map switches between
+            // Seamless neighbor crossing or condition flip on a WebGPU 3D map switches between
             // Direct WebGPU (#reactor3dCanvas behind #gameCanvas) and PIXI-composited 3D sprites.
             if (this._reactor3d && this._reactor3dBelow && typeof this.createReactor3DSprite === "function") {
                 const wantsFilter = !!(wanted && wanted.strength > 0);

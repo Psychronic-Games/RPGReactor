@@ -121,7 +121,7 @@ test('the pictures a variable chooses are rows: each says "When it is N show P",
     assert.equal(plain(M.versionsRest({ name: 'Town', layer: 'ground', variable: 3 })), 'No picture is listed yet: the layer shows its own picture, Town.');
     assert.equal(plain(M.versionsRest(imported())), 'Any other value shows the layer\'s own picture, 43_Ground.');
     // What it is for, in one line, before a variable is chosen: no file name, no rule.
-    assert.equal(M.versionsIntro(), 'For day and night, seasons, or a bridge that breaks. It never hides the layer.');
+    assert.equal(M.versionsIntro(), 'Swap this layer\'s picture based on a variable\'s value (e.g. 1 = Night, 2 = Winter). Any other value keeps the default picture above.');
     // The rows are what the game shows.
     for (const row of M.versionRows(layer)) assert.equal(R.pictureName(R.normalize(layer), row.value), row.name);
     assert.equal(R.pictureName(R.normalize(layer), 4), 'Town');
@@ -1400,9 +1400,9 @@ test('Change the picture with a variable in the panel: a variable, rows with a n
     const group = () => panel().querySelector('.rr-image-layer-versions-meta').parentNode.parentNode;
     const texts = selector => group().querySelectorAll(selector).map(el => plain(el.textContent));
     // Off: its name, what it is for in one line, and the variable field at None. No rows, no Add, nothing about file names.
-    assert.equal(group().querySelector('.lit-group-title').children[0].textContent, 'Change the picture with a variable');
+    assert.equal(group().querySelector('.lit-group-title').children[0].textContent, 'Swap Picture by Variable');
     assert.equal(panel().querySelector('.rr-image-layer-versions-meta').textContent, 'Off');
-    assert.deepEqual(texts('.lit-note'), ['For day and night, seasons, or a bridge that breaks. It never hides the layer.']);
+    assert.deepEqual(texts('.lit-note'), ['Swap this layer\'s picture based on a variable\'s value (e.g. 1 = Night, 2 = Winter). Any other value keeps the default picture above.']);
     assert.equal(field('versions').querySelector('.rr-image-layer-reference-label').textContent, 'None');
     assert.deepEqual([field('version-add'), group().querySelector('.rr-image-layer-version')], [null, null]);
     // A variable chosen with the editor's own window: the field names it, Add appears, and the panel says what is shown meanwhile.

@@ -253,3 +253,60 @@ test('MapImageLayersManager previews screen filters live in 2D and 3D views and 
         global.PIXI = prevPIXI; global.document = prevDoc; global.requestAnimationFrame = prevReq; global.cancelAnimationFrame = prevCan; global.RRMapImageLayers = prevRR;
     }
 });
+
+test('Screen Filter switch & variable conditions gate runtime rendering and Direct WebGPU switching live', () => {
+    const g = game(), set = new g.Spriteset_Map();
+    const switches = {}, vars = {};
+    g.$gameSwitches = { value: id => !!switches[id] };
+    g.$gameVariables = { value: id => Number(vars[id] || 0) };
+    let rebuilt = 0;
+    set._reactor3d = { viewport: { isWebGPU: () => true }, scene: {} };
+    set._reactor3dBelow = { directWebGPU: true };
+    set.createReactor3DSprite = () => {
+        rebuilt++;
+        set._reactor3dBelow.directWebGPU = !set._rrScreenFilter;
+    };
+
+    g.$dataMap = {
+        screenFilter: { type: 'nightVision', strength: 90, camera: true, switch: 5, when: { variable: 2, op: '>=', value: 3 } }
+    };
+    set.update();
+    assert.deepEqual([...set.filters], ['colour'], 'off while switch & variable fail');
+    assert.equal(set.children.length, 0);
+    assert.equal(set._reactor3dBelow.directWebGPU, true, 'keeps Direct WebGPU while condition is false');
+
+    switches[5] = true;
+    set.update();
+    assert.deepEqual([...set.filters], ['colour'], 'still off while variable < 3');
+
+    vars[2] = 3;
+    set.update();
+    assert.equal(set.filters.length, 2, 'filter turns on when both switch and variable pass');
+    assert.equal(set.children.length, 1, 'camera HUD appears when condition passes');
+    assert.equal(set._reactor3dBelow.directWebGPU, false, 'switches off Direct WebGPU when filter turns on');
+    assert.equal(rebuilt, 1);
+
+    vars[2] = 2;
+    set.update();
+    assert.deepEqual([...set.filters], ['colour'], 'filter tears down when variable drops below threshold');
+    assert.equal(set.children.length, 0);
+    assert.equal(set._reactor3dBelow.directWebGPU, true, 'restores Direct WebGPU when condition turns off');
+    assert.equal(rebuilt, 2);
+});
+
+test('Screen Layers editor normalizes & describes Screen Filter conditions and preserves them across undo/redo', () => {
+    const names = RRMapImageLayers.namesFrom({ switches: ['', 'Power Out'], variables: ['', '', 'Alert Level'] });
+    const session = new RRMapImageLayers.Session(), map = {};
+    session.bind(map);
+    session.setScreenFilter({ type: 'cctv', strength: 80, camera: true, switch: 1, when: { variable: 2, op: '>=', value: 4 } });
+    assert.deepEqual(map.screenFilter, { type: 'cctv', strength: 80, camera: true, switch: 1, when: { variable: 2, op: '>=', value: 4 } });
+    const plain = s => s.replace(/[\u2066-\u2069]/g, '');
+    assert.deepEqual(RRMapImageLayers.screenFilterConditionWords(map.screenFilter, names).map(plain), [
+        'While Power Out is ON',
+        'While Alert Level is at least 4'
+    ]);
+    session.undo();
+    assert.equal('screenFilter' in map, false);
+    session.redo();
+    assert.deepEqual(map.screenFilter.when, { variable: 2, op: '>=', value: 4 });
+});

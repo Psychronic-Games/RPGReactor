@@ -137,7 +137,7 @@ void main() {
             this._origin = { x: 0, y: 0 };
             this._cam = { x: 0, y: 0 };
             this._shown = { width: 816, height: 624 };
-            this._open = { shown: true, versions: null };
+            this._open = { shown: true, versions: null, sfShown: null };
             // The control that takes the keyboard when the panel is next drawn (a picture or a switch was just chosen).
             this._wantFocus = null;
             this._tick = (now) => this._onFrame(now);
@@ -606,9 +606,14 @@ void main() {
                 item.querySelector('.rr-image-layer-pick').title = [words.title, ...words.lines, warning ? warning.textContent : ''].filter(Boolean).join('\n');
             }
             const meta = panel.querySelector('.rr-image-layer-shown-meta');
-            if (meta) {
+            if (meta && layer) {
                 const shown = RRMapImageLayers.conditionWords(layer, names);
                 this._say(meta, shown.length ? shown.join(' · ') : tt('Always'));
+            }
+            const sfMeta = panel.querySelector('.rr-image-layer-sfShown-meta');
+            if (sfMeta) {
+                const sfShown = RRMapImageLayers.screenFilterConditionWords(this.session.screenFilter(), names);
+                this._say(sfMeta, sfShown.length ? sfShown.join(' · ') : tt('Always'));
             }
         }
 
@@ -935,12 +940,14 @@ void main() {
 
         /** Map-wide Screen Filter card: CRT, CCTV, VHS, Old film, Night vision, B&W, Sepia, Glitch, Pixelated. */
         _screenFilterCard() {
-            const M = RRMapImageLayers;
+            const M = RRMapImageLayers, names = this.names();
             const current = this.session.screenFilter();
             const known = current && M.isKnownScreenFilter(current.type);
             const activeType = known ? current.type : '';
             const activeStrength = known ? Math.max(5, Math.min(100, Number(current.strength ?? 100))) : 100;
             const activeCamera = known ? current.camera === true : false;
+            const activeSwitch = known && current.switch > 0 ? current.switch : 0;
+            const activeWhen = known && current.when ? current.when : null;
             const meta = activeType ? M.screenFilterLabel(activeType) : keyed('common.none');
             const card = this._section(tt('Screen Filter'), meta);
             card.section.classList.add('rr-image-layer-filter-card');
@@ -957,12 +964,23 @@ void main() {
             const body = card.body;
             body.classList.add('rr-image-layer-settings');
 
+            const patchFilter = (patch, gesture = null, redraw = true) => {
+                const latest = this.session.screenFilter() || {};
+                const next = Object.assign({ type: activeType, strength: activeStrength }, latest, patch);
+                if (!next.camera) delete next.camera;
+                if (!next.switch) delete next.switch;
+                if (!next.when) delete next.when;
+                this.setScreenFilter(next, gesture, redraw);
+            };
+
             const options = [['', keyed('common.none')]].concat(M.screenFilterChoices().map(c => [c.value, c.label]));
             const select = this._select(options, activeType, tt('Screen Filter'), (value) => {
                 if (!value) { this.setScreenFilter(null); return; }
-                const strength = known ? activeStrength : 100;
-                const next = { type: value, strength };
+                const latest = known ? (this.session.screenFilter() || {}) : {};
+                const next = { type: value, strength: known ? activeStrength : 100 };
                 if (value === 'cctv') next.camera = true;
+                if (latest.switch) next.switch = latest.switch;
+                if (latest.when) next.when = latest.when;
                 this.setScreenFilter(next);
             });
             select.id = 'screen-layers-filter-select';
@@ -986,29 +1004,41 @@ void main() {
                 range.addEventListener('input', () => {
                     paint();
                     readout.textContent = range.value + '%';
-                    const latest = this.session.screenFilter() || {};
-                    const next = { type: activeType, strength: Number(range.value) };
-                    if (latest.camera === true) next.camera = true;
-                    this.setScreenFilter(next, 'screenFilter-strength', false);
+                    patchFilter({ strength: Number(range.value) }, 'screenFilter-strength', false);
                 });
                 range.addEventListener('change', () => this.session.endGesture('screenFilter-strength'));
                 slider.append(range, readout);
                 body.append(this._row(tt('Strength'), slider));
 
+                const camBlock = this._el('div', 'rr-image-layer-cond-block' + (activeCamera ? ' is-active' : ''));
                 const camLabel = this._el('label', 'rr-image-layer-toggle');
                 const camBox = this._el('input', '');
                 camBox.type = 'checkbox';
                 camBox.id = 'screen-layers-filter-camera';
                 camBox.checked = activeCamera;
                 camBox.setAttribute('data-focus', 'screen-filter-camera');
-                camBox.addEventListener('change', () => {
-                    const latest = this.session.screenFilter() || {};
-                    const next = { type: activeType, strength: Number(latest.strength ?? activeStrength) };
-                    if (camBox.checked) next.camera = true;
-                    this.setScreenFilter(next);
-                });
+                camBox.addEventListener('change', () => patchFilter({ camera: camBox.checked ? true : undefined }));
                 camLabel.append(camBox, this._el('span', '', tt('Show REC, camera number and clock')));
-                body.append(this._conditionRow(false, camLabel));
+                camBlock.append(this._conditionRow(false, camLabel));
+                body.append(camBlock);
+
+                // Conditions: show the Screen Filter always, or while a switch / variable condition passes.
+                const words = M.screenFilterConditionWords(current, names);
+                const sfOpen = this._open.sfShown === null ? words.length > 0 : this._open.sfShown;
+                const { group, body: condBody } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'sfShown', sfOpen, words.length > 0);
+                this._appendConditionBlocks(condBody, {
+                    switchId: activeSwitch,
+                    when: activeWhen,
+                    prefix: 'sf-',
+                    onSwitch: (id) => patchFilter({ switch: id || undefined }),
+                    onWhen: (nextWhen) => patchFilter({ when: nextWhen || undefined }),
+                    onWhenValue: (n, gesture) => {
+                        const latest = this.session.screenFilter();
+                        if (!latest || !latest.when) return;
+                        patchFilter({ when: Object.assign({}, latest.when, { value: Math.round(n) }) }, gesture, false);
+                    }
+                });
+                body.append(group);
             }
             body.append(this._el('div', 'lit-note', tt('Covers the whole map picture, 2D or 3D. Windows and messages stay clear.')));
             return card.section;
@@ -1041,49 +1071,101 @@ void main() {
         }
 
         /**
+         * Symmetrical Switch + Variable condition cards shared by Image Layers > Shown and Screen Filter > Shown.
+         */
+        _appendConditionBlocks(body, { switchId, when, prefix = '', onSwitch, onWhen, onWhenValue }) {
+            const M = RRMapImageLayers, ops = (root.ReactorImageLayers && root.ReactorImageLayers.OPS) || M.SCREEN_FILTER_OPS;
+            const swOn = switchId > 0;
+            const swBlock = this._el('div', 'rr-image-layer-cond-block' + (swOn ? ' is-active' : ''));
+            swBlock.append(this._conditionRow(false, this._toggle(tt('While this switch is ON'), swOn, `${prefix}switch-on`,
+                () => this._pick('switch', switchId, onSwitch, `${prefix}switch`), () => onSwitch(0))));
+            swBlock.append(this._conditionRow(true, this._reference('switch', switchId, onSwitch, `${prefix}switch`)));
+            body.append(swBlock);
+
+            const vOn = !!when;
+            const vBlock = this._el('div', 'rr-image-layer-cond-block' + (vOn ? ' is-active' : ''));
+            const setVariable = (id) => onWhen(Object.assign({ variable: 1, op: '>=', value: 1 }, when || {}, { variable: id }));
+            vBlock.append(this._conditionRow(false, this._toggle(tt('While this variable'), vOn, `${prefix}when-on`,
+                () => this._pick('variable', when ? when.variable : 0, setVariable, `${prefix}when`), () => onWhen(null))));
+            vBlock.append(this._conditionRow(true, this._reference('variable', when ? when.variable : 0, setVariable, `${prefix}when`)));
+            if (when) {
+                const op = this._select(ops.map(value => [value, M.opLabel(value)]), when.op, tt('While this variable'),
+                    (value) => onWhen(Object.assign({}, when, { op: value })));
+                op.setAttribute('data-focus', `${prefix}when-op`);
+                let valueEl;
+                if (onWhenValue) {
+                    valueEl = this._el('input', 'lit-input');
+                    valueEl.type = 'number'; valueEl.min = '-99999999'; valueEl.max = '99999999'; valueEl.step = '1';
+                    valueEl.value = String(when.value);
+                    valueEl.setAttribute('aria-label', tt('Value'));
+                    valueEl.setAttribute('data-focus', `${prefix}when-value`);
+                    const gesture = `${prefix}when-value`;
+                    let kept = Number(when.value) || 0;
+                    const apply = () => {
+                        const text = String(valueEl.value).trim();
+                        const n = text === '' || text === '-' ? NaN : Number(text);
+                        if (!Number.isFinite(n)) return;
+                        kept = Math.max(-99999999, Math.min(99999999, n));
+                        onWhenValue(kept, gesture);
+                    };
+                    valueEl.addEventListener('input', apply);
+                    valueEl.addEventListener('change', () => { apply(); valueEl.value = String(kept); this._redrawSoon('words'); });
+                    const done = () => this.session.endGesture(gesture);
+                    valueEl.addEventListener('blur', done);
+                    valueEl.addEventListener('keyup', (event) => { if (event.key === 'Enter' || event.key === 'ArrowUp' || event.key === 'ArrowDown') done(); });
+                } else {
+                    valueEl = this._number(when.value, { min: -99999999, max: 99999999, label: tt('Value'), width: 72, focus: `${prefix}when-value` },
+                        (n) => ({ when: Object.assign({}, root.ReactorImageLayers.normalize(this.session.layer(this.selectedId)).when, { value: Math.round(n) }) }));
+                }
+                const cmpRow = this._conditionRow(true, op, valueEl);
+                cmpRow.classList.add('rr-image-layer-cond-compare');
+                vBlock.append(cmpRow);
+            }
+            body.append(vBlock);
+        }
+
+        /**
          * Shown: always, or while a switch is ON and a variable passes a test, as an event page's conditions
-         * read. A condition's field has a line to itself, so a switch's or variable's name is read whole.
+         * read. Each condition stands in its own symmetrical card so controls line up cleanly.
          */
         _shownGroup(layer, record, names, fade) {
             const R = root.ReactorImageLayers, M = RRMapImageLayers;
             const words = M.conditionWords(layer, names);
             const { group, body } = this._group(tt('Shown'), words.length ? words.join(' · ') : tt('Always'), 'shown', this._open.shown !== false, words.length > 0);
-            const setSwitch = (id) => this.commit({ switch: id });
-            body.append(this._conditionRow(false, this._toggle(tt('While this switch is ON'), record.switch, 'switch-on', () => this._pick('switch', record.switch, setSwitch, 'switch'), () => this.commit({ switch: 0 }))));
-            body.append(this._conditionRow(true, this._reference('switch', record.switch, setSwitch, 'switch')));
-
-            const when = record.when;
-            // Read from the layer as it is now: the value beside it may have been typed since the panel was drawn.
-            const setWhen = (patch) => this.commit({ when: Object.assign({ variable: 1, op: '>=', value: 1 }, R.normalize(this.session.layer(this.selectedId)).when, patch) });
-            const setVariable = (id) => setWhen({ variable: id });
-            body.append(this._conditionRow(false, this._toggle(tt('While this variable'), !!when, 'when-on', () => this._pick('variable', when ? when.variable : 0, setVariable, 'when'), () => this.commit({ when: null }))));
-            body.append(this._conditionRow(true, this._reference('variable', when ? when.variable : 0, setVariable, 'when')));
-            if (when) {
-                const op = this._select(R.OPS.map(value => [value, M.opLabel(value)]), when.op, tt('While this variable'), (value) => setWhen({ op: value }));
-                op.setAttribute('data-focus', 'when-op');
-                const value = this._number(when.value, { min: -99999999, max: 99999999, label: tt('Value'), width: 72, focus: 'when-value' },
-                    (n) => ({ when: Object.assign({}, R.normalize(this.session.layer(this.selectedId)).when, { value: Math.round(n) }) }));
-                body.append(this._conditionRow(true, op, value));
-            }
+            this._appendConditionBlocks(body, {
+                switchId: record.switch,
+                when: record.when,
+                prefix: '',
+                onSwitch: (id) => this.commit({ switch: id }),
+                onWhen: (nextWhen) => {
+                    if (!nextWhen) { this.commit({ when: null }); return; }
+                    const cur = R.normalize(this.session.layer(this.selectedId)).when;
+                    this.commit({ when: Object.assign({ variable: 1, op: '>=', value: 1 }, cur || {}, nextWhen) });
+                }
+            });
             if (fade) {
-                body.append(this._row(tt('Fade'), this._number(record.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 64, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
-                body.append(this._hint(tt('How long the layer takes to appear and to disappear.')));
+                const fadeBox = this._el('div', 'rr-image-layer-fade-block');
+                fadeBox.append(this._row(tt('Fade'), this._number(record.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 64, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
+                fadeBox.append(this._el('div', 'lit-note rr-image-layer-fade-note', tt('How long the layer takes to appear and to disappear.')));
+                body.append(fadeBox);
             }
             return group;
         }
 
         /**
-         * Change the picture with a variable: a variable, then one row for each value that has a picture of
-         * its own. Every other value shows the layer's own picture; it never hides the layer.
+         * Swap Picture by Variable: pick a variable, then map specific variable values to alternate pictures.
+         * Every unlisted value keeps the layer's default picture; it never hides the layer.
          */
         _versionsGroup(layer, record, names, files) {
             const M = RRMapImageLayers, on = !!record.variable;
             const open = this._open.versions === null ? on : this._open.versions;
-            const { group, body } = this._group(tt('Change the picture with a variable'), on ? M.own(names.variableName(record.variable)) : tt('Off'), 'versions', open, on);
+            const { group, body } = this._group(tt('Swap Picture by Variable'), on ? M.own(names.variableName(record.variable)) : tt('Off'), 'versions', open, on);
             body.append(this._el('div', 'lit-note', M.versionsIntro()));
             const setVariable = (id) => this.commit({ variable: id });
-            body.append(this._conditionRow(false, this._toggle(tt('Variable'), on, 'versions-on', () => this._pick('variable', record.variable, setVariable, 'versions'), () => this.commit({ variable: 0 })),
-                this._reference('variable', record.variable, setVariable, 'versions')));
+            const varBlock = this._el('div', 'rr-image-layer-cond-block' + (on ? ' is-active' : ''));
+            varBlock.append(this._conditionRow(false, this._toggle(tt('Variable'), on, 'versions-on', () => this._pick('variable', record.variable, setVariable, 'versions'), () => this.commit({ variable: 0 }))));
+            varBlock.append(this._conditionRow(true, this._reference('variable', record.variable, setVariable, 'versions')));
+            body.append(varBlock);
             if (!on) return group;
 
             const rows = M.versionRows(layer), have = new Set(files), mapSized = record.fit === 'map';
@@ -1126,6 +1208,7 @@ void main() {
             const choices = M.lookChoices(layer, files);
             if (!choices.some(choice => choice.value === this.session.lookAt(layer))) this.session.setLookAt(this.selectedId, 0);
             if (choices.length > 1) {
+                const previewBox = this._el('div', 'rr-image-layer-fade-block');
                 // The layer's own picture is the entry "own" where value 0 has a row of its own.
                 const entry = (value) => (value === null ? 'own' : String(value));
                 const look = this._select(choices.map(choice => [entry(choice.value), choice.label]), entry(this.session.lookAt(layer)), tt('Look at'),
@@ -1135,8 +1218,9 @@ void main() {
                 // The list names pictures whole, so it has the card's width: its label stands over it.
                 const row = this._row(tt('Look at'), look);
                 row.classList.add('rr-image-layer-look');
-                body.append(row);
-                body.append(this._el('div', 'lit-note rr-image-layer-look-note', tt('Shows that picture on the map while this tool is open. It is not saved.')));
+                previewBox.append(row);
+                previewBox.append(this._el('div', 'lit-note rr-image-layer-look-note', tt('Shows that picture on the map while this tool is open. It is not saved.')));
+                body.append(previewBox);
             }
             return group;
         }

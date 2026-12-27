@@ -116,6 +116,7 @@
         return entry ? tt(entry.label) : '';
     };
     const isKnownScreenFilter = (type) => typeof type === 'string' && SCREEN_FILTER_KEYS.has(type);
+    const SCREEN_FILTER_OPS = ['=', '>=', '<='];
     const normalizeScreenFilter = (setting) => {
         if (!setting || typeof setting !== 'object' || !setting.type) return undefined;
         const type = String(setting.type);
@@ -123,6 +124,23 @@
         const strength = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
         const out = { type, strength };
         if (setting.camera === true) out.camera = true;
+        const sw = Math.floor(Number(setting.switch) || 0);
+        if (sw > 0) out.switch = sw;
+        if (setting.when && typeof setting.when === 'object') {
+            const variable = Math.floor(Number(setting.when.variable) || 0);
+            if (variable > 0) {
+                const op = SCREEN_FILTER_OPS.includes(setting.when.op) ? setting.when.op : '=';
+                const val = Number(setting.when.value);
+                out.when = { variable, op, value: Number.isFinite(val) ? Math.round(val) : 0 };
+            }
+        }
+        return out;
+    };
+    const screenFilterConditionWords = (setting, names = namesFrom(null)) => {
+        const r = normalizeScreenFilter(setting), out = [];
+        if (!r) return out;
+        if (r.switch) out.push(fill(tt('While {name} is ON'), { name: own(names.switchName(r.switch)) }));
+        if (r.when) out.push(fill(tt(WHEN_WORDS[r.when.op]) || WHEN_WORDS['>='], { name: own(names.variableName(r.when.variable)), value: r.when.value }));
         return out;
     };
     const screenFilterUniforms = (type, strength) => {
@@ -265,8 +283,8 @@
         return { title: r.name || tt('(None)'), lines, warning: note ? note.row : '' };
     }
 
-    /** What changing the picture with a variable is for, in one line. */
-    const versionsIntro = () => tt('For day and night, seasons, or a bridge that breaks. It never hides the layer.');
+    /** What swapping the picture by variable does, in plain words. */
+    const versionsIntro = () => tt('Swap this layer\'s picture based on a variable\'s value (e.g. 1 = Night, 2 = Winter). Any other value keeps the default picture above.');
 
     /** The pictures a layer lists by its variable's value, lowest value first: [{ value, name }]. */
     function versionRows(layer) {
@@ -698,8 +716,8 @@
     const api = {
         CHOICES, choices, make, rows, fitAllowed, describe, depthNote, depthLabel, fitLabel, fitHint, fitWords, fitBlocked, blendLabel, opLabel,
         repeatsLabel, repeatLabel, repeatHint, scrollHint,
-        SCREEN_FILTERS, SCREEN_FILTER_TYPES, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
-        screenFilterUniforms, screenFilterColorMatrix, screenFilterAnimated,
+        SCREEN_FILTERS, SCREEN_FILTER_TYPES, SCREEN_FILTER_OPS, screenFilterChoices, screenFilterLabel, isKnownScreenFilter, normalizeScreenFilter,
+        screenFilterConditionWords, screenFilterUniforms, screenFilterColorMatrix, screenFilterAnimated,
         namesFrom, conditionWords, note3D, rowLines, sizeNote,
         versionsIntro, versionRows, versionParts, versionWords, versionsRest, versionValue, nextValue, setVersion, removeVersion, moveVersion,
         numberedPattern, matching, importWords, found, listed, lookChoices,
