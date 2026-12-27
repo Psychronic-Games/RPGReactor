@@ -5,7 +5,7 @@ following credits and license details cover bundled third-party components.
 
 ## PixiJS
 
-- Component: PixiJS 8.22.0
+- Component: PixiJS 8.24.0
 - Bundled file: `runtime/libs/pixi.js`
 - Header: "PixiJS is licensed under the MIT License."
 - Upstream license URL in header: <http://www.opensource.org/licenses/mit-license>
@@ -38,7 +38,7 @@ under BSD-3-Clause.
 
 ## Effekseer for WebGL
 
-- Component: Effekseer for WebGL 1.70b
+- Component: Effekseer for WebGL 1.80.8
 - Bundled files: `editor/libs/effekseer.min.js`, `editor/libs/effekseer.wasm`, `runtime/libs/effekseer.min.js`, and `runtime/libs/effekseer.wasm`
 - Upstream: <https://github.com/effekseer/EffekseerForWebGL>
 - Header: "This software is licensed under the MIT License."
@@ -46,7 +46,7 @@ under BSD-3-Clause.
 
 ## localForage
 
-- Component: localForage 1.7.3
+- Component: localForage 1.10.0
 - Bundled file: `runtime/libs/localforage.min.js`
 - Header: "(c) 2013-2017 Mozilla, Apache License 2.0"
 - Upstream URL in header: <https://localforage.github.io/localForage>
@@ -57,6 +57,13 @@ under BSD-3-Clause.
 - Bundled file: `runtime/libs/lz-string.js`
 - Header: "Copyright (c) 2013 Pieroxy" and "Distributed under the WTFPL, Version 2"
 - License URL in header: <http://www.wtfpl.net/>
+
+## meshoptimizer
+
+- Component: meshoptimizer simplifier 1.3.0
+- Bundled files: `runtime/libs/meshopt_simplifier.js`, with its MIT license beside it (`meshopt_simplifier.LICENSE.md`)
+- Copyright (c) 2016-2026 Arseny Kapoulkine
+- Upstream: <https://github.com/zeux/meshoptimizer>
 
 ## Galv's Character Frames MZ
 
@@ -138,7 +145,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## pako
 
-- Component: pako, a JavaScript zlib implementation
+- Component: pako 1.0.11, a JavaScript zlib implementation
 - Bundled file: `runtime/libs/pako.min.js`
 - Upstream: <https://github.com/nodeca/pako>
 - License: MIT
@@ -258,8 +265,8 @@ SOFTWARE.
 
 - Component: `nwjs-ffmpeg-prebuilt`, exact-version FFmpeg binaries for NW.js
 - Upstream: <https://github.com/nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt>
-- Build scripts for NW.js 0.107.0, commit `44c5d44e78c457149c8bee98aeca9a7bb1d5659c`: <https://github.com/nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt/tree/44c5d44e78c457149c8bee98aeca9a7bb1d5659c>
-- Corresponding FFmpeg source, commit `e18f48eba6b367ac68b9c477ae6cbe224e36b031`: <https://chromium.googlesource.com/chromium/third_party/ffmpeg/+archive/e18f48eba6b367ac68b9c477ae6cbe224e36b031.tar.gz>
+- Build scripts for NW.js 0.122.0, commit `b73b2a97a3eafeaffd5207590784c325504c469b`: <https://github.com/nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt/tree/b73b2a97a3eafeaffd5207590784c325504c469b>
+- Corresponding FFmpeg source, commit `50888952b9399d6f95316f19916d1a8ba31765d5`: <https://chromium.googlesource.com/chromium/third_party/ffmpeg/+archive/50888952b9399d6f95316f19916d1a8ba31765d5.tar.gz>
 - License: GNU Lesser General Public License v2.1 or later. The complete text is in `editor/build-scripts/licenses/FFmpeg-LGPL-2.1.txt` in the source tree and beside every installed overlay.
 
 Eligible full desktop editor and game packages enable this optional overlay by

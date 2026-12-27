@@ -1535,7 +1535,8 @@ Reactor3D.SceneUniformBlock = {
     /** PIXI caches which buffer it left on each binding point: this one is forgotten, so it binds its own again. */
     releaseTo(pixi, renderer) {
         const st = renderer && renderer.__rrSceneBlock, buffers = pixi && pixi.buffer;
-        if (st && st.point >= 0 && buffers && buffers._boundBufferBases) buffers._boundBufferBases[st.point] = null;
+        const bound = buffers && (buffers._boundBuffers || buffers._boundBufferBases); // PIXI 8.23 renamed the list
+        if (st && st.point >= 0 && bound) bound[st.point] = null;
     },
 
     /** What a renderer's block has done: renders packed, uploads sent, programs bound. */

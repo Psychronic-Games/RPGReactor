@@ -20,6 +20,11 @@ const PROVENANCE = {
         buildCommit: 'b73b2a97a3eafeaffd5207590784c325504c469b',
         ffmpegCommit: '5c85ff666b3434d9323b83437f910ad8431ab7c9',
     },
+    // The same tag commit, and the ffmpeg_revision in Chromium 159.0.8154.59's DEPS (checked 2026-12-27).
+    '0.122.0': {
+        buildCommit: 'b73b2a97a3eafeaffd5207590784c325504c469b',
+        ffmpegCommit: '50888952b9399d6f95316f19916d1a8ba31765d5',
+    },
 };
 
 function provenance(version) {

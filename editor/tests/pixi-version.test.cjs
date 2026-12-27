@@ -6,7 +6,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'editor/package.json')));
 const { version, contents } = require('../build-scripts/vendor-pixi.cjs').pixiBundle();
 
 test('editor, lockfile, offline runtime and Demo use the same pinned stable PixiJS bundle', () => {
-    assert.equal(pkg.dependencies['pixi.js'], '8.22.0');
+    assert.equal(pkg.dependencies['pixi.js'], '8.24.0');
     assert.equal(version, pkg.dependencies['pixi.js']);
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'editor/package-lock.json')));
     assert.equal(lock.packages[''].dependencies['pixi.js'], version);

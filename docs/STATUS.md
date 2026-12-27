@@ -8,7 +8,7 @@ Each area keeps its latest check.
 
 - **Release:** [0.99.8.6](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.6) is Latest source (2026-12-21 UTC). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
 - **Steam:** the 0.99.8.4 build passed build review (owner, 2026-12-16); release 21 January 2027 ([STORE-PAGE.md](steam/STORE-PAGE.md)).
-- **Runtime:** **0.99.8.7**, revision **20261219.4**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-20; sync the MSI's when pulled there).
+- **Runtime:** **0.99.8.7**, revision **20261227.1**, NW.js **0.122.0** (pinned 2026-12-27), PixiJS **8.24.0**, Three.js **0.188.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-20; sync the MSI's when pulled there).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-12-20, 0.99.8.6 cut): the whole suite, 11,558 passed, 12 skipped, none failed.
 - **Node suites, CI** (2026-12-21): main green on [run 50706172543](https://github.com/Psychronic-Games/RPGReactor/actions/runs/50706172543) (0.99.8.6 release).

@@ -1,6 +1,6 @@
 /*!
- * PixiJS - v8.22.0
- * Compiled Thu, 01 Oct 2026 21:49:13 UTC
+ * PixiJS - v8.24.0
+ * Compiled Fri, 18 Dec 2026 20:24:50 UTC
  *
  * PixiJS is licensed under the MIT License.
  * http://www.opensource.org/licenses/mit-license
@@ -9,25 +9,25 @@ var PIXI = (function (exports) {
     'use strict';
 
     "use strict";
-    var __defProp$1s = Object.defineProperty;
-    var __defProps$D = Object.defineProperties;
-    var __getOwnPropDescs$D = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$1t = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1t = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1t = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1s = (obj, key, value) => key in obj ? __defProp$1s(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1s = (a, b) => {
+    var __defProp$1v = Object.defineProperty;
+    var __defProps$F = Object.defineProperties;
+    var __getOwnPropDescs$F = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1w = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1w = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1w = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1v = (obj, key, value) => key in obj ? __defProp$1v(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1v = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1t.call(b, prop))
-          __defNormalProp$1s(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1t)
-        for (var prop of __getOwnPropSymbols$1t(b)) {
-          if (__propIsEnum$1t.call(b, prop))
-            __defNormalProp$1s(a, prop, b[prop]);
+        if (__hasOwnProp$1w.call(b, prop))
+          __defNormalProp$1v(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1w)
+        for (var prop of __getOwnPropSymbols$1w(b)) {
+          if (__propIsEnum$1w.call(b, prop))
+            __defNormalProp$1v(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$D = (a, b) => __defProps$D(a, __getOwnPropDescs$D(b));
+    var __spreadProps$F = (a, b) => __defProps$F(a, __getOwnPropDescs$F(b));
     var ExtensionType = /* @__PURE__ */ ((ExtensionType2) => {
       ExtensionType2["Application"] = "application";
       ExtensionType2["WebGLPipes"] = "webgl-pipes";
@@ -63,10 +63,10 @@ var PIXI = (function (exports) {
           throw new Error("Extension class must have an extension object");
         }
         const metadata = typeof ext.extension !== "object" ? { type: ext.extension } : ext.extension;
-        ext = __spreadProps$D(__spreadValues$1s({}, metadata), { ref: ext });
+        ext = __spreadProps$F(__spreadValues$1v({}, metadata), { ref: ext });
       }
       if (typeof ext === "object") {
-        ext = __spreadValues$1s({}, ext);
+        ext = __spreadValues$1v({}, ext);
       } else {
         throw new Error("Invalid extension type");
       }
@@ -698,28 +698,28 @@ var PIXI = (function (exports) {
     var eventemitter3Exports = requireEventemitter3();
     var EventEmitter = /*@__PURE__*/getDefaultExportFromCjs(eventemitter3Exports);
 
-    var r={grad:.9,turn:360,rad:360/(2*Math.PI)},t=function(r){return "string"==typeof r?r.length>0:"number"==typeof r},n$1=function(r,t,n){return void 0===t&&(t=0),void 0===n&&(n=Math.pow(10,t)),Math.round(n*r)/n+0},e=function(r,t,n){return void 0===t&&(t=0),void 0===n&&(n=1),r>n?n:r>t?r:t},u=function(r){return (r=isFinite(r)?r%360:0)>0?r:r+360},a=function(r){return {r:e(r.r,0,255),g:e(r.g,0,255),b:e(r.b,0,255),a:e(r.a)}},o=function(r){return {r:n$1(r.r),g:n$1(r.g),b:n$1(r.b),a:n$1(r.a,3)}},i=/^#([0-9a-f]{3,8})$/i,s=function(r){var t=r.toString(16);return t.length<2?"0"+t:t},h=function(r){var t=r.r,n=r.g,e=r.b,u=r.a,a=Math.max(t,n,e),o=a-Math.min(t,n,e),i=o?a===t?(n-e)/o:a===n?2+(e-t)/o:4+(t-n)/o:0;return {h:60*(i<0?i+6:i),s:a?o/a*100:0,v:a/255*100,a:u}},b=function(r){var t=r.h,n=r.s,e=r.v,u=r.a;t=t/360*6,n/=100,e/=100;var a=Math.floor(t),o=e*(1-n),i=e*(1-(t-a)*n),s=e*(1-(1-t+a)*n),h=a%6;return {r:255*[e,i,o,o,s,e][h],g:255*[s,e,e,i,o,o][h],b:255*[o,o,s,e,e,i][h],a:u}},g=function(r){return {h:u(r.h),s:e(r.s,0,100),l:e(r.l,0,100),a:e(r.a)}},d=function(r){return {h:n$1(r.h),s:n$1(r.s),l:n$1(r.l),a:n$1(r.a,3)}},f=function(r){return b((n=(t=r).s,{h:t.h,s:(n*=((e=t.l)<50?e:100-e)/100)>0?2*n/(e+n)*100:0,v:e+n,a:t.a}));var t,n,e;},c=function(r){return {h:(t=h(r)).h,s:(u=(200-(n=t.s))*(e=t.v)/100)>0&&u<200?n*e/100/(u<=100?u:200-u)*100:0,l:u/2,a:t.a};var t,n,e,u;},l=/^hsla?\(\s*([+-]?\d*\.?\d+)(deg|rad|grad|turn)?\s*,\s*([+-]?\d*\.?\d+)%\s*,\s*([+-]?\d*\.?\d+)%\s*(?:,\s*([+-]?\d*\.?\d+)(%)?\s*)?\)$/i,p=/^hsla?\(\s*([+-]?\d*\.?\d+)(deg|rad|grad|turn)?\s+([+-]?\d*\.?\d+)%\s+([+-]?\d*\.?\d+)%\s*(?:\/\s*([+-]?\d*\.?\d+)(%)?\s*)?\)$/i,v=/^rgba?\(\s*([+-]?\d*\.?\d+)(%)?\s*,\s*([+-]?\d*\.?\d+)(%)?\s*,\s*([+-]?\d*\.?\d+)(%)?\s*(?:,\s*([+-]?\d*\.?\d+)(%)?\s*)?\)$/i,m=/^rgba?\(\s*([+-]?\d*\.?\d+)(%)?\s+([+-]?\d*\.?\d+)(%)?\s+([+-]?\d*\.?\d+)(%)?\s*(?:\/\s*([+-]?\d*\.?\d+)(%)?\s*)?\)$/i,y={string:[[function(r){var t=i.exec(r);return t?(r=t[1]).length<=4?{r:parseInt(r[0]+r[0],16),g:parseInt(r[1]+r[1],16),b:parseInt(r[2]+r[2],16),a:4===r.length?n$1(parseInt(r[3]+r[3],16)/255,2):1}:6===r.length||8===r.length?{r:parseInt(r.substr(0,2),16),g:parseInt(r.substr(2,2),16),b:parseInt(r.substr(4,2),16),a:8===r.length?n$1(parseInt(r.substr(6,2),16)/255,2):1}:null:null},"hex"],[function(r){var t=v.exec(r)||m.exec(r);return t?t[2]!==t[4]||t[4]!==t[6]?null:a({r:Number(t[1])/(t[2]?100/255:1),g:Number(t[3])/(t[4]?100/255:1),b:Number(t[5])/(t[6]?100/255:1),a:void 0===t[7]?1:Number(t[7])/(t[8]?100:1)}):null},"rgb"],[function(t){var n=l.exec(t)||p.exec(t);if(!n)return null;var e,u,a=g({h:(e=n[1],u=n[2],void 0===u&&(u="deg"),Number(e)*(r[u]||1)),s:Number(n[3]),l:Number(n[4]),a:void 0===n[5]?1:Number(n[5])/(n[6]?100:1)});return f(a)},"hsl"]],object:[[function(r){var n=r.r,e=r.g,u=r.b,o=r.a,i=void 0===o?1:o;return t(n)&&t(e)&&t(u)?a({r:Number(n),g:Number(e),b:Number(u),a:Number(i)}):null},"rgb"],[function(r){var n=r.h,e=r.s,u=r.l,a=r.a,o=void 0===a?1:a;if(!t(n)||!t(e)||!t(u))return null;var i=g({h:Number(n),s:Number(e),l:Number(u),a:Number(o)});return f(i)},"hsl"],[function(r){var n=r.h,a=r.s,o=r.v,i=r.a,s=void 0===i?1:i;if(!t(n)||!t(a)||!t(o))return null;var h=function(r){return {h:u(r.h),s:e(r.s,0,100),v:e(r.v,0,100),a:e(r.a)}}({h:Number(n),s:Number(a),v:Number(o),a:Number(s)});return b(h)},"hsv"]]},N=function(r,t){for(var n=0;n<t.length;n++){var e=t[n][0](r);if(e)return [e,t[n][1]]}return [null,void 0]},x=function(r){return "string"==typeof r?N(r.trim(),y.string):"object"==typeof r&&null!==r?N(r,y.object):[null,void 0]},I=function(r){return x(r)[1]},M=function(r,t){var n=c(r);return {h:n.h,s:e(n.s+100*t,0,100),l:n.l,a:n.a}},H=function(r){return (299*r.r+587*r.g+114*r.b)/1e3/255},$=function(r,t){var n=c(r);return {h:n.h,s:n.s,l:e(n.l+100*t,0,100),a:n.a}},j=function(){function r(r){this.parsed=x(r)[0],this.rgba=this.parsed||{r:0,g:0,b:0,a:1};}return r.prototype.isValid=function(){return null!==this.parsed},r.prototype.brightness=function(){return n$1(H(this.rgba),2)},r.prototype.isDark=function(){return H(this.rgba)<.5},r.prototype.isLight=function(){return H(this.rgba)>=.5},r.prototype.toHex=function(){return r=o(this.rgba),t=r.r,e=r.g,u=r.b,i=(a=r.a)<1?s(n$1(255*a)):"","#"+s(t)+s(e)+s(u)+i;var r,t,e,u,a,i;},r.prototype.toRgb=function(){return o(this.rgba)},r.prototype.toRgbString=function(){return r=o(this.rgba),t=r.r,n=r.g,e=r.b,(u=r.a)<1?"rgba("+t+", "+n+", "+e+", "+u+")":"rgb("+t+", "+n+", "+e+")";var r,t,n,e,u;},r.prototype.toHsl=function(){return d(c(this.rgba))},r.prototype.toHslString=function(){return r=d(c(this.rgba)),t=r.h,n=r.s,e=r.l,(u=r.a)<1?"hsla("+t+", "+n+"%, "+e+"%, "+u+")":"hsl("+t+", "+n+"%, "+e+"%)";var r,t,n,e,u;},r.prototype.toHsv=function(){return r=h(this.rgba),{h:n$1(r.h),s:n$1(r.s),v:n$1(r.v),a:n$1(r.a,3)};var r;},r.prototype.invert=function(){return w({r:255-(r=this.rgba).r,g:255-r.g,b:255-r.b,a:r.a});var r;},r.prototype.saturate=function(r){return void 0===r&&(r=.1),w(M(this.rgba,r))},r.prototype.desaturate=function(r){return void 0===r&&(r=.1),w(M(this.rgba,-r))},r.prototype.grayscale=function(){return w(M(this.rgba,-1))},r.prototype.lighten=function(r){return void 0===r&&(r=.1),w($(this.rgba,r))},r.prototype.darken=function(r){return void 0===r&&(r=.1),w($(this.rgba,-r))},r.prototype.rotate=function(r){return void 0===r&&(r=15),this.hue(this.hue()+r)},r.prototype.alpha=function(r){return "number"==typeof r?w({r:(t=this.rgba).r,g:t.g,b:t.b,a:r}):n$1(this.rgba.a,3);var t;},r.prototype.hue=function(r){var t=c(this.rgba);return "number"==typeof r?w({h:r,s:t.s,l:t.l,a:t.a}):n$1(t.h)},r.prototype.isEqual=function(r){return this.toHex()===w(r).toHex()},r}(),w=function(r){return r instanceof j?r:new j(r)},S=[],k=function(r){r.forEach(function(r){S.indexOf(r)<0&&(r(j,y),S.push(r));});},E=function(){return new j({r:255*Math.random(),g:255*Math.random(),b:255*Math.random()})};
+    for(var r={grad:.9,turn:360,rad:360/(2*Math.PI)},t=function(r){return "string"==typeof r?r.length>0:"number"==typeof r},n$1=function(r,t,n){return void 0===t&&(t=0),void 0===n&&(n=Math.pow(10,t)),Math.round(n*r)/n+0},u=function(r){var t=Math.round(100*r)/100;return Math.round(255*t)===255*r?t:Math.round(1e3*r)/1e3},e$1=function(r,t,n){return void 0===t&&(t=0),void 0===n&&(n=1),r>n?n:r>t?r:t},o=function(r){return (r=isFinite(r)?r%360:0)<0?r+360:r},a=function(r,t){return void 0===t&&(t=0),n$1(r,t)%360},i=function(r){return {r:e$1(r.r,0,255),g:e$1(r.g,0,255),b:e$1(r.b,0,255),a:e$1(r.a)}},s=function(r){return {r:n$1(r.r),g:n$1(r.g),b:n$1(r.b),a:u(r.a)}},d=/^#([0-9a-f]{3,8})$/i,h=function(r,t){var n=r.charCodeAt(t);return (15&n)+9*(n>>6)},b=function(r,t){return h(r,t)<<4|h(r,t+1)},f=[],g=0;g<256;g++)f.push((g<16?"0":"")+g.toString(16));var c=function(r){return f[e$1(r,0,255)]},v=function(r){var t=r.r,n=r.g,u=r.b,e=r.a,o=Math.max(t,n,u),a=o-Math.min(t,n,u),i=a?o===t?(n-u)/a:o===n?2+(u-t)/a:4+(t-n)/a:0;return {h:60*(i<0?i+6:i),s:o?a/o*100:0,v:o/255*100,a:e}},l=function(r){var t=r.h,n=r.s,u=r.v,e=r.a;t=t/360*6,n/=100,u/=100;var o=Math.floor(t),a=u*(1-n),i=u*(1-(t-o)*n),s=u*(1-(1-t+o)*n),d=o%6;return {r:255*[u,i,a,a,s,u][d],g:255*[s,u,u,i,a,a][d],b:255*[a,a,s,u,u,i][d],a:e}},p=function(r){return {h:o(r.h),s:e$1(r.s,0,100),l:e$1(r.l,0,100),a:e$1(r.a)}},m=function(r){return {h:a(r.h),s:n$1(r.s),l:n$1(r.l),a:u(r.a)}},y=function(r){return l((n=(t=r).s,{h:t.h,s:(n*=((u=t.l)<50?u:100-u)/100)>0?2*n/(u+n)*100:0,v:u+n,a:t.a}));var t,n,u;},N=function(r){return {h:(t=v(r)).h,s:(e=(200-(n=t.s))*(u=t.v)/100)>0&&e<200?n*u/100/(e<=100?e:200-e)*100:0,l:e/2,a:t.a};var t,n,u,e;},M=/^hsla?\(\s*([+-]?(?:\d*\.\d+|\d+))(deg|rad|grad|turn)?\s*,\s*([+-]?(?:\d*\.\d+|\d+))%\s*,\s*([+-]?(?:\d*\.\d+|\d+))%\s*(?:,\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*)?\)$/i,x=/^hsla?\(\s*([+-]?(?:\d*\.\d+|\d+))(deg|rad|grad|turn)?\s+([+-]?(?:\d*\.\d+|\d+))%\s+([+-]?(?:\d*\.\d+|\d+))%\s*(?:\/\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*)?\)$/i,H=/^rgba?\(\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*,\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*,\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*(?:,\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*)?\)$/i,$=/^rgba?\(\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s+([+-]?(?:\d*\.\d+|\d+))(%)?\s+([+-]?(?:\d*\.\d+|\d+))(%)?\s*(?:\/\s*([+-]?(?:\d*\.\d+|\d+))(%)?\s*)?\)$/i,j={string:[[function(r){if(!d.test(r))return null;var t=r.length;return t<=5?{r:17*h(r,1),g:17*h(r,2),b:17*h(r,3),a:5===t?17*h(r,4)/255:1}:7===t||9===t?{r:b(r,1),g:b(r,3),b:b(r,5),a:9===t?b(r,7)/255:1}:null},"hex"],[function(r){var t=H.exec(r)||$.exec(r);return t?t[2]!==t[4]||t[4]!==t[6]?null:i({r:Number(t[1])/(t[2]?100/255:1),g:Number(t[3])/(t[4]?100/255:1),b:Number(t[5])/(t[6]?100/255:1),a:void 0===t[7]?1:Number(t[7])/(t[8]?100:1)}):null},"rgb"],[function(t){var n=M.exec(t)||x.exec(t);if(!n)return null;var u,e,o=p({h:(u=n[1],e=n[2],void 0===e&&(e="deg"),Number(u)*(r[e]||1)),s:Number(n[3]),l:Number(n[4]),a:void 0===n[5]?1:Number(n[5])/(n[6]?100:1)});return y(o)},"hsl"]],object:[[function(r){var n=r.r,u=r.g,e=r.b,o=r.a,a=void 0===o?1:o;return t(n)&&t(u)&&t(e)?i({r:Number(n),g:Number(u),b:Number(e),a:Number(a)}):null},"rgb"],[function(r){var n=r.h,u=r.s,e=r.l,o=r.a,a=void 0===o?1:o;if(!t(n)||!t(u)||!t(e))return null;var i=p({h:Number(n),s:Number(u),l:Number(e),a:Number(a)});return y(i)},"hsl"],[function(r){var n=r.h,u=r.s,a=r.v,i=r.a,s=void 0===i?1:i;if(!t(n)||!t(u)||!t(a))return null;var d=function(r){return {h:o(r.h),s:e$1(r.s,0,100),v:e$1(r.v,0,100),a:e$1(r.a)}}({h:Number(n),s:Number(u),v:Number(a),a:Number(s)});return l(d)},"hsv"]]},w=function(r,t){for(var n=0;n<t.length;n++){var u=t[n][0](r);if(u)return [u,t[n][1]]}return [null,void 0]},S=function(r){return "string"==typeof r?w(r.trim(),j.string):"object"==typeof r&&null!==r?w(r,j.object):[null,void 0]},k=function(r){return S(r)[1]},E=function(r,t){var n=N(r);return {h:n.h,s:e$1(n.s+100*t,0,100),l:n.l,a:n.a}},R=function(r){return (299*r.r+587*r.g+114*r.b)/1e3/255},q=function(r,t){var n=N(r);return {h:n.h,s:n.s,l:e$1(n.l+100*t,0,100),a:n.a}},A=function(){function r(r){this.parsed=S(r)[0],this.rgba=this.parsed||{r:0,g:0,b:0,a:1};}return r.prototype.isValid=function(){return null!==this.parsed},r.prototype.brightness=function(){return n$1(R(this.rgba),2)},r.prototype.isDark=function(){return R(this.rgba)<.5},r.prototype.isLight=function(){return R(this.rgba)>=.5},r.prototype.toHex=function(){return r=s(this.rgba),t=r.r,u=r.g,e=r.b,a=(o=r.a)<1?c(n$1(255*o)):"","#"+c(t)+c(u)+c(e)+a;var r,t,u,e,o,a;},r.prototype.toRgb=function(){return s(this.rgba)},r.prototype.toRgbString=function(){return r=s(this.rgba),t=r.r,n=r.g,u=r.b,(e=r.a)<1?"rgba("+t+", "+n+", "+u+", "+e+")":"rgb("+t+", "+n+", "+u+")";var r,t,n,u,e;},r.prototype.toHsl=function(){return m(N(this.rgba))},r.prototype.toHslString=function(){return r=m(N(this.rgba)),t=r.h,n=r.s,u=r.l,(e=r.a)<1?"hsla("+t+", "+n+"%, "+u+"%, "+e+")":"hsl("+t+", "+n+"%, "+u+"%)";var r,t,n,u,e;},r.prototype.toHsv=function(){return r=v(this.rgba),{h:a(r.h),s:n$1(r.s),v:n$1(r.v),a:u(r.a)};var r;},r.prototype.invert=function(){return C({r:255-(r=this.rgba).r,g:255-r.g,b:255-r.b,a:r.a});var r;},r.prototype.saturate=function(r){return void 0===r&&(r=.1),C(E(this.rgba,r))},r.prototype.desaturate=function(r){return void 0===r&&(r=.1),C(E(this.rgba,-r))},r.prototype.grayscale=function(){return C(E(this.rgba,-1))},r.prototype.lighten=function(r){return void 0===r&&(r=.1),C(q(this.rgba,r))},r.prototype.darken=function(r){return void 0===r&&(r=.1),C(q(this.rgba,-r))},r.prototype.rotate=function(r){return void 0===r&&(r=15),this.hue(N(this.rgba).h+r)},r.prototype.alpha=function(r){return "number"==typeof r?C({r:(t=this.rgba).r,g:t.g,b:t.b,a:r}):u(this.rgba.a);var t;},r.prototype.hue=function(r){var t=N(this.rgba);return "number"==typeof r?C({h:r,s:t.s,l:t.l,a:t.a}):a(t.h)},r.prototype.isEqual=function(r){return this.toHex()===C(r).toHex()},r}(),C=function(r){return r instanceof A?r:new A(r)},D=[],F=function(r){r.forEach(function(r){D.indexOf(r)<0&&(r(A,j),D.push(r));});},I=function(){return new A({r:255*Math.random(),g:255*Math.random(),b:255*Math.random()})};
 
-    function namesPlugin(e,f){var a={white:"#ffffff",bisque:"#ffe4c4",blue:"#0000ff",cadetblue:"#5f9ea0",chartreuse:"#7fff00",chocolate:"#d2691e",coral:"#ff7f50",antiquewhite:"#faebd7",aqua:"#00ffff",azure:"#f0ffff",whitesmoke:"#f5f5f5",papayawhip:"#ffefd5",plum:"#dda0dd",blanchedalmond:"#ffebcd",black:"#000000",gold:"#ffd700",goldenrod:"#daa520",gainsboro:"#dcdcdc",cornsilk:"#fff8dc",cornflowerblue:"#6495ed",burlywood:"#deb887",aquamarine:"#7fffd4",beige:"#f5f5dc",crimson:"#dc143c",cyan:"#00ffff",darkblue:"#00008b",darkcyan:"#008b8b",darkgoldenrod:"#b8860b",darkkhaki:"#bdb76b",darkgray:"#a9a9a9",darkgreen:"#006400",darkgrey:"#a9a9a9",peachpuff:"#ffdab9",darkmagenta:"#8b008b",darkred:"#8b0000",darkorchid:"#9932cc",darkorange:"#ff8c00",darkslateblue:"#483d8b",gray:"#808080",darkslategray:"#2f4f4f",darkslategrey:"#2f4f4f",deeppink:"#ff1493",deepskyblue:"#00bfff",wheat:"#f5deb3",firebrick:"#b22222",floralwhite:"#fffaf0",ghostwhite:"#f8f8ff",darkviolet:"#9400d3",magenta:"#ff00ff",green:"#008000",dodgerblue:"#1e90ff",grey:"#808080",honeydew:"#f0fff0",hotpink:"#ff69b4",blueviolet:"#8a2be2",forestgreen:"#228b22",lawngreen:"#7cfc00",indianred:"#cd5c5c",indigo:"#4b0082",fuchsia:"#ff00ff",brown:"#a52a2a",maroon:"#800000",mediumblue:"#0000cd",lightcoral:"#f08080",darkturquoise:"#00ced1",lightcyan:"#e0ffff",ivory:"#fffff0",lightyellow:"#ffffe0",lightsalmon:"#ffa07a",lightseagreen:"#20b2aa",linen:"#faf0e6",mediumaquamarine:"#66cdaa",lemonchiffon:"#fffacd",lime:"#00ff00",khaki:"#f0e68c",mediumseagreen:"#3cb371",limegreen:"#32cd32",mediumspringgreen:"#00fa9a",lightskyblue:"#87cefa",lightblue:"#add8e6",midnightblue:"#191970",lightpink:"#ffb6c1",mistyrose:"#ffe4e1",moccasin:"#ffe4b5",mintcream:"#f5fffa",lightslategray:"#778899",lightslategrey:"#778899",navajowhite:"#ffdead",navy:"#000080",mediumvioletred:"#c71585",powderblue:"#b0e0e6",palegoldenrod:"#eee8aa",oldlace:"#fdf5e6",paleturquoise:"#afeeee",mediumturquoise:"#48d1cc",mediumorchid:"#ba55d3",rebeccapurple:"#663399",lightsteelblue:"#b0c4de",mediumslateblue:"#7b68ee",thistle:"#d8bfd8",tan:"#d2b48c",orchid:"#da70d6",mediumpurple:"#9370db",purple:"#800080",pink:"#ffc0cb",skyblue:"#87ceeb",springgreen:"#00ff7f",palegreen:"#98fb98",red:"#ff0000",yellow:"#ffff00",slateblue:"#6a5acd",lavenderblush:"#fff0f5",peru:"#cd853f",palevioletred:"#db7093",violet:"#ee82ee",teal:"#008080",slategray:"#708090",slategrey:"#708090",aliceblue:"#f0f8ff",darkseagreen:"#8fbc8f",darkolivegreen:"#556b2f",greenyellow:"#adff2f",seagreen:"#2e8b57",seashell:"#fff5ee",tomato:"#ff6347",silver:"#c0c0c0",sienna:"#a0522d",lavender:"#e6e6fa",lightgreen:"#90ee90",orange:"#ffa500",orangered:"#ff4500",steelblue:"#4682b4",royalblue:"#4169e1",turquoise:"#40e0d0",yellowgreen:"#9acd32",salmon:"#fa8072",saddlebrown:"#8b4513",sandybrown:"#f4a460",rosybrown:"#bc8f8f",darksalmon:"#e9967a",lightgoldenrodyellow:"#fafad2",snow:"#fffafa",lightgrey:"#d3d3d3",lightgray:"#d3d3d3",dimgray:"#696969",dimgrey:"#696969",olivedrab:"#6b8e23",olive:"#808000"},r={};for(var d in a)r[a[d]]=d;var l={};e.prototype.toName=function(f){if(!(this.rgba.a||this.rgba.r||this.rgba.g||this.rgba.b))return "transparent";var d,i,n=r[this.toHex()];if(n)return n;if(null==f?void 0:f.closest){var o=this.toRgb(),t=1/0,b="black";if(!l.length)for(var c in a)l[c]=new e(a[c]).toRgb();for(var g in a){var u=(d=o,i=l[g],Math.pow(d.r-i.r,2)+Math.pow(d.g-i.g,2)+Math.pow(d.b-i.b,2));u<t&&(t=u,b=g);}return b}};f.string.push([function(f){var r=f.toLowerCase(),d="transparent"===r?"#0000":a[r];return d?new e(d).toRgb():null},"name"]);}
+    var e=function(e,f){var a={white:"#ffffff",bisque:"#ffe4c4",blue:"#0000ff",cadetblue:"#5f9ea0",chartreuse:"#7fff00",chocolate:"#d2691e",coral:"#ff7f50",antiquewhite:"#faebd7",aqua:"#00ffff",azure:"#f0ffff",whitesmoke:"#f5f5f5",papayawhip:"#ffefd5",plum:"#dda0dd",blanchedalmond:"#ffebcd",black:"#000000",gold:"#ffd700",goldenrod:"#daa520",gainsboro:"#dcdcdc",cornsilk:"#fff8dc",cornflowerblue:"#6495ed",burlywood:"#deb887",aquamarine:"#7fffd4",beige:"#f5f5dc",crimson:"#dc143c",cyan:"#00ffff",darkblue:"#00008b",darkcyan:"#008b8b",darkgoldenrod:"#b8860b",darkkhaki:"#bdb76b",darkgray:"#a9a9a9",darkgreen:"#006400",darkgrey:"#a9a9a9",peachpuff:"#ffdab9",darkmagenta:"#8b008b",darkred:"#8b0000",darkorchid:"#9932cc",darkorange:"#ff8c00",darkslateblue:"#483d8b",gray:"#808080",darkslategray:"#2f4f4f",darkslategrey:"#2f4f4f",deeppink:"#ff1493",deepskyblue:"#00bfff",wheat:"#f5deb3",firebrick:"#b22222",floralwhite:"#fffaf0",ghostwhite:"#f8f8ff",darkviolet:"#9400d3",magenta:"#ff00ff",green:"#008000",dodgerblue:"#1e90ff",grey:"#808080",honeydew:"#f0fff0",hotpink:"#ff69b4",blueviolet:"#8a2be2",forestgreen:"#228b22",lawngreen:"#7cfc00",indianred:"#cd5c5c",indigo:"#4b0082",fuchsia:"#ff00ff",brown:"#a52a2a",maroon:"#800000",mediumblue:"#0000cd",lightcoral:"#f08080",darkturquoise:"#00ced1",lightcyan:"#e0ffff",ivory:"#fffff0",lightyellow:"#ffffe0",lightsalmon:"#ffa07a",lightseagreen:"#20b2aa",linen:"#faf0e6",mediumaquamarine:"#66cdaa",lemonchiffon:"#fffacd",lime:"#00ff00",khaki:"#f0e68c",mediumseagreen:"#3cb371",limegreen:"#32cd32",mediumspringgreen:"#00fa9a",lightskyblue:"#87cefa",lightblue:"#add8e6",midnightblue:"#191970",lightpink:"#ffb6c1",mistyrose:"#ffe4e1",moccasin:"#ffe4b5",mintcream:"#f5fffa",lightslategray:"#778899",lightslategrey:"#778899",navajowhite:"#ffdead",navy:"#000080",mediumvioletred:"#c71585",powderblue:"#b0e0e6",palegoldenrod:"#eee8aa",oldlace:"#fdf5e6",paleturquoise:"#afeeee",mediumturquoise:"#48d1cc",mediumorchid:"#ba55d3",rebeccapurple:"#663399",lightsteelblue:"#b0c4de",mediumslateblue:"#7b68ee",thistle:"#d8bfd8",tan:"#d2b48c",orchid:"#da70d6",mediumpurple:"#9370db",purple:"#800080",pink:"#ffc0cb",skyblue:"#87ceeb",springgreen:"#00ff7f",palegreen:"#98fb98",red:"#ff0000",yellow:"#ffff00",slateblue:"#6a5acd",lavenderblush:"#fff0f5",peru:"#cd853f",palevioletred:"#db7093",violet:"#ee82ee",teal:"#008080",slategray:"#708090",slategrey:"#708090",aliceblue:"#f0f8ff",darkseagreen:"#8fbc8f",darkolivegreen:"#556b2f",greenyellow:"#adff2f",seagreen:"#2e8b57",seashell:"#fff5ee",tomato:"#ff6347",silver:"#c0c0c0",sienna:"#a0522d",lavender:"#e6e6fa",lightgreen:"#90ee90",orange:"#ffa500",orangered:"#ff4500",steelblue:"#4682b4",royalblue:"#4169e1",turquoise:"#40e0d0",yellowgreen:"#9acd32",salmon:"#fa8072",saddlebrown:"#8b4513",sandybrown:"#f4a460",rosybrown:"#bc8f8f",darksalmon:"#e9967a",lightgoldenrodyellow:"#fafad2",snow:"#fffafa",lightgrey:"#d3d3d3",lightgray:"#d3d3d3",dimgray:"#696969",dimgrey:"#696969",olivedrab:"#6b8e23",olive:"#808000"},r={};for(var d in a)r[a[d]]=d;var l={};e.prototype.toName=function(f){if(!(this.rgba.a||this.rgba.r||this.rgba.g||this.rgba.b))return "transparent";var d,i,n=r[this.toHex()];if(n)return n;if(null==f?void 0:f.closest){var o=this.toRgb(),t=1/0,b="black";if(!l.length)for(var c in a)l[c]=new e(a[c]).toRgb();for(var g in a){var u=(d=o,i=l[g],Math.pow(d.r-i.r,2)+Math.pow(d.g-i.g,2)+Math.pow(d.b-i.b,2));u<t&&(t=u,b=g);}return b}};f.string.push([function(f){var r=f.toLowerCase(),d="transparent"===r?"#0000":a[r];return d?new e(d).toRgb():null},"name"]);};
 
     "use strict";
-    var __defProp$1r = Object.defineProperty;
-    var __getOwnPropSymbols$1s = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1s = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1s = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1r = (obj, key, value) => key in obj ? __defProp$1r(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1r = (a, b) => {
+    var __defProp$1u = Object.defineProperty;
+    var __getOwnPropSymbols$1v = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1v = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1v = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1u = (obj, key, value) => key in obj ? __defProp$1u(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1u = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1s.call(b, prop))
-          __defNormalProp$1r(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1s)
-        for (var prop of __getOwnPropSymbols$1s(b)) {
-          if (__propIsEnum$1s.call(b, prop))
-            __defNormalProp$1r(a, prop, b[prop]);
+        if (__hasOwnProp$1v.call(b, prop))
+          __defNormalProp$1u(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1v)
+        for (var prop of __getOwnPropSymbols$1v(b)) {
+          if (__propIsEnum$1v.call(b, prop))
+            __defNormalProp$1u(a, prop, b[prop]);
         }
       return a;
     };
-    k([namesPlugin]);
+    F([e]);
     const _Color = class _Color {
       /**
        * @param {ColorSource} value - Optional value to use, if not provided, white is used.
@@ -886,7 +886,7 @@ var PIXI = (function (exports) {
         } else if (Array.isArray(value) || ArrayBuffer.isView(value)) {
           return value.slice(0);
         } else if (typeof value === "object" && value !== null) {
-          return __spreadValues$1r({}, value);
+          return __spreadValues$1u({}, value);
         }
         return value;
       }
@@ -1391,7 +1391,7 @@ var PIXI = (function (exports) {
               value = `#${match[2]}`;
             }
           }
-          const color = w(value);
+          const color = C(value);
           if (color.isValid()) {
             ({ r, g, b, a } = color.rgba);
             r /= 255;
@@ -1413,7 +1413,7 @@ var PIXI = (function (exports) {
       _refreshInt() {
         this._clamp(this._components);
         const [r, g, b] = this._components;
-        this._int = (r * 255 << 16) + (g * 255 << 8) + (b * 255 | 0);
+        this._int = (Math.round(r * 255) << 16) + (Math.round(g * 255) << 8) + Math.round(b * 255);
       }
       /**
        * Clamps values to a range. Will override original values
@@ -1485,6 +1485,9 @@ var PIXI = (function (exports) {
        * @category utility
        */
       static isColorLike(value) {
+        if (value === null || value === void 0) {
+          return false;
+        }
         return typeof value === "number" || typeof value === "string" || value instanceof Number || value instanceof _Color || Array.isArray(value) || value instanceof Uint8Array || value instanceof Uint8ClampedArray || value instanceof Float32Array || value.r !== void 0 && value.g !== void 0 && value.b !== void 0 || value.r !== void 0 && value.g !== void 0 && value.b !== void 0 && value.a !== void 0 || value.h !== void 0 && value.s !== void 0 && value.l !== void 0 || value.h !== void 0 && value.s !== void 0 && value.l !== void 0 && value.a !== void 0 || value.h !== void 0 && value.s !== void 0 && value.v !== void 0 || value.h !== void 0 && value.s !== void 0 && value.v !== void 0 && value.a !== void 0;
       }
     };
@@ -2547,10 +2550,10 @@ var PIXI = (function (exports) {
        * @see {@link Matrix.identity} For resetting matrices
        */
       static get shared() {
-        return tempMatrix$8.identity();
+        return tempMatrix$9.identity();
       }
     }
-    const tempMatrix$8 = new Matrix();
+    const tempMatrix$9 = new Matrix();
     const identityMatrix$1 = new Matrix();
 
     "use strict";
@@ -3094,7 +3097,7 @@ Deprecated since v${version}`;
             removed.push(child);
             child.parent = null;
           }
-          removeItems(this.children, beginIndex, end);
+          removeItems(this.children, beginIndex, range);
           const renderGroup = this.renderGroup || this.parentRenderGroup;
           if (renderGroup) {
             renderGroup.removeChildren(removed);
@@ -3323,19 +3326,19 @@ Deprecated since v${version}`;
     extensions.handleByList(ExtensionType.MaskEffect, MaskEffectManager._effectClasses);
 
     "use strict";
-    var __defProp$1q = Object.defineProperty;
-    var __getOwnPropSymbols$1r = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1r = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1r = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1q = (obj, key, value) => key in obj ? __defProp$1q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1q = (a, b) => {
+    var __defProp$1t = Object.defineProperty;
+    var __getOwnPropSymbols$1u = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1u = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1u = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1t = (obj, key, value) => key in obj ? __defProp$1t(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1t = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1r.call(b, prop))
-          __defNormalProp$1q(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1r)
-        for (var prop of __getOwnPropSymbols$1r(b)) {
-          if (__propIsEnum$1r.call(b, prop))
-            __defNormalProp$1q(a, prop, b[prop]);
+        if (__hasOwnProp$1u.call(b, prop))
+          __defNormalProp$1t(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1u)
+        for (var prop of __getOwnPropSymbols$1u(b)) {
+          if (__propIsEnum$1u.call(b, prop))
+            __defNormalProp$1t(a, prop, b[prop]);
         }
       return a;
     };
@@ -3385,8 +3388,8 @@ Deprecated since v${version}`;
         return (_a = this._maskEffect) == null ? void 0 : _a.mask;
       },
       setMask(options) {
-        this._maskOptions = __spreadValues$1q(__spreadValues$1q({}, this._maskOptions), options);
-        if (options.mask) {
+        this._maskOptions = __spreadValues$1t(__spreadValues$1t({}, this._maskOptions), options);
+        if (options.mask !== void 0) {
           this.mask = options.mask;
         }
         this._markStructureAsChanged();
@@ -4949,7 +4952,7 @@ Deprecated since v${version}`;
     const boundsPool = BigPool.getPool(Bounds);
 
     "use strict";
-    const tempMatrix$7 = new Matrix();
+    const tempMatrix$8 = new Matrix();
     const getFastGlobalBoundsMixin = {
       getFastGlobalBounds(factorRenderLayers, bounds) {
         bounds || (bounds = new Bounds());
@@ -5003,7 +5006,7 @@ Deprecated since v${version}`;
             }
           }
           if (advanced) {
-            localBounds.applyMatrix(renderGroup.worldTransform.copyTo(tempMatrix$7).invert());
+            localBounds.applyMatrix(renderGroup.worldTransform.copyTo(tempMatrix$8).invert());
           }
           bounds.addBounds(localBounds);
           boundsPool.return(localBounds);
@@ -5242,7 +5245,7 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    const tempMatrix$6 = new Matrix();
+    const tempMatrix$7 = new Matrix();
     const measureMixin = {
       _localBoundsCacheId: -1,
       _localBoundsCacheData: null,
@@ -5280,7 +5283,7 @@ Deprecated since v${version}`;
         }
         checkChildrenDidChange(this, localBoundsCacheData);
         if (localBoundsCacheData.didChange) {
-          getLocalBounds(this, localBoundsCacheData.localBounds, tempMatrix$6);
+          getLocalBounds(this, localBoundsCacheData.localBounds, tempMatrix$7);
         }
         return localBoundsCacheData.localBounds;
       },
@@ -5463,19 +5466,19 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1p = Object.defineProperty;
-    var __getOwnPropSymbols$1q = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1q = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1q = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1p = (obj, key, value) => key in obj ? __defProp$1p(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1p = (a, b) => {
+    var __defProp$1s = Object.defineProperty;
+    var __getOwnPropSymbols$1t = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1t = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1t = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1s = (obj, key, value) => key in obj ? __defProp$1s(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1s = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1q.call(b, prop))
-          __defNormalProp$1p(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1q)
-        for (var prop of __getOwnPropSymbols$1q(b)) {
-          if (__propIsEnum$1q.call(b, prop))
-            __defNormalProp$1p(a, prop, b[prop]);
+        if (__hasOwnProp$1t.call(b, prop))
+          __defNormalProp$1s(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1t)
+        for (var prop of __getOwnPropSymbols$1t(b)) {
+          if (__propIsEnum$1t.call(b, prop))
+            __defNormalProp$1s(a, prop, b[prop]);
         }
       return a;
     };
@@ -5509,7 +5512,7 @@ Deprecated since v${version}`;
          * @readonly
          */
         this.destroyed = false;
-        options = __spreadValues$1p(__spreadValues$1p({}, _TextureStyle.defaultOptions), options);
+        options = __spreadValues$1s(__spreadValues$1s({}, _TextureStyle.defaultOptions), options);
         this.addressMode = options.addressMode;
         this.addressModeU = (_a = options.addressModeU) != null ? _a : this.addressModeU;
         this.addressModeV = (_b = options.addressModeV) != null ? _b : this.addressModeV;
@@ -5587,19 +5590,19 @@ Deprecated since v${version}`;
     let TextureStyle = _TextureStyle;
 
     "use strict";
-    var __defProp$1o = Object.defineProperty;
-    var __getOwnPropSymbols$1p = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1p = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1p = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1o = (obj, key, value) => key in obj ? __defProp$1o(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1o = (a, b) => {
+    var __defProp$1r = Object.defineProperty;
+    var __getOwnPropSymbols$1s = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1s = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1s = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1r = (obj, key, value) => key in obj ? __defProp$1r(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1r = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1p.call(b, prop))
-          __defNormalProp$1o(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1p)
-        for (var prop of __getOwnPropSymbols$1p(b)) {
-          if (__propIsEnum$1p.call(b, prop))
-            __defNormalProp$1o(a, prop, b[prop]);
+        if (__hasOwnProp$1s.call(b, prop))
+          __defNormalProp$1r(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1s)
+        for (var prop of __getOwnPropSymbols$1s(b)) {
+          if (__propIsEnum$1s.call(b, prop))
+            __defNormalProp$1r(a, prop, b[prop]);
         }
       return a;
     };
@@ -5714,7 +5717,7 @@ Deprecated since v${version}`;
          */
         this._textureBindLocation = -1;
         const passedOptions = options;
-        options = __spreadValues$1o(__spreadValues$1o({}, _TextureSource.defaultOptions), options);
+        options = __spreadValues$1r(__spreadValues$1r({}, _TextureSource.defaultOptions), options);
         const viewDimension = resolveViewDimension(options);
         const dimension = viewDimension === "3d" || viewDimension === "1d" ? viewDimension : "2d";
         validateTextureShape(passedOptions, viewDimension, dimension);
@@ -6326,25 +6329,25 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1n = Object.defineProperty;
-    var __defProps$C = Object.defineProperties;
-    var __getOwnPropDescs$C = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$1o = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1o = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1o = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1n = (obj, key, value) => key in obj ? __defProp$1n(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1n = (a, b) => {
+    var __defProp$1q = Object.defineProperty;
+    var __defProps$E = Object.defineProperties;
+    var __getOwnPropDescs$E = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1r = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1r = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1r = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1q = (obj, key, value) => key in obj ? __defProp$1q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1q = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1o.call(b, prop))
-          __defNormalProp$1n(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1o)
-        for (var prop of __getOwnPropSymbols$1o(b)) {
-          if (__propIsEnum$1o.call(b, prop))
-            __defNormalProp$1n(a, prop, b[prop]);
+        if (__hasOwnProp$1r.call(b, prop))
+          __defNormalProp$1q(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1r)
+        for (var prop of __getOwnPropSymbols$1r(b)) {
+          if (__propIsEnum$1r.call(b, prop))
+            __defNormalProp$1q(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$C = (a, b) => __defProps$C(a, __getOwnPropDescs$C(b));
+    var __spreadProps$E = (a, b) => __defProps$E(a, __getOwnPropDescs$E(b));
     class BufferImageSource extends TextureSource {
       constructor(options) {
         var _a, _b;
@@ -6369,7 +6372,7 @@ Deprecated since v${version}`;
           }
         }
         const noPremultiply = isIntegerFormat(format) || depthOrArrayLayers > 1;
-        super(__spreadProps$C(__spreadValues$1n(__spreadValues$1n({}, noPremultiply && { alphaMode: "no-premultiply-alpha" }), options), {
+        super(__spreadProps$E(__spreadValues$1q(__spreadValues$1q({}, noPremultiply && { alphaMode: "no-premultiply-alpha" }), options), {
           resource: buffer,
           format
         }));
@@ -6390,17 +6393,19 @@ Deprecated since v${version}`;
        * Uploads the buffer to the GPU. Call this after changing the data in {@link TextureSource#resource}.
        *
        * The buffer is a flat list of texels in row-major order, so texel `i` sits at
-       * `x = i % width`, `y = floor(i / width)`. Pass a texel range to upload only that part of
-       * the texture; leave it out to upload everything.
+       * `x = i % width`, `y = floor(i / width) % height` and, for a 3D texture or 2D array,
+       * `z = floor(i / (width * height))`. Pass a texel range to upload only that part of the
+       * texture; leave it out to upload everything.
        *
        * The upload happens immediately for every renderer that already holds the texture, and the
        * range applies to this call only. If you change several parts of the buffer, track the dirty
        * span yourself and call `update` once with the combined range. Each call has a fixed cost on
        * top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span
-       * usually beats many small calls.
+       * usually beats many small calls. When the changed layers of a 2D array aren't adjacent, call
+       * `update` once for each, because one span also uploads every layer between them. With
+       * `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one span.
        *
-       * Partial uploads assume the buffer holds exactly `width * height` texels. A 3D texture or 2D array
-       * always uploads whole, so it takes no range.
+       * Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels.
        * @example
        * ```ts
        * const data = new Float32Array(4096 * 64 * 4);
@@ -6412,13 +6417,26 @@ Deprecated since v${version}`;
        * // upload only those 16 texels
        * source.update(100, 116);
        * ```
+       * @example
+       * ```ts
+       * const layerSize = 256 * 256;
+       * const data = new Uint8Array(layerSize * 8 * 4);
+       * const layers = new BufferImageSource({
+       *     resource: data,
+       *     width: 256,
+       *     height: 256,
+       *     arrayLayerCount: 8,
+       *     format: 'rgba8unorm',
+       * });
+       *
+       * // rewrite layer 3, then upload only that layer
+       * data.fill(255, layerSize * 3 * 4, layerSize * 4 * 4);
+       * layers.update(layerSize * 3, layerSize * 4);
+       * ```
        * @param start - index of the first texel to upload
        * @param end - index one past the last texel to upload (exclusive, like `TypedArray.subarray`)
        */
       update(start = 0, end = Infinity) {
-        if ((start > 0 || end < Infinity) && this.depthOrArrayLayers > 1) {
-          throw new Error("[BufferImageSource] a 3D texture or 2D array uploads whole: call update() with no range.");
-        }
         this._updateStart = start;
         this._updateEnd = end;
         super.update();
@@ -6722,6 +6740,10 @@ Deprecated since v${version}`;
         this._widths = [];
         /** the unique registered screen heights in physical pixels, sorted ascending */
         this._heights = [];
+        /** the unique registered screen widths over their resolution, sorted ascending */
+        this._logicalWidths = [];
+        /** the unique registered screen heights over their resolution, sorted ascending */
+        this._logicalHeights = [];
       }
       /** The number of renderers with a registered screen. */
       get size() {
@@ -6732,12 +6754,13 @@ Deprecated since v${version}`;
        * @param rendererUid - The uid of the renderer, used to update or remove this screen later.
        * @param pixelWidth - The width of the screen in physical pixels.
        * @param pixelHeight - The height of the screen in physical pixels.
+       * @param resolution - The resolution of the screen.
        * @returns `true` if this changed the registered screens, `false` if the size was already registered.
        */
-      set(rendererUid, pixelWidth, pixelHeight) {
+      set(rendererUid, pixelWidth, pixelHeight, resolution = 1) {
         const current = this._screenSizes.get(rendererUid);
-        if (current && current.pixelWidth === pixelWidth && current.pixelHeight === pixelHeight) return false;
-        this._screenSizes.set(rendererUid, { pixelWidth, pixelHeight });
+        if (current && current.pixelWidth === pixelWidth && current.pixelHeight === pixelHeight && current.resolution === resolution) return false;
+        this._screenSizes.set(rendererUid, { pixelWidth, pixelHeight, resolution });
         this._update();
         return true;
       }
@@ -6752,20 +6775,25 @@ Deprecated since v${version}`;
         return true;
       }
       /**
-       * The smallest registered screen width the request fits in.
+       * The smallest registered screen width the request fits in. A screen counts at its physical size and at
+       * its size at the resolution of the request, so a resolution 1 request that covers a screen at 3x gets a
+       * third of the screen's physical width, not all of it.
        * @param pixelWidth - The requested width in physical pixels.
+       * @param resolution - The resolution of the request.
        * @returns The smallest live screen width that is at least `pixelWidth`, or `undefined` if none.
        */
-      getFittingWidth(pixelWidth) {
-        return this._getFittingAxis(pixelWidth, this._widths);
+      getFittingWidth(pixelWidth, resolution = 1) {
+        return this._getFittingAxis(pixelWidth, resolution, this._widths, this._logicalWidths);
       }
       /**
-       * The smallest registered screen height the request fits in.
+       * The smallest registered screen height the request fits in, counted as
+       * {@link ScreenSizeRegistry#getFittingWidth|getFittingWidth} counts widths.
        * @param pixelHeight - The requested height in physical pixels.
+       * @param resolution - The resolution of the request.
        * @returns The smallest live screen height that is at least `pixelHeight`, or `undefined` if none.
        */
-      getFittingHeight(pixelHeight) {
-        return this._getFittingAxis(pixelHeight, this._heights);
+      getFittingHeight(pixelHeight, resolution = 1) {
+        return this._getFittingAxis(pixelHeight, resolution, this._heights, this._logicalHeights);
       }
       /**
        * Whether a live screen uses this width.
@@ -6784,43 +6812,62 @@ Deprecated since v${version}`;
       /**
        * The smallest registered screen on this axis that the request still fits in.
        * @param pixelSize - The requested size on this axis in physical pixels.
-       * @param screenSizes - The live screen sizes on this axis, sorted ascending.
+       * @param resolution - The resolution of the request.
+       * @param screenSizes - The live screen sizes on this axis in physical pixels, sorted ascending.
+       * @param logicalSizes - The live screen sizes on this axis over their resolution, sorted ascending.
        * @returns The smallest screen size that is at least `pixelSize`, or `undefined` if none.
        */
-      _getFittingAxis(pixelSize, screenSizes) {
+      _getFittingAxis(pixelSize, resolution, screenSizes, logicalSizes) {
+        let fitting;
         for (let i = 0; i < screenSizes.length; i++) {
-          const screenSize = screenSizes[i];
-          if (screenSize >= pixelSize) return screenSize;
+          if (screenSizes[i] >= pixelSize) {
+            fitting = screenSizes[i];
+            break;
+          }
         }
-        return void 0;
+        for (let i = 0; i < logicalSizes.length; i++) {
+          const screenSize = Math.ceil(logicalSizes[i] * resolution - 1e-6);
+          if (screenSize >= pixelSize) {
+            return fitting === void 0 ? screenSize : Math.min(fitting, screenSize);
+          }
+        }
+        return fitting;
       }
       /** Rebuilds the sorted unique sizes for each axis. */
       _update() {
-        this._widths = [...this._screenSizes.values()].map((screenSize) => screenSize.pixelWidth).filter((width, i, widths) => widths.indexOf(width) === i).sort((a, b) => a - b);
-        this._heights = [...this._screenSizes.values()].map((screenSize) => screenSize.pixelHeight).filter((height, i, heights) => heights.indexOf(height) === i).sort((a, b) => a - b);
+        const screenSizes = [...this._screenSizes.values()];
+        this._widths = sortedUnique(screenSizes.map((screenSize) => screenSize.pixelWidth));
+        this._heights = sortedUnique(screenSizes.map((screenSize) => screenSize.pixelHeight));
+        this._logicalWidths = sortedUnique(screenSizes.map((screenSize) => screenSize.pixelWidth / screenSize.resolution));
+        this._logicalHeights = sortedUnique(
+          screenSizes.map((screenSize) => screenSize.pixelHeight / screenSize.resolution)
+        );
       }
+    }
+    function sortedUnique(sizes) {
+      return sizes.filter((size, i) => sizes.indexOf(size) === i).sort((a, b) => a - b);
     }
 
     "use strict";
-    var __defProp$1m = Object.defineProperty;
-    var __defProps$B = Object.defineProperties;
-    var __getOwnPropDescs$B = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$1n = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1n = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1n = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1m = (obj, key, value) => key in obj ? __defProp$1m(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1m = (a, b) => {
+    var __defProp$1p = Object.defineProperty;
+    var __defProps$D = Object.defineProperties;
+    var __getOwnPropDescs$D = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1q = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1q = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1q = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1p = (obj, key, value) => key in obj ? __defProp$1p(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1p = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1n.call(b, prop))
-          __defNormalProp$1m(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1n)
-        for (var prop of __getOwnPropSymbols$1n(b)) {
-          if (__propIsEnum$1n.call(b, prop))
-            __defNormalProp$1m(a, prop, b[prop]);
+        if (__hasOwnProp$1q.call(b, prop))
+          __defNormalProp$1p(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1q)
+        for (var prop of __getOwnPropSymbols$1q(b)) {
+          if (__propIsEnum$1q.call(b, prop))
+            __defNormalProp$1p(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$B = (a, b) => __defProps$B(a, __getOwnPropDescs$B(b));
+    var __spreadProps$D = (a, b) => __defProps$D(a, __getOwnPropDescs$D(b));
     let count = 0;
     const maxKeyDimension$1 = 32767;
     const scaleBit = 4294967296;
@@ -6837,12 +6884,13 @@ Deprecated since v${version}`;
       const scale = scaleMode === "nearest" ? 1 : 0;
       return packed + scale * scaleBit + formatId(format) * formatBit;
     }
-    class TexturePoolClass {
+    class TexturePoolClass extends EventEmitter {
       /**
        * @param textureOptions - options that will be passed to BaseRenderTexture constructor
        * @param {SCALE_MODE} [textureOptions.scaleMode] - See {@link SCALE_MODE} for possible values.
        */
       constructor(textureOptions) {
+        super();
         /** idle textures, keyed by format, scale mode, size and flags */
         this._buckets = /* @__PURE__ */ new Map();
         /** the bucket key of every texture handed out, by texture uid */
@@ -6894,7 +6942,7 @@ Deprecated since v${version}`;
         }
         const format = (_d = (_c = options.format) != null ? _c : this.textureOptions.format) != null ? _d : TextureSource.defaultOptions.format;
         const scaleMode = (_f = (_e = options.scaleMode) != null ? _e : this.textureOptions.scaleMode) != null ? _f : TextureStyle.defaultOptions.scaleMode;
-        const textureSource = new TextureSource(__spreadProps$B(__spreadValues$1m({}, this.textureOptions), {
+        const textureSource = new TextureSource(__spreadProps$D(__spreadValues$1p({}, this.textureOptions), {
           width: options.width,
           height: options.height,
           resolution: 1,
@@ -6910,7 +6958,7 @@ Deprecated since v${version}`;
         });
       }
       getOptimalTexture(...args) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+        var _a, _b, _c, _d;
         let options = args[0];
         if (typeof options === "number") {
           deprecation(v8_21_0, "TexturePool.getOptimalTexture params are now an options object. See params: { width, height, resolution, antialias, autoGenerateMipmaps }");
@@ -6922,18 +6970,47 @@ Deprecated since v${version}`;
             autoGenerateMipmaps: (_c = args[4]) != null ? _c : false
           };
         }
+        const { width, height } = this.getOptimalSize(options.width, options.height, (_d = options.resolution) != null ? _d : 1);
+        return this._getTexture(width, height, options);
+      }
+      /**
+       * Gets a pooled texture that covers the same area as another texture at a resolution of its own, so
+       * texture coordinates for one address the same point in the other. Use it for a texture a shader
+       * samples with the coordinates of the other, such as the backdrop a filter reads alongside its input.
+       *
+       * The backing size is the other texture's scaled by the two resolutions, so it is not rounded to a
+       * power of two or capped to a screen. A size that does not scale to whole pixels is rounded up, which
+       * leaves the two under a pixel apart at the far edge.
+       * @param texture - The texture to line up with.
+       * @param resolution - The resolution of the new texture.
+       * @param format - The format of the new texture. Defaults to the pool's.
+       * @returns A pooled texture with a frame the size of the given texture's.
+       * @internal
+       */
+      getAlignedTexture(texture, resolution, format) {
+        const source = texture.source;
+        const scale = resolution / source._resolution;
+        return this._getTexture(
+          Math.ceil(source.pixelWidth * scale - 1e-6),
+          Math.ceil(source.pixelHeight * scale - 1e-6),
+          { width: texture.frame.width, height: texture.frame.height, resolution, format }
+        );
+      }
+      /**
+       * Takes a texture of a backing size from its bucket, creating one if the bucket is empty.
+       * @param textureWidth - The backing width in physical pixels.
+       * @param textureHeight - The backing height in physical pixels.
+       * @param options - The request the texture is for; its width and height become the frame.
+       */
+      _getTexture(textureWidth, textureHeight, options) {
+        var _a, _b, _c, _d, _e, _f, _g;
         const frameWidth = options.width;
         const frameHeight = options.height;
-        const resolution = (_d = options.resolution) != null ? _d : 1;
-        const antialias = (_e = options.antialias) != null ? _e : false;
-        const autoGenerateMipmaps = (_f = options.autoGenerateMipmaps) != null ? _f : false;
-        const format = (_h = (_g = options.format) != null ? _g : this.textureOptions.format) != null ? _h : TextureSource.defaultOptions.format;
-        const scaleMode = (_j = (_i = options.scaleMode) != null ? _i : this.textureOptions.scaleMode) != null ? _j : TextureStyle.defaultOptions.scaleMode;
-        const { width: textureWidth, height: textureHeight } = this.getOptimalSize(
-          frameWidth,
-          frameHeight,
-          resolution
-        );
+        const resolution = (_a = options.resolution) != null ? _a : 1;
+        const antialias = (_b = options.antialias) != null ? _b : false;
+        const autoGenerateMipmaps = (_c = options.autoGenerateMipmaps) != null ? _c : false;
+        const format = (_e = (_d = options.format) != null ? _d : this.textureOptions.format) != null ? _e : TextureSource.defaultOptions.format;
+        const scaleMode = (_g = (_f = options.scaleMode) != null ? _f : this.textureOptions.scaleMode) != null ? _g : TextureStyle.defaultOptions.scaleMode;
         if (textureWidth > maxKeyDimension$1 || textureHeight > maxKeyDimension$1) {
           warn(`TexturePool: ${textureWidth}x${textureHeight} is larger than the ${maxKeyDimension$1}px pool key limit, textures of this size may be pooled together`);
         }
@@ -6973,9 +7050,10 @@ Deprecated since v${version}`;
        * would allocate for a request, without taking a texture from the pool.
        *
        * Each axis is the next power of two, or the smallest registered screen the request fits inside
-       * (see {@link TexturePoolClass#setScreenSize|setScreenSize}). Use it when a consumer needs to know
-       * where a request's content will sit inside its pooled texture before it has one, such as a uniform
-       * that maps content space onto texture space.
+       * (see {@link TexturePoolClass#setScreenSize|setScreenSize}). A screen counts at its physical size and
+       * at its size at the resolution of the request. Use it when a consumer needs to know where a request's
+       * content will sit inside its pooled texture before it has one, such as a uniform that maps content
+       * space onto texture space.
        * @param frameWidth - The minimum width of the texture.
        * @param frameHeight - The minimum height of the texture.
        * @param resolution - The resolution of the texture.
@@ -6985,9 +7063,9 @@ Deprecated since v${version}`;
         const pixelWidth = Math.ceil(frameWidth * resolution - 1e-6);
         const pixelHeight = Math.ceil(frameHeight * resolution - 1e-6);
         const po2Width = nextPow2(pixelWidth);
-        const screenWidth = this._screens.getFittingWidth(pixelWidth);
+        const screenWidth = this._screens.getFittingWidth(pixelWidth, resolution);
         const po2Height = nextPow2(pixelHeight);
-        const screenHeight = this._screens.getFittingHeight(pixelHeight);
+        const screenHeight = this._screens.getFittingHeight(pixelHeight, resolution);
         return {
           width: screenWidth !== void 0 ? Math.min(screenWidth, po2Width) : po2Width,
           height: screenHeight !== void 0 ? Math.min(screenHeight, po2Height) : po2Height
@@ -7036,9 +7114,7 @@ Deprecated since v${version}`;
         }
         const textures = this._buckets.get(key);
         if (!textures) {
-          delete this._poolKey[uid];
-          delete this._poolStyle[uid];
-          renderTexture.destroy(true);
+          this._dropTextures([renderTexture], true);
           return;
         }
         textures.push(renderTexture);
@@ -7050,12 +7126,17 @@ Deprecated since v${version}`;
        * that axis instead of the next power of two, which stops a full screen filter from allocating a texture
        * far larger than the screen. Requests larger than every registered screen on an axis keep the power of
        * two size - the pool never rounds a request up to a screen it does not fit in.
+       *
+       * The resolution says how large the screen is in the scene. A request at another resolution is fitted
+       * to the screen at that resolution too, so a resolution 1 filter over a 1179x2556 screen at 3x gets a
+       * 393x852 texture, where the physical size alone would leave it at 512x1024.
        * @param rendererUid - The uid of the renderer, used to update or remove this screen later.
        * @param pixelWidth - The width of the screen in physical pixels.
        * @param pixelHeight - The height of the screen in physical pixels.
+       * @param resolution - The resolution of the screen. Defaults to 1.
        */
-      setScreenSize(rendererUid, pixelWidth, pixelHeight) {
-        if (!this._screens.set(rendererUid, pixelWidth, pixelHeight)) return;
+      setScreenSize(rendererUid, pixelWidth, pixelHeight, resolution = 1) {
+        if (!this._screens.set(rendererUid, pixelWidth, pixelHeight, resolution)) return;
         this._pruneScreenTextures();
       }
       /**
@@ -7070,7 +7151,9 @@ Deprecated since v${version}`;
       }
       /**
        * Destroys the idle textures in every bucket that has a non power of two dimension matching no live
-       * screen. Power of two buckets are always kept, as any request can fall back to them.
+       * screen. Power of two buckets are always kept, as any request can fall back to them. Aligned textures
+       * of other sizes and textures fitted to a screen at another resolution go too, and are made again the
+       * next time they are asked for.
        */
       _pruneScreenTextures() {
         for (const [key, textures] of this._buckets) {
@@ -7088,6 +7171,7 @@ Deprecated since v${version}`;
        * @param destroy - Whether to destroy the textures as well.
        */
       _dropTextures(textures, destroy) {
+        if (destroy && textures.length > 0) this.emit("evict");
         for (let i = 0; i < textures.length; i++) {
           const texture = textures[i];
           delete this._poolKey[texture.uid];
@@ -8342,8 +8426,7 @@ Deprecated since v${version}`;
         return this.localAlpha;
       }
       set tint(value) {
-        const tempColor = Color.shared.setValue(value != null ? value : 16777215);
-        const bgr = tempColor.toBgrNumber();
+        const bgr = typeof value === "number" ? bgr2rgb(value) : Color.shared.setValue(value != null ? value : 16777215).toBgrNumber();
         if (bgr === this.localColor) return;
         this.localColor = bgr;
         this._updateFlags |= UPDATE_COLOR;
@@ -9307,8 +9390,10 @@ Deprecated since v${version}`;
         };
         this._domElement = options.domElement;
         this._renderer = options.renderer;
-        if (globalThis.OffscreenCanvas && this._renderer.canvas instanceof OffscreenCanvas) return;
-        this._canvas = this._renderer.canvas;
+        const canvas = this._renderer.canvas;
+        if (globalThis.OffscreenCanvas && canvas instanceof OffscreenCanvas) return;
+        if (typeof canvas.getBoundingClientRect !== "function") return;
+        this._canvas = canvas;
         this._attachObserver();
       }
       /** The canvas element that this CanvasObserver is associated with. */
@@ -9317,7 +9402,8 @@ Deprecated since v${version}`;
       }
       /** Attaches the DOM element to the canvas parent if it is not already attached. */
       ensureAttached() {
-        if (!this._domElement.parentNode && this._canvas.parentNode) {
+        var _a;
+        if (!this._domElement.parentNode && ((_a = this._canvas) == null ? void 0 : _a.parentNode)) {
           this._canvas.parentNode.appendChild(this._domElement);
           this.updateTranslation();
         }
@@ -9349,6 +9435,7 @@ Deprecated since v${version}`;
           this._observer.observe(this._canvas);
         } else if (!this._tickerAttached) {
           Ticker.shared.add(this.updateTranslation, this, UPDATE_PRIORITY.HIGH);
+          this._tickerAttached = true;
         }
       }
       /** Destroys the CanvasObserver instance, cleaning up observers and Ticker. */
@@ -9357,7 +9444,7 @@ Deprecated since v${version}`;
           this._observer.disconnect();
           this._observer = null;
         } else if (this._tickerAttached) {
-          Ticker.shared.remove(this.updateTranslation);
+          Ticker.shared.remove(this.updateTranslation, this);
         }
         this._domElement = null;
         this._renderer = null;
@@ -9694,19 +9781,19 @@ Deprecated since v${version}`;
     const isMobile = isMobileCall(globalThis.navigator);
 
     "use strict";
-    var __defProp$1l = Object.defineProperty;
-    var __getOwnPropSymbols$1m = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1m = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1m = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1l = (obj, key, value) => key in obj ? __defProp$1l(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1l = (a, b) => {
+    var __defProp$1o = Object.defineProperty;
+    var __getOwnPropSymbols$1p = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1p = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1p = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1o = (obj, key, value) => key in obj ? __defProp$1o(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1o = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1m.call(b, prop))
-          __defNormalProp$1l(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1m)
-        for (var prop of __getOwnPropSymbols$1m(b)) {
-          if (__propIsEnum$1m.call(b, prop))
-            __defNormalProp$1l(a, prop, b[prop]);
+        if (__hasOwnProp$1p.call(b, prop))
+          __defNormalProp$1o(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1p)
+        for (var prop of __getOwnPropSymbols$1p(b)) {
+          if (__propIsEnum$1p.call(b, prop))
+            __defNormalProp$1o(a, prop, b[prop]);
         }
       return a;
     };
@@ -9932,7 +10019,7 @@ Deprecated since v${version}`;
       init(options) {
         const defaultOpts = _AccessibilitySystem.defaultOptions;
         const mergedOptions = {
-          accessibilityOptions: __spreadValues$1l(__spreadValues$1l({}, defaultOpts), (options == null ? void 0 : options.accessibilityOptions) || {})
+          accessibilityOptions: __spreadValues$1o(__spreadValues$1o({}, defaultOpts), (options == null ? void 0 : options.accessibilityOptions) || {})
         };
         this.debug = mergedOptions.accessibilityOptions.debug;
         this._activateOnTab = mergedOptions.accessibilityOptions.activateOnTab;
@@ -10305,22 +10392,24 @@ Deprecated since v${version}`;
       constructor(renderer) {
         /** Array to keep track of attached DOM elements */
         this._attachedDomElements = [];
+        /** The main DOM element that acts as a container for other DOM elements */
+        this._domElement = null;
+        /** The CanvasTransformSync instance that keeps the DOM element in sync with the canvas */
+        this._canvasObserver = null;
         this._renderer = renderer;
         this._renderer.runners.postrender.add(this);
-        this._renderer.runners.init.add(this);
-        this._domElement = document.createElement("div");
-        this._domElement.style.position = "absolute";
-        this._domElement.style.top = "0";
-        this._domElement.style.left = "0";
-        this._domElement.style.pointerEvents = "none";
-        this._domElement.style.zIndex = "1000";
       }
-      /** Initializes the DOMPipe, setting up the main DOM element and adding it to the document body. */
-      init() {
-        this._canvasObserver = new CanvasObserver({
-          domElement: this._domElement,
-          renderer: this._renderer
-        });
+      /** The main DOM element that acts as a container for other DOM elements, created on first use. */
+      get domElement() {
+        if (!this._domElement) {
+          this._domElement = document.createElement("div");
+          this._domElement.style.position = "absolute";
+          this._domElement.style.top = "0";
+          this._domElement.style.left = "0";
+          this._domElement.style.pointerEvents = "none";
+          this._domElement.style.zIndex = "1000";
+        }
+        return this._domElement;
       }
       /**
        * Adds a renderable DOM container to the list of attached elements.
@@ -10348,11 +10437,14 @@ Deprecated since v${version}`;
       }
       /** Handles the post-rendering process, ensuring DOM elements are correctly positioned and visible. */
       postrender() {
+        var _a, _b;
         const attachedDomElements = this._attachedDomElements;
         if (attachedDomElements.length === 0) {
-          this._domElement.remove();
+          (_a = this._domElement) == null ? void 0 : _a.remove();
           return;
         }
+        const domElement = this.domElement;
+        (_b = this._canvasObserver) != null ? _b : this._canvasObserver = new CanvasObserver({ domElement, renderer: this._renderer });
         this._canvasObserver.ensureAttached();
         for (let i = 0; i < attachedDomElements.length; i++) {
           const domContainer = attachedDomElements[i];
@@ -10362,10 +10454,10 @@ Deprecated since v${version}`;
             attachedDomElements.splice(i, 1);
             i--;
           } else {
-            if (!this._domElement.contains(element)) {
+            if (!domElement.contains(element)) {
               element.style.position = "absolute";
               element.style.pointerEvents = "auto";
-              this._domElement.appendChild(element);
+              domElement.appendChild(element);
             }
             const wt = domContainer.worldTransform;
             const anchor = domContainer._anchor;
@@ -10379,15 +10471,17 @@ Deprecated since v${version}`;
       }
       /** Destroys the DOMPipe, removing all attached DOM elements and cleaning up resources. */
       destroy() {
-        var _a;
+        var _a, _b, _c;
         this._renderer.runners.postrender.remove(this);
         for (let i = 0; i < this._attachedDomElements.length; i++) {
           const domContainer = this._attachedDomElements[i];
           (_a = domContainer.element) == null ? void 0 : _a.remove();
         }
         this._attachedDomElements.length = 0;
-        this._domElement.remove();
-        this._canvasObserver.destroy();
+        (_b = this._domElement) == null ? void 0 : _b.remove();
+        this._domElement = null;
+        (_c = this._canvasObserver) == null ? void 0 : _c.destroy();
+        this._canvasObserver = null;
         this._renderer = null;
       }
     }
@@ -10533,30 +10627,30 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1k = Object.defineProperty;
-    var __getOwnPropSymbols$1l = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1l = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1l = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1k = (obj, key, value) => key in obj ? __defProp$1k(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1k = (a, b) => {
+    var __defProp$1n = Object.defineProperty;
+    var __getOwnPropSymbols$1o = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1o = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1o = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1n = (obj, key, value) => key in obj ? __defProp$1n(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1n = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1l.call(b, prop))
-          __defNormalProp$1k(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1l)
-        for (var prop of __getOwnPropSymbols$1l(b)) {
-          if (__propIsEnum$1l.call(b, prop))
-            __defNormalProp$1k(a, prop, b[prop]);
+        if (__hasOwnProp$1o.call(b, prop))
+          __defNormalProp$1n(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1o)
+        for (var prop of __getOwnPropSymbols$1o(b)) {
+          if (__propIsEnum$1o.call(b, prop))
+            __defNormalProp$1n(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$r = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$1l.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$1o.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$1l)
-        for (var prop of __getOwnPropSymbols$1l(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$1l.call(source, prop))
+      if (source != null && __getOwnPropSymbols$1o)
+        for (var prop of __getOwnPropSymbols$1o(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$1o.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -10567,7 +10661,7 @@ Deprecated since v${version}`;
        */
       constructor(options = {}) {
         const _a = options, { element, anchor } = _a, rest = __objRest$r(_a, ["element", "anchor"]);
-        super(__spreadValues$1k({
+        super(__spreadValues$1n({
           label: "DOMContainer"
         }, rest));
         /** @internal */
@@ -11009,6 +11103,8 @@ Deprecated since v${version}`;
     const PROPAGATION_LIMIT = 2048;
     const tempHitLocation = new Point();
     const tempLocalMapping = new Point();
+    const handlerKeys = /* @__PURE__ */ Object.create(null);
+    const captureKeys = /* @__PURE__ */ Object.create(null);
     class EventBoundary {
       /**
        * @param rootTarget - The holder of the event boundary.
@@ -11158,7 +11254,7 @@ Deprecated since v${version}`;
         e.eventPhase = e.CAPTURING_PHASE;
         for (let i = 0, j = composedPath.length - 1; i < j; i++) {
           e.currentTarget = composedPath[i];
-          this.notifyTarget(e, type);
+          this.notifyTarget(e, type, false);
           if (e.propagationStopped || e.propagationImmediatelyStopped) return;
         }
         e.eventPhase = e.AT_TARGET;
@@ -11185,10 +11281,10 @@ Deprecated since v${version}`;
         e.eventPhase = e.BUBBLING_PHASE;
         const events = Array.isArray(type) ? type : [type];
         for (let i = targets.length - 1; i >= 0; i--) {
-          events.forEach((event) => {
+          for (let j = 0; j < events.length; j++) {
             e.currentTarget = targets[i];
-            this.notifyTarget(e, event);
-          });
+            this.notifyTarget(e, events[j]);
+          }
         }
       }
       /**
@@ -11214,8 +11310,9 @@ Deprecated since v${version}`;
         if (currentTarget.eventMode === "dynamic" || eventMode === "dynamic") {
           EventsTicker.pauseUpdate = false;
         }
-        if (currentTarget.interactiveChildren && currentTarget.children) {
+        if (currentTarget.interactiveChildren && currentTarget.children && currentTarget.children.length > 0) {
           const children = currentTarget.children;
+          const ignoreChildren = ignore || pruneFn(currentTarget, location);
           for (let i = children.length - 1; i >= 0; i--) {
             const child = children[i];
             const nestedHit = this.hitTestMoveRecursive(
@@ -11224,15 +11321,13 @@ Deprecated since v${version}`;
               location,
               testFn,
               pruneFn,
-              ignore || pruneFn(currentTarget, location)
+              ignoreChildren
             );
             if (nestedHit) {
               if (nestedHit.length > 0 && !nestedHit[nestedHit.length - 1].parent) {
                 continue;
               }
-              const isInteractive = currentTarget.isInteractive();
-              if (nestedHit.length > 0 || isInteractive) {
-                if (isInteractive) this._allInteractiveElements.push(currentTarget);
+              if (nestedHit.length > 0 || currentTarget.isInteractive()) {
                 nestedHit.push(currentTarget);
               }
               if (this._hitElements.length === 0) this._hitElements = nestedHit;
@@ -11242,7 +11337,7 @@ Deprecated since v${version}`;
         }
         const isInteractiveMode = this._isInteractive(eventMode);
         const isInteractiveTarget = currentTarget.isInteractive();
-        if (isInteractiveTarget && isInteractiveTarget) this._allInteractiveElements.push(currentTarget);
+        if (isInteractiveTarget) this._allInteractiveElements.push(currentTarget);
         if (ignore || this._hitElements.length > 0) return null;
         if (shouldReturn) return this._hitElements;
         if (isInteractiveMode && (!pruneFn(currentTarget, location) && testFn(currentTarget, location))) {
@@ -11362,20 +11457,24 @@ Deprecated since v${version}`;
       /**
        * Notify all the listeners to the event's `currentTarget`.
        *
-       * If the `currentTarget` contains the property `on<type>`, then it is called here,
+       * If `callHandler` is true and the `currentTarget` has an `on<type>` property, it is called first,
        * simulating the behavior from version 6.x and prior.
        * @param e - The event passed to the target.
        * @param type - The type of event to notify. Defaults to `e.type`.
+       * @param callHandler - Whether to call the `on<type>` handler.
+       *  {@link EventBoundary#propagate propagate} passes `false` in the capturing phase.
        */
-      notifyTarget(e, type) {
-        var _a, _b;
+      notifyTarget(e, type, callHandler = true) {
+        var _a, _b, _c, _d;
         if (!e.currentTarget.isInteractive()) {
           return;
         }
         type != null ? type : type = e.type;
-        const handlerKey = `on${type}`;
-        (_b = (_a = e.currentTarget)[handlerKey]) == null ? void 0 : _b.call(_a, e);
-        const key = e.eventPhase === e.CAPTURING_PHASE || e.eventPhase === e.AT_TARGET ? `${type}capture` : type;
+        if (callHandler) {
+          const handlerKey = (_a = handlerKeys[type]) != null ? _a : handlerKeys[type] = `on${type}`;
+          (_c = (_b = e.currentTarget)[handlerKey]) == null ? void 0 : _c.call(_b, e);
+        }
+        const key = e.eventPhase === e.CAPTURING_PHASE || e.eventPhase === e.AT_TARGET ? (_d = captureKeys[type]) != null ? _d : captureKeys[type] = `${type}capture` : type;
         this._notifyListeners(e, key);
         if (e.eventPhase === e.AT_TARGET) {
           this._notifyListeners(e, type);
@@ -11944,19 +12043,19 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1j = Object.defineProperty;
-    var __getOwnPropSymbols$1k = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1k = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1k = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1j = (obj, key, value) => key in obj ? __defProp$1j(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1j = (a, b) => {
+    var __defProp$1m = Object.defineProperty;
+    var __getOwnPropSymbols$1n = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1n = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1n = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1m = (obj, key, value) => key in obj ? __defProp$1m(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1m = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1k.call(b, prop))
-          __defNormalProp$1j(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1k)
-        for (var prop of __getOwnPropSymbols$1k(b)) {
-          if (__propIsEnum$1k.call(b, prop))
-            __defNormalProp$1j(a, prop, b[prop]);
+        if (__hasOwnProp$1n.call(b, prop))
+          __defNormalProp$1m(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1n)
+        for (var prop of __getOwnPropSymbols$1n(b)) {
+          if (__propIsEnum$1n.call(b, prop))
+            __defNormalProp$1m(a, prop, b[prop]);
         }
       return a;
     };
@@ -12008,7 +12107,7 @@ Deprecated since v${version}`;
           default: "inherit",
           pointer: "pointer"
         };
-        this.features = new Proxy(__spreadValues$1j({}, _EventSystem.defaultEventFeatures), {
+        this.features = new Proxy(__spreadValues$1m({}, _EventSystem.defaultEventFeatures), {
           set: (target, key, value) => {
             if (key === "globalMove") {
               this.rootBoundary.enableGlobalMoveEvents = value;
@@ -12808,6 +12907,13 @@ Deprecated since v${version}`;
       }
       return res;
     }
+    const protocolPattern = /^[^/:]+:(?=\/\/)/;
+    function addProtocol(url, baseUrl) {
+      var _a;
+      if (!/^\/\/[^/]/.test(url)) return url;
+      const protocol = (_a = protocolPattern.exec(baseUrl != null ? baseUrl : "")) != null ? _a : protocolPattern.exec(DOMAdapter.get().getBaseUrl());
+      return protocol ? protocol[0] + url : url;
+    }
     const path = {
       /**
        * Converts a path to posix format.
@@ -12924,12 +13030,12 @@ Deprecated since v${version}`;
         assertPath(url);
         if (this.isDataUrl(url) || this.isBlobUrl(url)) return url;
         const baseUrl = removeUrlParams(this.toPosix(customBaseUrl != null ? customBaseUrl : DOMAdapter.get().getBaseUrl()));
-        const rootUrl = removeUrlParams(this.toPosix(customRootUrl != null ? customRootUrl : this.rootname(baseUrl)));
-        url = this.toPosix(url);
+        url = addProtocol(this.toPosix(url), baseUrl);
         if (url.startsWith("/")) {
-          return path.join(rootUrl, url.slice(1));
+          const rootUrl = removeUrlParams(this.toPosix(customRootUrl != null ? customRootUrl : this.rootname(addProtocol(baseUrl))));
+          return path.join(addProtocol(rootUrl, baseUrl), url.slice(1));
         }
-        const absolutePath = this.isAbsolute(url) ? url : this.join(baseUrl, url);
+        const absolutePath = this.isAbsolute(url) ? url : this.join(addProtocol(baseUrl), url);
         return absolutePath;
       },
       /**
@@ -13345,19 +13451,19 @@ Deprecated since v${version}`;
     const isSingleItem = (item) => !Array.isArray(item);
 
     "use strict";
-    var __defProp$1i = Object.defineProperty;
-    var __getOwnPropSymbols$1j = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1j = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1j = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1i = (obj, key, value) => key in obj ? __defProp$1i(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1i = (a, b) => {
+    var __defProp$1l = Object.defineProperty;
+    var __getOwnPropSymbols$1m = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1m = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1m = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1l = (obj, key, value) => key in obj ? __defProp$1l(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1l = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1j.call(b, prop))
-          __defNormalProp$1i(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1j)
-        for (var prop of __getOwnPropSymbols$1j(b)) {
-          if (__propIsEnum$1j.call(b, prop))
-            __defNormalProp$1i(a, prop, b[prop]);
+        if (__hasOwnProp$1m.call(b, prop))
+          __defNormalProp$1l(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1m)
+        for (var prop of __getOwnPropSymbols$1m(b)) {
+          if (__propIsEnum$1m.call(b, prop))
+            __defNormalProp$1l(a, prop, b[prop]);
         }
       return a;
     };
@@ -13514,7 +13620,7 @@ Deprecated since v${version}`;
       }
       /**
        * Sets the default URL search parameters for the URL resolver. The urls can be specified as a string or an object.
-       * @param searchParams - the default url parameters to append when resolving urls
+       * @param searchParams - the default url parameters to append when resolving urls, except data and blob urls
        */
       setDefaultSearchParams(searchParams) {
         if (typeof searchParams === "string") {
@@ -13623,7 +13729,7 @@ Deprecated since v${version}`;
             if (typeof src === "string" || Array.isArray(src)) {
               return { alias, src };
             }
-            return __spreadValues$1i({ alias }, src);
+            return __spreadValues$1l({ alias }, src);
           });
         }
         convertedAssets.forEach((asset) => {
@@ -13639,7 +13745,7 @@ Deprecated since v${version}`;
             assetNames.push(...bundleIds);
             ids = [...aliases, ...bundleIds];
           }
-          this.add(__spreadValues$1i(__spreadValues$1i({}, asset), {
+          this.add(__spreadValues$1l(__spreadValues$1l({}, asset), {
             alias: ids,
             src: srcs
           }));
@@ -13706,7 +13812,7 @@ Deprecated since v${version}`;
           const resolvedAssets = [];
           const parseUrl = (url) => {
             const parser = this._parsers.find((p) => p.test(url));
-            return __spreadValues$1i({
+            return __spreadValues$1l({
               src: url
             }, parser == null ? void 0 : parser.parse(url));
           };
@@ -13723,7 +13829,7 @@ Deprecated since v${version}`;
                   userDefinedLoadParser = (_c = src2.loadParser) != null ? _c : userDefinedLoadParser;
                   userDefinedParser = (_d = src2.parser) != null ? _d : userDefinedParser;
                 }
-                formattedAsset = __spreadValues$1i(__spreadValues$1i({}, parseUrl(src2.src)), src2);
+                formattedAsset = __spreadValues$1l(__spreadValues$1l({}, parseUrl(src2.src)), src2);
               }
               if (!aliasesToUse) {
                 throw new Error(`[Resolver] alias is undefined for this asset: ${formattedAsset.src}`);
@@ -13741,6 +13847,7 @@ Deprecated since v${version}`;
           });
           aliasesToUse.forEach((alias) => {
             this._assetMap[alias] = resolvedAssets;
+            delete this._resolverHash[alias];
           });
         });
       }
@@ -13889,6 +13996,7 @@ Deprecated since v${version}`;
        */
       _appendDefaultSearchParams(url) {
         if (!this._defaultSearchParams) return url;
+        if (/^(data|blob):/i.test(url)) return url;
         const paramConnector = /\?/.test(url) ? "&" : "?";
         return `${url}${paramConnector}${this._defaultSearchParams}`;
       }
@@ -13900,7 +14008,7 @@ Deprecated since v${version}`;
         }
         formattedAsset.alias = (_a = aliases != null ? aliases : formattedAsset.alias) != null ? _a : [formattedAsset.src];
         formattedAsset.src = this._appendDefaultSearchParams(formattedAsset.src);
-        formattedAsset.data = __spreadValues$1i(__spreadValues$1i({}, assetData || {}), formattedAsset.data);
+        formattedAsset.data = __spreadValues$1l(__spreadValues$1l({}, assetData || {}), formattedAsset.data);
         formattedAsset.loadParser = loadParser != null ? loadParser : formattedAsset.loadParser;
         formattedAsset.parser = parser != null ? parser : formattedAsset.parser;
         formattedAsset.format = (_b = format != null ? format : formattedAsset.format) != null ? _b : getUrlExtension(formattedAsset.src);
@@ -14283,30 +14391,30 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1h = Object.defineProperty;
-    var __getOwnPropSymbols$1i = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1i = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1i = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1h = (obj, key, value) => key in obj ? __defProp$1h(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1h = (a, b) => {
+    var __defProp$1k = Object.defineProperty;
+    var __getOwnPropSymbols$1l = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1l = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1l = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1k = (obj, key, value) => key in obj ? __defProp$1k(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1k = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1i.call(b, prop))
-          __defNormalProp$1h(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1i)
-        for (var prop of __getOwnPropSymbols$1i(b)) {
-          if (__propIsEnum$1i.call(b, prop))
-            __defNormalProp$1h(a, prop, b[prop]);
+        if (__hasOwnProp$1l.call(b, prop))
+          __defNormalProp$1k(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1l)
+        for (var prop of __getOwnPropSymbols$1l(b)) {
+          if (__propIsEnum$1l.call(b, prop))
+            __defNormalProp$1k(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$q = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$1i.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$1l.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$1i)
-        for (var prop of __getOwnPropSymbols$1i(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$1i.call(source, prop))
+      if (source != null && __getOwnPropSymbols$1l)
+        for (var prop of __getOwnPropSymbols$1l(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$1l.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -14320,7 +14428,7 @@ Deprecated since v${version}`;
           options = { texture: options };
         }
         const _a = options, { texture = Texture.EMPTY, anchor, roundPixels, width, height } = _a, rest = __objRest$q(_a, ["texture", "anchor", "roundPixels", "width", "height"]);
-        super(__spreadValues$1h({
+        super(__spreadValues$1k({
           label: "Sprite"
         }, rest));
         /** @internal */
@@ -14890,25 +14998,25 @@ Deprecated since v${version}`;
     }
 
     "use strict";
-    var __defProp$1g = Object.defineProperty;
-    var __defProps$A = Object.defineProperties;
-    var __getOwnPropDescs$A = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$1h = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1h = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1h = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1g = (obj, key, value) => key in obj ? __defProp$1g(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1g = (a, b) => {
+    var __defProp$1j = Object.defineProperty;
+    var __defProps$C = Object.defineProperties;
+    var __getOwnPropDescs$C = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1k = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1k = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1k = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1j = (obj, key, value) => key in obj ? __defProp$1j(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1j = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1h.call(b, prop))
-          __defNormalProp$1g(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1h)
-        for (var prop of __getOwnPropSymbols$1h(b)) {
-          if (__propIsEnum$1h.call(b, prop))
-            __defNormalProp$1g(a, prop, b[prop]);
+        if (__hasOwnProp$1k.call(b, prop))
+          __defNormalProp$1j(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1k)
+        for (var prop of __getOwnPropSymbols$1k(b)) {
+          if (__propIsEnum$1k.call(b, prop))
+            __defNormalProp$1j(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$A = (a, b) => __defProps$A(a, __getOwnPropDescs$A(b));
+    var __spreadProps$C = (a, b) => __defProps$C(a, __getOwnPropDescs$C(b));
     const _VideoSource = class _VideoSource extends TextureSource {
       constructor(options) {
         var _a;
@@ -14918,8 +15026,8 @@ Deprecated since v${version}`;
         this.isReady = false;
         /** The upload method for this texture. */
         this.uploadMethodId = "video";
-        options = __spreadValues$1g(__spreadValues$1g({}, _VideoSource.defaultOptions), options);
-        this._autoUpdate = true;
+        options = __spreadValues$1j(__spreadValues$1j({}, _VideoSource.defaultOptions), options);
+        this._autoUpdate = options.autoUpdate !== false;
         this._isConnectedToTicker = false;
         this._updateFPS = options.updateFPS || 0;
         this._msToNextUpdate = 0;
@@ -15203,11 +15311,13 @@ Deprecated since v${version}`;
     };
     _VideoSource.extension = ExtensionType.TextureSource;
     /** The default options for video sources. */
-    _VideoSource.defaultOptions = __spreadProps$A(__spreadValues$1g({}, TextureSource.defaultOptions), {
+    _VideoSource.defaultOptions = __spreadProps$C(__spreadValues$1j({}, TextureSource.defaultOptions), {
       /** If true, the video will start loading immediately. */
       autoLoad: true,
       /** If true, the video will start playing as soon as it is loaded. */
       autoPlay: true,
+      /** If true, the texture will automatically update itself from the video while it is playing. */
+      autoUpdate: true,
       /** The number of times a second to update the texture from the video. Leave at 0 to update at every render. */
       updateFPS: 0,
       /** If true, the video will be loaded with the `crossorigin` attribute. */
@@ -15426,8 +15536,24 @@ Deprecated since v${version}`;
       canvas: null,
       convertTintToImage: false,
       cacheStepsPerColorChannel: 8,
-      canUseMultiply: canUseNewCanvasBlendModes(),
-      tintMethod: null,
+      // Resolved on first use rather than at module load: the probe draws to 2D canvases and reads a pixel back,
+      // which can stall the main thread (for example on GPU-rasterized canvases) even when canvas tinting is never used.
+      _canUseMultiply: void 0,
+      get canUseMultiply() {
+        var _a;
+        return (_a = this._canUseMultiply) != null ? _a : this._canUseMultiply = canUseNewCanvasBlendModes();
+      },
+      set canUseMultiply(value) {
+        this._canUseMultiply = value;
+      },
+      _tintMethod: null,
+      get tintMethod() {
+        var _a;
+        return (_a = this._tintMethod) != null ? _a : this._tintMethod = this.canUseMultiply ? this.tintWithMultiply : this.tintWithPerPixel;
+      },
+      set tintMethod(value) {
+        this._tintMethod = value;
+      },
       _canvasSourceCache: /* @__PURE__ */ new WeakMap(),
       _unpremultipliedCache: /* @__PURE__ */ new WeakMap(),
       getCanvasSource: (texture) => {
@@ -15738,7 +15864,6 @@ Deprecated since v${version}`;
         context.transform(a, b, c, d, tx, ty);
       }
     };
-    canvasUtils.tintMethod = canvasUtils.canUseMultiply ? canvasUtils.tintWithMultiply : canvasUtils.tintWithPerPixel;
 
     "use strict";
     const maxKeyDimension = 32767;
@@ -16078,8 +16203,9 @@ Deprecated since v${version}`;
         const dy = this.y - y;
         const radius = this.radius;
         const outerWidth = (1 - alignment) * width;
+        const innerRadius = radius - (width - outerWidth);
         const distance = Math.sqrt(dx * dx + dy * dy);
-        return distance <= radius + outerWidth && distance > radius - (width - outerWidth);
+        return distance <= radius + outerWidth && (innerRadius <= 0 || distance > innerRadius);
       }
       /**
        * Returns the framing rectangle of the circle as a Rectangle object.
@@ -16584,6 +16710,9 @@ Deprecated since v${version}`;
       getBounds(out) {
         out || (out = new Rectangle());
         const points = this.points;
+        if (points.length === 0) {
+          return out.set(0, 0, 0, 0);
+        }
         let minX = Infinity;
         let maxX = -Infinity;
         let minY = Infinity;
@@ -16942,7 +17071,8 @@ Deprecated since v${version}`;
        * @see {@link RoundedRectangle.getBounds} For getting stroke bounds
        */
       strokeContains(pX, pY, strokeWidth, alignment = 0.5) {
-        const { x, y, width, height, radius } = this;
+        const { x, y, width, height } = this;
+        const radius = Math.max(0, Math.min(this.radius, Math.min(width, height) / 2));
         const strokeWidthOuter = strokeWidth * (1 - alignment);
         const strokeWidthInner = strokeWidth - strokeWidthOuter;
         const innerX = x + radius;
@@ -17246,8 +17376,8 @@ Deprecated since v${version}`;
       const bounds = tempBounds$3;
       bounds.minX = 0;
       bounds.minY = 0;
-      bounds.maxX = image.width / resolution | 0;
-      bounds.maxY = image.height / resolution | 0;
+      bounds.maxX = image.width / resolution;
+      bounds.maxY = image.height / resolution;
       const texture = TexturePool.getOptimalTexture({
         width: bounds.width,
         height: bounds.height,
@@ -17573,6 +17703,32 @@ Deprecated since v${version}`;
     }
 
     "use strict";
+    function stripShaderComments(source) {
+      return source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    }
+
+    "use strict";
+    const OUTPUT_REGEX = new RegExp(
+      "(?:layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*)?\\bout\\s+(?:(?:highp|mediump|lowp)\\s+)?\\w+\\s+\\w+\\s*(?:\\[\\s*(\\d+)\\s*\\])?\\s*;",
+      // optional [length], then ;
+      "g"
+    );
+    function extractFragmentOutputMaskFromGlProgram(fragment) {
+      if (!fragment.includes("#version 300 es")) return fragment.includes("gl_FragData") ? null : 1;
+      const clean = stripShaderComments(fragment);
+      let mask = 0;
+      let match;
+      while ((match = OUTPUT_REGEX.exec(clean)) !== null) {
+        const location = match[1] === void 0 ? 0 : parseInt(match[1], 10);
+        const length = match[2] === void 0 ? 1 : parseInt(match[2], 10);
+        mask |= (1 << length) - 1 << location;
+      }
+      OUTPUT_REGEX.lastIndex = 0;
+      if (mask) return mask;
+      return /\bout\b/.test(clean) ? null : 0;
+    }
+
+    "use strict";
     let context;
     function getTestContext() {
       if (!context || (context == null ? void 0 : context.isContextLost())) {
@@ -17692,19 +17848,19 @@ ${src}`;
     }
 
     "use strict";
-    var __defProp$1f = Object.defineProperty;
-    var __getOwnPropSymbols$1g = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1g = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1g = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1f = (obj, key, value) => key in obj ? __defProp$1f(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1f = (a, b) => {
+    var __defProp$1i = Object.defineProperty;
+    var __getOwnPropSymbols$1j = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1j = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1j = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1i = (obj, key, value) => key in obj ? __defProp$1i(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1i = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1g.call(b, prop))
-          __defNormalProp$1f(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1g)
-        for (var prop of __getOwnPropSymbols$1g(b)) {
-          if (__propIsEnum$1g.call(b, prop))
-            __defNormalProp$1f(a, prop, b[prop]);
+        if (__hasOwnProp$1j.call(b, prop))
+          __defNormalProp$1i(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1j)
+        for (var prop of __getOwnPropSymbols$1j(b)) {
+          if (__propIsEnum$1j.call(b, prop))
+            __defNormalProp$1i(a, prop, b[prop]);
         }
       return a;
     };
@@ -17727,7 +17883,7 @@ ${src}`;
        * @param options - The options for the program.
        */
       constructor(options) {
-        options = __spreadValues$1f(__spreadValues$1f({}, _GlProgram.defaultOptions), options);
+        options = __spreadValues$1i(__spreadValues$1i({}, _GlProgram.defaultOptions), options);
         const isES300 = options.fragment.indexOf("#version 300 es") !== -1;
         const preprocessorOptions = {
           stripVersion: isES300,
@@ -17754,6 +17910,18 @@ ${src}`;
         this.vertex = vertex;
         this.transformFeedbackVaryings = options.transformFeedbackVaryings;
         this._key = createIdFromString(`${this.vertex}:${this.fragment}`, "gl-program");
+      }
+      /**
+       * Which color locations the fragment shader writes: bit `n` is set when it writes location `n`.
+       * A render target's color attachments that the shader doesn't write are left alone.
+       * `null` if the outputs couldn't be read, in which case every attachment is written.
+       * @advanced
+       */
+      get fragmentOutputMask() {
+        if (this._fragmentOutputMask === void 0) {
+          this._fragmentOutputMask = extractFragmentOutputMaskFromGlProgram(this.fragment);
+        }
+        return this._fragmentOutputMask;
       }
       /** destroys the program */
       destroy() {
@@ -17854,11 +18022,11 @@ ${src}`;
       "vec3<bool>": "uint32x3",
       "vec4<bool>": "uint32x4"
     };
-    const LOCATION_REGEX = /@location\((\d+)\)\s+([a-zA-Z0-9_]+)\s*:\s*([a-zA-Z0-9_<>]+)(?:,|\s|\)|$)/g;
+    const LOCATION_REGEX$1 = /@location\((\d+)\)\s+([a-zA-Z0-9_]+)\s*:\s*([a-zA-Z0-9_<>]+)(?:,|\s|\)|$)/g;
     function parseLocations(str, results) {
       var _a;
       let match;
-      while ((match = LOCATION_REGEX.exec(str)) !== null) {
+      while ((match = LOCATION_REGEX$1.exec(str)) !== null) {
         const format = (_a = WGSL_TO_VERTEX_TYPES[match[3]]) != null ? _a : "float32";
         results[match[2]] = {
           location: parseInt(match[1], 10),
@@ -17869,14 +18037,11 @@ ${src}`;
           start: 0
         };
       }
-      LOCATION_REGEX.lastIndex = 0;
-    }
-    function stripComments(source) {
-      return source.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+      LOCATION_REGEX$1.lastIndex = 0;
     }
     function extractAttributesFromGpuProgram({ source, entryPoint }) {
       const results = {};
-      const cleanSource = stripComments(source);
+      const cleanSource = stripShaderComments(source);
       const mainVertStart = cleanSource.indexOf(`fn ${entryPoint}(`);
       if (mainVertStart === -1) {
         return results;
@@ -17899,6 +18064,41 @@ ${src}`;
         }
       }
       return results;
+    }
+
+    "use strict";
+    const LOCATION_REGEX = /@location\(\s*(\d+)\s*\)/g;
+    function locationMask(declarations) {
+      let mask = 0;
+      let match;
+      while ((match = LOCATION_REGEX.exec(declarations)) !== null) {
+        mask |= 1 << parseInt(match[1], 10);
+      }
+      LOCATION_REGEX.lastIndex = 0;
+      return mask;
+    }
+    function extractFragmentOutputMaskFromGpuProgram({ source, entryPoint }) {
+      if (!entryPoint) return null;
+      const clean = stripShaderComments(source);
+      const fnMatch = new RegExp(`fn\\s+${entryPoint}\\s*\\(`).exec(clean);
+      if (!fnMatch) return null;
+      let depth = 1;
+      let i = fnMatch.index + fnMatch[0].length;
+      while (i < clean.length && depth > 0) {
+        const char = clean[i++];
+        if (char === "(") depth++;
+        else if (char === ")") depth--;
+      }
+      const bodyStart = clean.indexOf("{", i);
+      if (bodyStart === -1) return null;
+      const signatureTail = clean.substring(i, bodyStart).trim();
+      if (!signatureTail.startsWith("->")) return 0;
+      const returnType = signatureTail.substring(2).trim();
+      if (returnType.startsWith("@builtin")) return 0;
+      if (returnType.startsWith("@location")) return locationMask(returnType);
+      if (!/^\w+$/.test(returnType)) return null;
+      const structBody = new RegExp(`struct\\s+${returnType}\\s*\\{([^}]*)\\}`).exec(clean);
+      return structBody ? locationMask(structBody[1]) : null;
     }
 
     "use strict";
@@ -18161,6 +18361,18 @@ ${src}`;
         (_a = this._attributeData) != null ? _a : this._attributeData = extractAttributesFromGpuProgram(this.vertex);
         return this._attributeData;
       }
+      /**
+       * Which color locations the fragment entry point writes: bit `n` is set when it writes
+       * `@location(n)`. A render target's color attachments that the shader doesn't write are left alone.
+       * `null` if the entry point couldn't be read, in which case every attachment is written.
+       * @advanced
+       */
+      get fragmentOutputMask() {
+        if (this._fragmentOutputMask === void 0) {
+          this._fragmentOutputMask = extractFragmentOutputMaskFromGpuProgram(this.fragment);
+        }
+        return this._fragmentOutputMask;
+      }
       /** destroys the program */
       destroy() {
         this.gpuLayout = null;
@@ -18188,10 +18400,29 @@ ${src}`;
     }
 
     "use strict";
+    function mixLow(binding, id) {
+      let h = Math.imul(id + 2654435769, 2246822507) ^ Math.imul(binding + 1, 3266489909);
+      h ^= h >>> 16;
+      h = Math.imul(h, 2146121005);
+      h ^= h >>> 15;
+      h = Math.imul(h, 2221713035);
+      return h ^ h >>> 16;
+    }
+    function mixHigh(binding, id) {
+      let h = Math.imul(id + 2135587861, 668265263) ^ Math.imul(binding + 374761393, 2654435761);
+      h ^= h >>> 15;
+      h = Math.imul(h, 739982445);
+      h ^= h >>> 12;
+      h = Math.imul(h, 695872825);
+      return h ^ h >>> 15;
+    }
     class BindGroup {
       /**
        * Create a new instance of the Bind Group.
-       * @param resources - The resources that are bound together for use by a shader.
+       * @param resources - The resources that are bound together for use by a shader, keyed by binding
+       * name or by binding number. Don't mix the two: the first key decides which the group is. Either
+       * way they take binding numbers `0, 1, 2...` in order. By name, the keys are the shader's binding
+       * names, and a `null` declares a binding to be set later with {@link BindGroup#setResource}.
        */
       constructor(resources) {
         /**
@@ -18204,11 +18435,65 @@ ${src}`;
          */
         this.resources = /* @__PURE__ */ Object.create(null);
         this._resourceKeysValue = null;
-        this._dirty = true;
+        /**
+         * The binding numbers {@link BindGroup#_touch} stamps: every binding but the samplers. The GC
+         * never collects a `TextureStyle` (`GpuTextureSystem` caches one `GPUSampler` per style id, outside
+         * the GC), so stamping one does nothing, and a group of texture and sampler pairs would stamp twice
+         * as many resources as it needs. Rebuilt when a binding is added or changes type.
+         */
+        this._touchKeysValue = null;
+        /**
+         * The binding numbers that hold a uniform group, the only resources a draw syncs. Rebuilt when a
+         * binding is added or changes type.
+         */
+        this._syncKeysValue = null;
+        /**
+         * One half of the key used internally to match this group up to a WebGPU BindGroup: a hash of
+         * every binding number and the id of the resource bound there, kept up to date as resources
+         * are set and as they change. Two groups holding the same resources at the same bindings have
+         * the same key, and share one WebGPU BindGroup.
+         * @internal
+         */
+        this._keyLow = 0;
+        /**
+         * The other half of the key, see {@link BindGroup#_keyLow}.
+         * @internal
+         */
+        this._keyHigh = 0;
+        /**
+         * The cache entry {@link BindGroupSystem} last resolved this group to, so binding a group that
+         * has not changed skips the cache lookup. Cleared whenever the key moves.
+         * @internal
+         */
+        this._gpuEntry = null;
+        /**
+         * The program layout and group index {@link BindGroup#_gpuEntry} was resolved for.
+         * @internal
+         */
+        this._gpuEntryLayoutKey = -1;
+        /**
+         * The resource id each binding is in the key with, by binding number. A resource's id can move
+         * before this group hears about it, so the mix taken out is this one, never the resource's own.
+         */
+        this._keyedIds = [];
+        /**
+         * The binding number of each resource by name, in the order the constructor was given them, or
+         * `null` for a group keyed by number. With a layout, a shader's bindings are matched to this
+         * group's resources by name, whatever numbers the shader gives them.
+         *
+         * WebGL works out what to bind once per program, from the first shader drawn with it. Shaders that
+         * share a program must key the group at each group index the same way: all by number, or all by
+         * name with the names in the same order.
+         * @readonly
+         */
+        this.layout = null;
         let index = 0;
         for (const i in resources) {
+          if (index === 0 && !/^\d/.test(i)) this.layout = {};
+          if (this.layout) this.layout[i] = index;
           const resource = resources[i];
-          this.setResource(resource, index++);
+          if (resource) this.setResource(resource, index);
+          index++;
         }
       }
       /**
@@ -18223,65 +18508,128 @@ ${src}`;
         return this._resourceKeysValue;
       }
       /**
-       * A key used internally to match it up to a WebGPU BindGroup.
-       * Lazily rebuilt from resource IDs when dirty.
-       * @internal
-       */
-      get _key() {
-        if (this._dirty) {
-          this._dirty = false;
-          const keyParts = [];
-          let index = 0;
-          for (const i in this.resources) {
-            keyParts[index++] = this.resources[i] ? this.resources[i]._resourceId : -1;
-          }
-          this._keyValue = keyParts.join("|");
-        }
-        return this._keyValue;
-      }
-      /**
        * Set a resource at a given index. This function will
        * ensure that listeners will be removed from the current resource
        * and added to the new resource.
        * @param resource - The resource to set.
-       * @param index - The index to set the resource at.
+       * @param index - The binding number to set the resource at, or its name in a group keyed by name.
        */
       setResource(resource, index) {
         var _a, _b;
+        if (typeof index === "string") index = this._bindingOf(index);
         const currentResource = this.resources[index];
         if (resource === currentResource) return;
         if (currentResource) {
           (_a = currentResource.off) == null ? void 0 : _a.call(currentResource, "change", this.onResourceChange, this);
         }
         (_b = resource.on) == null ? void 0 : _b.call(resource, "change", this.onResourceChange, this);
+        this.setResourceUnwatched(resource, index);
+      }
+      /**
+       * Sets a resource at a given index without listening for its changes.
+       *
+       * {@link BindGroup#setResource} adds a `change` listener to every resource it holds, so the group
+       * re-keys when the resource changes or is destroyed. That listener costs more than the bind for a
+       * slot that is re-pointed on every draw, such as a pass that binds this frame's pooled texture,
+       * draws, and puts a placeholder back. Use this form for such a slot, and set it again before
+       * every draw that uses it: setting the resource already there re-keys the group if the
+       * resource's id moved since. Re-point it before the resource is destroyed. A subclass that
+       * watches its own resources can instead pass every change of a resource it holds to
+       * `onResourceChange`.
+       * @param resource - The resource to set.
+       * @param index - The index to set the resource at.
+       */
+      setResourceUnwatched(resource, index) {
+        const currentResource = this.resources[index];
+        if (resource === currentResource) {
+          const id2 = resource._resourceId;
+          if (this._keyedIds[index] !== id2) this._rekey(index, id2);
+          return;
+        }
+        const id = resource._resourceId;
+        if ((currentResource == null ? void 0 : currentResource._resourceType) !== resource._resourceType) {
+          this._touchKeysValue = null;
+          this._syncKeysValue = null;
+        }
         if (currentResource === void 0) {
           this._resourceKeysValue = null;
+          this._keyLow ^= mixLow(index, id);
+          this._keyHigh ^= mixHigh(index, id);
+          this._keyedIds[index] = id;
+          this._gpuEntry = null;
+        } else if (this._keyedIds[index] !== id) {
+          this._rekey(index, id);
         }
         this.resources[index] = resource;
-        this._dirty = true;
+      }
+      /**
+       * Swaps the id a binding is in the key with.
+       * @param index - The binding number.
+       * @param id - The id of the resource now bound there, -1 for a destroyed resource's null slot.
+       */
+      _rekey(index, id) {
+        const keyedId = this._keyedIds[index];
+        this._keyLow ^= mixLow(index, keyedId) ^ mixLow(index, id);
+        this._keyHigh ^= mixHigh(index, keyedId) ^ mixHigh(index, id);
+        this._keyedIds[index] = id;
+        this._gpuEntry = null;
       }
       /**
        * Returns the resource at the current specified index.
-       * @param index - The index of the resource to get.
+       * @param index - The binding number of the resource to get, or its name in a group keyed by name.
        * @returns - The resource at the specified index.
        */
       getResource(index) {
-        return this.resources[index];
+        return this.resources[typeof index === "string" ? this._bindingOf(index) : index];
       }
       /**
-       * Used internally to 'touch' each resource, to ensure that the GC
-       * knows that all resources in this bind group are still being used.
+       * The binding number a name has in this group's layout. A name the group doesn't have is a
+       * mistake, and this is the only moment it is visible: by number nothing checks.
+       * @param name - The binding name.
+       */
+      _bindingOf(name) {
+        var _a;
+        const index = (_a = this.layout) == null ? void 0 : _a[name];
+        if (index === void 0) {
+          throw new Error(`[BindGroup] no binding named '${name}' in this group`);
+        }
+        return index;
+      }
+      /**
+       * Used internally to 'touch' each resource but the samplers, so the GC knows this bind group still
+       * uses them. See {@link BindGroup#_touchKeysValue}.
        * @param now - The current time in milliseconds.
        * @internal
        */
       _touch(now) {
         const resources = this.resources;
-        const keys = this._resourceKeys;
+        const keys = this._touchKeys;
         for (let i = 0; i < keys.length; i++) {
           const resource = resources[keys[i]];
           if (!resource) continue;
           resource._gcLastUsed = now;
         }
+      }
+      /** The binding numbers {@link BindGroup#_touch} stamps, see {@link BindGroup#_touchKeysValue}. */
+      get _touchKeys() {
+        var _a;
+        (_a = this._touchKeysValue) != null ? _a : this._touchKeysValue = this._resourceKeys.filter((index) => {
+          var _a2;
+          return ((_a2 = this.resources[index]) == null ? void 0 : _a2._resourceType) !== "textureSampler";
+        });
+        return this._touchKeysValue;
+      }
+      /**
+       * The binding numbers that hold a uniform group, see {@link BindGroup#_syncKeysValue}.
+       * @internal
+       */
+      get _syncKeys() {
+        var _a;
+        (_a = this._syncKeysValue) != null ? _a : this._syncKeysValue = this._resourceKeys.filter((index) => {
+          var _a2;
+          return ((_a2 = this.resources[index]) == null ? void 0 : _a2._resourceType) === "uniformGroup";
+        });
+        return this._syncKeysValue;
       }
       /** Destroys this bind group and removes all listeners. */
       destroy() {
@@ -18293,16 +18641,22 @@ ${src}`;
         }
         this.resources = null;
         this._resourceKeysValue = null;
+        this._touchKeysValue = null;
+        this._syncKeysValue = null;
+        this._gpuEntry = null;
       }
       onResourceChange(resource) {
-        this._dirty = true;
-        if (resource.destroyed) {
-          const resources = this.resources;
-          for (const i in resources) {
-            if (resources[i] === resource) {
-              resources[i] = null;
-            }
-          }
+        const resources = this.resources;
+        if (!resources) return;
+        const keys = this._resourceKeys;
+        const destroyed = resource.destroyed;
+        for (let i = 0; i < keys.length; i++) {
+          const index = keys[i];
+          if (resources[index] !== resource) continue;
+          if (destroyed) resources[index] = null;
+          this._rekey(index, destroyed ? -1 : resource._resourceId);
+        }
+        if (destroyed) {
           warn(`[BindGroup] a '${resource._resourceType}' was destroyed while still bound to a shader. Remove it from the shader before destroying it.`);
         }
       }
@@ -18318,19 +18672,19 @@ ${src}`;
     })(RendererType || {});
 
     "use strict";
-    var __defProp$1e = Object.defineProperty;
-    var __getOwnPropSymbols$1f = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1f = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1f = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1e = (obj, key, value) => key in obj ? __defProp$1e(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1e = (a, b) => {
+    var __defProp$1h = Object.defineProperty;
+    var __getOwnPropSymbols$1i = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1i = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1i = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1h = (obj, key, value) => key in obj ? __defProp$1h(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1h = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1f.call(b, prop))
-          __defNormalProp$1e(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1f)
-        for (var prop of __getOwnPropSymbols$1f(b)) {
-          if (__propIsEnum$1f.call(b, prop))
-            __defNormalProp$1e(a, prop, b[prop]);
+        if (__hasOwnProp$1i.call(b, prop))
+          __defNormalProp$1h(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1i)
+        for (var prop of __getOwnPropSymbols$1i(b)) {
+          if (__propIsEnum$1i.call(b, prop))
+            __defNormalProp$1h(a, prop, b[prop]);
         }
       return a;
     };
@@ -18340,7 +18694,7 @@ ${src}`;
        * Keys should match the constant names in the WGSL shader.
        */
       constructor(data) {
-        this.data = __spreadValues$1e({}, data);
+        this.data = __spreadValues$1h({}, data);
         const key = Object.keys(data).sort().map((k) => `${k}:${data[k]}`).join("|");
         this.id = createIdFromString(key, "shader-overrides");
       }
@@ -18440,19 +18794,19 @@ ${src}`;
     }
 
     "use strict";
-    var __defProp$1d = Object.defineProperty;
-    var __getOwnPropSymbols$1e = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1e = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1e = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1d = (obj, key, value) => key in obj ? __defProp$1d(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1d = (a, b) => {
+    var __defProp$1g = Object.defineProperty;
+    var __getOwnPropSymbols$1h = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1h = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1h = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1g = (obj, key, value) => key in obj ? __defProp$1g(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1g = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1e.call(b, prop))
-          __defNormalProp$1d(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1e)
-        for (var prop of __getOwnPropSymbols$1e(b)) {
-          if (__propIsEnum$1e.call(b, prop))
-            __defNormalProp$1d(a, prop, b[prop]);
+        if (__hasOwnProp$1h.call(b, prop))
+          __defNormalProp$1g(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1h)
+        for (var prop of __getOwnPropSymbols$1h(b)) {
+          if (__propIsEnum$1h.call(b, prop))
+            __defNormalProp$1g(a, prop, b[prop]);
         }
       return a;
     };
@@ -18486,7 +18840,7 @@ ${src}`;
         this._dirtyId = 0;
         // implementing the interface - UniformGroup are not destroyed
         this.destroyed = false;
-        options = __spreadValues$1d(__spreadValues$1d({}, _UniformGroup.defaultOptions), options);
+        options = __spreadValues$1g(__spreadValues$1g({}, _UniformGroup.defaultOptions), options);
         this.uniformStructures = uniformStructures;
         const uniforms = {};
         for (const i in uniformStructures) {
@@ -18570,30 +18924,30 @@ ${src}`;
     let UniformGroup = _UniformGroup;
 
     "use strict";
-    var __defProp$1c = Object.defineProperty;
-    var __getOwnPropSymbols$1d = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1d = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1d = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1c = (obj, key, value) => key in obj ? __defProp$1c(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1c = (a, b) => {
+    var __defProp$1f = Object.defineProperty;
+    var __getOwnPropSymbols$1g = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1g = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1g = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1f = (obj, key, value) => key in obj ? __defProp$1f(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1f = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1d.call(b, prop))
-          __defNormalProp$1c(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1d)
-        for (var prop of __getOwnPropSymbols$1d(b)) {
-          if (__propIsEnum$1d.call(b, prop))
-            __defNormalProp$1c(a, prop, b[prop]);
+        if (__hasOwnProp$1g.call(b, prop))
+          __defNormalProp$1f(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1g)
+        for (var prop of __getOwnPropSymbols$1g(b)) {
+          if (__propIsEnum$1g.call(b, prop))
+            __defNormalProp$1f(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$p = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$1d.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$1g.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$1d)
-        for (var prop of __getOwnPropSymbols$1d(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$1d.call(source, prop))
+      if (source != null && __getOwnPropSymbols$1g)
+        for (var prop of __getOwnPropSymbols$1g(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$1g.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -18636,8 +18990,8 @@ ${src}`;
             for (const j in groupMap[i]) {
               const uniformName = groupMap[i][j];
               nameHash[uniformName] = {
-                group: i,
-                binding: j,
+                group: Number(i),
+                binding: Number(j),
                 name: uniformName
               };
             }
@@ -18726,10 +19080,12 @@ ${src}`;
           const data = nameHash[i];
           Object.defineProperty(uniformsOut, data.name, {
             get() {
-              return groups[data.group].getResource(data.binding);
+              const group = groups[data.group];
+              return group.getResource(group.layout ? group.layout[data.name] : data.binding);
             },
             set(value) {
-              groups[data.group].setResource(value, data.binding);
+              const group = groups[data.group];
+              group.setResource(value, group.layout ? group.layout[data.name] : data.binding);
             }
           });
         }
@@ -18772,7 +19128,7 @@ ${src}`;
         if (gl) {
           glProgram = GlProgram.from(gl);
         }
-        return new Shader(__spreadValues$1c({
+        return new Shader(__spreadValues$1f({
           gpuProgram,
           glProgram
         }, rest));
@@ -18940,30 +19296,30 @@ ${src}`;
     let State = _State;
 
     "use strict";
-    var __defProp$1b = Object.defineProperty;
-    var __getOwnPropSymbols$1c = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1c = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1c = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1b = (obj, key, value) => key in obj ? __defProp$1b(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1b = (a, b) => {
+    var __defProp$1e = Object.defineProperty;
+    var __getOwnPropSymbols$1f = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1f = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1f = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1e = (obj, key, value) => key in obj ? __defProp$1e(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1e = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1c.call(b, prop))
-          __defNormalProp$1b(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1c)
-        for (var prop of __getOwnPropSymbols$1c(b)) {
-          if (__propIsEnum$1c.call(b, prop))
-            __defNormalProp$1b(a, prop, b[prop]);
+        if (__hasOwnProp$1f.call(b, prop))
+          __defNormalProp$1e(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1f)
+        for (var prop of __getOwnPropSymbols$1f(b)) {
+          if (__propIsEnum$1f.call(b, prop))
+            __defNormalProp$1e(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$o = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$1c.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$1f.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$1c)
-        for (var prop of __getOwnPropSymbols$1c(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$1c.call(source, prop))
+      if (source != null && __getOwnPropSymbols$1f)
+        for (var prop of __getOwnPropSymbols$1f(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$1f.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -18973,7 +19329,7 @@ ${src}`;
        * @param options - The optional parameters of this filter.
        */
       constructor(options) {
-        options = __spreadValues$1b(__spreadValues$1b({}, _Filter.defaultOptions), options);
+        options = __spreadValues$1e(__spreadValues$1e({}, _Filter.defaultOptions), options);
         super(options);
         /** If enabled is true the filter is applied, if false it will not. */
         this.enabled = true;
@@ -19033,7 +19389,7 @@ ${src}`;
         if (gl) {
           glProgram = GlProgram.from(gl);
         }
-        return new _Filter(__spreadValues$1b({
+        return new _Filter(__spreadValues$1e({
           gpuProgram,
           glProgram
         }, rest));
@@ -19100,7 +19456,7 @@ ${src}`;
        */
       constructor(options) {
         let { data, size } = options;
-        const { usage, label, shrinkToFit } = options;
+        const { usage, label, shrinkToFit, indexFormat } = options;
         super();
         /**
          * emits when the underlying buffer has changed shape (i.e. resized) or been unloaded,
@@ -19120,8 +19476,6 @@ ${src}`;
         this._gpuData = /* @__PURE__ */ Object.create(null);
         /** @internal */
         this._gcLastUsed = -1;
-        /** If set to true, the buffer will be garbage collected automatically when it is not used. */
-        this.autoGarbageCollect = true;
         /** a unique id for this uniform group used through the renderer */
         this.uid = uid$1("buffer");
         /**
@@ -19139,6 +19493,7 @@ ${src}`;
         /** @internal */
         this._updateOffset = 0;
         this._dataInt32 = null;
+        this._autoGarbageCollect = true;
         /**
          * should the GPU buffer be shrunk when the data becomes smaller?
          * changing this will cause the buffer to be destroyed and a new one created on the GPU
@@ -19166,6 +19521,24 @@ ${src}`;
           label
         };
         this.shrinkToFit = shrinkToFit != null ? shrinkToFit : true;
+        this._indexFormat = indexFormat != null ? indexFormat : "uint32";
+      }
+      /**
+       * index buffers only: the format the buffer is drawn with, from its data when it has any,
+       * else the `indexFormat` option. Meaningless for vertex and uniform buffers
+       */
+      get indexFormat() {
+        if (this._data) return this._data.BYTES_PER_ELEMENT === 2 ? "uint16" : "uint32";
+        return this._indexFormat;
+      }
+      /**
+       * How many indices an index buffer holds, the draw count when none is given: its data's length,
+       * or for one with no data, its size in indices. Unlike `Geometry.indexCount`, never 0 for "all"
+       * @internal
+       */
+      get _indexLength() {
+        if (this._data) return this._data.length;
+        return this.descriptor.size / (this._indexFormat === "uint16" ? 2 : 4);
       }
       /** the data in the buffer */
       get data() {
@@ -19192,10 +19565,22 @@ ${src}`;
         }
       }
       /**
+       * If set to true, the buffer will be garbage collected automatically when it is not used.
+       *
+       * Reads false while the buffer has no `data`: its contents exist only on the GPU, with nothing to restore
+       * them from, so it is never collected and must be destroyed when no longer needed.
+       */
+      get autoGarbageCollect() {
+        return this._autoGarbageCollect && !!this._data;
+      }
+      set autoGarbageCollect(value) {
+        this._autoGarbageCollect = value;
+      }
+      /**
        * Sets the data in the buffer to the given value. This will immediately update the buffer on the GPU.
        * If you only want to update a subset of the buffer, you can pass in the size of the data.
        * @param value - the data to set
-       * @param size - the size of the data in bytes
+       * @param size - the number of elements of `value` to upload
        * @param syncGPU - should the buffer be updated on the GPU immediately?
        */
       setDataWithSize(value, size, syncGPU) {
@@ -19225,11 +19610,11 @@ ${src}`;
        * updates the buffer on the GPU to reflect the data in the buffer.
        * By default it will update the entire buffer. If you only want to update a subset of the buffer,
        * you can pass in the size of the buffer to update.
-       * @param sizeInBytes - the new size of the buffer in bytes
-       * @param offsetInBytes - the offset to start updating from
+       * @param sizeInBytes - the number of bytes to upload, the whole buffer when omitted
+       * @param offsetInBytes - the byte offset to start uploading from, defaults to 0
        */
       update(sizeInBytes, offsetInBytes) {
-        this._updateSize = sizeInBytes != null ? sizeInBytes : this._updateSize;
+        this._updateSize = sizeInBytes;
         this._updateOffset = offsetInBytes || 0;
         this._updateID++;
         this.emit("update", this);
@@ -19568,6 +19953,10 @@ ${src}`;
         this._globalFilterBindGroup = new BindGroup({});
         this.renderer = renderer;
       }
+      /** @internal */
+      init() {
+        TexturePool.on("evict", this._unbindPassTextures, this);
+      }
       /**
        * The back texture of the currently active filter. Requires the filter to have `blendRequired` set to true.
        * @readonly
@@ -19662,6 +20051,7 @@ ${src}`;
         const renderer = this.renderer;
         renderer.renderTarget.finishRenderPass();
         this._applyFiltersToTexture(filterData, true);
+        this._unbindPassTextures();
         const outputTexture = filterData.outputRenderSurface;
         outputTexture.source.alphaMode = "premultiplied-alpha";
         this._popFilterData();
@@ -19690,22 +20080,34 @@ ${src}`;
        * @param previousBounds - The previous bounds to use for offsetting the copy.
        */
       getBackTexture(lastRenderSurface, bounds, previousBounds) {
-        const backgroundResolution = lastRenderSurface.colorTexture.source._resolution;
+        const { _resolution: resolution, format } = lastRenderSurface.colorTexture.source;
         const backTexture = TexturePool.getOptimalTexture({
           width: bounds.width,
           height: bounds.height,
-          resolution: backgroundResolution
+          resolution,
+          format
         });
+        return this._copyBackTexture(lastRenderSurface, backTexture, bounds, previousBounds);
+      }
+      /**
+       * Copies an area of a render surface into a texture at the resolution of the surface.
+       * @param lastRenderSurface - The render surface to copy from.
+       * @param backTexture - The texture to copy to.
+       * @param bounds - The bounds of the area to copy.
+       * @param previousBounds - The previous bounds to use for offsetting the copy.
+       */
+      _copyBackTexture(lastRenderSurface, backTexture, bounds, previousBounds) {
+        const backgroundResolution = backTexture.source._resolution;
         let x = bounds.minX;
         let y = bounds.minY;
         if (previousBounds) {
           x -= previousBounds.minX;
           y -= previousBounds.minY;
         }
-        x = Math.floor(x * backgroundResolution);
-        y = Math.floor(y * backgroundResolution);
-        const width = Math.ceil(bounds.width * backgroundResolution);
-        const height = Math.ceil(bounds.height * backgroundResolution);
+        x = Math.floor(x * backgroundResolution + 1e-6);
+        y = Math.floor(y * backgroundResolution + 1e-6);
+        const width = Math.min(Math.ceil(bounds.width * backgroundResolution), backTexture.source.pixelWidth);
+        const height = Math.min(Math.ceil(bounds.height * backgroundResolution), backTexture.source.pixelHeight);
         this.renderer.renderTarget.copyToTexture(
           lastRenderSurface,
           backTexture,
@@ -19775,6 +20177,20 @@ ${src}`;
         var _a;
         (_a = this._passthroughFilter) == null ? void 0 : _a.destroy(true);
         this._passthroughFilter = null;
+        TexturePool.off("evict", this._unbindPassTextures, this);
+        this._globalFilterBindGroup.destroy();
+      }
+      /**
+       * Swaps the last pass's textures in the filter bind group for the empty texture, before the texture pool
+       * destroys idle textures and after `generateFilteredTexture`, whose input is the caller's. The group's
+       * slots are unwatched (see `_setupBindGroupsAndRender`), so nothing would clear a destroyed texture out of
+       * them until the next pass sets them again.
+       */
+      _unbindPassTextures() {
+        const bindGroup = this._globalFilterBindGroup;
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source, 1);
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source.style, 2);
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source, 3);
       }
       _getPassthroughFilter() {
         var _a;
@@ -19790,12 +20206,12 @@ ${src}`;
       _setupBindGroupsAndRender(filter, input, renderer) {
         if (renderer.renderPipes.uniformBatch) {
           const batchUniforms = renderer.renderPipes.uniformBatch.getUboResource(this._filterGlobalUniforms);
-          this._globalFilterBindGroup.setResource(batchUniforms, 0);
+          this._globalFilterBindGroup.setResourceUnwatched(batchUniforms, 0);
         } else {
-          this._globalFilterBindGroup.setResource(this._filterGlobalUniforms, 0);
+          this._globalFilterBindGroup.setResourceUnwatched(this._filterGlobalUniforms, 0);
         }
-        this._globalFilterBindGroup.setResource(input.source, 1);
-        this._globalFilterBindGroup.setResource(input.source.style, 2);
+        this._globalFilterBindGroup.setResourceUnwatched(input.source, 1);
+        this._globalFilterBindGroup.setResourceUnwatched(input.source.style, 2);
         filter.groups[0] = this._globalFilterBindGroup;
         renderer.encoder.draw({
           geometry: quadGeometry,
@@ -19825,7 +20241,18 @@ ${src}`;
         if (filterData.blendRequired) {
           renderer.renderTarget.finishRenderPass();
           const renderTarget = renderer.renderTarget.getRenderTarget(filterData.outputRenderSurface);
-          filterData.backTexture = this.getBackTexture(renderTarget, bounds, previousFilterData == null ? void 0 : previousFilterData.bounds);
+          const surfaceSource = renderTarget.colorTexture.source;
+          const backTexture = TexturePool.getAlignedTexture(
+            filterData.inputTexture,
+            surfaceSource._resolution,
+            surfaceSource.format
+          );
+          filterData.backTexture = this._copyBackTexture(
+            renderTarget,
+            backTexture,
+            bounds,
+            previousFilterData == null ? void 0 : previousFilterData.bounds
+          );
         }
         renderer.renderTarget.bind({ target: filterData.inputTexture, clear: true });
         renderer.globalUniforms.push({
@@ -19933,8 +20360,8 @@ ${src}`;
         const filters = filterData.filters;
         const firstEnabled = filterData.firstEnabledIndex;
         const lastEnabled = filterData.lastEnabledIndex;
-        this._globalFilterBindGroup.setResource(inputTexture.source.style, 2);
-        this._globalFilterBindGroup.setResource(filterData.backTexture.source, 3);
+        this._globalFilterBindGroup.setResourceUnwatched(inputTexture.source.style, 2);
+        this._globalFilterBindGroup.setResourceUnwatched(filterData.backTexture.source, 3);
         if (firstEnabled === lastEnabled) {
           filters[firstEnabled].apply(this, inputTexture, filterData.outputRenderSurface, clear);
         } else {
@@ -20886,19 +21313,19 @@ ${src}`;
     }
 
     "use strict";
-    var __defProp$1a = Object.defineProperty;
-    var __getOwnPropSymbols$1b = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1b = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1b = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$1a = (obj, key, value) => key in obj ? __defProp$1a(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$1a = (a, b) => {
+    var __defProp$1d = Object.defineProperty;
+    var __getOwnPropSymbols$1e = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1e = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1e = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1d = (obj, key, value) => key in obj ? __defProp$1d(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1d = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1b.call(b, prop))
-          __defNormalProp$1a(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1b)
-        for (var prop of __getOwnPropSymbols$1b(b)) {
-          if (__propIsEnum$1b.call(b, prop))
-            __defNormalProp$1a(a, prop, b[prop]);
+        if (__hasOwnProp$1e.call(b, prop))
+          __defNormalProp$1d(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1e)
+        for (var prop of __getOwnPropSymbols$1e(b)) {
+          if (__propIsEnum$1e.call(b, prop))
+            __defNormalProp$1d(a, prop, b[prop]);
         }
       return a;
     };
@@ -20956,9 +21383,9 @@ ${src}`;
         for (const systemName in this._systemsHash) {
           const system = this._systemsHash[systemName];
           const defaultSystemOptions = system.constructor.defaultOptions;
-          options = __spreadValues$1a(__spreadValues$1a({}, defaultSystemOptions), options);
+          options = __spreadValues$1d(__spreadValues$1d({}, defaultSystemOptions), options);
         }
-        options = __spreadValues$1a(__spreadValues$1a({}, _AbstractRenderer.defaultOptions), options);
+        options = __spreadValues$1d(__spreadValues$1d({}, _AbstractRenderer.defaultOptions), options);
         this._roundPixels = options.roundPixels ? 1 : 0;
         for (let i = 0; i < this.runners.init.items.length; i++) {
           await this.runners.init.items[i].init(options);
@@ -21098,10 +21525,8 @@ ${src}`;
         });
       }
       _addSystems(systems) {
-        let i;
-        for (i in systems) {
-          const val = systems[i];
-          this._addSystem(val.value, val.name);
+        for (const system of systems) {
+          this._addSystem(system.value, system.name);
         }
       }
       /**
@@ -21297,19 +21722,19 @@ ${src}`;
     }
 
     "use strict";
-    var __defProp$19 = Object.defineProperty;
-    var __getOwnPropSymbols$1a = Object.getOwnPropertySymbols;
-    var __hasOwnProp$1a = Object.prototype.hasOwnProperty;
-    var __propIsEnum$1a = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$19 = (obj, key, value) => key in obj ? __defProp$19(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$19 = (a, b) => {
+    var __defProp$1c = Object.defineProperty;
+    var __getOwnPropSymbols$1d = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1d = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1d = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1c = (obj, key, value) => key in obj ? __defProp$1c(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1c = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$1a.call(b, prop))
-          __defNormalProp$19(a, prop, b[prop]);
-      if (__getOwnPropSymbols$1a)
-        for (var prop of __getOwnPropSymbols$1a(b)) {
-          if (__propIsEnum$1a.call(b, prop))
-            __defNormalProp$19(a, prop, b[prop]);
+        if (__hasOwnProp$1d.call(b, prop))
+          __defNormalProp$1c(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1d)
+        for (var prop of __getOwnPropSymbols$1d(b)) {
+          if (__propIsEnum$1d.call(b, prop))
+            __defNormalProp$1c(a, prop, b[prop]);
         }
       return a;
     };
@@ -21338,19 +21763,19 @@ ${src}`;
         if (rendererType === "webgpu" && await isWebGPUSupported()) {
           const { WebGPURenderer } = await Promise.resolve().then(function () { return WebGPURenderer$1; });
           RendererClass = WebGPURenderer;
-          finalOptions = __spreadValues$19(__spreadValues$19({}, options), options.webgpu);
+          finalOptions = __spreadValues$1c(__spreadValues$1c({}, options), options.webgpu);
           break;
         } else if (rendererType === "webgl" && isWebGLSupported(
           (_a = options.failIfMajorPerformanceCaveat) != null ? _a : AbstractRenderer.defaultOptions.failIfMajorPerformanceCaveat
         )) {
           const { WebGLRenderer } = await Promise.resolve().then(function () { return WebGLRenderer$1; });
           RendererClass = WebGLRenderer;
-          finalOptions = __spreadValues$19(__spreadValues$19({}, options), options.webgl);
+          finalOptions = __spreadValues$1c(__spreadValues$1c({}, options), options.webgl);
           break;
         } else if (rendererType === "canvas") {
           const { CanvasRenderer } = await Promise.resolve().then(function () { return CanvasRenderer$1; });
           RendererClass = CanvasRenderer;
-          finalOptions = __spreadValues$19(__spreadValues$19({}, options), options.canvasOptions);
+          finalOptions = __spreadValues$1c(__spreadValues$1c({}, options), options.canvasOptions);
           break;
         }
       }
@@ -21367,7 +21792,7 @@ ${src}`;
 
     "use strict";
     const DATA_URI = /^\s*data:(?:([\w-]+)\/([\w+.-]+))?(?:;charset=([\w-]+))?(?:;(base64))?,(.*)/i;
-    const VERSION = "8.22.0";
+    const VERSION = "8.24.0";
 
     "use strict";
     class ApplicationInitHook {
@@ -21542,19 +21967,19 @@ ${src}`;
     extensions.add(TickerPlugin);
 
     "use strict";
-    var __defProp$18 = Object.defineProperty;
-    var __getOwnPropSymbols$19 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$19 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$19 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$18 = (obj, key, value) => key in obj ? __defProp$18(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$18 = (a, b) => {
+    var __defProp$1b = Object.defineProperty;
+    var __getOwnPropSymbols$1c = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1c = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1c = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1b = (obj, key, value) => key in obj ? __defProp$1b(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1b = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$19.call(b, prop))
-          __defNormalProp$18(a, prop, b[prop]);
-      if (__getOwnPropSymbols$19)
-        for (var prop of __getOwnPropSymbols$19(b)) {
-          if (__propIsEnum$19.call(b, prop))
-            __defNormalProp$18(a, prop, b[prop]);
+        if (__hasOwnProp$1c.call(b, prop))
+          __defNormalProp$1b(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1c)
+        for (var prop of __getOwnPropSymbols$1c(b)) {
+          if (__propIsEnum$1c.call(b, prop))
+            __defNormalProp$1b(a, prop, b[prop]);
         }
       return a;
     };
@@ -21599,7 +22024,7 @@ ${src}`;
        * ```
        */
       async init(options) {
-        options = __spreadValues$18({}, options);
+        options = __spreadValues$1b({}, options);
         this.stage || (this.stage = new Container());
         this.renderer = await autoDetectRenderer(options);
         _Application._plugins.forEach((plugin) => {
@@ -21699,7 +22124,7 @@ ${src}`;
        */
       get domContainerRoot() {
         var _a;
-        return (_a = this.renderer.renderPipes.dom) == null ? void 0 : _a._domElement;
+        return (_a = this.renderer.renderPipes.dom) == null ? void 0 : _a.domElement;
       }
       /**
        * Destroys the application and all of its resources.
@@ -21774,7 +22199,7 @@ ${src}`;
         return typeof data === "string" && data.startsWith("info face=");
       },
       parse(txt) {
-        var _a, _b, _c;
+        var _a, _b, _c, _d;
         const items = txt.match(/^[a-z]+\s+.+$/gm);
         const rawData = {
           info: [],
@@ -21786,12 +22211,12 @@ ${src}`;
           kernings: [],
           distanceField: []
         };
-        for (const i in items) {
-          const name = items[i].match(/^[a-z]+/gm)[0];
-          const attributeList = items[i].match(/[a-zA-Z]+=([^\s"']+|"([^"]*)")/gm);
+        for (const item of items) {
+          const name = item.match(/^[a-z]+/gm)[0];
+          const attributeList = (_a = item.match(/[a-zA-Z]+=([^\s"']+|"([^"]*)")/gm)) != null ? _a : [];
           const itemData = {};
-          for (const i2 in attributeList) {
-            const split = attributeList[i2].split("=");
+          for (const attribute of attributeList) {
+            const split = attribute.split("=");
             const key = split[0];
             const strValue = split[1].replace(/"/gm, "");
             const floatValue = parseFloat(strValue);
@@ -21811,7 +22236,7 @@ ${src}`;
         };
         const [info] = rawData.info;
         const [common] = rawData.common;
-        const [distanceField] = (_a = rawData.distanceField) != null ? _a : [];
+        const [distanceField] = (_b = rawData.distanceField) != null ? _b : [];
         if (distanceField) {
           font.distanceField = {
             range: parseInt(distanceField.distanceRange, 10),
@@ -21834,7 +22259,7 @@ ${src}`;
         for (let i = 0; i < char.length; i++) {
           const charNode = char[i];
           const id = parseInt(charNode.id, 10);
-          let letter = (_c = (_b = charNode.letter) != null ? _b : charNode.char) != null ? _c : String.fromCharCode(id);
+          let letter = (_d = (_c = charNode.letter) != null ? _c : charNode.char) != null ? _d : String.fromCharCode(id);
           if (letter === "space") letter = " ";
           map[id] = letter;
           font.chars[letter] = {
@@ -22081,8 +22506,13 @@ ${src}`;
           for (let i = 0; i < toLoadAmount; i++) {
             toLoad.push(this._assetList.pop());
           }
-          await this._loader.load(toLoad);
-          this._isLoading = false;
+          try {
+            await this._loader.load(toLoad);
+          } catch (error) {
+            warn("[BackgroundLoader] Failed to load asset in the background:", error);
+          } finally {
+            this._isLoading = false;
+          }
           void this._next();
         }
       }
@@ -22251,25 +22681,25 @@ ${src}`;
     };
 
     "use strict";
-    var __defProp$17 = Object.defineProperty;
-    var __defProps$z = Object.defineProperties;
-    var __getOwnPropDescs$z = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$18 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$18 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$18 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$17 = (obj, key, value) => key in obj ? __defProp$17(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$17 = (a, b) => {
+    var __defProp$1a = Object.defineProperty;
+    var __defProps$B = Object.defineProperties;
+    var __getOwnPropDescs$B = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1b = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1b = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1b = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$1a = (obj, key, value) => key in obj ? __defProp$1a(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$1a = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$18.call(b, prop))
-          __defNormalProp$17(a, prop, b[prop]);
-      if (__getOwnPropSymbols$18)
-        for (var prop of __getOwnPropSymbols$18(b)) {
-          if (__propIsEnum$18.call(b, prop))
-            __defNormalProp$17(a, prop, b[prop]);
+        if (__hasOwnProp$1b.call(b, prop))
+          __defNormalProp$1a(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1b)
+        for (var prop of __getOwnPropSymbols$1b(b)) {
+          if (__propIsEnum$1b.call(b, prop))
+            __defNormalProp$1a(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$z = (a, b) => __defProps$z(a, __getOwnPropDescs$z(b));
+    var __spreadProps$B = (a, b) => __defProps$B(a, __getOwnPropDescs$B(b));
     const _Loader = class _Loader {
       constructor() {
         /**
@@ -22289,7 +22719,7 @@ ${src}`;
          * // This load call will use the loader's default options
          * await loader.load('image1.png');
          */
-        this.loadOptions = __spreadValues$17({}, _Loader.defaultOptions);
+        this.loadOptions = __spreadValues$1a({}, _Loader.defaultOptions);
         this._parsers = [];
         this._parsersValidated = false;
         /**
@@ -22371,7 +22801,7 @@ ${src}`;
         if (!this._parsersValidated) {
           this._validateParsers();
         }
-        const options = typeof onProgressOrOptions === "function" ? __spreadProps$z(__spreadValues$17(__spreadValues$17({}, _Loader.defaultOptions), this.loadOptions), { onProgress: onProgressOrOptions }) : __spreadValues$17(__spreadValues$17(__spreadValues$17({}, _Loader.defaultOptions), this.loadOptions), onProgressOrOptions || {});
+        const options = typeof onProgressOrOptions === "function" ? __spreadProps$B(__spreadValues$1a(__spreadValues$1a({}, _Loader.defaultOptions), this.loadOptions), { onProgress: onProgressOrOptions }) : __spreadValues$1a(__spreadValues$1a(__spreadValues$1a({}, _Loader.defaultOptions), this.loadOptions), onProgressOrOptions || {});
         const { onProgress, onError, strategy, retryCount, retryDelay } = options;
         let count = 0;
         const assets = {};
@@ -22557,25 +22987,25 @@ ${e}`);
     };
 
     "use strict";
-    var __defProp$16 = Object.defineProperty;
-    var __defProps$y = Object.defineProperties;
-    var __getOwnPropDescs$y = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$17 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$17 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$17 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$16 = (obj, key, value) => key in obj ? __defProp$16(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$16 = (a, b) => {
+    var __defProp$19 = Object.defineProperty;
+    var __defProps$A = Object.defineProperties;
+    var __getOwnPropDescs$A = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$1a = Object.getOwnPropertySymbols;
+    var __hasOwnProp$1a = Object.prototype.hasOwnProperty;
+    var __propIsEnum$1a = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$19 = (obj, key, value) => key in obj ? __defProp$19(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$19 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$17.call(b, prop))
-          __defNormalProp$16(a, prop, b[prop]);
-      if (__getOwnPropSymbols$17)
-        for (var prop of __getOwnPropSymbols$17(b)) {
-          if (__propIsEnum$17.call(b, prop))
-            __defNormalProp$16(a, prop, b[prop]);
+        if (__hasOwnProp$1a.call(b, prop))
+          __defNormalProp$19(a, prop, b[prop]);
+      if (__getOwnPropSymbols$1a)
+        for (var prop of __getOwnPropSymbols$1a(b)) {
+          if (__propIsEnum$1a.call(b, prop))
+            __defNormalProp$19(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$y = (a, b) => __defProps$y(a, __getOwnPropDescs$y(b));
+    var __spreadProps$A = (a, b) => __defProps$A(a, __getOwnPropDescs$A(b));
     const validWeights = [
       "normal",
       "bold",
@@ -22643,7 +23073,7 @@ ${e}`);
           const data = (_f = options.data) != null ? _f : {};
           for (let i = 0; i < weights.length; i++) {
             const weight = weights[i];
-            const font = new FontFace(name, `url('${encodeURIWhenNeeded(url)}')`, __spreadProps$y(__spreadValues$16({}, data), {
+            const font = new FontFace(name, `url('${encodeURIWhenNeeded(url)}')`, __spreadProps$A(__spreadValues$19({}, data), {
               weight
             }));
             await font.load();
@@ -22951,30 +23381,6 @@ ${e}`);
     }
 
     "use strict";
-    const cachedGroups = {};
-    function getTextureBatchBindGroup(textures, size, maxTextures) {
-      let uid = 2166136261;
-      for (let i = 0; i < size; i++) {
-        uid ^= textures[i].uid;
-        uid = Math.imul(uid, 16777619);
-        uid >>>= 0;
-      }
-      return cachedGroups[uid] || generateTextureBatchBindGroup(textures, size, uid, maxTextures);
-    }
-    function generateTextureBatchBindGroup(textures, size, key, maxTextures) {
-      const bindGroupResources = {};
-      let bindIndex = 0;
-      for (let i = 0; i < maxTextures; i++) {
-        const texture = i < size ? textures[i] : Texture.EMPTY.source;
-        bindGroupResources[bindIndex++] = texture.source;
-        bindGroupResources[bindIndex++] = texture.style;
-      }
-      const bindGroup = new BindGroup(bindGroupResources);
-      cachedGroups[key] = bindGroup;
-      return bindGroup;
-    }
-
-    "use strict";
     class ViewableBuffer {
       constructor(sizeOrBuffer) {
         if (typeof sizeOrBuffer === "number") {
@@ -23193,19 +23599,19 @@ ${e}`);
     }
 
     "use strict";
-    var __defProp$15 = Object.defineProperty;
-    var __getOwnPropSymbols$16 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$16 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$16 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$15 = (obj, key, value) => key in obj ? __defProp$15(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$15 = (a, b) => {
+    var __defProp$18 = Object.defineProperty;
+    var __getOwnPropSymbols$19 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$19 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$19 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$18 = (obj, key, value) => key in obj ? __defProp$18(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$18 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$16.call(b, prop))
-          __defNormalProp$15(a, prop, b[prop]);
-      if (__getOwnPropSymbols$16)
-        for (var prop of __getOwnPropSymbols$16(b)) {
-          if (__propIsEnum$16.call(b, prop))
-            __defNormalProp$15(a, prop, b[prop]);
+        if (__hasOwnProp$19.call(b, prop))
+          __defNormalProp$18(a, prop, b[prop]);
+      if (__getOwnPropSymbols$19)
+        for (var prop of __getOwnPropSymbols$19(b)) {
+          if (__propIsEnum$19.call(b, prop))
+            __defNormalProp$18(a, prop, b[prop]);
         }
       return a;
     };
@@ -23264,7 +23670,7 @@ ${e}`);
         /** An array of all batches created during the current rendering process. */
         this.batches = [];
         this._elements = [];
-        options = __spreadValues$15(__spreadValues$15({}, _Batcher.defaultOptions), options);
+        options = __spreadValues$18(__spreadValues$18({}, _Batcher.defaultOptions), options);
         if (!options.maxTextures) {
           deprecation("v8.8.0", "maxTextures is a required option for Batcher now, please pass it in the options");
           options.maxTextures = getMaxTexturesPerBatch();
@@ -23393,7 +23799,6 @@ ${e}`);
             batchElements.push(element);
             continue;
           }
-          source._batchTick = BATCH_TICK;
           if (textureBatch.count >= maxTextures || breakRequired) {
             this._finishBatch(
               batch,
@@ -23416,6 +23821,7 @@ ${e}`);
             batchElements = [];
             ++BATCH_TICK;
           }
+          source._batchTick = BATCH_TICK;
           element._textureId = source._textureBindLocation = textureBatch.count;
           textureBatch.ids[source.uid] = textureBatch.count;
           textureBatch.textures[textureBatch.count++] = source;
@@ -23576,19 +23982,19 @@ ${e}`);
     let Batcher = _Batcher;
 
     "use strict";
-    const placeHolderBufferData = new Float32Array(1);
-    const placeHolderIndexData = new Uint32Array(1);
+    const placeHolderBufferData$1 = new Float32Array(1);
+    const placeHolderIndexData$1 = new Uint32Array(1);
     class BatchGeometry extends Geometry {
       constructor() {
         const vertexSize = 6;
         const attributeBuffer = new Buffer({
-          data: placeHolderBufferData,
+          data: placeHolderBufferData$1,
           label: "attribute-batch-buffer",
           usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
           shrinkToFit: false
         });
         const indexBuffer = new Buffer({
-          data: placeHolderIndexData,
+          data: placeHolderIndexData$1,
           label: "index-batch-buffer",
           usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
           // | BufferUsage.STATIC,
@@ -24002,19 +24408,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$14 = Object.defineProperty;
-    var __getOwnPropSymbols$15 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$15 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$15 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$14 = (obj, key, value) => key in obj ? __defProp$14(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$14 = (a, b) => {
+    var __defProp$17 = Object.defineProperty;
+    var __getOwnPropSymbols$18 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$18 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$18 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$17 = (obj, key, value) => key in obj ? __defProp$17(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$17 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$15.call(b, prop))
-          __defNormalProp$14(a, prop, b[prop]);
-      if (__getOwnPropSymbols$15)
-        for (var prop of __getOwnPropSymbols$15(b)) {
-          if (__propIsEnum$15.call(b, prop))
-            __defNormalProp$14(a, prop, b[prop]);
+        if (__hasOwnProp$18.call(b, prop))
+          __defNormalProp$17(a, prop, b[prop]);
+      if (__getOwnPropSymbols$18)
+        for (var prop of __getOwnPropSymbols$18(b)) {
+          if (__propIsEnum$18.call(b, prop))
+            __defNormalProp$17(a, prop, b[prop]);
         }
       return a;
     };
@@ -24042,7 +24448,7 @@ ${parts.join("\n")}
       });
     }
     function compileHighShaderGlProgram({ bits, name }) {
-      return new GlProgram(__spreadValues$14({
+      return new GlProgram(__spreadValues$17({
         name
       }, compileHighShaderGl({
         template: {
@@ -24411,6 +24817,30 @@ ${parts.join("\n")}
     let DefaultBatcher = _DefaultBatcher;
 
     "use strict";
+    const cachedGroups = {};
+    function getTextureBatchBindGroup(textures, size, maxTextures) {
+      let uid = 2166136261;
+      for (let i = 0; i < size; i++) {
+        uid ^= textures[i].uid;
+        uid = Math.imul(uid, 16777619);
+        uid >>>= 0;
+      }
+      return cachedGroups[uid] || generateTextureBatchBindGroup(textures, size, uid, maxTextures);
+    }
+    function generateTextureBatchBindGroup(textures, size, key, maxTextures) {
+      const bindGroupResources = {};
+      let bindIndex = 0;
+      for (let i = 0; i < maxTextures; i++) {
+        const texture = i < size ? textures[i] : Texture.EMPTY.source;
+        bindGroupResources[bindIndex++] = texture.source;
+        bindGroupResources[bindIndex++] = texture.style;
+      }
+      const bindGroup = new BindGroup(bindGroupResources);
+      cachedGroups[key] = bindGroup;
+      return bindGroup;
+    }
+
+    "use strict";
     class GCManagedHash {
       constructor(options) {
         // Exposed directly for GC system access
@@ -24452,6 +24882,149 @@ ${parts.join("\n")}
         this.items = /* @__PURE__ */ Object.create(null);
         this._renderer = null;
         this._onUnload = null;
+      }
+    }
+
+    "use strict";
+    class AbstractGraphicsContextRenderData {
+      constructor() {
+        this.instructions = new InstructionSet();
+      }
+      init(options) {
+        const maxTextures = options.maxTextures;
+        this.batcher ? this.batcher._updateMaxTextures(maxTextures) : this.batcher = this._createBatcher(maxTextures);
+        this.instructions.reset();
+      }
+      destroy() {
+        this.batcher.destroy();
+        this.instructions.destroy();
+        this.batcher = null;
+        this.instructions = null;
+      }
+    }
+    class AbstractGpuGraphicsContext {
+      constructor() {
+        this.batches = [];
+      }
+      reset() {
+        if (this.batches) {
+          this.batches.forEach((batch) => {
+            BigPool.return(batch);
+          });
+        }
+        if (this.graphicsData) {
+          BigPool.return(this.graphicsData);
+        }
+        this.isBatchable = false;
+        this.context = null;
+        this.batches.length = 0;
+        this.graphicsData = null;
+      }
+      destroy() {
+        this.reset();
+        this.batches = null;
+      }
+    }
+    class AbstractGraphicsContextSystem {
+      /**
+       * @param renderer - The renderer this system works for
+       * @param name - Name of the managed contexts, for the garbage collector
+       */
+      constructor(renderer, name) {
+        this._renderer = renderer;
+        this._managedContexts = new GCManagedHash({ renderer, type: "resource", name });
+      }
+      /**
+       * Returns the render data for a given GraphicsContext.
+       * @param context - The GraphicsContext to get the render data for.
+       * @internal
+       */
+      getContextRenderData(context) {
+        return this._getGpuData(context).graphicsData || this._initContextRenderData(context);
+      }
+      /**
+       * Updates the GPU context for a given GraphicsContext.
+       * If the context is dirty, it will rebuild the batches and geometry data.
+       * @param context - The GraphicsContext to update.
+       * @returns The updated GPU context.
+       * @internal
+       */
+      updateGpuContext(context) {
+        const hasContext = !!this._getGpuData(context);
+        const gpuContext = this._getGpuData(context) || this._initContext(context);
+        if (context.dirty || !hasContext) {
+          if (hasContext) {
+            gpuContext.reset();
+            gpuContext.context = context;
+          }
+          this._buildContextData(context, gpuContext);
+          const batchMode = context.batchMode;
+          if (context.customShader || batchMode === "no-batch") {
+            gpuContext.isBatchable = false;
+          } else if (batchMode === "auto") {
+            gpuContext.isBatchable = this._getGeometrySize(gpuContext).attributes < 400;
+          } else {
+            gpuContext.isBatchable = true;
+          }
+          context.dirty = false;
+        }
+        return gpuContext;
+      }
+      /**
+       * Returns the GPU context for a given GraphicsContext.
+       * If it does not exist, it will initialize a new one.
+       * @param context - The GraphicsContext to get the GPU context for.
+       * @returns The GPU context for the given GraphicsContext.
+       * @internal
+       */
+      getGpuContext(context) {
+        return this._getGpuData(context) || this._initContext(context);
+      }
+      _getGpuData(context) {
+        return context._gpuData[this._renderer.uid];
+      }
+      _initContextRenderData(context) {
+        const maxTextures = this._renderer.limits.maxBatchableTextures;
+        const gpuContext = this._getGpuData(context);
+        const graphicsData = this._getRenderData(maxTextures, gpuContext);
+        const { batches } = gpuContext;
+        gpuContext.graphicsData = graphicsData;
+        const { attributes, indices } = this._getGeometrySize(gpuContext);
+        for (let i = 0; i < batches.length; i++) {
+          batches[i].applyTransform = false;
+        }
+        const batcher = graphicsData.batcher;
+        batcher.ensureAttributeBuffer(attributes);
+        batcher.ensureIndexBuffer(indices);
+        batcher.begin();
+        for (let i = 0; i < batches.length; i++) {
+          batcher.add(batches[i]);
+        }
+        batcher.finish(graphicsData.instructions);
+        const geometry = batcher.geometry;
+        geometry.indexBuffer.setDataWithSize(batcher.indexBuffer, batcher.indexSize, true);
+        geometry.buffers[0].setDataWithSize(batcher.attributeBuffer.float32View, batcher.attributeSize, true);
+        const drawBatches = batcher.batches;
+        for (let i = 0; i < batcher.batchIndex; i++) {
+          const batch = drawBatches[i];
+          batch.bindGroup = getTextureBatchBindGroup(
+            batch.textures.textures,
+            batch.textures.count,
+            maxTextures
+          );
+        }
+        return graphicsData;
+      }
+      _initContext(context) {
+        const gpuContext = this._createGpuContext();
+        gpuContext.context = context;
+        context._gpuData[this._renderer.uid] = gpuContext;
+        this._managedContexts.add(context);
+        return gpuContext;
+      }
+      destroy() {
+        this._managedContexts.destroy();
+        this._renderer = null;
       }
     }
 
@@ -24510,24 +25083,14 @@ ${parts.join("\n")}
 
     "use strict";
     const identityMatrix = new Matrix();
-    class BatchableGraphics {
+    class AbstractBatchableGraphics {
       constructor() {
         this.packAsQuad = false;
-        this.batcherName = "default";
         this.topology = "triangle-list";
         this.applyTransform = true;
         this.roundPixels = 0;
         this._batcher = null;
         this._batch = null;
-      }
-      get uvs() {
-        return this.geometryData.uvs;
-      }
-      get positions() {
-        return this.geometryData.vertices;
-      }
-      get indices() {
-        return this.geometryData.indices;
       }
       get blendMode() {
         if (this.renderable && this.applyTransform) {
@@ -24548,6 +25111,34 @@ ${parts.join("\n")}
         var _a;
         return ((_a = this.renderable) == null ? void 0 : _a.groupTransform) || identityMatrix;
       }
+      reset() {
+        this.applyTransform = true;
+        this.renderable = null;
+        this.topology = "triangle-list";
+      }
+      destroy() {
+        this.renderable = null;
+        this.texture = null;
+        this._batcher = null;
+        this._batch = null;
+      }
+    }
+
+    "use strict";
+    class BatchableGraphics extends AbstractBatchableGraphics {
+      constructor() {
+        super(...arguments);
+        this.batcherName = "default";
+      }
+      get uvs() {
+        return this.geometryData.uvs;
+      }
+      get positions() {
+        return this.geometryData.vertices;
+      }
+      get indices() {
+        return this.geometryData.indices;
+      }
       copyTo(gpuBuffer) {
         gpuBuffer.indexOffset = this.indexOffset;
         gpuBuffer.indexSize = this.indexSize;
@@ -24559,40 +25150,32 @@ ${parts.join("\n")}
         gpuBuffer.geometryData = this.geometryData;
         gpuBuffer.topology = this.topology;
       }
-      reset() {
-        this.applyTransform = true;
-        this.renderable = null;
-        this.topology = "triangle-list";
-      }
       destroy() {
-        this.renderable = null;
-        this.texture = null;
+        super.destroy();
         this.geometryData = null;
-        this._batcher = null;
-        this._batch = null;
       }
     }
 
     "use strict";
-    var __defProp$13 = Object.defineProperty;
-    var __defProps$x = Object.defineProperties;
-    var __getOwnPropDescs$x = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$14 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$14 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$14 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$13 = (obj, key, value) => key in obj ? __defProp$13(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$13 = (a, b) => {
+    var __defProp$16 = Object.defineProperty;
+    var __defProps$z = Object.defineProperties;
+    var __getOwnPropDescs$z = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$17 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$17 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$17 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$16 = (obj, key, value) => key in obj ? __defProp$16(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$16 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$14.call(b, prop))
-          __defNormalProp$13(a, prop, b[prop]);
-      if (__getOwnPropSymbols$14)
-        for (var prop of __getOwnPropSymbols$14(b)) {
-          if (__propIsEnum$14.call(b, prop))
-            __defNormalProp$13(a, prop, b[prop]);
+        if (__hasOwnProp$17.call(b, prop))
+          __defNormalProp$16(a, prop, b[prop]);
+      if (__getOwnPropSymbols$17)
+        for (var prop of __getOwnPropSymbols$17(b)) {
+          if (__propIsEnum$17.call(b, prop))
+            __defNormalProp$16(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$x = (a, b) => __defProps$x(a, __getOwnPropDescs$x(b));
+    var __spreadProps$z = (a, b) => __defProps$z(a, __getOwnPropDescs$z(b));
     const buildCircle = {
       extension: {
         type: ExtensionType.ShapeBuilder,
@@ -24735,8 +25318,8 @@ ${parts.join("\n")}
         indices[indicesOffset++] = count - 1;
       }
     };
-    const buildEllipse = __spreadProps$x(__spreadValues$13({}, buildCircle), { extension: __spreadProps$x(__spreadValues$13({}, buildCircle.extension), { name: "ellipse" }) });
-    const buildRoundedRectangle = __spreadProps$x(__spreadValues$13({}, buildCircle), { extension: __spreadProps$x(__spreadValues$13({}, buildCircle.extension), { name: "roundedRectangle" }) });
+    const buildEllipse = __spreadProps$z(__spreadValues$16({}, buildCircle), { extension: __spreadProps$z(__spreadValues$16({}, buildCircle.extension), { name: "ellipse" }) });
+    const buildRoundedRectangle = __spreadProps$z(__spreadValues$16({}, buildCircle), { extension: __spreadProps$z(__spreadValues$16({}, buildCircle.extension), { name: "roundedRectangle" }) });
 
     "use strict";
     const closePointEps = 1e-4;
@@ -25245,19 +25828,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$12 = Object.defineProperty;
-    var __getOwnPropSymbols$13 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$13 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$13 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$12 = (obj, key, value) => key in obj ? __defProp$12(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$12 = (a, b) => {
+    var __defProp$15 = Object.defineProperty;
+    var __getOwnPropSymbols$16 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$16 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$16 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$15 = (obj, key, value) => key in obj ? __defProp$15(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$15 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$13.call(b, prop))
-          __defNormalProp$12(a, prop, b[prop]);
-      if (__getOwnPropSymbols$13)
-        for (var prop of __getOwnPropSymbols$13(b)) {
-          if (__propIsEnum$13.call(b, prop))
-            __defNormalProp$12(a, prop, b[prop]);
+        if (__hasOwnProp$16.call(b, prop))
+          __defNormalProp$15(a, prop, b[prop]);
+      if (__getOwnPropSymbols$16)
+        for (var prop of __getOwnPropSymbols$16(b)) {
+          if (__propIsEnum$16.call(b, prop))
+            __defNormalProp$15(a, prop, b[prop]);
         }
       return a;
     };
@@ -25282,7 +25865,7 @@ ${parts.join("\n")}
         var _a;
         let options = ensureGradientOptions(args);
         const defaults = options.type === "radial" ? _FillGradient.defaultRadialOptions : _FillGradient.defaultLinearOptions;
-        options = __spreadValues$12(__spreadValues$12({}, defaults), definedProps(options));
+        options = __spreadValues$15(__spreadValues$15({}, defaults), definedProps(options));
         this._textureSize = options.textureSize;
         this._wrapMode = options.wrapMode;
         if (options.type === "radial") {
@@ -25642,7 +26225,7 @@ ${parts.join("\n")}
           if (holes) {
             const holeIndices = [];
             const otherPoints = points.slice();
-            const holeArrays = getHoleArrays(holes);
+            const holeArrays = getHoleArrays$1(holes);
             holeArrays.forEach((holePoints) => {
               holeIndices.push(otherPoints.length / 2);
               otherPoints.push(...holePoints);
@@ -25682,7 +26265,7 @@ ${parts.join("\n")}
         batches.push(graphicsBatch);
       });
     }
-    function getHoleArrays(holePrimitives) {
+    function getHoleArrays$1(holePrimitives) {
       const holeArrays = [];
       for (let k = 0; k < holePrimitives.length; k++) {
         const holePrimitive = holePrimitives[k].shape;
@@ -25696,9 +26279,9 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    class GpuGraphicsContext {
+    class GpuGraphicsContext extends AbstractGpuGraphicsContext {
       constructor() {
-        this.batches = [];
+        super(...arguments);
         this.geometryData = {
           vertices: [],
           uvs: [],
@@ -25706,37 +26289,17 @@ ${parts.join("\n")}
         };
       }
       reset() {
-        if (this.batches) {
-          this.batches.forEach((batch) => {
-            BigPool.return(batch);
-          });
-        }
-        if (this.graphicsData) {
-          BigPool.return(this.graphicsData);
-        }
-        this.isBatchable = false;
-        this.context = null;
-        this.batches.length = 0;
+        super.reset();
         this.geometryData.indices.length = 0;
         this.geometryData.vertices.length = 0;
         this.geometryData.uvs.length = 0;
-        this.graphicsData = null;
       }
       destroy() {
-        this.reset();
-        this.batches = null;
+        super.destroy();
         this.geometryData = null;
       }
     }
-    class GraphicsContextRenderData {
-      constructor() {
-        this.instructions = new InstructionSet();
-      }
-      init(options) {
-        const maxTextures = options.maxTextures;
-        this.batcher ? this.batcher._updateMaxTextures(maxTextures) : this.batcher = new DefaultBatcher({ maxTextures });
-        this.instructions.reset();
-      }
+    class GraphicsContextRenderData extends AbstractGraphicsContextRenderData {
       /**
        * @deprecated since version 8.0.0
        * Use `batcher.geometry` instead.
@@ -25746,17 +26309,13 @@ ${parts.join("\n")}
         deprecation(v8_3_4, "GraphicsContextRenderData#geometry is deprecated, please use batcher.geometry instead.");
         return this.batcher.geometry;
       }
-      destroy() {
-        this.batcher.destroy();
-        this.instructions.destroy();
-        this.batcher = null;
-        this.instructions = null;
+      _createBatcher(maxTextures) {
+        return new DefaultBatcher({ maxTextures });
       }
     }
-    const _GraphicsContextSystem = class _GraphicsContextSystem {
+    const _GraphicsContextSystem = class _GraphicsContextSystem extends AbstractGraphicsContextSystem {
       constructor(renderer) {
-        this._renderer = renderer;
-        this._managedContexts = new GCManagedHash({ renderer, type: "resource", name: "graphicsContext" });
+        super(renderer, "graphicsContext");
       }
       /**
        * Runner init called, update the default options
@@ -25766,96 +26325,18 @@ ${parts.join("\n")}
         var _a;
         _GraphicsContextSystem.defaultOptions.bezierSmoothness = (_a = options == null ? void 0 : options.bezierSmoothness) != null ? _a : _GraphicsContextSystem.defaultOptions.bezierSmoothness;
       }
-      /**
-       * Returns the render data for a given GraphicsContext.
-       * @param context - The GraphicsContext to get the render data for.
-       * @internal
-       */
-      getContextRenderData(context) {
-        return context._gpuData[this._renderer.uid].graphicsData || this._initContextRenderData(context);
+      _createGpuContext() {
+        return new GpuGraphicsContext();
       }
-      /**
-       * Updates the GPU context for a given GraphicsContext.
-       * If the context is dirty, it will rebuild the batches and geometry data.
-       * @param context - The GraphicsContext to update.
-       * @returns The updated GpuGraphicsContext.
-       * @internal
-       */
-      updateGpuContext(context) {
-        const hasContext = !!context._gpuData[this._renderer.uid];
-        const gpuContext = context._gpuData[this._renderer.uid] || this._initContext(context);
-        if (context.dirty || !hasContext) {
-          if (hasContext) {
-            gpuContext.reset();
-          }
-          buildContextBatches(context, gpuContext);
-          const batchMode = context.batchMode;
-          if (context.customShader || batchMode === "no-batch") {
-            gpuContext.isBatchable = false;
-          } else if (batchMode === "auto") {
-            gpuContext.isBatchable = gpuContext.geometryData.vertices.length < 400;
-          } else {
-            gpuContext.isBatchable = true;
-          }
-          context.dirty = false;
-        }
-        return gpuContext;
+      _buildContextData(context, gpuContext) {
+        buildContextBatches(context, gpuContext);
       }
-      /**
-       * Returns the GpuGraphicsContext for a given GraphicsContext.
-       * If it does not exist, it will initialize a new one.
-       * @param context - The GraphicsContext to get the GpuGraphicsContext for.
-       * @returns The GpuGraphicsContext for the given GraphicsContext.
-       * @internal
-       */
-      getGpuContext(context) {
-        return context._gpuData[this._renderer.uid] || this._initContext(context);
+      _getGeometrySize(gpuContext) {
+        const { vertices, indices } = gpuContext.geometryData;
+        return { attributes: vertices.length, indices: indices.length };
       }
-      _initContextRenderData(context) {
-        const graphicsData = BigPool.get(GraphicsContextRenderData, {
-          maxTextures: this._renderer.limits.maxBatchableTextures
-        });
-        const gpuContext = context._gpuData[this._renderer.uid];
-        const { batches, geometryData } = gpuContext;
-        gpuContext.graphicsData = graphicsData;
-        const vertexSize = geometryData.vertices.length;
-        const indexSize = geometryData.indices.length;
-        for (let i = 0; i < batches.length; i++) {
-          batches[i].applyTransform = false;
-        }
-        const batcher = graphicsData.batcher;
-        batcher.ensureAttributeBuffer(vertexSize);
-        batcher.ensureIndexBuffer(indexSize);
-        batcher.begin();
-        for (let i = 0; i < batches.length; i++) {
-          const batch = batches[i];
-          batcher.add(batch);
-        }
-        batcher.finish(graphicsData.instructions);
-        const geometry = batcher.geometry;
-        geometry.indexBuffer.setDataWithSize(batcher.indexBuffer, batcher.indexSize, true);
-        geometry.buffers[0].setDataWithSize(batcher.attributeBuffer.float32View, batcher.attributeSize, true);
-        const drawBatches = batcher.batches;
-        for (let i = 0; i < batcher.batchIndex; i++) {
-          const batch = drawBatches[i];
-          batch.bindGroup = getTextureBatchBindGroup(
-            batch.textures.textures,
-            batch.textures.count,
-            this._renderer.limits.maxBatchableTextures
-          );
-        }
-        return graphicsData;
-      }
-      _initContext(context) {
-        const gpuContext = new GpuGraphicsContext();
-        gpuContext.context = context;
-        context._gpuData[this._renderer.uid] = gpuContext;
-        this._managedContexts.add(context);
-        return gpuContext;
-      }
-      destroy() {
-        this._managedContexts.destroy();
-        this._renderer = null;
+      _getRenderData(maxTextures) {
+        return BigPool.get(GraphicsContextRenderData, { maxTextures });
       }
     };
     /** @ignore */
@@ -27623,19 +28104,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$11 = Object.defineProperty;
-    var __getOwnPropSymbols$12 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$12 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$12 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$11 = (obj, key, value) => key in obj ? __defProp$11(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$11 = (a, b) => {
+    var __defProp$14 = Object.defineProperty;
+    var __getOwnPropSymbols$15 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$15 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$15 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$14 = (obj, key, value) => key in obj ? __defProp$14(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$14 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$12.call(b, prop))
-          __defNormalProp$11(a, prop, b[prop]);
-      if (__getOwnPropSymbols$12)
-        for (var prop of __getOwnPropSymbols$12(b)) {
-          if (__propIsEnum$12.call(b, prop))
-            __defNormalProp$11(a, prop, b[prop]);
+        if (__hasOwnProp$15.call(b, prop))
+          __defNormalProp$14(a, prop, b[prop]);
+      if (__getOwnPropSymbols$15)
+        for (var prop of __getOwnPropSymbols$15(b)) {
+          if (__propIsEnum$15.call(b, prop))
+            __defNormalProp$14(a, prop, b[prop]);
         }
       return a;
     };
@@ -27664,12 +28145,12 @@ ${parts.join("\n")}
       const children = svg.children;
       const { fillStyle: f1, strokeStyle: s1 } = parseSVGStyle(svg, session);
       if (f1 && fillStyle) {
-        fillStyle = __spreadValues$11(__spreadValues$11({}, fillStyle), f1);
+        fillStyle = __spreadValues$14(__spreadValues$14({}, fillStyle), f1);
       } else if (f1) {
         fillStyle = f1;
       }
       if (s1 && strokeStyle) {
-        strokeStyle = __spreadValues$11(__spreadValues$11({}, strokeStyle), s1);
+        strokeStyle = __spreadValues$14(__spreadValues$14({}, strokeStyle), s1);
       } else if (s1) {
         strokeStyle = s1;
       }
@@ -27794,14 +28275,14 @@ ${parts.join("\n")}
           break;
         case "polygon":
           pointsString = svg.getAttribute("points");
-          points = pointsString.match(/-?\d+/g).map((n) => parseInt(n, 10));
+          points = pointsString.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
           session.context.poly(points, true);
           if (fillStyle) session.context.fill(fillStyle);
           if (strokeStyle) session.context.stroke(strokeStyle);
           break;
         case "polyline":
           pointsString = svg.getAttribute("points");
-          points = pointsString.match(/-?\d+/g).map((n) => parseInt(n, 10));
+          points = pointsString.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
           session.context.poly(points, false);
           if (strokeStyle) session.context.stroke(strokeStyle);
           break;
@@ -27903,36 +28384,37 @@ ${parts.join("\n")}
       }
       /** Destroys the fill pattern, releasing resources. This will also destroy the internal texture. */
       destroy() {
-        this.texture.destroy(true);
+        var _a;
+        (_a = this.texture) == null ? void 0 : _a.destroy(true);
         this.texture = null;
       }
     }
 
     "use strict";
-    var __defProp$10 = Object.defineProperty;
-    var __getOwnPropSymbols$11 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$11 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$11 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$10 = (obj, key, value) => key in obj ? __defProp$10(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$10 = (a, b) => {
+    var __defProp$13 = Object.defineProperty;
+    var __getOwnPropSymbols$14 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$14 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$14 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$13 = (obj, key, value) => key in obj ? __defProp$13(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$13 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$11.call(b, prop))
-          __defNormalProp$10(a, prop, b[prop]);
-      if (__getOwnPropSymbols$11)
-        for (var prop of __getOwnPropSymbols$11(b)) {
-          if (__propIsEnum$11.call(b, prop))
-            __defNormalProp$10(a, prop, b[prop]);
+        if (__hasOwnProp$14.call(b, prop))
+          __defNormalProp$13(a, prop, b[prop]);
+      if (__getOwnPropSymbols$14)
+        for (var prop of __getOwnPropSymbols$14(b)) {
+          if (__propIsEnum$14.call(b, prop))
+            __defNormalProp$13(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$n = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$11.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$14.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$11)
-        for (var prop of __getOwnPropSymbols$11(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$11.call(source, prop))
+      if (source != null && __getOwnPropSymbols$14)
+        for (var prop of __getOwnPropSymbols$14(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$14.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -27954,11 +28436,11 @@ ${parts.join("\n")}
       fill.color = temp.toNumber();
       fill.alpha = temp.alpha === 1 ? defaultStyle.alpha : temp.alpha;
       fill.texture = Texture.WHITE;
-      return __spreadValues$10(__spreadValues$10({}, defaultStyle), fill);
+      return __spreadValues$13(__spreadValues$13({}, defaultStyle), fill);
     }
     function handleTexture(fill, value, defaultStyle) {
       fill.texture = value;
-      return __spreadValues$10(__spreadValues$10({}, defaultStyle), fill);
+      return __spreadValues$13(__spreadValues$13({}, defaultStyle), fill);
     }
     function handleFillPattern(fill, value, defaultStyle) {
       fill.fill = value;
@@ -27966,7 +28448,7 @@ ${parts.join("\n")}
       fill.texture = value.texture;
       fill.matrix = value.transform;
       fill.textureSpace = value.textureSpace;
-      return __spreadValues$10(__spreadValues$10({}, defaultStyle), fill);
+      return __spreadValues$13(__spreadValues$13({}, defaultStyle), fill);
     }
     function handleFillGradient(fill, value, defaultStyle) {
       value.buildGradient();
@@ -27975,10 +28457,10 @@ ${parts.join("\n")}
       fill.texture = value.texture;
       fill.matrix = value.transform;
       fill.textureSpace = value.textureSpace;
-      return __spreadValues$10(__spreadValues$10({}, defaultStyle), fill);
+      return __spreadValues$13(__spreadValues$13({}, defaultStyle), fill);
     }
     function handleFillObject(value, defaultStyle) {
-      const style = __spreadValues$10(__spreadValues$10({}, defaultStyle), value);
+      const style = __spreadValues$13(__spreadValues$13({}, defaultStyle), value);
       const color = Color.shared.setValue(style.color);
       style.alpha *= color.alpha;
       style.color = color.toNumber();
@@ -28011,7 +28493,7 @@ ${parts.join("\n")}
       if (!fill) {
         return null;
       }
-      return __spreadValues$10({
+      return __spreadValues$13({
         width,
         alignment,
         miterLimit,
@@ -28064,24 +28546,24 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$$ = Object.defineProperty;
-    var __getOwnPropSymbols$10 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$10 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$10 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$$ = (obj, key, value) => key in obj ? __defProp$$(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$$ = (a, b) => {
+    var __defProp$12 = Object.defineProperty;
+    var __getOwnPropSymbols$13 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$13 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$13 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$12 = (obj, key, value) => key in obj ? __defProp$12(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$12 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$10.call(b, prop))
-          __defNormalProp$$(a, prop, b[prop]);
-      if (__getOwnPropSymbols$10)
-        for (var prop of __getOwnPropSymbols$10(b)) {
-          if (__propIsEnum$10.call(b, prop))
-            __defNormalProp$$(a, prop, b[prop]);
+        if (__hasOwnProp$13.call(b, prop))
+          __defNormalProp$12(a, prop, b[prop]);
+      if (__getOwnPropSymbols$13)
+        for (var prop of __getOwnPropSymbols$13(b)) {
+          if (__propIsEnum$13.call(b, prop))
+            __defNormalProp$12(a, prop, b[prop]);
         }
       return a;
     };
     const tmpPoint = new Point();
-    const tempMatrix$5 = new Matrix();
+    const tempMatrix$6 = new Matrix();
     const _GraphicsContext = class _GraphicsContext extends EventEmitter {
       constructor() {
         super(...arguments);
@@ -28109,8 +28591,8 @@ ${parts.join("\n")}
         this.destroyed = false;
         this._activePath = new GraphicsPath();
         this._transform = new Matrix();
-        this._fillStyle = __spreadValues$$({}, _GraphicsContext.defaultFillStyle);
-        this._strokeStyle = __spreadValues$$({}, _GraphicsContext.defaultStrokeStyle);
+        this._fillStyle = __spreadValues$12({}, _GraphicsContext.defaultFillStyle);
+        this._strokeStyle = __spreadValues$12({}, _GraphicsContext.defaultStrokeStyle);
         this._stateStack = [];
         this._tick = 0;
         this._bounds = new Bounds();
@@ -28124,11 +28606,12 @@ ${parts.join("\n")}
       clone() {
         const clone = new _GraphicsContext();
         clone.batchMode = this.batchMode;
+        clone.customShader = this.customShader;
         clone.instructions = this.instructions.slice();
         clone._activePath = this._activePath.clone();
         clone._transform = this._transform.clone();
-        clone._fillStyle = __spreadValues$$({}, this._fillStyle);
-        clone._strokeStyle = __spreadValues$$({}, this._strokeStyle);
+        clone._fillStyle = __spreadValues$12({}, this._fillStyle);
+        clone._strokeStyle = __spreadValues$12({}, this._strokeStyle);
         clone._stateStack = this._stateStack.slice();
         clone._bounds = this._bounds.clone();
         clone._boundsDirty = true;
@@ -28657,8 +29140,8 @@ ${parts.join("\n")}
       save() {
         this._stateStack.push({
           transform: this._transform.clone(),
-          fillStyle: __spreadValues$$({}, this._fillStyle),
-          strokeStyle: __spreadValues$$({}, this._strokeStyle)
+          fillStyle: __spreadValues$12({}, this._fillStyle),
+          strokeStyle: __spreadValues$12({}, this._strokeStyle)
         });
         return this;
       }
@@ -28709,8 +29192,8 @@ ${parts.join("\n")}
           this._transform.append(a);
           return this;
         }
-        tempMatrix$5.set(a, b, c, d, dx, dy);
-        this._transform.append(tempMatrix$5);
+        tempMatrix$6.set(a, b, c, d, dx, dy);
+        this._transform.append(tempMatrix$6);
         return this;
       }
       /**
@@ -28953,30 +29436,30 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$_ = Object.defineProperty;
-    var __getOwnPropSymbols$$ = Object.getOwnPropertySymbols;
-    var __hasOwnProp$$ = Object.prototype.hasOwnProperty;
-    var __propIsEnum$$ = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$_ = (obj, key, value) => key in obj ? __defProp$_(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$_ = (a, b) => {
+    var __defProp$11 = Object.defineProperty;
+    var __getOwnPropSymbols$12 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$12 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$12 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$11 = (obj, key, value) => key in obj ? __defProp$11(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$11 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$$.call(b, prop))
-          __defNormalProp$_(a, prop, b[prop]);
-      if (__getOwnPropSymbols$$)
-        for (var prop of __getOwnPropSymbols$$(b)) {
-          if (__propIsEnum$$.call(b, prop))
-            __defNormalProp$_(a, prop, b[prop]);
+        if (__hasOwnProp$12.call(b, prop))
+          __defNormalProp$11(a, prop, b[prop]);
+      if (__getOwnPropSymbols$12)
+        for (var prop of __getOwnPropSymbols$12(b)) {
+          if (__propIsEnum$12.call(b, prop))
+            __defNormalProp$11(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$m = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$$.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$12.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$$)
-        for (var prop of __getOwnPropSymbols$$(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$$.call(source, prop))
+      if (source != null && __getOwnPropSymbols$12)
+        for (var prop of __getOwnPropSymbols$12(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$12.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -29028,7 +29511,7 @@ ${parts.join("\n")}
       context.imageSmoothingQuality = "high";
       context.drawImage(image, 0, 0, width * resolution, height * resolution);
       const _g = (_f = asset.data) != null ? _f : {}, { parseAsGraphicsContext: _p } = _g, rest = __objRest$m(_g, ["parseAsGraphicsContext"]);
-      const base = new ImageSource(__spreadValues$_({
+      const base = new ImageSource(__spreadValues$11({
         resource: canvas,
         alphaMode: "premultiply-alpha-on-upload",
         resolution
@@ -29105,17 +29588,25 @@ ${parts.join("\n")}
        *
        * This method uses a dedicated worker to test ImageBitmap support
        * and caches the result for subsequent calls.
-       * @returns Promise that resolves to true if ImageBitmap is supported, false otherwise
+       * @returns Promise that resolves to true if ImageBitmap is supported, false otherwise.
+       * It also resolves to false when the check worker can't be created or fails to start.
        */
       isImageBitmapSupported() {
         if (this._isImageBitmapSupported !== void 0) return this._isImageBitmapSupported;
         this._isImageBitmapSupported = new Promise((resolve) => {
-          const { worker } = new WorkerInstance$3();
-          worker.addEventListener("message", (event) => {
-            worker.terminate();
+          let worker;
+          const finish = (supported) => {
+            worker == null ? void 0 : worker.terminate();
             WorkerInstance$3.revokeObjectURL();
-            resolve(event.data);
-          });
+            resolve(supported);
+          };
+          try {
+            worker = new WorkerInstance$3().worker;
+            worker.addEventListener("message", (event) => finish(event.data));
+            worker.addEventListener("error", () => finish(false));
+          } catch (_e) {
+            finish(false);
+          }
         });
         return this._isImageBitmapSupported;
       }
@@ -29256,19 +29747,19 @@ ${parts.join("\n")}
     const WorkerManager = new WorkerManagerClass();
 
     "use strict";
-    var __defProp$Z = Object.defineProperty;
-    var __getOwnPropSymbols$_ = Object.getOwnPropertySymbols;
-    var __hasOwnProp$_ = Object.prototype.hasOwnProperty;
-    var __propIsEnum$_ = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$Z = (obj, key, value) => key in obj ? __defProp$Z(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$Z = (a, b) => {
+    var __defProp$10 = Object.defineProperty;
+    var __getOwnPropSymbols$11 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$11 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$11 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$10 = (obj, key, value) => key in obj ? __defProp$10(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$10 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$_.call(b, prop))
-          __defNormalProp$Z(a, prop, b[prop]);
-      if (__getOwnPropSymbols$_)
-        for (var prop of __getOwnPropSymbols$_(b)) {
-          if (__propIsEnum$_.call(b, prop))
-            __defNormalProp$Z(a, prop, b[prop]);
+        if (__hasOwnProp$11.call(b, prop))
+          __defNormalProp$10(a, prop, b[prop]);
+      if (__getOwnPropSymbols$11)
+        for (var prop of __getOwnPropSymbols$11(b)) {
+          if (__propIsEnum$11.call(b, prop))
+            __defNormalProp$10(a, prop, b[prop]);
         }
       return a;
     };
@@ -29329,7 +29820,7 @@ ${parts.join("\n")}
             }
           });
         }
-        const base = new ImageSource(__spreadValues$Z({
+        const base = new ImageSource(__spreadValues$10({
           resource: src,
           alphaMode: "premultiply-alpha-on-upload",
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url)
@@ -29342,25 +29833,25 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$Y = Object.defineProperty;
-    var __defProps$w = Object.defineProperties;
-    var __getOwnPropDescs$w = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$Z = Object.getOwnPropertySymbols;
-    var __hasOwnProp$Z = Object.prototype.hasOwnProperty;
-    var __propIsEnum$Z = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$Y = (obj, key, value) => key in obj ? __defProp$Y(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$Y = (a, b) => {
+    var __defProp$$ = Object.defineProperty;
+    var __defProps$y = Object.defineProperties;
+    var __getOwnPropDescs$y = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$10 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$10 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$10 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$$ = (obj, key, value) => key in obj ? __defProp$$(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$$ = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$Z.call(b, prop))
-          __defNormalProp$Y(a, prop, b[prop]);
-      if (__getOwnPropSymbols$Z)
-        for (var prop of __getOwnPropSymbols$Z(b)) {
-          if (__propIsEnum$Z.call(b, prop))
-            __defNormalProp$Y(a, prop, b[prop]);
+        if (__hasOwnProp$10.call(b, prop))
+          __defNormalProp$$(a, prop, b[prop]);
+      if (__getOwnPropSymbols$10)
+        for (var prop of __getOwnPropSymbols$10(b)) {
+          if (__propIsEnum$10.call(b, prop))
+            __defNormalProp$$(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$w = (a, b) => __defProps$w(a, __getOwnPropDescs$w(b));
+    var __spreadProps$y = (a, b) => __defProps$y(a, __getOwnPropDescs$y(b));
     const potentialVideoExtensions = [".mp4", ".m4v", ".webm", ".ogg", ".ogv", ".h264", ".avi", ".mov"];
     let validVideoExtensions;
     let validVideoMIMEs;
@@ -29438,7 +29929,7 @@ ${parts.join("\n")}
       },
       async load(url, asset, loader) {
         var _a, _b;
-        const options = __spreadValues$Y(__spreadProps$w(__spreadValues$Y({}, VideoSource.defaultOptions), {
+        const options = __spreadValues$$(__spreadProps$y(__spreadValues$$({}, VideoSource.defaultOptions), {
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url),
           alphaMode: ((_b = asset.data) == null ? void 0 : _b.alphaMode) || await detectVideoAlphaMode()
         }), asset.data);
@@ -29482,7 +29973,7 @@ ${parts.join("\n")}
           sourceElement.addEventListener("error", onError);
           videoElement.appendChild(sourceElement);
           async function onCanPlay() {
-            const base = new VideoSource(__spreadProps$w(__spreadValues$Y({}, options), { resource: videoElement }));
+            const base = new VideoSource(__spreadProps$y(__spreadValues$$({}, options), { resource: videoElement }));
             cleanup();
             if (asset.data.preload) {
               await preloadVideo(videoElement);
@@ -29534,19 +30025,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$X = Object.defineProperty;
-    var __getOwnPropSymbols$Y = Object.getOwnPropertySymbols;
-    var __hasOwnProp$Y = Object.prototype.hasOwnProperty;
-    var __propIsEnum$Y = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$X = (obj, key, value) => key in obj ? __defProp$X(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$X = (a, b) => {
+    var __defProp$_ = Object.defineProperty;
+    var __getOwnPropSymbols$$ = Object.getOwnPropertySymbols;
+    var __hasOwnProp$$ = Object.prototype.hasOwnProperty;
+    var __propIsEnum$$ = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$_ = (obj, key, value) => key in obj ? __defProp$_(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$_ = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$Y.call(b, prop))
-          __defNormalProp$X(a, prop, b[prop]);
-      if (__getOwnPropSymbols$Y)
-        for (var prop of __getOwnPropSymbols$Y(b)) {
-          if (__propIsEnum$Y.call(b, prop))
-            __defNormalProp$X(a, prop, b[prop]);
+        if (__hasOwnProp$$.call(b, prop))
+          __defNormalProp$_(a, prop, b[prop]);
+      if (__getOwnPropSymbols$$)
+        for (var prop of __getOwnPropSymbols$$(b)) {
+          if (__propIsEnum$$.call(b, prop))
+            __defNormalProp$_(a, prop, b[prop]);
         }
       return a;
     };
@@ -29655,7 +30146,7 @@ ${parts.join("\n")}
           this.setPreferences(options.preferences);
         }
         if (options.loadOptions) {
-          this.loader.loadOptions = __spreadValues$X(__spreadValues$X({}, this.loader.loadOptions), options.loadOptions);
+          this.loader.loadOptions = __spreadValues$_(__spreadValues$_({}, this.loader.loadOptions), options.loadOptions);
         }
       }
       /**
@@ -29724,6 +30215,9 @@ ${parts.join("\n")}
           if (typeof url !== "string") {
             const aliases = this.resolver.getAlias(url);
             if (aliases.some((alias) => !this.resolver.hasKey(alias))) {
+              if (url.src === void 0) {
+                throw new Error("[Assets] An asset without a src must use registered aliases.");
+              }
               this.add(url);
             }
             return Array.isArray(aliases) ? aliases[0] : aliases;
@@ -30275,43 +30769,28 @@ ${parts.join("\n")}
     "use strict";
 
     "use strict";
-    const detectBasis = {
-      extension: {
-        type: ExtensionType.DetectionParser,
-        priority: 3
-      },
-      test: async () => {
-        if (await isWebGPUSupported()) return true;
-        if (isWebGLSupported()) return true;
-        return false;
-      },
-      add: async (formats) => [...formats, "basis"],
-      remove: async (formats) => formats.filter((f) => f !== "basis")
-    };
-
-    "use strict";
-    var __defProp$W = Object.defineProperty;
-    var __defProps$v = Object.defineProperties;
-    var __getOwnPropDescs$v = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$X = Object.getOwnPropertySymbols;
-    var __hasOwnProp$X = Object.prototype.hasOwnProperty;
-    var __propIsEnum$X = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$W = (obj, key, value) => key in obj ? __defProp$W(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$W = (a, b) => {
+    var __defProp$Z = Object.defineProperty;
+    var __defProps$x = Object.defineProperties;
+    var __getOwnPropDescs$x = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$_ = Object.getOwnPropertySymbols;
+    var __hasOwnProp$_ = Object.prototype.hasOwnProperty;
+    var __propIsEnum$_ = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$Z = (obj, key, value) => key in obj ? __defProp$Z(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$Z = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$X.call(b, prop))
-          __defNormalProp$W(a, prop, b[prop]);
-      if (__getOwnPropSymbols$X)
-        for (var prop of __getOwnPropSymbols$X(b)) {
-          if (__propIsEnum$X.call(b, prop))
-            __defNormalProp$W(a, prop, b[prop]);
+        if (__hasOwnProp$_.call(b, prop))
+          __defNormalProp$Z(a, prop, b[prop]);
+      if (__getOwnPropSymbols$_)
+        for (var prop of __getOwnPropSymbols$_(b)) {
+          if (__propIsEnum$_.call(b, prop))
+            __defNormalProp$Z(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$v = (a, b) => __defProps$v(a, __getOwnPropDescs$v(b));
+    var __spreadProps$x = (a, b) => __defProps$x(a, __getOwnPropDescs$x(b));
     class CompressedSource extends TextureSource {
       constructor(options) {
-        super(__spreadProps$v(__spreadValues$W({}, options), {
+        super(__spreadProps$x(__spreadValues$Z({}, options), {
           mipLevelCount: options.resource.length
         }));
         this.uploadMethodId = "compressed";
@@ -30573,7 +31052,139 @@ ${parts.join("\n")}
       return supportedTextureFormats;
     }
 
-    const WORKER_CODE$1 = "(function () {\n    'use strict';\n\n    function createLevelBuffers(basisTexture, basisTranscoderFormat) {\n      const images = basisTexture.getNumImages();\n      const levels = basisTexture.getNumLevels(0);\n      const success = basisTexture.startTranscoding();\n      if (!success) {\n        throw new Error(\"startTranscoding failed\");\n      }\n      const levelBuffers = [];\n      for (let levelIndex = 0; levelIndex < levels; ++levelIndex) {\n        for (let sliceIndex = 0; sliceIndex < images; ++sliceIndex) {\n          const transcodeSize = basisTexture.getImageTranscodedSizeInBytes(sliceIndex, levelIndex, basisTranscoderFormat);\n          const levelBuffer = new Uint8Array(transcodeSize);\n          const success2 = basisTexture.transcodeImage(levelBuffer, sliceIndex, levelIndex, basisTranscoderFormat, 1, 0);\n          if (!success2) {\n            throw new Error(\"transcodeImage failed\");\n          }\n          levelBuffers.push(levelBuffer);\n        }\n      }\n      return levelBuffers;\n    }\n\n    const gpuFormatToBasisTranscoderFormatMap = {\n      \"bc3-rgba-unorm\": 3,\n      // cTFBC3_RGBA\n      \"bc7-rgba-unorm\": 6,\n      // cTFBC7_RGBA,\n      \"etc2-rgba8unorm\": 1,\n      // cTFETC2_RGBA,\n      \"astc-4x4-unorm\": 10,\n      // cTFASTC_4x4_RGBA,\n      // Uncompressed\n      rgba8unorm: 13,\n      // cTFRGBA32,\n      rgba4unorm: 16\n      // cTFRGBA4444,\n    };\n    function gpuFormatToBasisTranscoderFormat(transcoderFormat) {\n      const format = gpuFormatToBasisTranscoderFormatMap[transcoderFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported transcoderFormat: ${transcoderFormat}`);\n    }\n\n    const settings = {\n      jsUrl: \"basis/basis_transcoder.js\",\n      wasmUrl: \"basis/basis_transcoder.wasm\"\n    };\n    let basisTranscoderFormat;\n    let basisTranscodedTextureFormat;\n    let basisPromise;\n    async function getBasis() {\n      if (!basisPromise) {\n        const absoluteJsUrl = new URL(settings.jsUrl, location.origin).href;\n        const absoluteWasmUrl = new URL(settings.wasmUrl, location.origin).href;\n        importScripts(absoluteJsUrl);\n        basisPromise = new Promise((resolve) => {\n          BASIS({\n            locateFile: (_file) => absoluteWasmUrl\n          }).then((module) => {\n            module.initializeBasis();\n            resolve(module.BasisFile);\n          });\n        });\n      }\n      return basisPromise;\n    }\n    async function fetchBasisTexture(url, BasisTexture) {\n      const basisResponse = await fetch(url);\n      if (basisResponse.ok) {\n        const basisArrayBuffer = await basisResponse.arrayBuffer();\n        return new BasisTexture(new Uint8Array(basisArrayBuffer));\n      }\n      throw new Error(`Failed to load Basis texture: ${url}`);\n    }\n    const preferredTranscodedFormat = [\n      \"bc7-rgba-unorm\",\n      \"astc-4x4-unorm\",\n      \"etc2-rgba8unorm\",\n      \"bc3-rgba-unorm\",\n      \"rgba8unorm\"\n    ];\n    async function load(url) {\n      const BasisTexture = await getBasis();\n      const basisTexture = await fetchBasisTexture(url, BasisTexture);\n      const levelBuffers = createLevelBuffers(basisTexture, basisTranscoderFormat);\n      return {\n        width: basisTexture.getImageWidth(0, 0),\n        height: basisTexture.getImageHeight(0, 0),\n        format: basisTranscodedTextureFormat,\n        resource: levelBuffers,\n        alphaMode: \"no-premultiply-alpha\"\n      };\n    }\n    async function init(jsUrl, wasmUrl, supportedTextures) {\n      if (jsUrl) settings.jsUrl = jsUrl;\n      if (wasmUrl) settings.wasmUrl = wasmUrl;\n      basisTranscodedTextureFormat = preferredTranscodedFormat.filter((format) => supportedTextures.includes(format))[0];\n      basisTranscoderFormat = gpuFormatToBasisTranscoderFormat(basisTranscodedTextureFormat);\n      await getBasis();\n    }\n    const messageHandlers = {\n      init: async (data) => {\n        const { jsUrl, wasmUrl, supportedTextures } = data;\n        await init(jsUrl, wasmUrl, supportedTextures);\n      },\n      load: async (data) => {\n        var _a;\n        try {\n          const textureOptions = await load(data.url);\n          return {\n            type: \"load\",\n            url: data.url,\n            success: true,\n            textureOptions,\n            transferables: (_a = textureOptions.resource) == null ? void 0 : _a.map((arr) => arr.buffer)\n          };\n        } catch (e) {\n          throw e;\n        }\n      }\n    };\n    self.onmessage = (async (messageEvent) => {\n      const message = messageEvent.data;\n      const response = await messageHandlers[message.type](message);\n      if (response) {\n        self.postMessage(response, response.transferables);\n      }\n    });\n\n})();\n";
+    "use strict";
+    const footprints = /* @__PURE__ */ new Set([
+      "4x4",
+      "5x4",
+      "5x5",
+      "6x5",
+      "6x6",
+      "8x5",
+      "8x6",
+      "8x8",
+      "10x5",
+      "10x6",
+      "10x8",
+      "10x10",
+      "12x10",
+      "12x12"
+    ]);
+    function parseASTC(buffer, supportedFormats, srgb = false) {
+      if (buffer.byteLength < 16) {
+        throw new Error("Invalid ASTC file: truncated header");
+      }
+      const header = new DataView(buffer);
+      if (header.getUint32(0, true) !== 1554098963) {
+        throw new Error("Invalid ASTC file: incorrect magic");
+      }
+      const blockWidth = header.getUint8(4);
+      const blockHeight = header.getUint8(5);
+      const footprint = `${blockWidth}x${blockHeight}`;
+      const read24 = (offset) => header.getUint8(offset) | header.getUint8(offset + 1) << 8 | header.getUint8(offset + 2) << 16;
+      const width = read24(7);
+      const height = read24(10);
+      const depth = read24(13);
+      if (header.getUint8(6) !== 1 || depth !== 1) {
+        throw new Error("Invalid ASTC file: only 2D textures with depth 1 are supported");
+      }
+      if (!width || !height) {
+        throw new Error("Invalid ASTC file: dimensions must be nonzero");
+      }
+      if (!footprints.has(footprint)) {
+        throw new Error(`Invalid ASTC block footprint: ${footprint}`);
+      }
+      const format = `astc-${footprint}-unorm${srgb ? "-srgb" : ""}`;
+      if (!supportedFormats.includes(format)) {
+        throw new Error(`Unsupported ASTC texture format: ${format}`);
+      }
+      const byteLength = Math.ceil(width / blockWidth) * Math.ceil(height / blockHeight) * 16;
+      if (buffer.byteLength !== 16 + byteLength) {
+        throw new Error(`Invalid ASTC payload: expected ${byteLength} bytes, got ${buffer.byteLength - 16}`);
+      }
+      return {
+        width,
+        height,
+        format,
+        resource: [new Uint8Array(buffer, 16, byteLength)],
+        alphaMode: "no-premultiply-alpha",
+        autoGenerateMipmaps: false
+      };
+    }
+
+    "use strict";
+    var __defProp$Y = Object.defineProperty;
+    var __defProps$w = Object.defineProperties;
+    var __getOwnPropDescs$w = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$Z = Object.getOwnPropertySymbols;
+    var __hasOwnProp$Z = Object.prototype.hasOwnProperty;
+    var __propIsEnum$Z = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$Y = (obj, key, value) => key in obj ? __defProp$Y(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$Y = (a, b) => {
+      for (var prop in b || (b = {}))
+        if (__hasOwnProp$Z.call(b, prop))
+          __defNormalProp$Y(a, prop, b[prop]);
+      if (__getOwnPropSymbols$Z)
+        for (var prop of __getOwnPropSymbols$Z(b)) {
+          if (__propIsEnum$Z.call(b, prop))
+            __defNormalProp$Y(a, prop, b[prop]);
+        }
+      return a;
+    };
+    var __spreadProps$w = (a, b) => __defProps$w(a, __getOwnPropDescs$w(b));
+    const loadASTC = {
+      extension: {
+        type: ExtensionType.LoadParser,
+        priority: LoaderParserPriority.High,
+        name: "loadASTC"
+      },
+      name: "loadASTC",
+      id: "astc",
+      test(url) {
+        return checkExtension(url, ".astc");
+      },
+      async load(url, asset, loader) {
+        var _a, _b;
+        const supportedFormats = await getSupportedTextureFormats();
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`Failed to load ASTC texture: ${response.status} ${url}`);
+        }
+        const options = parseASTC(await response.arrayBuffer(), supportedFormats, (_a = asset.data) == null ? void 0 : _a.srgb);
+        const [blockWidth, blockHeight] = options.format.split("-")[1].split("x").map(Number);
+        const resolution = ((_b = asset.data) == null ? void 0 : _b.resolution) || getResolutionOfUrl(url);
+        const source = new CompressedSource(__spreadProps$w(__spreadValues$Y({}, options), {
+          width: Math.ceil(options.width / blockWidth) * blockWidth,
+          height: Math.ceil(options.height / blockHeight) * blockHeight
+        }));
+        source.resolution = resolution;
+        const texture = createTexture(source, loader, url);
+        texture.noFrame = false;
+        texture.frame.width = options.width / resolution;
+        texture.frame.height = options.height / resolution;
+        texture.updateUvs();
+        return texture;
+      },
+      unload(texture) {
+        texture.destroy(true);
+      }
+    };
+
+    "use strict";
+    const detectBasis = {
+      extension: {
+        type: ExtensionType.DetectionParser,
+        priority: 3
+      },
+      test: async () => {
+        if (await isWebGPUSupported()) return true;
+        if (isWebGLSupported()) return true;
+        return false;
+      },
+      add: async (formats) => [...formats, "basis"],
+      remove: async (formats) => formats.filter((f) => f !== "basis")
+    };
+
+    const WORKER_CODE$1 = "(function () {\n    'use strict';\n\n    function createLevelBuffers(basisTexture, basisTranscoderFormat) {\n      const images = basisTexture.getNumImages();\n      const levels = basisTexture.getNumLevels(0);\n      const success = basisTexture.startTranscoding();\n      if (!success) {\n        throw new Error(\"startTranscoding failed\");\n      }\n      const levelBuffers = [];\n      for (let levelIndex = 0; levelIndex < levels; ++levelIndex) {\n        for (let sliceIndex = 0; sliceIndex < images; ++sliceIndex) {\n          const transcodeSize = basisTexture.getImageTranscodedSizeInBytes(sliceIndex, levelIndex, basisTranscoderFormat);\n          const levelBuffer = new Uint8Array(transcodeSize);\n          const success2 = basisTexture.transcodeImage(levelBuffer, sliceIndex, levelIndex, basisTranscoderFormat, 1, 0);\n          if (!success2) {\n            throw new Error(\"transcodeImage failed\");\n          }\n          levelBuffers.push(levelBuffer);\n        }\n      }\n      return levelBuffers;\n    }\n\n    function createTextureOptionsFromBasis(BasisFile, data, transcode) {\n      const basisTexture = new BasisFile(data);\n      try {\n        const levelBuffers = createLevelBuffers(basisTexture, transcode.transcoderFormat);\n        return {\n          width: basisTexture.getImageWidth(0, 0),\n          height: basisTexture.getImageHeight(0, 0),\n          format: transcode.transcodedFormat,\n          resource: levelBuffers,\n          alphaMode: \"no-premultiply-alpha\"\n        };\n      } finally {\n        basisTexture.close();\n        basisTexture.delete();\n      }\n    }\n\n    const gpuFormatToBasisTranscoderFormatMap = {\n      \"bc3-rgba-unorm\": 3,\n      // cTFBC3_RGBA\n      \"bc7-rgba-unorm\": 6,\n      // cTFBC7_RGBA,\n      \"etc2-rgba8unorm\": 1,\n      // cTFETC2_RGBA,\n      \"astc-4x4-unorm\": 10,\n      // cTFASTC_4x4_RGBA,\n      // Uncompressed\n      rgba8unorm: 13,\n      // cTFRGBA32,\n      rgba4unorm: 16\n      // cTFRGBA4444,\n    };\n    function gpuFormatToBasisTranscoderFormat(transcoderFormat) {\n      const format = gpuFormatToBasisTranscoderFormatMap[transcoderFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported transcoderFormat: ${transcoderFormat}`);\n    }\n\n    const settings = {\n      jsUrl: \"basis/basis_transcoder.js\",\n      wasmUrl: \"basis/basis_transcoder.wasm\"\n    };\n    let basisTranscoderFormat;\n    let basisTranscodedTextureFormat;\n    let basisPromise;\n    async function getBasis() {\n      if (!basisPromise) {\n        const absoluteJsUrl = new URL(settings.jsUrl, location.origin).href;\n        const absoluteWasmUrl = new URL(settings.wasmUrl, location.origin).href;\n        importScripts(absoluteJsUrl);\n        basisPromise = new Promise((resolve) => {\n          BASIS({\n            locateFile: (_file) => absoluteWasmUrl\n          }).then((module) => {\n            module.initializeBasis();\n            resolve(module.BasisFile);\n          });\n        });\n      }\n      return basisPromise;\n    }\n    async function fetchBasisData(url) {\n      const basisResponse = await fetch(url);\n      if (basisResponse.ok) {\n        return new Uint8Array(await basisResponse.arrayBuffer());\n      }\n      throw new Error(`Failed to load Basis texture: ${url}`);\n    }\n    const preferredTranscodedFormat = [\n      \"bc7-rgba-unorm\",\n      \"astc-4x4-unorm\",\n      \"etc2-rgba8unorm\",\n      \"bc3-rgba-unorm\",\n      \"rgba8unorm\"\n    ];\n    async function load(url) {\n      const BasisFile = await getBasis();\n      const data = await fetchBasisData(url);\n      return createTextureOptionsFromBasis(BasisFile, data, {\n        transcoderFormat: basisTranscoderFormat,\n        transcodedFormat: basisTranscodedTextureFormat\n      });\n    }\n    async function init(jsUrl, wasmUrl, supportedTextures) {\n      if (jsUrl) settings.jsUrl = jsUrl;\n      if (wasmUrl) settings.wasmUrl = wasmUrl;\n      basisTranscodedTextureFormat = preferredTranscodedFormat.filter((format) => supportedTextures.includes(format))[0];\n      basisTranscoderFormat = gpuFormatToBasisTranscoderFormat(basisTranscodedTextureFormat);\n      await getBasis();\n    }\n    const messageHandlers = {\n      init: async (data) => {\n        const { jsUrl, wasmUrl, supportedTextures } = data;\n        await init(jsUrl, wasmUrl, supportedTextures);\n      },\n      load: async (data) => {\n        var _a;\n        try {\n          const textureOptions = await load(data.url);\n          return {\n            type: \"load\",\n            url: data.url,\n            success: true,\n            textureOptions,\n            transferables: (_a = textureOptions.resource) == null ? void 0 : _a.map((arr) => arr.buffer)\n          };\n        } catch (e) {\n          throw e;\n        }\n      }\n    };\n    self.onmessage = (async (messageEvent) => {\n      const message = messageEvent.data;\n      const response = await messageHandlers[message.type](message);\n      if (response) {\n        self.postMessage(response, response.transferables);\n      }\n    });\n\n})();\n";
     let WORKER_URL$1 = null;
     let WorkerInstance$1 = class WorkerInstance
     {
@@ -30635,25 +31246,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$V = Object.defineProperty;
-    var __defProps$u = Object.defineProperties;
-    var __getOwnPropDescs$u = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$W = Object.getOwnPropertySymbols;
-    var __hasOwnProp$W = Object.prototype.hasOwnProperty;
-    var __propIsEnum$W = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$V = (obj, key, value) => key in obj ? __defProp$V(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$V = (a, b) => {
+    var __defProp$X = Object.defineProperty;
+    var __defProps$v = Object.defineProperties;
+    var __getOwnPropDescs$v = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$Y = Object.getOwnPropertySymbols;
+    var __hasOwnProp$Y = Object.prototype.hasOwnProperty;
+    var __propIsEnum$Y = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$X = (obj, key, value) => key in obj ? __defProp$X(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$X = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$W.call(b, prop))
-          __defNormalProp$V(a, prop, b[prop]);
-      if (__getOwnPropSymbols$W)
-        for (var prop of __getOwnPropSymbols$W(b)) {
-          if (__propIsEnum$W.call(b, prop))
-            __defNormalProp$V(a, prop, b[prop]);
+        if (__hasOwnProp$Y.call(b, prop))
+          __defNormalProp$X(a, prop, b[prop]);
+      if (__getOwnPropSymbols$Y)
+        for (var prop of __getOwnPropSymbols$Y(b)) {
+          if (__propIsEnum$Y.call(b, prop))
+            __defNormalProp$X(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$u = (a, b) => __defProps$u(a, __getOwnPropDescs$u(b));
+    var __spreadProps$v = (a, b) => __defProps$v(a, __getOwnPropDescs$v(b));
     const loadBasis = {
       extension: {
         type: ExtensionType.LoadParser,
@@ -30670,7 +31281,7 @@ ${parts.join("\n")}
         var _a;
         const supportedTextures = await getSupportedTextureFormats();
         const textureOptions = await loadBasisOnWorker(url, supportedTextures);
-        const compressedTextureSource = new CompressedSource(__spreadProps$u(__spreadValues$V({}, textureOptions), {
+        const compressedTextureSource = new CompressedSource(__spreadProps$v(__spreadValues$X({}, textureOptions), {
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url)
         }));
         return createTexture(compressedTextureSource, loader, url);
@@ -30707,6 +31318,24 @@ ${parts.join("\n")}
         }
       }
       return levelBuffers;
+    }
+
+    "use strict";
+    function createTextureOptionsFromBasis(BasisFile, data, transcode) {
+      const basisTexture = new BasisFile(data);
+      try {
+        const levelBuffers = createLevelBuffers(basisTexture, transcode.transcoderFormat);
+        return {
+          width: basisTexture.getImageWidth(0, 0),
+          height: basisTexture.getImageHeight(0, 0),
+          format: transcode.transcodedFormat,
+          resource: levelBuffers,
+          alphaMode: "no-premultiply-alpha"
+        };
+      } finally {
+        basisTexture.close();
+        basisTexture.delete();
+      }
     }
 
     "use strict";
@@ -31219,25 +31848,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$U = Object.defineProperty;
-    var __defProps$t = Object.defineProperties;
-    var __getOwnPropDescs$t = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$V = Object.getOwnPropertySymbols;
-    var __hasOwnProp$V = Object.prototype.hasOwnProperty;
-    var __propIsEnum$V = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$U = (obj, key, value) => key in obj ? __defProp$U(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$U = (a, b) => {
+    var __defProp$W = Object.defineProperty;
+    var __defProps$u = Object.defineProperties;
+    var __getOwnPropDescs$u = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$X = Object.getOwnPropertySymbols;
+    var __hasOwnProp$X = Object.prototype.hasOwnProperty;
+    var __propIsEnum$X = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$W = (obj, key, value) => key in obj ? __defProp$W(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$W = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$V.call(b, prop))
-          __defNormalProp$U(a, prop, b[prop]);
-      if (__getOwnPropSymbols$V)
-        for (var prop of __getOwnPropSymbols$V(b)) {
-          if (__propIsEnum$V.call(b, prop))
-            __defNormalProp$U(a, prop, b[prop]);
+        if (__hasOwnProp$X.call(b, prop))
+          __defNormalProp$W(a, prop, b[prop]);
+      if (__getOwnPropSymbols$X)
+        for (var prop of __getOwnPropSymbols$X(b)) {
+          if (__propIsEnum$X.call(b, prop))
+            __defNormalProp$W(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$t = (a, b) => __defProps$t(a, __getOwnPropDescs$t(b));
+    var __spreadProps$u = (a, b) => __defProps$u(a, __getOwnPropDescs$u(b));
     const loadDDS = {
       extension: {
         type: ExtensionType.LoadParser,
@@ -31256,7 +31885,7 @@ ${parts.join("\n")}
         const ddsResponse = await fetch(url);
         const ddsArrayBuffer = await ddsResponse.arrayBuffer();
         const textureOptions = parseDDS(ddsArrayBuffer, supportedTextures);
-        const compressedTextureSource = new CompressedSource(__spreadProps$t(__spreadValues$U({}, textureOptions), {
+        const compressedTextureSource = new CompressedSource(__spreadProps$u(__spreadValues$W({}, textureOptions), {
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url)
         }));
         return createTexture(compressedTextureSource, loader, url);
@@ -31585,31 +32214,18 @@ ${parts.join("\n")}
       };
     }
     function getImageBuffers(dataView, glType, imagePixelByteSize, pixelWidth, pixelHeight, offset, numberOfMipmapLevels, littleEndian) {
-      const alignedWidth = pixelWidth + 3 & ~3;
-      const alignedHeight = pixelHeight + 3 & ~3;
-      let imagePixels = pixelWidth * pixelHeight;
-      if (glType === 0) {
-        imagePixels = alignedWidth * alignedHeight;
-      }
-      let mipByteSize = imagePixels * imagePixelByteSize;
       let mipWidth = pixelWidth;
       let mipHeight = pixelHeight;
-      let alignedMipWidth = alignedWidth;
-      let alignedMipHeight = alignedHeight;
       let imageOffset = offset;
       const imageBuffers = new Array(numberOfMipmapLevels);
       for (let mipmapLevel = 0; mipmapLevel < numberOfMipmapLevels; mipmapLevel++) {
         const imageSize = dataView.getUint32(imageOffset, littleEndian);
-        let elementOffset = imageOffset + 4;
-        imageBuffers[mipmapLevel] = new Uint8Array(dataView.buffer, elementOffset, mipByteSize);
-        elementOffset += mipByteSize;
+        const mipByteSize = glType === 0 ? (mipWidth + 3 & ~3) * (mipHeight + 3 & ~3) * imagePixelByteSize : mipWidth * mipHeight * imagePixelByteSize;
+        imageBuffers[mipmapLevel] = new Uint8Array(dataView.buffer, imageOffset + 4, mipByteSize);
         imageOffset += imageSize + 4;
         imageOffset = imageOffset % 4 !== 0 ? imageOffset + 4 - imageOffset % 4 : imageOffset;
         mipWidth = mipWidth >> 1 || 1;
         mipHeight = mipHeight >> 1 || 1;
-        alignedMipWidth = mipWidth + 4 - 1 & ~(4 - 1);
-        alignedMipHeight = mipHeight + 4 - 1 & ~(4 - 1);
-        mipByteSize = alignedMipWidth * alignedMipHeight * imagePixelByteSize;
       }
       return imageBuffers;
     }
@@ -31669,25 +32285,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$T = Object.defineProperty;
-    var __defProps$s = Object.defineProperties;
-    var __getOwnPropDescs$s = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$U = Object.getOwnPropertySymbols;
-    var __hasOwnProp$U = Object.prototype.hasOwnProperty;
-    var __propIsEnum$U = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$T = (obj, key, value) => key in obj ? __defProp$T(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$T = (a, b) => {
+    var __defProp$V = Object.defineProperty;
+    var __defProps$t = Object.defineProperties;
+    var __getOwnPropDescs$t = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$W = Object.getOwnPropertySymbols;
+    var __hasOwnProp$W = Object.prototype.hasOwnProperty;
+    var __propIsEnum$W = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$V = (obj, key, value) => key in obj ? __defProp$V(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$V = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$U.call(b, prop))
-          __defNormalProp$T(a, prop, b[prop]);
-      if (__getOwnPropSymbols$U)
-        for (var prop of __getOwnPropSymbols$U(b)) {
-          if (__propIsEnum$U.call(b, prop))
-            __defNormalProp$T(a, prop, b[prop]);
+        if (__hasOwnProp$W.call(b, prop))
+          __defNormalProp$V(a, prop, b[prop]);
+      if (__getOwnPropSymbols$W)
+        for (var prop of __getOwnPropSymbols$W(b)) {
+          if (__propIsEnum$W.call(b, prop))
+            __defNormalProp$V(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$s = (a, b) => __defProps$s(a, __getOwnPropDescs$s(b));
+    var __spreadProps$t = (a, b) => __defProps$t(a, __getOwnPropDescs$t(b));
     const loadKTX = {
       extension: {
         type: ExtensionType.LoadParser,
@@ -31706,7 +32322,7 @@ ${parts.join("\n")}
         const ktxResponse = await fetch(url);
         const ktxArrayBuffer = await ktxResponse.arrayBuffer();
         const textureOptions = parseKTX(ktxArrayBuffer, supportedTextures);
-        const compressedTextureSource = new CompressedSource(__spreadProps$s(__spreadValues$T({}, textureOptions), {
+        const compressedTextureSource = new CompressedSource(__spreadProps$t(__spreadValues$V({}, textureOptions), {
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url)
         }));
         return createTexture(compressedTextureSource, loader, url);
@@ -31720,7 +32336,7 @@ ${parts.join("\n")}
       }
     };
 
-    const WORKER_CODE = "(function () {\n    'use strict';\n\n    const converters = {\n      rgb8unorm: {\n        convertedFormat: \"rgba8unorm\",\n        convertFunction: convertRGBtoRGBA\n      },\n      \"rgb8unorm-srgb\": {\n        convertedFormat: \"rgba8unorm-srgb\",\n        convertFunction: convertRGBtoRGBA\n      }\n    };\n    function convertFormatIfRequired(textureOptions) {\n      const format = textureOptions.format;\n      if (converters[format]) {\n        const convertFunction = converters[format].convertFunction;\n        const levelBuffers = textureOptions.resource;\n        for (let i = 0; i < levelBuffers.length; i++) {\n          levelBuffers[i] = convertFunction(levelBuffers[i]);\n        }\n        textureOptions.format = converters[format].convertedFormat;\n      }\n    }\n    function convertRGBtoRGBA(levelBuffer) {\n      const pixelCount = levelBuffer.byteLength / 3;\n      const levelBufferWithAlpha = new Uint32Array(pixelCount);\n      for (let i = 0; i < pixelCount; ++i) {\n        levelBufferWithAlpha[i] = levelBuffer[i * 3] + (levelBuffer[i * 3 + 1] << 8) + (levelBuffer[i * 3 + 2] << 16) + 4278190080;\n      }\n      return new Uint8Array(levelBufferWithAlpha.buffer);\n    }\n\n    function createLevelBuffersFromKTX(ktxTexture) {\n      const levelBuffers = [];\n      for (let i = 0; i < ktxTexture.numLevels; i++) {\n        const imageData = ktxTexture.getImageData(i, 0, 0);\n        const levelBuffer = new Uint8Array(imageData.byteLength);\n        levelBuffer.set(imageData);\n        levelBuffers.push(levelBuffer);\n      }\n      return levelBuffers;\n    }\n\n    const glFormatToGPUFormatMap = {\n      6408: \"rgba8unorm\",\n      32856: \"bgra8unorm\",\n      //\n      32857: \"rgb10a2unorm\",\n      33189: \"depth16unorm\",\n      33190: \"depth24plus\",\n      33321: \"r8unorm\",\n      33323: \"rg8unorm\",\n      33325: \"r16float\",\n      33326: \"r32float\",\n      33327: \"rg16float\",\n      33328: \"rg32float\",\n      33329: \"r8sint\",\n      33330: \"r8uint\",\n      33331: \"r16sint\",\n      33332: \"r16uint\",\n      33333: \"r32sint\",\n      33334: \"r32uint\",\n      33335: \"rg8sint\",\n      33336: \"rg8uint\",\n      33337: \"rg16sint\",\n      33338: \"rg16uint\",\n      33339: \"rg32sint\",\n      33340: \"rg32uint\",\n      33778: \"bc2-rgba-unorm\",\n      33779: \"bc3-rgba-unorm\",\n      34836: \"rgba32float\",\n      34842: \"rgba16float\",\n      35056: \"depth24plus-stencil8\",\n      35898: \"rg11b10ufloat\",\n      35901: \"rgb9e5ufloat\",\n      35907: \"rgba8unorm-srgb\",\n      // bgra8unorm-srgb\n      36012: \"depth32float\",\n      36013: \"depth32float-stencil8\",\n      36168: \"stencil8\",\n      36208: \"rgba32uint\",\n      36214: \"rgba16uint\",\n      36220: \"rgba8uint\",\n      36226: \"rgba32sint\",\n      36232: \"rgba16sint\",\n      36238: \"rgba8sint\",\n      36492: \"bc7-rgba-unorm\",\n      36756: \"r8snorm\",\n      36757: \"rg8snorm\",\n      36759: \"rgba8snorm\",\n      37496: \"etc2-rgba8unorm\",\n      37808: \"astc-4x4-unorm\"\n    };\n    function glFormatToGPUFormat(glInternalFormat) {\n      const format = glFormatToGPUFormatMap[glInternalFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported glInternalFormat: ${glInternalFormat}`);\n    }\n\n    const vkFormatToGPUFormatMap = {\n      23: \"rgb8unorm\",\n      // VK_FORMAT_R8G8B8_UNORM\n      37: \"rgba8unorm\",\n      // VK_FORMAT_R8G8B8A8_UNORM\n      43: \"rgba8unorm-srgb\"\n      // VK_FORMAT_R8G8B8A8_SRGB\n      // TODO add more!\n    };\n    function vkFormatToGPUFormat(vkFormat) {\n      const format = vkFormatToGPUFormatMap[vkFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported VkFormat: ${vkFormat}`);\n    }\n\n    function getTextureFormatFromKTXTexture(ktxTexture) {\n      if (ktxTexture.classId === 2) {\n        return vkFormatToGPUFormat(ktxTexture.vkFormat);\n      }\n      return glFormatToGPUFormat(ktxTexture.glInternalformat);\n    }\n\n    const gpuFormatToBasisTranscoderFormatMap = {\n      \"bc3-rgba-unorm\": \"BC3_RGBA\",\n      \"bc7-rgba-unorm\": \"BC7_M5_RGBA\",\n      \"etc2-rgba8unorm\": \"ETC2_RGBA\",\n      \"astc-4x4-unorm\": \"ASTC_4x4_RGBA\",\n      // Uncompressed\n      rgba8unorm: \"RGBA32\",\n      rg11b10ufloat: \"R11F_G11F_B10F\"\n    };\n    function gpuFormatToKTXBasisTranscoderFormat(transcoderFormat) {\n      const format = gpuFormatToBasisTranscoderFormatMap[transcoderFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported transcoderFormat: ${transcoderFormat}`);\n    }\n\n    const settings = {\n      jsUrl: \"\",\n      wasmUrl: \"\"\n    };\n    let basisTranscoderFormat;\n    let basisTranscodedTextureFormat;\n    let ktxPromise;\n    async function getKTX() {\n      if (!ktxPromise) {\n        const absoluteJsUrl = new URL(settings.jsUrl, location.origin).href;\n        const absoluteWasmUrl = new URL(settings.wasmUrl, location.origin).href;\n        importScripts(absoluteJsUrl);\n        ktxPromise = new Promise((resolve) => {\n          LIBKTX({\n            locateFile: (_file) => absoluteWasmUrl\n          }).then((libktx) => {\n            resolve(libktx);\n          });\n        });\n      }\n      return ktxPromise;\n    }\n    async function fetchKTXTexture(url, ktx) {\n      const ktx2Response = await fetch(url);\n      if (ktx2Response.ok) {\n        const ktx2ArrayBuffer = await ktx2Response.arrayBuffer();\n        return new ktx.ktxTexture(new Uint8Array(ktx2ArrayBuffer));\n      }\n      throw new Error(`Failed to load KTX(2) texture: ${url}`);\n    }\n    const preferredTranscodedFormat = [\n      \"bc7-rgba-unorm\",\n      \"astc-4x4-unorm\",\n      \"etc2-rgba8unorm\",\n      \"bc3-rgba-unorm\",\n      \"rgba8unorm\"\n    ];\n    async function load(url) {\n      const ktx = await getKTX();\n      const ktxTexture = await fetchKTXTexture(url, ktx);\n      let format;\n      if (ktxTexture.needsTranscoding) {\n        format = basisTranscodedTextureFormat;\n        const transcodeFormat = ktx.TranscodeTarget[basisTranscoderFormat];\n        const result = ktxTexture.transcodeBasis(transcodeFormat, 0);\n        if (result !== ktx.ErrorCode.SUCCESS) {\n          throw new Error(\"Unable to transcode basis texture.\");\n        }\n      } else {\n        format = getTextureFormatFromKTXTexture(ktxTexture);\n      }\n      const levelBuffers = createLevelBuffersFromKTX(ktxTexture);\n      const textureOptions = {\n        width: ktxTexture.baseWidth,\n        height: ktxTexture.baseHeight,\n        format,\n        mipLevelCount: ktxTexture.numLevels,\n        resource: levelBuffers,\n        alphaMode: \"no-premultiply-alpha\"\n      };\n      convertFormatIfRequired(textureOptions);\n      return textureOptions;\n    }\n    async function init(jsUrl, wasmUrl, supportedTextures) {\n      if (jsUrl) settings.jsUrl = jsUrl;\n      if (wasmUrl) settings.wasmUrl = wasmUrl;\n      basisTranscodedTextureFormat = preferredTranscodedFormat.filter((format) => supportedTextures.includes(format))[0];\n      basisTranscoderFormat = gpuFormatToKTXBasisTranscoderFormat(basisTranscodedTextureFormat);\n      await getKTX();\n    }\n    const messageHandlers = {\n      init: async (data) => {\n        const { jsUrl, wasmUrl, supportedTextures } = data;\n        await init(jsUrl, wasmUrl, supportedTextures);\n      },\n      load: async (data) => {\n        var _a;\n        try {\n          const textureOptions = await load(data.url);\n          return {\n            type: \"load\",\n            url: data.url,\n            success: true,\n            textureOptions,\n            transferables: (_a = textureOptions.resource) == null ? void 0 : _a.map((arr) => arr.buffer)\n          };\n        } catch (e) {\n          throw e;\n        }\n      }\n    };\n    self.onmessage = (async (messageEvent) => {\n      var _a;\n      const message = messageEvent.data;\n      try {\n        const response = await ((_a = messageHandlers[message.type]) == null ? void 0 : _a.call(messageHandlers, message));\n        if (response) {\n          self.postMessage(response, response.transferables);\n        }\n      } catch (err) {\n        self.postMessage({\n          type: \"error\",\n          err,\n          url: message.url\n        });\n      }\n    });\n\n})();\n";
+    const WORKER_CODE = "(function () {\n    'use strict';\n\n    const converters = {\n      rgb8unorm: {\n        convertedFormat: \"rgba8unorm\",\n        convertFunction: convertRGBtoRGBA\n      },\n      \"rgb8unorm-srgb\": {\n        convertedFormat: \"rgba8unorm-srgb\",\n        convertFunction: convertRGBtoRGBA\n      }\n    };\n    function convertFormatIfRequired(textureOptions) {\n      const format = textureOptions.format;\n      if (converters[format]) {\n        const convertFunction = converters[format].convertFunction;\n        const levelBuffers = textureOptions.resource;\n        for (let i = 0; i < levelBuffers.length; i++) {\n          levelBuffers[i] = convertFunction(levelBuffers[i]);\n        }\n        textureOptions.format = converters[format].convertedFormat;\n      }\n    }\n    function convertRGBtoRGBA(levelBuffer) {\n      const pixelCount = levelBuffer.byteLength / 3;\n      const levelBufferWithAlpha = new Uint32Array(pixelCount);\n      for (let i = 0; i < pixelCount; ++i) {\n        levelBufferWithAlpha[i] = levelBuffer[i * 3] + (levelBuffer[i * 3 + 1] << 8) + (levelBuffer[i * 3 + 2] << 16) + 4278190080;\n      }\n      return new Uint8Array(levelBufferWithAlpha.buffer);\n    }\n\n    function createLevelBuffersFromKTX(ktxTexture) {\n      const levelBuffers = [];\n      for (let i = 0; i < ktxTexture.numLevels; i++) {\n        const imageData = ktxTexture.getImageData(i, 0, 0);\n        const levelBuffer = new Uint8Array(imageData.byteLength);\n        levelBuffer.set(imageData);\n        levelBuffers.push(levelBuffer);\n      }\n      return levelBuffers;\n    }\n\n    const glFormatToGPUFormatMap = {\n      6408: \"rgba8unorm\",\n      32856: \"bgra8unorm\",\n      //\n      32857: \"rgb10a2unorm\",\n      33189: \"depth16unorm\",\n      33190: \"depth24plus\",\n      33321: \"r8unorm\",\n      33323: \"rg8unorm\",\n      33325: \"r16float\",\n      33326: \"r32float\",\n      33327: \"rg16float\",\n      33328: \"rg32float\",\n      33329: \"r8sint\",\n      33330: \"r8uint\",\n      33331: \"r16sint\",\n      33332: \"r16uint\",\n      33333: \"r32sint\",\n      33334: \"r32uint\",\n      33335: \"rg8sint\",\n      33336: \"rg8uint\",\n      33337: \"rg16sint\",\n      33338: \"rg16uint\",\n      33339: \"rg32sint\",\n      33340: \"rg32uint\",\n      33778: \"bc2-rgba-unorm\",\n      33779: \"bc3-rgba-unorm\",\n      34836: \"rgba32float\",\n      34842: \"rgba16float\",\n      35056: \"depth24plus-stencil8\",\n      35898: \"rg11b10ufloat\",\n      35901: \"rgb9e5ufloat\",\n      35907: \"rgba8unorm-srgb\",\n      // bgra8unorm-srgb\n      36012: \"depth32float\",\n      36013: \"depth32float-stencil8\",\n      36168: \"stencil8\",\n      36208: \"rgba32uint\",\n      36214: \"rgba16uint\",\n      36220: \"rgba8uint\",\n      36226: \"rgba32sint\",\n      36232: \"rgba16sint\",\n      36238: \"rgba8sint\",\n      36492: \"bc7-rgba-unorm\",\n      36756: \"r8snorm\",\n      36757: \"rg8snorm\",\n      36759: \"rgba8snorm\",\n      37496: \"etc2-rgba8unorm\",\n      37808: \"astc-4x4-unorm\"\n    };\n    function glFormatToGPUFormat(glInternalFormat) {\n      const format = glFormatToGPUFormatMap[glInternalFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported glInternalFormat: ${glInternalFormat}`);\n    }\n\n    const vkFormatToGPUFormatMap = {\n      23: \"rgb8unorm\",\n      // VK_FORMAT_R8G8B8_UNORM\n      37: \"rgba8unorm\",\n      // VK_FORMAT_R8G8B8A8_UNORM\n      43: \"rgba8unorm-srgb\"\n      // VK_FORMAT_R8G8B8A8_SRGB\n      // TODO add more!\n    };\n    function vkFormatToGPUFormat(vkFormat) {\n      const format = vkFormatToGPUFormatMap[vkFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported VkFormat: ${vkFormat}`);\n    }\n\n    function getTextureFormatFromKTXTexture(ktxTexture) {\n      if (ktxTexture.classId === 2) {\n        return vkFormatToGPUFormat(ktxTexture.vkFormat);\n      }\n      return glFormatToGPUFormat(ktxTexture.glInternalformat);\n    }\n\n    function createTextureOptionsFromKTX(ktx, data, transcode) {\n      const ktxTexture = new ktx.ktxTexture(data);\n      try {\n        let format;\n        if (ktxTexture.needsTranscoding) {\n          format = transcode.transcodedFormat;\n          const transcodeFormat = ktx.TranscodeTarget[transcode.transcoderFormat];\n          const result = ktxTexture.transcodeBasis(transcodeFormat, 0);\n          if (result !== ktx.ErrorCode.SUCCESS) {\n            throw new Error(\"Unable to transcode basis texture.\");\n          }\n        } else {\n          format = getTextureFormatFromKTXTexture(ktxTexture);\n        }\n        const textureOptions = {\n          width: ktxTexture.baseWidth,\n          height: ktxTexture.baseHeight,\n          format,\n          mipLevelCount: ktxTexture.numLevels,\n          resource: createLevelBuffersFromKTX(ktxTexture),\n          alphaMode: \"no-premultiply-alpha\"\n        };\n        convertFormatIfRequired(textureOptions);\n        return textureOptions;\n      } finally {\n        ktxTexture.delete();\n      }\n    }\n\n    const gpuFormatToBasisTranscoderFormatMap = {\n      \"bc3-rgba-unorm\": \"BC3_RGBA\",\n      \"bc7-rgba-unorm\": \"BC7_M5_RGBA\",\n      \"etc2-rgba8unorm\": \"ETC2_RGBA\",\n      \"astc-4x4-unorm\": \"ASTC_4x4_RGBA\",\n      // Uncompressed\n      rgba8unorm: \"RGBA32\",\n      rg11b10ufloat: \"R11F_G11F_B10F\"\n    };\n    function gpuFormatToKTXBasisTranscoderFormat(transcoderFormat) {\n      const format = gpuFormatToBasisTranscoderFormatMap[transcoderFormat];\n      if (format) {\n        return format;\n      }\n      throw new Error(`Unsupported transcoderFormat: ${transcoderFormat}`);\n    }\n\n    const settings = {\n      jsUrl: \"\",\n      wasmUrl: \"\"\n    };\n    let basisTranscoderFormat;\n    let basisTranscodedTextureFormat;\n    let ktxPromise;\n    async function getKTX() {\n      if (!ktxPromise) {\n        const absoluteJsUrl = new URL(settings.jsUrl, location.origin).href;\n        const absoluteWasmUrl = new URL(settings.wasmUrl, location.origin).href;\n        importScripts(absoluteJsUrl);\n        ktxPromise = new Promise((resolve) => {\n          LIBKTX({\n            locateFile: (_file) => absoluteWasmUrl\n          }).then((libktx) => {\n            resolve(libktx);\n          });\n        });\n      }\n      return ktxPromise;\n    }\n    async function fetchKTXData(url) {\n      const ktx2Response = await fetch(url);\n      if (ktx2Response.ok) {\n        return new Uint8Array(await ktx2Response.arrayBuffer());\n      }\n      throw new Error(`Failed to load KTX(2) texture: ${url}`);\n    }\n    const preferredTranscodedFormat = [\n      \"bc7-rgba-unorm\",\n      \"astc-4x4-unorm\",\n      \"etc2-rgba8unorm\",\n      \"bc3-rgba-unorm\",\n      \"rgba8unorm\"\n    ];\n    async function load(url) {\n      const ktx = await getKTX();\n      const data = await fetchKTXData(url);\n      return createTextureOptionsFromKTX(ktx, data, {\n        transcoderFormat: basisTranscoderFormat,\n        transcodedFormat: basisTranscodedTextureFormat\n      });\n    }\n    async function init(jsUrl, wasmUrl, supportedTextures) {\n      if (jsUrl) settings.jsUrl = jsUrl;\n      if (wasmUrl) settings.wasmUrl = wasmUrl;\n      basisTranscodedTextureFormat = preferredTranscodedFormat.filter((format) => supportedTextures.includes(format))[0];\n      basisTranscoderFormat = gpuFormatToKTXBasisTranscoderFormat(basisTranscodedTextureFormat);\n      await getKTX();\n    }\n    const messageHandlers = {\n      init: async (data) => {\n        const { jsUrl, wasmUrl, supportedTextures } = data;\n        await init(jsUrl, wasmUrl, supportedTextures);\n      },\n      load: async (data) => {\n        var _a;\n        try {\n          const textureOptions = await load(data.url);\n          return {\n            type: \"load\",\n            url: data.url,\n            success: true,\n            textureOptions,\n            transferables: (_a = textureOptions.resource) == null ? void 0 : _a.map((arr) => arr.buffer)\n          };\n        } catch (e) {\n          throw e;\n        }\n      }\n    };\n    self.onmessage = (async (messageEvent) => {\n      var _a;\n      const message = messageEvent.data;\n      try {\n        const response = await ((_a = messageHandlers[message.type]) == null ? void 0 : _a.call(messageHandlers, message));\n        if (response) {\n          self.postMessage(response, response.transferables);\n        }\n      } catch (err) {\n        self.postMessage({\n          type: \"error\",\n          err,\n          url: message.url\n        });\n      }\n    });\n\n})();\n";
     let WORKER_URL = null;
     class WorkerInstance
     {
@@ -31788,25 +32404,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$S = Object.defineProperty;
-    var __defProps$r = Object.defineProperties;
-    var __getOwnPropDescs$r = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$T = Object.getOwnPropertySymbols;
-    var __hasOwnProp$T = Object.prototype.hasOwnProperty;
-    var __propIsEnum$T = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$S = (obj, key, value) => key in obj ? __defProp$S(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$S = (a, b) => {
+    var __defProp$U = Object.defineProperty;
+    var __defProps$s = Object.defineProperties;
+    var __getOwnPropDescs$s = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$V = Object.getOwnPropertySymbols;
+    var __hasOwnProp$V = Object.prototype.hasOwnProperty;
+    var __propIsEnum$V = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$U = (obj, key, value) => key in obj ? __defProp$U(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$U = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$T.call(b, prop))
-          __defNormalProp$S(a, prop, b[prop]);
-      if (__getOwnPropSymbols$T)
-        for (var prop of __getOwnPropSymbols$T(b)) {
-          if (__propIsEnum$T.call(b, prop))
-            __defNormalProp$S(a, prop, b[prop]);
+        if (__hasOwnProp$V.call(b, prop))
+          __defNormalProp$U(a, prop, b[prop]);
+      if (__getOwnPropSymbols$V)
+        for (var prop of __getOwnPropSymbols$V(b)) {
+          if (__propIsEnum$V.call(b, prop))
+            __defNormalProp$U(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$r = (a, b) => __defProps$r(a, __getOwnPropDescs$r(b));
+    var __spreadProps$s = (a, b) => __defProps$s(a, __getOwnPropDescs$s(b));
     const loadKTX2 = {
       extension: {
         type: ExtensionType.LoadParser,
@@ -31823,7 +32439,7 @@ ${parts.join("\n")}
         var _a;
         const supportedTextures = await getSupportedTextureFormats();
         const textureOptions = await loadKTX2onWorker(url, supportedTextures);
-        const compressedTextureSource = new CompressedSource(__spreadProps$r(__spreadValues$S({}, textureOptions), {
+        const compressedTextureSource = new CompressedSource(__spreadProps$s(__spreadValues$U({}, textureOptions), {
           resolution: ((_a = asset.data) == null ? void 0 : _a.resolution) || getResolutionOfUrl(url)
         }));
         return createTexture(compressedTextureSource, loader, url);
@@ -31968,6 +32584,36 @@ ${parts.join("\n")}
     }
 
     "use strict";
+    function createTextureOptionsFromKTX(ktx, data, transcode) {
+      const ktxTexture = new ktx.ktxTexture(data);
+      try {
+        let format;
+        if (ktxTexture.needsTranscoding) {
+          format = transcode.transcodedFormat;
+          const transcodeFormat = ktx.TranscodeTarget[transcode.transcoderFormat];
+          const result = ktxTexture.transcodeBasis(transcodeFormat, 0);
+          if (result !== ktx.ErrorCode.SUCCESS) {
+            throw new Error("Unable to transcode basis texture.");
+          }
+        } else {
+          format = getTextureFormatFromKTXTexture(ktxTexture);
+        }
+        const textureOptions = {
+          width: ktxTexture.baseWidth,
+          height: ktxTexture.baseHeight,
+          format,
+          mipLevelCount: ktxTexture.numLevels,
+          resource: createLevelBuffersFromKTX(ktxTexture),
+          alphaMode: "no-premultiply-alpha"
+        };
+        convertFormatIfRequired(textureOptions);
+        return textureOptions;
+      } finally {
+        ktxTexture.delete();
+      }
+    }
+
+    "use strict";
     const gpuFormatToBasisTranscoderFormatMap = {
       "bc3-rgba-unorm": "BC3_RGBA",
       "bc7-rgba-unorm": "BC7_M5_RGBA",
@@ -31989,18 +32635,21 @@ ${parts.join("\n")}
     const validFormats = ["basis", "bc7", "bc6h", "astc", "etc2", "bc5", "bc4", "bc3", "bc2", "bc1", "eac"];
     const resolveCompressedTextureUrl = {
       extension: ExtensionType.ResolveParser,
-      test: (value) => checkExtension(value, [".ktx", ".ktx2", ".dds"]),
+      test: (value) => checkExtension(value, [".ktx", ".ktx2", ".dds", ".astc"]),
       parse: (value) => {
         var _a, _b;
         let format;
-        const splitValue = value.split(".");
-        if (splitValue.length > 2) {
+        const splitValue = value.split(/[?#]/)[0].split(".");
+        const extension = splitValue[splitValue.length - 1];
+        if (validFormats.includes(extension)) {
+          format = extension;
+        } else if (splitValue.length > 2) {
           const newFormat = splitValue[splitValue.length - 2];
           if (validFormats.includes(newFormat)) {
             format = newFormat;
           }
         } else {
-          format = splitValue[splitValue.length - 1];
+          format = extension;
         }
         return {
           resolution: parseFloat((_b = (_a = Resolver.RETINA_PREFIX.exec(value)) == null ? void 0 : _a[1]) != null ? _b : "1"),
@@ -32062,7 +32711,7 @@ ${parts.join("\n")}
 
     "use strict";
     const tempBounds$2 = new Bounds();
-    const tempMatrix$4 = new Matrix();
+    const tempMatrix$5 = new Matrix();
     const tempRectangle = new Rectangle();
     const _Culler = class _Culler {
       /**
@@ -32102,7 +32751,7 @@ ${parts.join("\n")}
             tempRectangle.y = view.y;
             tempRectangle.width = view.width;
             tempRectangle.height = view.height;
-            const transform = skipUpdateTransform ? container.worldTransform : container.getGlobalTransform(tempMatrix$4, skipUpdateTransform);
+            const transform = skipUpdateTransform ? container.worldTransform : container.getGlobalTransform(tempMatrix$5, skipUpdateTransform);
             container.culled = !tempRectangle.intersects(
               container.cullArea,
               transform
@@ -32207,26 +32856,26 @@ ${parts.join("\n")}
     var blendTemplate = "\nstruct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct BlendUniforms {\n  uBlend:f32,\n};\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n@group(0) @binding(3) var uBackTexture: texture_2d<f32>;\n\n@group(1) @binding(0) var<uniform> blendUniforms : BlendUniforms;\n\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>\n  };\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);  \n}\n  \n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition)\n  );\n}\n\n{FUNCTIONS}\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>\n) -> @location(0) vec4<f32> {\n\n\n   var back =  textureSample(uBackTexture, uSampler, uv);\n   var front = textureSample(uTexture, uSampler, uv);\n   var blendedAlpha = front.a + back.a * (1.0 - front.a);\n   \n   var out = vec4<f32>(0.0,0.0,0.0,0.0);\n\n   {MAIN}\n\n   return out;\n}";
 
     "use strict";
-    var __defProp$R = Object.defineProperty;
-    var __getOwnPropSymbols$S = Object.getOwnPropertySymbols;
-    var __hasOwnProp$S = Object.prototype.hasOwnProperty;
-    var __propIsEnum$S = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$R = (obj, key, value) => key in obj ? __defProp$R(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$R = (a, b) => {
+    var __defProp$T = Object.defineProperty;
+    var __getOwnPropSymbols$U = Object.getOwnPropertySymbols;
+    var __hasOwnProp$U = Object.prototype.hasOwnProperty;
+    var __propIsEnum$U = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$T = (obj, key, value) => key in obj ? __defProp$T(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$T = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$S.call(b, prop))
-          __defNormalProp$R(a, prop, b[prop]);
-      if (__getOwnPropSymbols$S)
-        for (var prop of __getOwnPropSymbols$S(b)) {
-          if (__propIsEnum$S.call(b, prop))
-            __defNormalProp$R(a, prop, b[prop]);
+        if (__hasOwnProp$U.call(b, prop))
+          __defNormalProp$T(a, prop, b[prop]);
+      if (__getOwnPropSymbols$U)
+        for (var prop of __getOwnPropSymbols$U(b)) {
+          if (__propIsEnum$U.call(b, prop))
+            __defNormalProp$T(a, prop, b[prop]);
         }
       return a;
     };
     class BlendModeFilter extends Filter {
       constructor(options) {
         const gpuOptions = options.gpu;
-        const gpuSource = compileBlendModeShader(__spreadValues$R({ source: blendTemplate }, gpuOptions));
+        const gpuSource = compileBlendModeShader(__spreadValues$T({ source: blendTemplate }, gpuOptions));
         const gpuProgram = GpuProgram.from({
           vertex: {
             source: gpuSource,
@@ -32238,7 +32887,7 @@ ${parts.join("\n")}
           }
         });
         const glOptions = options.gl;
-        const glSource = compileBlendModeShader(__spreadValues$R({ source: blendTemplateFrag }, glOptions));
+        const glSource = compileBlendModeShader(__spreadValues$T({ source: blendTemplateFrag }, glOptions));
         const glProgram = GlProgram.from({
           vertex: blendTemplateVert,
           fragment: glSource
@@ -32452,40 +33101,40 @@ ${parts.join("\n")}
     var source$5 = "struct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct AlphaUniforms {\n  uAlpha:f32,\n};\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n\n@group(1) @binding(0) var<uniform> alphaUniforms : AlphaUniforms;\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>\n  };\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);  \n}\n\nfn getSize() -> vec2<f32>\n{\n  return gfu.uGlobalFrame.zw;\n}\n  \n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition)\n  );\n}\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n  @builtin(position) position: vec4<f32>\n) -> @location(0) vec4<f32> {\n \n    var sample = textureSample(uTexture, uSampler, uv);\n    \n    return sample * alphaUniforms.uAlpha;\n}";
 
     "use strict";
-    var __defProp$Q = Object.defineProperty;
-    var __defProps$q = Object.defineProperties;
-    var __getOwnPropDescs$q = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$R = Object.getOwnPropertySymbols;
-    var __hasOwnProp$R = Object.prototype.hasOwnProperty;
-    var __propIsEnum$R = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$Q = (obj, key, value) => key in obj ? __defProp$Q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$Q = (a, b) => {
+    var __defProp$S = Object.defineProperty;
+    var __defProps$r = Object.defineProperties;
+    var __getOwnPropDescs$r = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$T = Object.getOwnPropertySymbols;
+    var __hasOwnProp$T = Object.prototype.hasOwnProperty;
+    var __propIsEnum$T = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$S = (obj, key, value) => key in obj ? __defProp$S(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$S = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$R.call(b, prop))
-          __defNormalProp$Q(a, prop, b[prop]);
-      if (__getOwnPropSymbols$R)
-        for (var prop of __getOwnPropSymbols$R(b)) {
-          if (__propIsEnum$R.call(b, prop))
-            __defNormalProp$Q(a, prop, b[prop]);
+        if (__hasOwnProp$T.call(b, prop))
+          __defNormalProp$S(a, prop, b[prop]);
+      if (__getOwnPropSymbols$T)
+        for (var prop of __getOwnPropSymbols$T(b)) {
+          if (__propIsEnum$T.call(b, prop))
+            __defNormalProp$S(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$q = (a, b) => __defProps$q(a, __getOwnPropDescs$q(b));
+    var __spreadProps$r = (a, b) => __defProps$r(a, __getOwnPropDescs$r(b));
     var __objRest$l = (source2, exclude) => {
       var target = {};
       for (var prop in source2)
-        if (__hasOwnProp$R.call(source2, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$T.call(source2, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source2[prop];
-      if (source2 != null && __getOwnPropSymbols$R)
-        for (var prop of __getOwnPropSymbols$R(source2)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$R.call(source2, prop))
+      if (source2 != null && __getOwnPropSymbols$T)
+        for (var prop of __getOwnPropSymbols$T(source2)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$T.call(source2, prop))
             target[prop] = source2[prop];
         }
       return target;
     };
     const _AlphaFilter = class _AlphaFilter extends Filter {
       constructor(options) {
-        options = __spreadValues$Q(__spreadValues$Q({}, _AlphaFilter.defaultOptions), options);
+        options = __spreadValues$S(__spreadValues$S({}, _AlphaFilter.defaultOptions), options);
         const gpuProgram = GpuProgram.from({
           vertex: {
             source: source$5,
@@ -32505,7 +33154,7 @@ ${parts.join("\n")}
         const alphaUniforms = new UniformGroup({
           uAlpha: { value: alpha, type: "f32" }
         });
-        super(__spreadProps$q(__spreadValues$Q({}, rest), {
+        super(__spreadProps$r(__spreadValues$S({}, rest), {
           gpuProgram,
           glProgram,
           resources: {
@@ -32704,19 +33353,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$P = Object.defineProperty;
-    var __getOwnPropSymbols$Q = Object.getOwnPropertySymbols;
-    var __hasOwnProp$Q = Object.prototype.hasOwnProperty;
-    var __propIsEnum$Q = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$P = (obj, key, value) => key in obj ? __defProp$P(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$P = (a, b) => {
+    var __defProp$R = Object.defineProperty;
+    var __getOwnPropSymbols$S = Object.getOwnPropertySymbols;
+    var __hasOwnProp$S = Object.prototype.hasOwnProperty;
+    var __propIsEnum$S = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$R = (obj, key, value) => key in obj ? __defProp$R(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$R = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$Q.call(b, prop))
-          __defNormalProp$P(a, prop, b[prop]);
-      if (__getOwnPropSymbols$Q)
-        for (var prop of __getOwnPropSymbols$Q(b)) {
-          if (__propIsEnum$Q.call(b, prop))
-            __defNormalProp$P(a, prop, b[prop]);
+        if (__hasOwnProp$S.call(b, prop))
+          __defNormalProp$R(a, prop, b[prop]);
+      if (__getOwnPropSymbols$S)
+        for (var prop of __getOwnPropSymbols$S(b)) {
+          if (__propIsEnum$S.call(b, prop))
+            __defNormalProp$R(a, prop, b[prop]);
         }
       return a;
     };
@@ -32730,10 +33379,10 @@ ${parts.join("\n")}
        */
       constructor(options) {
         var _a;
-        options = __spreadValues$P(__spreadValues$P({}, _BlurFilterPass.defaultOptions), options);
+        options = __spreadValues$R(__spreadValues$R({}, _BlurFilterPass.defaultOptions), options);
         const glProgram = generateBlurGlProgram(options.horizontal, options.kernelSize);
         const gpuProgram = generateBlurProgram(options.horizontal, options.kernelSize);
-        super(__spreadValues$P({
+        super(__spreadValues$R({
           glProgram,
           gpuProgram,
           resources: {
@@ -32799,7 +33448,7 @@ ${parts.join("\n")}
           const uboBatcher = isWebGPU ? renderer.renderPipes.uniformBatch : null;
           for (let i = 0; i < this.passes - 1; i++) {
             if (uboBatcher) {
-              this.groups[1].setResource(uboBatcher.getUboResource(this._blurUniforms), 0);
+              this.groups[1].setResourceUnwatched(uboBatcher.getUboResource(this._blurUniforms), 0);
             }
             filterManager.applyFilter(this, flip, flop, isWebGPU);
             const temp = flop;
@@ -32808,7 +33457,7 @@ ${parts.join("\n")}
             this._uniforms.uStrength *= 0.5;
           }
           if (uboBatcher) {
-            this.groups[1].setResource(uboBatcher.getUboResource(this._blurUniforms), 0);
+            this.groups[1].setResourceUnwatched(uboBatcher.getUboResource(this._blurUniforms), 0);
           }
           this._state.blend = true;
           filterManager.applyFilter(this, flip, output, clearMode);
@@ -32869,33 +33518,33 @@ ${parts.join("\n")}
     let BlurFilterPass = _BlurFilterPass;
 
     "use strict";
-    var __defProp$O = Object.defineProperty;
-    var __defProps$p = Object.defineProperties;
-    var __getOwnPropDescs$p = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$P = Object.getOwnPropertySymbols;
-    var __hasOwnProp$P = Object.prototype.hasOwnProperty;
-    var __propIsEnum$P = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$O = (obj, key, value) => key in obj ? __defProp$O(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$O = (a, b) => {
+    var __defProp$Q = Object.defineProperty;
+    var __defProps$q = Object.defineProperties;
+    var __getOwnPropDescs$q = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$R = Object.getOwnPropertySymbols;
+    var __hasOwnProp$R = Object.prototype.hasOwnProperty;
+    var __propIsEnum$R = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$Q = (obj, key, value) => key in obj ? __defProp$Q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$Q = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$P.call(b, prop))
-          __defNormalProp$O(a, prop, b[prop]);
-      if (__getOwnPropSymbols$P)
-        for (var prop of __getOwnPropSymbols$P(b)) {
-          if (__propIsEnum$P.call(b, prop))
-            __defNormalProp$O(a, prop, b[prop]);
+        if (__hasOwnProp$R.call(b, prop))
+          __defNormalProp$Q(a, prop, b[prop]);
+      if (__getOwnPropSymbols$R)
+        for (var prop of __getOwnPropSymbols$R(b)) {
+          if (__propIsEnum$R.call(b, prop))
+            __defNormalProp$Q(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$p = (a, b) => __defProps$p(a, __getOwnPropDescs$p(b));
+    var __spreadProps$q = (a, b) => __defProps$q(a, __getOwnPropDescs$q(b));
     var __objRest$k = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$P.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$R.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$P)
-        for (var prop of __getOwnPropSymbols$P(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$P.call(source, prop))
+      if (source != null && __getOwnPropSymbols$R)
+        for (var prop of __getOwnPropSymbols$R(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$R.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -32911,15 +33560,15 @@ ${parts.join("\n")}
           if (args[2] !== void 0) options.resolution = args[2] || "inherit";
           if (args[3] !== void 0) options.kernelSize = args[3];
         }
-        options = __spreadValues$O(__spreadValues$O({}, BlurFilterPass.defaultOptions), options);
+        options = __spreadValues$Q(__spreadValues$Q({}, BlurFilterPass.defaultOptions), options);
         const _b = options, { strength, strengthX, strengthY, quality } = _b, rest = __objRest$k(_b, ["strength", "strengthX", "strengthY", "quality"]);
-        super(__spreadProps$p(__spreadValues$O({}, rest), {
+        super(__spreadProps$q(__spreadValues$Q({}, rest), {
           compatibleRenderers: RendererType.BOTH,
           resources: {}
         }));
         this._repeatEdgePixels = false;
-        this.blurXFilter = new BlurFilterPass(__spreadValues$O({ horizontal: true }, options));
-        this.blurYFilter = new BlurFilterPass(__spreadValues$O({ horizontal: false }, options));
+        this.blurXFilter = new BlurFilterPass(__spreadValues$Q({ horizontal: true }, options));
+        this.blurYFilter = new BlurFilterPass(__spreadValues$Q({ horizontal: false }, options));
         this.quality = quality;
         this.strengthX = strengthX != null ? strengthX : strength;
         this.strengthY = strengthY != null ? strengthY : strength;
@@ -32950,6 +33599,13 @@ ${parts.join("\n")}
           this.blurXFilter.blendMode = this.blendMode;
           this.blurXFilter.apply(filterManager, input, output, clearMode);
         }
+      }
+      destroy(destroyPrograms = false) {
+        this.blurXFilter.destroy(destroyPrograms);
+        this.blurYFilter.destroy(destroyPrograms);
+        this.blurXFilter = null;
+        this.blurYFilter = null;
+        super.destroy(destroyPrograms);
       }
       updatePadding() {
         if (this._repeatEdgePixels) {
@@ -33138,25 +33794,25 @@ ${parts.join("\n")}
     var source$3 = "struct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct ColorMatrixUniforms {\n  uColorMatrix:array<vec4<f32>, 5>,\n  uAlpha:f32,\n};\n\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n@group(1) @binding(0) var<uniform> colorMatrixUniforms : ColorMatrixUniforms;\n\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>,\n  };\n  \nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition),\n  );\n}\n\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n) -> @location(0) vec4<f32> {\n\n\n  var c = textureSample(uTexture, uSampler, uv);\n  \n  if (colorMatrixUniforms.uAlpha == 0.0) {\n    return c;\n  }\n\n \n    // Un-premultiply alpha before applying the color matrix. See issue #3539.\n    if (c.a > 0.0) {\n      c.r /= c.a;\n      c.g /= c.a;\n      c.b /= c.a;\n    }\n\n    var cm = colorMatrixUniforms.uColorMatrix;\n\n\n    var result = vec4<f32>(0.);\n\n    result.r = (cm[0][0] * c.r);\n    result.r += (cm[0][1] * c.g);\n    result.r += (cm[0][2] * c.b);\n    result.r += (cm[0][3] * c.a);\n    result.r += cm[1][0];\n\n    result.g = (cm[1][1] * c.r);\n    result.g += (cm[1][2] * c.g);\n    result.g += (cm[1][3] * c.b);\n    result.g += (cm[2][0] * c.a);\n    result.g += cm[2][1];\n\n    result.b = (cm[2][2] * c.r);\n    result.b += (cm[2][3] * c.g);\n    result.b += (cm[3][0] * c.b);\n    result.b += (cm[3][1] * c.a);\n    result.b += cm[3][2];\n\n    result.a = (cm[3][3] * c.r);\n    result.a += (cm[4][0] * c.g);\n    result.a += (cm[4][1] * c.b);\n    result.a += (cm[4][2] * c.a);\n    result.a += cm[4][3];\n\n    var rgb = mix(c.rgb, result.rgb, colorMatrixUniforms.uAlpha);\n\n    rgb.r *= result.a;\n    rgb.g *= result.a;\n    rgb.b *= result.a;\n\n    return vec4(rgb, result.a);\n}";
 
     "use strict";
-    var __defProp$N = Object.defineProperty;
-    var __defProps$o = Object.defineProperties;
-    var __getOwnPropDescs$o = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$O = Object.getOwnPropertySymbols;
-    var __hasOwnProp$O = Object.prototype.hasOwnProperty;
-    var __propIsEnum$O = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$N = (obj, key, value) => key in obj ? __defProp$N(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$N = (a, b) => {
+    var __defProp$P = Object.defineProperty;
+    var __defProps$p = Object.defineProperties;
+    var __getOwnPropDescs$p = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$Q = Object.getOwnPropertySymbols;
+    var __hasOwnProp$Q = Object.prototype.hasOwnProperty;
+    var __propIsEnum$Q = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$P = (obj, key, value) => key in obj ? __defProp$P(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$P = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$O.call(b, prop))
-          __defNormalProp$N(a, prop, b[prop]);
-      if (__getOwnPropSymbols$O)
-        for (var prop of __getOwnPropSymbols$O(b)) {
-          if (__propIsEnum$O.call(b, prop))
-            __defNormalProp$N(a, prop, b[prop]);
+        if (__hasOwnProp$Q.call(b, prop))
+          __defNormalProp$P(a, prop, b[prop]);
+      if (__getOwnPropSymbols$Q)
+        for (var prop of __getOwnPropSymbols$Q(b)) {
+          if (__propIsEnum$Q.call(b, prop))
+            __defNormalProp$P(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$o = (a, b) => __defProps$o(a, __getOwnPropDescs$o(b));
+    var __spreadProps$p = (a, b) => __defProps$p(a, __getOwnPropDescs$p(b));
     class ColorMatrixFilter extends Filter {
       constructor(options = {}) {
         const colorMatrixUniforms = new UniformGroup({
@@ -33206,7 +33862,7 @@ ${parts.join("\n")}
           fragment: fragment$4,
           name: "color-matrix-filter"
         });
-        super(__spreadProps$o(__spreadValues$N({}, options), {
+        super(__spreadProps$p(__spreadValues$P({}, options), {
           gpuProgram,
           glProgram,
           resources: {
@@ -34368,33 +35024,33 @@ ${parts.join("\n")}
     var source$2 = "\nstruct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct DisplacementUniforms {\n  uFilterMatrix:mat3x3<f32>,\n  uScale:vec2<f32>,\n  uRotation:mat2x2<f32>\n};\n\n\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n\n@group(1) @binding(0) var<uniform> filterUniforms : DisplacementUniforms;\n@group(1) @binding(1) var uMapTexture: texture_2d<f32>;\n@group(1) @binding(2) var uMapSampler : sampler;\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>,\n    @location(1) filterUv : vec2<f32>,\n  };\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);  \n}\n\nfn getFilterCoord(aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return ( filterUniforms.uFilterMatrix * vec3( filterTextureCoord(aPosition), 1.0)  ).xy;\n}\n\nfn getSize() -> vec2<f32>\n{\n\n  \n  return gfu.uGlobalFrame.zw;\n}\n  \n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition),\n   getFilterCoord(aPosition)\n  );\n}\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n  @location(1) filterUv: vec2<f32>,\n  @builtin(position) position: vec4<f32>\n) -> @location(0) vec4<f32> {\n\n    var map = textureSample(uMapTexture, uMapSampler, filterUv);\n\n    var offset =  gfu.uInputSize.zw * (filterUniforms.uRotation * (map.xy - 0.5)) * filterUniforms.uScale; \n   \n    return textureSample(uTexture, uSampler, clamp(uv + offset, gfu.uInputClamp.xy, gfu.uInputClamp.zw));\n}";
 
     "use strict";
-    var __defProp$M = Object.defineProperty;
-    var __defProps$n = Object.defineProperties;
-    var __getOwnPropDescs$n = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$N = Object.getOwnPropertySymbols;
-    var __hasOwnProp$N = Object.prototype.hasOwnProperty;
-    var __propIsEnum$N = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$M = (obj, key, value) => key in obj ? __defProp$M(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$M = (a, b) => {
+    var __defProp$O = Object.defineProperty;
+    var __defProps$o = Object.defineProperties;
+    var __getOwnPropDescs$o = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$P = Object.getOwnPropertySymbols;
+    var __hasOwnProp$P = Object.prototype.hasOwnProperty;
+    var __propIsEnum$P = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$O = (obj, key, value) => key in obj ? __defProp$O(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$O = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$N.call(b, prop))
-          __defNormalProp$M(a, prop, b[prop]);
-      if (__getOwnPropSymbols$N)
-        for (var prop of __getOwnPropSymbols$N(b)) {
-          if (__propIsEnum$N.call(b, prop))
-            __defNormalProp$M(a, prop, b[prop]);
+        if (__hasOwnProp$P.call(b, prop))
+          __defNormalProp$O(a, prop, b[prop]);
+      if (__getOwnPropSymbols$P)
+        for (var prop of __getOwnPropSymbols$P(b)) {
+          if (__propIsEnum$P.call(b, prop))
+            __defNormalProp$O(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$n = (a, b) => __defProps$n(a, __getOwnPropDescs$n(b));
+    var __spreadProps$o = (a, b) => __defProps$o(a, __getOwnPropDescs$o(b));
     var __objRest$j = (source2, exclude) => {
       var target = {};
       for (var prop in source2)
-        if (__hasOwnProp$N.call(source2, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$P.call(source2, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source2[prop];
-      if (source2 != null && __getOwnPropSymbols$N)
-        for (var prop of __getOwnPropSymbols$N(source2)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$N.call(source2, prop))
+      if (source2 != null && __getOwnPropSymbols$P)
+        for (var prop of __getOwnPropSymbols$P(source2)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$P.call(source2, prop))
             target[prop] = source2[prop];
         }
       return target;
@@ -34434,7 +35090,7 @@ ${parts.join("\n")}
           }
         });
         const textureSource = sprite.texture.source;
-        super(__spreadProps$n(__spreadValues$M({}, rest), {
+        super(__spreadProps$o(__spreadValues$O({}, rest), {
           gpuProgram,
           glProgram,
           resources: {
@@ -34501,33 +35157,33 @@ ${parts.join("\n")}
     var source$1 = "\n\nstruct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct NoiseUniforms {\n  uNoise:f32,\n  uSeed:f32,\n};\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n\n@group(1) @binding(0) var<uniform> noiseUniforms : NoiseUniforms;\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>\n  };\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);  \n}\n\nfn getSize() -> vec2<f32>\n{\n  return gfu.uGlobalFrame.zw;\n}\n  \n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition)\n  );\n}\n\nfn rand(co:vec2<f32>) -> f32\n{\n  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);\n}\n\n\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n  @builtin(position) position: vec4<f32>\n) -> @location(0) vec4<f32> {\n\n    var pixelPosition =  globalTextureCoord(position.xy);// / (getSize());//-  gfu.uOutputFrame.xy);\n  \n    \n    var sample = textureSample(uTexture, uSampler, uv);\n    var randomValue =  rand(pixelPosition.xy * noiseUniforms.uSeed);\n    var diff = (randomValue - 0.5) * noiseUniforms.uNoise;\n  \n    // Un-premultiply alpha before applying the color matrix. See issue #3539.\n    if (sample.a > 0.0) {\n      sample.r /= sample.a;\n      sample.g /= sample.a;\n      sample.b /= sample.a;\n    }\n\n    sample.r += diff;\n    sample.g += diff;\n    sample.b += diff;\n\n    // Premultiply alpha again.\n    sample.r *= sample.a;\n    sample.g *= sample.a;\n    sample.b *= sample.a;\n    \n    return sample;\n}";
 
     "use strict";
-    var __defProp$L = Object.defineProperty;
-    var __defProps$m = Object.defineProperties;
-    var __getOwnPropDescs$m = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$M = Object.getOwnPropertySymbols;
-    var __hasOwnProp$M = Object.prototype.hasOwnProperty;
-    var __propIsEnum$M = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$L = (obj, key, value) => key in obj ? __defProp$L(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$L = (a, b) => {
+    var __defProp$N = Object.defineProperty;
+    var __defProps$n = Object.defineProperties;
+    var __getOwnPropDescs$n = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$O = Object.getOwnPropertySymbols;
+    var __hasOwnProp$O = Object.prototype.hasOwnProperty;
+    var __propIsEnum$O = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$N = (obj, key, value) => key in obj ? __defProp$N(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$N = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$M.call(b, prop))
-          __defNormalProp$L(a, prop, b[prop]);
-      if (__getOwnPropSymbols$M)
-        for (var prop of __getOwnPropSymbols$M(b)) {
-          if (__propIsEnum$M.call(b, prop))
-            __defNormalProp$L(a, prop, b[prop]);
+        if (__hasOwnProp$O.call(b, prop))
+          __defNormalProp$N(a, prop, b[prop]);
+      if (__getOwnPropSymbols$O)
+        for (var prop of __getOwnPropSymbols$O(b)) {
+          if (__propIsEnum$O.call(b, prop))
+            __defNormalProp$N(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$m = (a, b) => __defProps$m(a, __getOwnPropDescs$m(b));
+    var __spreadProps$n = (a, b) => __defProps$n(a, __getOwnPropDescs$n(b));
     var __objRest$i = (source2, exclude) => {
       var target = {};
       for (var prop in source2)
-        if (__hasOwnProp$M.call(source2, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$O.call(source2, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source2[prop];
-      if (source2 != null && __getOwnPropSymbols$M)
-        for (var prop of __getOwnPropSymbols$M(source2)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$M.call(source2, prop))
+      if (source2 != null && __getOwnPropSymbols$O)
+        for (var prop of __getOwnPropSymbols$O(source2)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$O.call(source2, prop))
             target[prop] = source2[prop];
         }
       return target;
@@ -34537,7 +35193,7 @@ ${parts.join("\n")}
        * @param options - The options of the noise filter.
        */
       constructor(options = {}) {
-        options = __spreadValues$L(__spreadValues$L({}, _NoiseFilter.defaultOptions), options);
+        options = __spreadValues$N(__spreadValues$N({}, _NoiseFilter.defaultOptions), options);
         const gpuProgram = GpuProgram.from({
           vertex: {
             source: source$1,
@@ -34554,7 +35210,7 @@ ${parts.join("\n")}
           name: "noise-filter"
         });
         const _a = options, { noise, seed } = _a, rest = __objRest$i(_a, ["noise", "seed"]);
-        super(__spreadProps$m(__spreadValues$L({}, rest), {
+        super(__spreadProps$n(__spreadValues$N({}, rest), {
           gpuProgram,
           glProgram,
           resources: {
@@ -34641,33 +35297,33 @@ ${parts.join("\n")}
     var source = "struct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct MaskUniforms {\n  uFilterMatrix:mat3x3<f32>,\n  uMaskClamp:vec4<f32>,\n  uAlpha:f32,\n  uInverse:f32,\n  uChannel:f32,\n};\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n\n@group(1) @binding(0) var<uniform> filterUniforms : MaskUniforms;\n@group(1) @binding(1) var uMaskTexture: texture_2d<f32>;\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>,\n    @location(1) filterUv : vec2<f32>,\n};\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);\n}\n\nfn getFilterCoord(aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return ( filterUniforms.uFilterMatrix * vec3( filterTextureCoord(aPosition), 1.0)  ).xy;\n}\n\nfn getSize() -> vec2<f32>\n{\n  return gfu.uGlobalFrame.zw;\n}\n\n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>,\n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition),\n   getFilterCoord(aPosition)\n  );\n}\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n  @location(1) filterUv: vec2<f32>,\n  @builtin(position) position: vec4<f32>\n) -> @location(0) vec4<f32> {\n\n    var maskClamp = filterUniforms.uMaskClamp;\n    var uAlpha = filterUniforms.uAlpha;\n\n    var clip = step(3.5,\n      step(maskClamp.x, filterUv.x) +\n      step(maskClamp.y, filterUv.y) +\n      step(filterUv.x, maskClamp.z) +\n      step(filterUv.y, maskClamp.w));\n\n    var mask = textureSample(uMaskTexture, uSampler, filterUv);\n    var source = textureSample(uTexture, uSampler, uv);\n\n    var a: f32;\n    if (filterUniforms.uChannel == 1.0) {\n        a = mask.a * uAlpha * clip;\n    } else {\n        var alphaMul = 1.0 - uAlpha * (1.0 - mask.a);\n        a = alphaMul * mask.r * uAlpha * clip;\n    }\n\n    if (filterUniforms.uInverse == 1.0) {\n        a = 1.0 - a;\n    }\n\n    return source * a;\n}\n";
 
     "use strict";
-    var __defProp$K = Object.defineProperty;
-    var __defProps$l = Object.defineProperties;
-    var __getOwnPropDescs$l = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$L = Object.getOwnPropertySymbols;
-    var __hasOwnProp$L = Object.prototype.hasOwnProperty;
-    var __propIsEnum$L = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$K = (obj, key, value) => key in obj ? __defProp$K(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$K = (a, b) => {
+    var __defProp$M = Object.defineProperty;
+    var __defProps$m = Object.defineProperties;
+    var __getOwnPropDescs$m = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$N = Object.getOwnPropertySymbols;
+    var __hasOwnProp$N = Object.prototype.hasOwnProperty;
+    var __propIsEnum$N = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$M = (obj, key, value) => key in obj ? __defProp$M(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$M = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$L.call(b, prop))
-          __defNormalProp$K(a, prop, b[prop]);
-      if (__getOwnPropSymbols$L)
-        for (var prop of __getOwnPropSymbols$L(b)) {
-          if (__propIsEnum$L.call(b, prop))
-            __defNormalProp$K(a, prop, b[prop]);
+        if (__hasOwnProp$N.call(b, prop))
+          __defNormalProp$M(a, prop, b[prop]);
+      if (__getOwnPropSymbols$N)
+        for (var prop of __getOwnPropSymbols$N(b)) {
+          if (__propIsEnum$N.call(b, prop))
+            __defNormalProp$M(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$l = (a, b) => __defProps$l(a, __getOwnPropDescs$l(b));
+    var __spreadProps$m = (a, b) => __defProps$m(a, __getOwnPropDescs$m(b));
     var __objRest$h = (source2, exclude) => {
       var target = {};
       for (var prop in source2)
-        if (__hasOwnProp$L.call(source2, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$N.call(source2, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source2[prop];
-      if (source2 != null && __getOwnPropSymbols$L)
-        for (var prop of __getOwnPropSymbols$L(source2)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$L.call(source2, prop))
+      if (source2 != null && __getOwnPropSymbols$N)
+        for (var prop of __getOwnPropSymbols$N(source2)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$N.call(source2, prop))
             target[prop] = source2[prop];
         }
       return target;
@@ -34698,7 +35354,7 @@ ${parts.join("\n")}
           fragment: fragment$1,
           name: "mask-filter"
         });
-        super(__spreadProps$l(__spreadValues$K({}, rest), {
+        super(__spreadProps$m(__spreadValues$M({}, rest), {
           gpuProgram,
           glProgram,
           clipToViewport: false,
@@ -35091,13 +35747,13 @@ ${parts.join("\n")}
         this.batches.length = 0;
       }
     }
-    class GraphicsPipe {
-      constructor(renderer, adaptor) {
+    class AbstractGraphicsPipe {
+      constructor(renderer, adaptor, name) {
         this.state = State.for2d();
         this.renderer = renderer;
         this._adaptor = adaptor;
         this.renderer.runners.contextChange.add(this);
-        this._managedGraphics = new GCManagedHash({ renderer, type: "renderable", priority: -1, name: "graphics" });
+        this._managedGraphics = new GCManagedHash({ renderer, type: "renderable", priority: -1, name });
       }
       contextChange() {
         this._adaptor.contextChange(this.renderer);
@@ -35105,16 +35761,14 @@ ${parts.join("\n")}
       validateRenderable(graphics) {
         const context = graphics.context;
         const wasBatched = !!graphics._gpuData;
-        const contextSystem = this.renderer.graphicsContext;
-        const gpuContext = contextSystem.updateGpuContext(context);
+        const gpuContext = this._contextSystem.updateGpuContext(context);
         if (gpuContext.isBatchable || wasBatched !== gpuContext.isBatchable) {
           return true;
         }
         return false;
       }
       addRenderable(graphics, instructionSet) {
-        const contextSystem = this.renderer.graphicsContext;
-        const gpuContext = contextSystem.updateGpuContext(graphics.context);
+        const gpuContext = this._contextSystem.updateGpuContext(graphics.context);
         if (graphics.didViewUpdate || !graphics._gpuData[this.renderer.uid]) {
           this._rebuild(graphics);
         }
@@ -35137,8 +35791,7 @@ ${parts.join("\n")}
         if (!graphics.isRenderable) return;
         const renderer = this.renderer;
         const context = graphics.context;
-        const contextSystem = renderer.graphicsContext;
-        if (!contextSystem.getGpuContext(context).batches.length) {
+        if (!this._contextSystem.getGpuContext(context).batches.length) {
           return;
         }
         const shader = context.customShader || this._adaptor.shader;
@@ -35155,8 +35808,7 @@ ${parts.join("\n")}
       }
       _rebuild(graphics) {
         const gpuData = this._getGpuDataForRenderable(graphics);
-        const contextSystem = this.renderer.graphicsContext;
-        const gpuContext = contextSystem.updateGpuContext(graphics.context);
+        const gpuContext = this._contextSystem.updateGpuContext(graphics.context);
         gpuData.destroy();
         if (gpuContext.isBatchable) {
           this._updateBatchesForRenderable(graphics, gpuData);
@@ -35180,12 +35832,10 @@ ${parts.join("\n")}
         return gpuData;
       }
       _updateBatchesForRenderable(graphics, gpuData) {
-        const context = graphics.context;
-        const contextSystem = this.renderer.graphicsContext;
-        const gpuContext = contextSystem.getGpuContext(context);
+        const gpuContext = this._contextSystem.getGpuContext(graphics.context);
         const roundPixels = this.renderer._roundPixels | graphics._roundPixels;
         gpuData.batches = gpuContext.batches.map((batch) => {
-          const batchClone = BigPool.get(BatchableGraphics);
+          const batchClone = BigPool.get(this._batchableClass);
           batch.copyTo(batchClone);
           batchClone.renderable = graphics;
           batchClone.roundPixels = roundPixels;
@@ -35198,6 +35848,17 @@ ${parts.join("\n")}
         this._adaptor.destroy();
         this._adaptor = null;
         this.state = null;
+      }
+    }
+
+    "use strict";
+    class GraphicsPipe extends AbstractGraphicsPipe {
+      constructor(renderer, adaptor) {
+        super(renderer, adaptor, "graphics");
+        this._batchableClass = BatchableGraphics;
+      }
+      get _contextSystem() {
+        return this.renderer.graphicsContext;
       }
     }
     /** @ignore */
@@ -35216,30 +35877,30 @@ ${parts.join("\n")}
     extensions.add(GraphicsContextSystem);
 
     "use strict";
-    var __defProp$J = Object.defineProperty;
-    var __getOwnPropSymbols$K = Object.getOwnPropertySymbols;
-    var __hasOwnProp$K = Object.prototype.hasOwnProperty;
-    var __propIsEnum$K = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$J = (obj, key, value) => key in obj ? __defProp$J(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$J = (a, b) => {
+    var __defProp$L = Object.defineProperty;
+    var __getOwnPropSymbols$M = Object.getOwnPropertySymbols;
+    var __hasOwnProp$M = Object.prototype.hasOwnProperty;
+    var __propIsEnum$M = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$L = (obj, key, value) => key in obj ? __defProp$L(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$L = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$K.call(b, prop))
-          __defNormalProp$J(a, prop, b[prop]);
-      if (__getOwnPropSymbols$K)
-        for (var prop of __getOwnPropSymbols$K(b)) {
-          if (__propIsEnum$K.call(b, prop))
-            __defNormalProp$J(a, prop, b[prop]);
+        if (__hasOwnProp$M.call(b, prop))
+          __defNormalProp$L(a, prop, b[prop]);
+      if (__getOwnPropSymbols$M)
+        for (var prop of __getOwnPropSymbols$M(b)) {
+          if (__propIsEnum$M.call(b, prop))
+            __defNormalProp$L(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$g = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$K.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$M.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$K)
-        for (var prop of __getOwnPropSymbols$K(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$K.call(source, prop))
+      if (source != null && __getOwnPropSymbols$M)
+        for (var prop of __getOwnPropSymbols$M(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$M.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -35254,7 +35915,7 @@ ${parts.join("\n")}
           options = { context: options };
         }
         const _a = options || {}, { context, roundPixels } = _a, rest = __objRest$g(_a, ["context", "roundPixels"]);
-        super(__spreadValues$J({
+        super(__spreadValues$L({
           label: "Graphics"
         }, rest));
         /** @internal */
@@ -35364,15 +36025,21 @@ ${parts.join("\n")}
       }
       /**
        * Destroys this graphics renderable and optionally its context.
-       * @param options - Options parameter. A boolean will act as if all options
        *
-       * If the context was created by this graphics and `destroy(false)` or `destroy()` is called
-       * then the context will still be destroyed.
+       * A context created by this graphics is destroyed by default, even if options such as
+       * `{ children: true }` are passed. Pass `{ context: false }` to preserve it.
        *
-       * If you want to explicitly not destroy this context that this graphics created,
-       * then you should pass destroy({ context: false })
+       * When the context is destroyed, `texture: true` also destroys the current fill and
+       * stroke textures, even if `context` is omitted. This applies when those options are
+       * passed down by a parent's `destroy({ children: true, texture: true })`.
+       * A plain `Texture` keeps its source unless `textureSource: true` is also passed.
+       * A `FillGradient` or `FillPattern` is always destroyed together with its source.
+       * Leave `texture` unset to keep shared fills alive.
        *
-       * If the context was passed in as an argument to the constructor then it will not be destroyed
+       * An externally supplied context is only destroyed by `destroy(true)` or
+       * `destroy({ context: true })`.
+       * @param options - Options parameter. `true` acts as if all options have been set to `true`,
+       *  including `texture` and `textureSource`. `false` behaves like `destroy()`
        * @example
        * ```ts
        * // Destroy the graphics and its context
@@ -35382,14 +36049,15 @@ ${parts.join("\n")}
        * ```
        */
       destroy(options) {
-        var _a, _b;
-        if (this._ownedContext && !options) {
-          this._ownedContext.destroy(options);
-        } else if (options === true || (options == null ? void 0 : options.context) === true) {
+        var _a, _b, _c;
+        const destroyContext = typeof options === "object" ? options == null ? void 0 : options.context : void 0;
+        if (options === true || destroyContext === true) {
           this._context.destroy(options);
+        } else if (destroyContext !== false) {
+          (_a = this._ownedContext) == null ? void 0 : _a.destroy(options);
         }
-        (_a = this._context) == null ? void 0 : _a.off("update", this.onViewUpdate, this);
-        (_b = this._context) == null ? void 0 : _b.off("unload", this.unload, this);
+        (_b = this._context) == null ? void 0 : _b.off("update", this.onViewUpdate, this);
+        (_c = this._context) == null ? void 0 : _c.off("unload", this.unload, this);
         this._ownedContext = null;
         this._context = null;
         super.destroy(options);
@@ -36070,19 +36738,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$I = Object.defineProperty;
-    var __getOwnPropSymbols$J = Object.getOwnPropertySymbols;
-    var __hasOwnProp$J = Object.prototype.hasOwnProperty;
-    var __propIsEnum$J = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$I = (obj, key, value) => key in obj ? __defProp$I(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$I = (a, b) => {
+    var __defProp$K = Object.defineProperty;
+    var __getOwnPropSymbols$L = Object.getOwnPropertySymbols;
+    var __hasOwnProp$L = Object.prototype.hasOwnProperty;
+    var __propIsEnum$L = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$K = (obj, key, value) => key in obj ? __defProp$K(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$K = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$J.call(b, prop))
-          __defNormalProp$I(a, prop, b[prop]);
-      if (__getOwnPropSymbols$J)
-        for (var prop of __getOwnPropSymbols$J(b)) {
-          if (__propIsEnum$J.call(b, prop))
-            __defNormalProp$I(a, prop, b[prop]);
+        if (__hasOwnProp$L.call(b, prop))
+          __defNormalProp$K(a, prop, b[prop]);
+      if (__getOwnPropSymbols$L)
+        for (var prop of __getOwnPropSymbols$L(b)) {
+          if (__propIsEnum$L.call(b, prop))
+            __defNormalProp$K(a, prop, b[prop]);
         }
       return a;
     };
@@ -36098,7 +36766,7 @@ ${parts.join("\n")}
             indices: args[2]
           };
         }
-        options = __spreadValues$I(__spreadValues$I({}, _MeshGeometry.defaultOptions), options);
+        options = __spreadValues$K(__spreadValues$K({}, _MeshGeometry.defaultOptions), options);
         const positions = options.positions || new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
         let uvs = options.uvs;
         if (!uvs) {
@@ -36403,30 +37071,30 @@ ${parts.join("\n")}
     extensions.add(MeshPipe);
 
     "use strict";
-    var __defProp$H = Object.defineProperty;
-    var __getOwnPropSymbols$I = Object.getOwnPropertySymbols;
-    var __hasOwnProp$I = Object.prototype.hasOwnProperty;
-    var __propIsEnum$I = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$H = (obj, key, value) => key in obj ? __defProp$H(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$H = (a, b) => {
+    var __defProp$J = Object.defineProperty;
+    var __getOwnPropSymbols$K = Object.getOwnPropertySymbols;
+    var __hasOwnProp$K = Object.prototype.hasOwnProperty;
+    var __propIsEnum$K = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$J = (obj, key, value) => key in obj ? __defProp$J(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$J = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$I.call(b, prop))
-          __defNormalProp$H(a, prop, b[prop]);
-      if (__getOwnPropSymbols$I)
-        for (var prop of __getOwnPropSymbols$I(b)) {
-          if (__propIsEnum$I.call(b, prop))
-            __defNormalProp$H(a, prop, b[prop]);
+        if (__hasOwnProp$K.call(b, prop))
+          __defNormalProp$J(a, prop, b[prop]);
+      if (__getOwnPropSymbols$K)
+        for (var prop of __getOwnPropSymbols$K(b)) {
+          if (__propIsEnum$K.call(b, prop))
+            __defNormalProp$J(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$f = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$I.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$K.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$I)
-        for (var prop of __getOwnPropSymbols$I(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$I.call(source, prop))
+      if (source != null && __getOwnPropSymbols$K)
+        for (var prop of __getOwnPropSymbols$K(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$K.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -36447,7 +37115,7 @@ ${parts.join("\n")}
           }
         }
         const _a = options, { geometry, shader, texture, roundPixels, state } = _a, rest = __objRest$f(_a, ["geometry", "shader", "texture", "roundPixels", "state"]);
-        super(__spreadValues$H({
+        super(__spreadValues$J({
           label: "Mesh"
         }, rest));
         /** @internal */
@@ -36612,33 +37280,33 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$G = Object.defineProperty;
-    var __defProps$k = Object.defineProperties;
-    var __getOwnPropDescs$k = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$H = Object.getOwnPropertySymbols;
-    var __hasOwnProp$H = Object.prototype.hasOwnProperty;
-    var __propIsEnum$H = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$G = (obj, key, value) => key in obj ? __defProp$G(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$G = (a, b) => {
+    var __defProp$I = Object.defineProperty;
+    var __defProps$l = Object.defineProperties;
+    var __getOwnPropDescs$l = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$J = Object.getOwnPropertySymbols;
+    var __hasOwnProp$J = Object.prototype.hasOwnProperty;
+    var __propIsEnum$J = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$I = (obj, key, value) => key in obj ? __defProp$I(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$I = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$H.call(b, prop))
-          __defNormalProp$G(a, prop, b[prop]);
-      if (__getOwnPropSymbols$H)
-        for (var prop of __getOwnPropSymbols$H(b)) {
-          if (__propIsEnum$H.call(b, prop))
-            __defNormalProp$G(a, prop, b[prop]);
+        if (__hasOwnProp$J.call(b, prop))
+          __defNormalProp$I(a, prop, b[prop]);
+      if (__getOwnPropSymbols$J)
+        for (var prop of __getOwnPropSymbols$J(b)) {
+          if (__propIsEnum$J.call(b, prop))
+            __defNormalProp$I(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$k = (a, b) => __defProps$k(a, __getOwnPropDescs$k(b));
+    var __spreadProps$l = (a, b) => __defProps$l(a, __getOwnPropDescs$l(b));
     var __objRest$e = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$H.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$J.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$H)
-        for (var prop of __getOwnPropSymbols$H(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$H.call(source, prop))
+      if (source != null && __getOwnPropSymbols$J)
+        for (var prop of __getOwnPropSymbols$J(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$J.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -36674,7 +37342,7 @@ ${parts.join("\n")}
           "updateAnchor"
         ]);
         const [firstFrame] = textures;
-        super(__spreadProps$k(__spreadValues$G({}, rest), {
+        super(__spreadProps$l(__spreadValues$I({}, rest), {
           texture: firstFrame instanceof Texture ? firstFrame : firstFrame.texture
         }));
         this._textures = null;
@@ -37394,25 +38062,25 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$F = Object.defineProperty;
-    var __defProps$j = Object.defineProperties;
-    var __getOwnPropDescs$j = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$G = Object.getOwnPropertySymbols;
-    var __hasOwnProp$G = Object.prototype.hasOwnProperty;
-    var __propIsEnum$G = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$F = (obj, key, value) => key in obj ? __defProp$F(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$F = (a, b) => {
+    var __defProp$H = Object.defineProperty;
+    var __defProps$k = Object.defineProperties;
+    var __getOwnPropDescs$k = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$I = Object.getOwnPropertySymbols;
+    var __hasOwnProp$I = Object.prototype.hasOwnProperty;
+    var __propIsEnum$I = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$H = (obj, key, value) => key in obj ? __defProp$H(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$H = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$G.call(b, prop))
-          __defNormalProp$F(a, prop, b[prop]);
-      if (__getOwnPropSymbols$G)
-        for (var prop of __getOwnPropSymbols$G(b)) {
-          if (__propIsEnum$G.call(b, prop))
-            __defNormalProp$F(a, prop, b[prop]);
+        if (__hasOwnProp$I.call(b, prop))
+          __defNormalProp$H(a, prop, b[prop]);
+      if (__getOwnPropSymbols$I)
+        for (var prop of __getOwnPropSymbols$I(b)) {
+          if (__propIsEnum$I.call(b, prop))
+            __defNormalProp$H(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$j = (a, b) => __defProps$j(a, __getOwnPropDescs$j(b));
+    var __spreadProps$k = (a, b) => __defProps$k(a, __getOwnPropDescs$k(b));
     const localUniformBit = {
       name: "local-uniform-bit",
       vertex: {
@@ -37447,8 +38115,8 @@ ${parts.join("\n")}
         )
       }
     };
-    const localUniformBitGroup2 = __spreadProps$j(__spreadValues$F({}, localUniformBit), {
-      vertex: __spreadProps$j(__spreadValues$F({}, localUniformBit.vertex), {
+    const localUniformBitGroup2 = __spreadProps$k(__spreadValues$H({}, localUniformBit), {
+      vertex: __spreadProps$k(__spreadValues$H({}, localUniformBit.vertex), {
         // replace the group!
         header: localUniformBit.vertex.header.replace("group(1)", "group(2)")
       })
@@ -37894,30 +38562,30 @@ ${parts.join("\n")}
     extensions.add(TilingSpritePipe);
 
     "use strict";
-    var __defProp$E = Object.defineProperty;
-    var __getOwnPropSymbols$F = Object.getOwnPropertySymbols;
-    var __hasOwnProp$F = Object.prototype.hasOwnProperty;
-    var __propIsEnum$F = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$E = (obj, key, value) => key in obj ? __defProp$E(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$E = (a, b) => {
+    var __defProp$G = Object.defineProperty;
+    var __getOwnPropSymbols$H = Object.getOwnPropertySymbols;
+    var __hasOwnProp$H = Object.prototype.hasOwnProperty;
+    var __propIsEnum$H = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$G = (obj, key, value) => key in obj ? __defProp$G(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$G = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$F.call(b, prop))
-          __defNormalProp$E(a, prop, b[prop]);
-      if (__getOwnPropSymbols$F)
-        for (var prop of __getOwnPropSymbols$F(b)) {
-          if (__propIsEnum$F.call(b, prop))
-            __defNormalProp$E(a, prop, b[prop]);
+        if (__hasOwnProp$H.call(b, prop))
+          __defNormalProp$G(a, prop, b[prop]);
+      if (__getOwnPropSymbols$H)
+        for (var prop of __getOwnPropSymbols$H(b)) {
+          if (__propIsEnum$H.call(b, prop))
+            __defNormalProp$G(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$d = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$F.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$H.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$F)
-        for (var prop of __getOwnPropSymbols$F(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$F.call(source, prop))
+      if (source != null && __getOwnPropSymbols$H)
+        for (var prop of __getOwnPropSymbols$H(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$H.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -37933,7 +38601,7 @@ ${parts.join("\n")}
           options.width = args[1];
           options.height = args[2];
         }
-        options = __spreadValues$E(__spreadValues$E({}, _TilingSprite.defaultOptions), options);
+        options = __spreadValues$G(__spreadValues$G({}, _TilingSprite.defaultOptions), options);
         const _a = options != null ? options : {}, {
           texture,
           anchor,
@@ -37955,7 +38623,7 @@ ${parts.join("\n")}
           "applyAnchorToTexture",
           "roundPixels"
         ]);
-        super(__spreadValues$E({
+        super(__spreadValues$G({
           label: "TilingSprite"
         }, rest));
         /** @internal */
@@ -38011,11 +38679,11 @@ ${parts.join("\n")}
        */
       static from(source, options = {}) {
         if (typeof source === "string") {
-          return new _TilingSprite(__spreadValues$E({
+          return new _TilingSprite(__spreadValues$G({
             texture: Cache.get(source)
           }, options));
         }
-        return new _TilingSprite(__spreadValues$E({
+        return new _TilingSprite(__spreadValues$G({
           texture: source
         }, options));
       }
@@ -38414,30 +39082,30 @@ ${parts.join("\n")}
     let TilingSprite = _TilingSprite;
 
     "use strict";
-    var __defProp$D = Object.defineProperty;
-    var __getOwnPropSymbols$E = Object.getOwnPropertySymbols;
-    var __hasOwnProp$E = Object.prototype.hasOwnProperty;
-    var __propIsEnum$E = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$D = (obj, key, value) => key in obj ? __defProp$D(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$D = (a, b) => {
+    var __defProp$F = Object.defineProperty;
+    var __getOwnPropSymbols$G = Object.getOwnPropertySymbols;
+    var __hasOwnProp$G = Object.prototype.hasOwnProperty;
+    var __propIsEnum$G = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$F = (obj, key, value) => key in obj ? __defProp$F(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$F = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$E.call(b, prop))
-          __defNormalProp$D(a, prop, b[prop]);
-      if (__getOwnPropSymbols$E)
-        for (var prop of __getOwnPropSymbols$E(b)) {
-          if (__propIsEnum$E.call(b, prop))
-            __defNormalProp$D(a, prop, b[prop]);
+        if (__hasOwnProp$G.call(b, prop))
+          __defNormalProp$F(a, prop, b[prop]);
+      if (__getOwnPropSymbols$G)
+        for (var prop of __getOwnPropSymbols$G(b)) {
+          if (__propIsEnum$G.call(b, prop))
+            __defNormalProp$F(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$c = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$E.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$G.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$E)
-        for (var prop of __getOwnPropSymbols$E(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$E.call(source, prop))
+      if (source != null && __getOwnPropSymbols$G)
+        for (var prop of __getOwnPropSymbols$G(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$G.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -38445,7 +39113,7 @@ ${parts.join("\n")}
     class AbstractText extends ViewContainer {
       constructor(options, styleClass) {
         const _a = options, { text, resolution, style, anchor, width, height, roundPixels } = _a, rest = __objRest$c(_a, ["text", "resolution", "style", "anchor", "width", "height", "roundPixels"]);
-        super(__spreadValues$D({}, rest));
+        super(__spreadValues$F({}, rest));
         /** @internal */
         this.batched = true;
         /** @internal */
@@ -40022,7 +40690,7 @@ ${parts.join("\n")}
        *
        * Note: This is an unstable API, Chrome < 94 use `textLetterSpacing`, later versions use `letterSpacing`.
        * @see CanvasTextMetrics.experimentalLetterSpacing
-       * @see https://developer.mozilla.org/en-US/docs/Web/API/ICanvasRenderingContext2D/letterSpacing
+       * @see https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/letterSpacing
        * @see https://developer.chrome.com/origintrials/#/view_trial/3585991203293757441
        */
       static get experimentalLetterSpacingSupported() {
@@ -40366,7 +41034,7 @@ ${parts.join("\n")}
           try {
             const c = new OffscreenCanvas(0, 0);
             const context = c.getContext("2d", contextSettings);
-            if (context == null ? void 0 : context.measureText) {
+            if ((context == null ? void 0 : context.measureText("M").width) >= 0) {
               _CanvasTextMetrics.__canvas = c;
               return c;
             }
@@ -40451,10 +41119,7 @@ ${parts.join("\n")}
     ];
     function fontStringFromTextStyle(style) {
       const fontSizeString = typeof style.fontSize === "number" ? `${style.fontSize}px` : style.fontSize;
-      let fontFamilies = style.fontFamily;
-      if (!Array.isArray(style.fontFamily)) {
-        fontFamilies = style.fontFamily.split(",");
-      }
+      const fontFamilies = Array.isArray(style.fontFamily) ? [...style.fontFamily] : style.fontFamily.split(",");
       for (let i = fontFamilies.length - 1; i >= 0; i--) {
         let fontFamily = fontFamilies[i].trim();
         if (!/([\"\'])[^\'\"]+\1/.test(fontFamily) && !genericFontFamilies.includes(fontFamily)) {
@@ -40632,7 +41297,7 @@ ${parts.join("\n")}
         }
         for (let i = 0; i < passesCount; ++i) {
           const isShadowPass = style.dropShadow && i === 0;
-          const dsOffsetText = isShadowPass ? Math.ceil(Math.max(1, height) + padding * 2) : 0;
+          const dsOffsetText = isShadowPass ? Math.ceil(Math.max(1, height, height / resolution) + padding * 2) : 0;
           const dsOffsetShadow = dsOffsetText * resolution;
           if (isShadowPass) {
             this._setupDropShadow(context, style, resolution, dsOffsetShadow);
@@ -40747,7 +41412,7 @@ ${parts.join("\n")}
         }
         for (let pass = 0; pass < passesCount; ++pass) {
           const isShadowPass = hasDropShadow && pass === 0;
-          const dsOffsetText = isShadowPass ? Math.ceil(Math.max(1, height) + padding * 2) : 0;
+          const dsOffsetText = isShadowPass ? Math.ceil(Math.max(1, height, height / resolution) + padding * 2) : 0;
           const dsOffsetShadow = dsOffsetText * resolution;
           if (!isShadowPass) {
             context.shadowColor = "rgba(0,0,0,0)";
@@ -41022,25 +41687,25 @@ ${parts.join("\n")}
     const CanvasTextGenerator = new CanvasTextGeneratorClass();
 
     "use strict";
-    var __defProp$C = Object.defineProperty;
-    var __defProps$i = Object.defineProperties;
-    var __getOwnPropDescs$i = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$D = Object.getOwnPropertySymbols;
-    var __hasOwnProp$D = Object.prototype.hasOwnProperty;
-    var __propIsEnum$D = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$C = (obj, key, value) => key in obj ? __defProp$C(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$C = (a, b) => {
+    var __defProp$E = Object.defineProperty;
+    var __defProps$j = Object.defineProperties;
+    var __getOwnPropDescs$j = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$F = Object.getOwnPropertySymbols;
+    var __hasOwnProp$F = Object.prototype.hasOwnProperty;
+    var __propIsEnum$F = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$E = (obj, key, value) => key in obj ? __defProp$E(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$E = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$D.call(b, prop))
-          __defNormalProp$C(a, prop, b[prop]);
-      if (__getOwnPropSymbols$D)
-        for (var prop of __getOwnPropSymbols$D(b)) {
-          if (__propIsEnum$D.call(b, prop))
-            __defNormalProp$C(a, prop, b[prop]);
+        if (__hasOwnProp$F.call(b, prop))
+          __defNormalProp$E(a, prop, b[prop]);
+      if (__getOwnPropSymbols$F)
+        for (var prop of __getOwnPropSymbols$F(b)) {
+          if (__propIsEnum$F.call(b, prop))
+            __defNormalProp$E(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$i = (a, b) => __defProps$i(a, __getOwnPropDescs$i(b));
+    var __spreadProps$j = (a, b) => __defProps$j(a, __getOwnPropDescs$j(b));
     const _TextStyle = class _TextStyle extends EventEmitter {
       constructor(style = {}) {
         var _a;
@@ -41064,7 +41729,7 @@ ${parts.join("\n")}
         if (isTextStyle) {
           style = existingStyle._toObject();
         }
-        const fullStyle = __spreadValues$C(__spreadValues$C({}, _TextStyle.defaultTextStyle), style);
+        const fullStyle = __spreadValues$E(__spreadValues$E({}, _TextStyle.defaultTextStyle), style);
         for (const key in fullStyle) {
           const thisKey = key;
           this[thisKey] = fullStyle[key];
@@ -41101,9 +41766,9 @@ ${parts.join("\n")}
       set dropShadow(value) {
         if (this._dropShadow === value) return;
         if (value !== null && typeof value === "object") {
-          this._dropShadow = this._createProxy(__spreadValues$C(__spreadValues$C({}, _TextStyle.defaultDropShadow), value));
+          this._dropShadow = this._createProxy(__spreadValues$E(__spreadValues$E({}, _TextStyle.defaultDropShadow), value));
         } else {
-          this._dropShadow = value ? this._createProxy(__spreadValues$C({}, _TextStyle.defaultDropShadow)) : null;
+          this._dropShadow = value ? this._createProxy(__spreadValues$E({}, _TextStyle.defaultDropShadow)) : null;
         }
         this.update();
       }
@@ -41314,9 +41979,9 @@ ${parts.join("\n")}
         if (value === this._originalFill) return;
         this._originalFill = value;
         if (this._isFillStyle(value)) {
-          this._originalFill = this._createProxy(__spreadValues$C(__spreadValues$C({}, GraphicsContext.defaultFillStyle), value), () => {
+          this._originalFill = this._createProxy(__spreadValues$E(__spreadValues$E({}, GraphicsContext.defaultFillStyle), value), () => {
             this._fill = toFillStyle(
-              __spreadValues$C({}, this._originalFill),
+              __spreadValues$E({}, this._originalFill),
               GraphicsContext.defaultFillStyle
             );
           });
@@ -41335,9 +42000,9 @@ ${parts.join("\n")}
         if (value === this._originalStroke) return;
         this._originalStroke = value;
         if (this._isFillStyle(value)) {
-          this._originalStroke = this._createProxy(__spreadValues$C(__spreadValues$C({}, GraphicsContext.defaultStrokeStyle), value), () => {
+          this._originalStroke = this._createProxy(__spreadValues$E(__spreadValues$E({}, GraphicsContext.defaultStrokeStyle), value), () => {
             this._stroke = toStrokeStyle(
-              __spreadValues$C({}, this._originalStroke),
+              __spreadValues$E({}, this._originalStroke),
               GraphicsContext.defaultStrokeStyle
             );
           });
@@ -41436,8 +42101,8 @@ ${parts.join("\n")}
         return {
           align: this.align,
           breakWords: this.breakWords,
-          dropShadow: this._dropShadow ? __spreadValues$C({}, this._dropShadow) : null,
-          fill: this._fill ? __spreadValues$C({}, this._fill) : void 0,
+          dropShadow: this._dropShadow ? __spreadValues$E({}, this._dropShadow) : null,
+          fill: this._fill ? __spreadValues$E({}, this._fill) : void 0,
           fontFamily: this.fontFamily,
           fontSize: this.fontSize,
           fontStyle: this.fontStyle,
@@ -41447,14 +42112,14 @@ ${parts.join("\n")}
           letterSpacing: this.letterSpacing,
           lineHeight: this.lineHeight,
           padding: this.padding,
-          stroke: this._stroke ? __spreadValues$C({}, this._stroke) : void 0,
+          stroke: this._stroke ? __spreadValues$E({}, this._stroke) : void 0,
           textBaseline: this.textBaseline,
           trim: this.trim,
           whiteSpace: this.whiteSpace,
           wordWrap: this.wordWrap,
           wordWrapWidth: this.wordWrapWidth,
           filters: this._filters ? [...this._filters] : void 0,
-          tagStyles: this._tagStyles ? __spreadValues$C({}, this._tagStyles) : void 0
+          tagStyles: this._tagStyles ? __spreadValues$E({}, this._tagStyles) : void 0
         };
       }
       /**
@@ -41605,7 +42270,7 @@ ${parts.join("\n")}
         } else {
           throw new Error("Invalid stroke value.");
         }
-        style.stroke = __spreadProps$i(__spreadValues$C({}, obj), {
+        style.stroke = __spreadProps$j(__spreadValues$E({}, obj), {
           width: oldStyle.strokeThickness
         });
       }
@@ -42192,19 +42857,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$B = Object.defineProperty;
-    var __getOwnPropSymbols$C = Object.getOwnPropertySymbols;
-    var __hasOwnProp$C = Object.prototype.hasOwnProperty;
-    var __propIsEnum$C = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$B = (obj, key, value) => key in obj ? __defProp$B(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$B = (a, b) => {
+    var __defProp$D = Object.defineProperty;
+    var __getOwnPropSymbols$E = Object.getOwnPropertySymbols;
+    var __hasOwnProp$E = Object.prototype.hasOwnProperty;
+    var __propIsEnum$E = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$D = (obj, key, value) => key in obj ? __defProp$D(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$D = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$C.call(b, prop))
-          __defNormalProp$B(a, prop, b[prop]);
-      if (__getOwnPropSymbols$C)
-        for (var prop of __getOwnPropSymbols$C(b)) {
-          if (__propIsEnum$C.call(b, prop))
-            __defNormalProp$B(a, prop, b[prop]);
+        if (__hasOwnProp$E.call(b, prop))
+          __defNormalProp$D(a, prop, b[prop]);
+      if (__getOwnPropSymbols$E)
+        for (var prop of __getOwnPropSymbols$E(b)) {
+          if (__propIsEnum$E.call(b, prop))
+            __defNormalProp$D(a, prop, b[prop]);
         }
       return a;
     };
@@ -42230,7 +42895,7 @@ ${parts.join("\n")}
         this._currentMaxCharHeight = 0;
         this._currentPageIndex = -1;
         this._skipKerning = false;
-        const dynamicOptions = __spreadValues$B(__spreadValues$B({}, _DynamicBitmapFont.defaultOptions), options);
+        const dynamicOptions = __spreadValues$D(__spreadValues$D({}, _DynamicBitmapFont.defaultOptions), options);
         this._textureSize = dynamicOptions.textureSize;
         this._mipmap = dynamicOptions.mipmap;
         const style = dynamicOptions.style.clone();
@@ -42743,19 +43408,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$A = Object.defineProperty;
-    var __getOwnPropSymbols$B = Object.getOwnPropertySymbols;
-    var __hasOwnProp$B = Object.prototype.hasOwnProperty;
-    var __propIsEnum$B = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$A = (obj, key, value) => key in obj ? __defProp$A(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$A = (a, b) => {
+    var __defProp$C = Object.defineProperty;
+    var __getOwnPropSymbols$D = Object.getOwnPropertySymbols;
+    var __hasOwnProp$D = Object.prototype.hasOwnProperty;
+    var __propIsEnum$D = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$C = (obj, key, value) => key in obj ? __defProp$C(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$C = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$B.call(b, prop))
-          __defNormalProp$A(a, prop, b[prop]);
-      if (__getOwnPropSymbols$B)
-        for (var prop of __getOwnPropSymbols$B(b)) {
-          if (__propIsEnum$B.call(b, prop))
-            __defNormalProp$A(a, prop, b[prop]);
+        if (__hasOwnProp$D.call(b, prop))
+          __defNormalProp$C(a, prop, b[prop]);
+      if (__getOwnPropSymbols$D)
+        for (var prop of __getOwnPropSymbols$D(b)) {
+          if (__propIsEnum$D.call(b, prop))
+            __defNormalProp$C(a, prop, b[prop]);
         }
       return a;
     };
@@ -42825,7 +43490,7 @@ ${parts.join("\n")}
         if (!Cache.has(fontFamilyKey)) {
           const styleCopy = Object.create(style);
           styleCopy["_lineHeight"] = 0;
-          const fnt = new DynamicBitmapFont(__spreadValues$A({
+          const fnt = new DynamicBitmapFont(__spreadValues$C({
             style: styleCopy,
             overrideFill,
             overrideSize: true
@@ -42892,7 +43557,7 @@ ${parts.join("\n")}
         if (!name) {
           throw new Error("[BitmapFontManager] Property `name` is required.");
         }
-        options = __spreadValues$A(__spreadValues$A({}, this.defaultOptions), options);
+        options = __spreadValues$C(__spreadValues$C({}, this.defaultOptions), options);
         const textStyle = options.style;
         const style = textStyle instanceof TextStyle ? textStyle : new TextStyle(textStyle);
         const overrideFill = (_e = options.dynamicFill) != null ? _e : this._canUseTintForStyle(style);
@@ -42977,12 +43642,10 @@ ${parts.join("\n")}
         const { context } = proxyGraphics;
         const bitmapFont = BitmapFontManager.getFont(bitmapText.text, bitmapText._style);
         context.clear();
-        if (bitmapFont.distanceField.type !== "none") {
+        if (bitmapFont.distanceField.type !== "none" && !context.customShader) {
           const sdfShader = this.getSdfShader();
           if (sdfShader) {
-            if (!context.customShader) {
-              context.customShader = sdfShader;
-            }
+            context.customShader = sdfShader;
           }
         }
         const chars = CanvasTextMetrics.graphemeSegmenter(bitmapText.text);
@@ -43405,19 +44068,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$z = Object.defineProperty;
-    var __getOwnPropSymbols$A = Object.getOwnPropertySymbols;
-    var __hasOwnProp$A = Object.prototype.hasOwnProperty;
-    var __propIsEnum$A = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$z = (obj, key, value) => key in obj ? __defProp$z(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$z = (a, b) => {
+    var __defProp$B = Object.defineProperty;
+    var __getOwnPropSymbols$C = Object.getOwnPropertySymbols;
+    var __hasOwnProp$C = Object.prototype.hasOwnProperty;
+    var __propIsEnum$C = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$B = (obj, key, value) => key in obj ? __defProp$B(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$B = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$A.call(b, prop))
-          __defNormalProp$z(a, prop, b[prop]);
-      if (__getOwnPropSymbols$A)
-        for (var prop of __getOwnPropSymbols$A(b)) {
-          if (__propIsEnum$A.call(b, prop))
-            __defNormalProp$z(a, prop, b[prop]);
+        if (__hasOwnProp$C.call(b, prop))
+          __defNormalProp$B(a, prop, b[prop]);
+      if (__getOwnPropSymbols$C)
+        for (var prop of __getOwnPropSymbols$C(b)) {
+          if (__propIsEnum$C.call(b, prop))
+            __defNormalProp$B(a, prop, b[prop]);
         }
       return a;
     };
@@ -43452,7 +44115,7 @@ ${parts.join("\n")}
     }
     function dropShadowToCSS(dropShadowStyle) {
       var _a;
-      const dropshadowStyle = __spreadValues$z({}, dropShadowStyle);
+      const dropshadowStyle = __spreadValues$B({}, dropShadowStyle);
       const color = Color.shared.setValue(dropshadowStyle.color).setAlpha((_a = dropshadowStyle.alpha) != null ? _a : 1).toHexa();
       const x = Math.round(Math.cos(dropshadowStyle.angle) * dropshadowStyle.distance);
       const y = Math.round(Math.sin(dropshadowStyle.angle) * dropshadowStyle.distance);
@@ -43495,7 +44158,7 @@ ${parts.join("\n")}
           return dropShadowToCSS(TextStyle.defaultDropShadow);
         }
         if (value && typeof value === "object") {
-          return dropShadowToCSS(__spreadValues$z(__spreadValues$z({}, TextStyle.defaultDropShadow), value));
+          return dropShadowToCSS(__spreadValues$B(__spreadValues$B({}, TextStyle.defaultDropShadow), value));
         }
         return "";
       }
@@ -43516,19 +44179,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$y = Object.defineProperty;
-    var __getOwnPropSymbols$z = Object.getOwnPropertySymbols;
-    var __hasOwnProp$z = Object.prototype.hasOwnProperty;
-    var __propIsEnum$z = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$y = (obj, key, value) => key in obj ? __defProp$y(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$y = (a, b) => {
+    var __defProp$A = Object.defineProperty;
+    var __getOwnPropSymbols$B = Object.getOwnPropertySymbols;
+    var __hasOwnProp$B = Object.prototype.hasOwnProperty;
+    var __propIsEnum$B = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$A = (obj, key, value) => key in obj ? __defProp$A(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$A = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$z.call(b, prop))
-          __defNormalProp$y(a, prop, b[prop]);
-      if (__getOwnPropSymbols$z)
-        for (var prop of __getOwnPropSymbols$z(b)) {
-          if (__propIsEnum$z.call(b, prop))
-            __defNormalProp$y(a, prop, b[prop]);
+        if (__hasOwnProp$B.call(b, prop))
+          __defNormalProp$A(a, prop, b[prop]);
+      if (__getOwnPropSymbols$B)
+        for (var prop of __getOwnPropSymbols$B(b)) {
+          if (__propIsEnum$B.call(b, prop))
+            __defNormalProp$A(a, prop, b[prop]);
         }
       return a;
     };
@@ -43648,7 +44311,7 @@ ${parts.join("\n")}
         return new HTMLTextStyle({
           align: this.align,
           breakWords: this.breakWords,
-          dropShadow: this.dropShadow ? __spreadValues$y({}, this.dropShadow) : null,
+          dropShadow: this.dropShadow ? __spreadValues$A({}, this.dropShadow) : null,
           fill: this._fill,
           fontFamily: this.fontFamily,
           fontSize: this.fontSize,
@@ -43663,7 +44326,7 @@ ${parts.join("\n")}
           wordWrap: this.wordWrap,
           wordWrapWidth: this.wordWrapWidth,
           cssOverrides: this.cssOverrides,
-          tagStyles: __spreadValues$y({}, this.tagStyles)
+          tagStyles: __spreadValues$A({}, this.tagStyles)
         });
       }
       /**
@@ -44114,9 +44777,10 @@ ${parts.join("\n")}
 
     "use strict";
     function loadSVGImage(image, url, delay) {
+      const delayMs = delay === true ? 100 : Number(delay) || 0;
       return new Promise(async (resolve) => {
-        if (delay) {
-          await new Promise((resolve2) => setTimeout(resolve2, 100));
+        if (delayMs > 0) {
+          await new Promise((resolve2) => setTimeout(resolve2, delayMs));
         }
         image.onload = () => {
           resolve();
@@ -44127,11 +44791,24 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    class HTMLTextSystem {
+    const _HTMLTextSystem = class _HTMLTextSystem {
       constructor(renderer) {
+        /**
+         * How long to wait in milliseconds before drawing an HTMLText in Safari when it uses a font family.
+         * @see {@link HTMLTextSystemOptions.safariFontDelay}
+         */
+        this.safariFontDelay = _HTMLTextSystem.defaultOptions.safariFontDelay;
         this._activeTextures = {};
         this._renderer = renderer;
         this._createCanvas = renderer.type === RendererType.WEBGPU;
+      }
+      /**
+       * Initializes the system with the given options.
+       * @param options - The options for the system
+       */
+      init(options) {
+        var _a;
+        this.safariFontDelay = (_a = options == null ? void 0 : options.safariFontDelay) != null ? _a : _HTMLTextSystem.defaultOptions.safariFontDelay;
       }
       /**
        * @param options
@@ -44218,7 +44895,7 @@ ${parts.join("\n")}
         image.width = (width | 0) + uvSafeOffset;
         image.height = (height | 0) + uvSafeOffset;
         const svgURL = getSVGUrl(text, style, resolution, fontCSS, htmlTextData);
-        await loadSVGImage(image, svgURL, isSafari() && fontFamilies.length > 0);
+        await loadSVGImage(image, svgURL, isSafari() && fontFamilies.length > 0 ? this.safariFontDelay : 0);
         const resource = image;
         let canvasAndContext;
         if (this._createCanvas) {
@@ -44259,9 +44936,9 @@ ${parts.join("\n")}
         }
         this._activeTextures = null;
       }
-    }
+    };
     /** @ignore */
-    HTMLTextSystem.extension = {
+    _HTMLTextSystem.extension = {
       type: [
         ExtensionType.WebGLSystem,
         ExtensionType.WebGPUSystem,
@@ -44269,6 +44946,12 @@ ${parts.join("\n")}
       ],
       name: "htmlText"
     };
+    /** The default options for the system. */
+    _HTMLTextSystem.defaultOptions = {
+      /** {@link HTMLTextSystemOptions.safariFontDelay} */
+      safariFontDelay: 100
+    };
+    let HTMLTextSystem = _HTMLTextSystem;
 
     "use strict";
     extensions.add(HTMLTextSystem);
@@ -44383,6 +45066,7 @@ ${parts.join("\n")}
        * @param graphicsContext
        */
       uploadGraphicsContext(graphicsContext) {
+        if (graphicsContext.destroyed) return null;
         this.renderer.graphicsContext.getGpuContext(graphicsContext);
         const { instructions } = graphicsContext;
         for (const instruction of instructions) {
@@ -45678,7 +46362,7 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    const tempMatrix$3 = new Matrix();
+    const tempMatrix$4 = new Matrix();
     class CanvasContextSystem {
       /**
        * @param renderer - The owning CanvasRenderer.
@@ -45735,7 +46419,7 @@ ${parts.join("\n")}
       setContextTransform(transform, roundPixels, localResolution, skipGlobalTransform) {
         var _a;
         const globalTransform = skipGlobalTransform ? Matrix.IDENTITY : ((_a = this._renderer.globalUniforms.globalUniformData) == null ? void 0 : _a.worldTransformMatrix) || Matrix.IDENTITY;
-        let mat = tempMatrix$3;
+        let mat = tempMatrix$4;
         mat.copyFrom(globalTransform);
         mat.append(transform);
         const proj = this._projTransform;
@@ -45826,6 +46510,8 @@ ${parts.join("\n")}
         this.maxTextures = 16;
         this.maxBatchableTextures = 16;
         this.maxUniformBindings = 0;
+        /** Always 0, since the canvas renderer has no uniform buffers */
+        this.minUniformBufferOffsetAlignment = 0;
       }
       init() {
       }
@@ -45946,8 +46632,14 @@ ${parts.join("\n")}
           this._renderer.renderTarget.pop();
           this._renderer.globalUniforms.pop();
         }
-        renderGroup._batchableRenderGroup._batcher.updateElement(renderGroup._batchableRenderGroup);
-        renderGroup._batchableRenderGroup._batcher.geometry.buffers[0].update();
+        const batchableRenderGroup = renderGroup._batchableRenderGroup;
+        const batcher = batchableRenderGroup._batcher;
+        batcher.updateElement(batchableRenderGroup);
+        batcher.geometry.buffers[0].update(
+          // eslint-disable-next-line dot-notation
+          batchableRenderGroup.attributeSize * batcher["vertexSize"] * 4,
+          batchableRenderGroup._attributeStart * 4
+        );
       }
       _executeDirect(renderGroup) {
         this._renderer.globalUniforms.push({
@@ -45969,7 +46661,7 @@ ${parts.join("\n")}
 
     "use strict";
     const emptyCanvasStyle = "#808080";
-    const tempMatrix$2 = new Matrix();
+    const tempMatrix$3 = new Matrix();
     const tempTextureMatrix = new Matrix();
     const tempGradientMatrix = new Matrix();
     const tempPatternMatrix = new Matrix();
@@ -46181,14 +46873,14 @@ ${parts.join("\n")}
             const hasTransform = transform && !transform.isIdentity();
             const rotate = texture.rotate;
             if (hasTransform || rotate) {
-              tempMatrix$2.copyFrom(baseTransform);
+              tempMatrix$3.copyFrom(baseTransform);
               if (hasTransform) {
-                tempMatrix$2.append(transform);
+                tempMatrix$3.append(transform);
               }
               if (rotate) {
-                groupD8.matrixAppendRotationInv(tempMatrix$2, rotate, data2.dx, data2.dy, data2.dw, data2.dh);
+                groupD8.matrixAppendRotationInv(tempMatrix$3, rotate, data2.dx, data2.dy, data2.dw, data2.dh);
               }
-              contextSystem.setContextTransform(tempMatrix$2, roundPixels === 1);
+              contextSystem.setContextTransform(tempMatrix$3, roundPixels === 1);
             } else {
               contextSystem.setContextTransform(baseTransform, roundPixels === 1);
             }
@@ -46632,7 +47324,7 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    const tempMatrix$1 = new Matrix();
+    const tempMatrix$2 = new Matrix();
     class RenderGroupSystem {
       constructor(renderer) {
         this._renderer = renderer;
@@ -46643,7 +47335,7 @@ ${parts.join("\n")}
         container.parent = null;
         container.renderGroup.renderGroupParent = null;
         const renderer = this._renderer;
-        const originalLocalTransform = tempMatrix$1;
+        const originalLocalTransform = tempMatrix$2;
         if (transform) {
           originalLocalTransform.copyFrom(container.renderGroup.localTransform);
           container.renderGroup.localTransform.copyFrom(transform);
@@ -46774,19 +47466,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$x = Object.defineProperty;
-    var __getOwnPropSymbols$y = Object.getOwnPropertySymbols;
-    var __hasOwnProp$y = Object.prototype.hasOwnProperty;
-    var __propIsEnum$y = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$x = (obj, key, value) => key in obj ? __defProp$x(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$x = (a, b) => {
+    var __defProp$z = Object.defineProperty;
+    var __getOwnPropSymbols$A = Object.getOwnPropertySymbols;
+    var __hasOwnProp$A = Object.prototype.hasOwnProperty;
+    var __propIsEnum$A = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$z = (obj, key, value) => key in obj ? __defProp$z(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$z = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$y.call(b, prop))
-          __defNormalProp$x(a, prop, b[prop]);
-      if (__getOwnPropSymbols$y)
-        for (var prop of __getOwnPropSymbols$y(b)) {
-          if (__propIsEnum$y.call(b, prop))
-            __defNormalProp$x(a, prop, b[prop]);
+        if (__hasOwnProp$A.call(b, prop))
+          __defNormalProp$z(a, prop, b[prop]);
+      if (__getOwnPropSymbols$A)
+        for (var prop of __getOwnPropSymbols$A(b)) {
+          if (__propIsEnum$A.call(b, prop))
+            __defNormalProp$z(a, prop, b[prop]);
         }
       return a;
     };
@@ -46802,7 +47494,7 @@ ${parts.join("\n")}
        * @param options - the options for the background colors
        */
       init(options) {
-        options = __spreadValues$x(__spreadValues$x({}, _BackgroundSystem.defaultOptions), options);
+        options = __spreadValues$z(__spreadValues$z({}, _BackgroundSystem.defaultOptions), options);
         this.clearBeforeRender = options.clearBeforeRender;
         this.color = options.background || options.backgroundColor || this._backgroundColor;
         this.alpha = options.backgroundAlpha;
@@ -46870,22 +47562,32 @@ ${parts.join("\n")}
     let BackgroundSystem = _BackgroundSystem;
 
     "use strict";
-    var __defProp$w = Object.defineProperty;
-    var __getOwnPropSymbols$x = Object.getOwnPropertySymbols;
-    var __hasOwnProp$x = Object.prototype.hasOwnProperty;
-    var __propIsEnum$x = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$w = (obj, key, value) => key in obj ? __defProp$w(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$w = (a, b) => {
+    var __defProp$y = Object.defineProperty;
+    var __getOwnPropSymbols$z = Object.getOwnPropertySymbols;
+    var __hasOwnProp$z = Object.prototype.hasOwnProperty;
+    var __propIsEnum$z = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$y = (obj, key, value) => key in obj ? __defProp$y(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$y = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$x.call(b, prop))
-          __defNormalProp$w(a, prop, b[prop]);
-      if (__getOwnPropSymbols$x)
-        for (var prop of __getOwnPropSymbols$x(b)) {
-          if (__propIsEnum$x.call(b, prop))
-            __defNormalProp$w(a, prop, b[prop]);
+        if (__hasOwnProp$z.call(b, prop))
+          __defNormalProp$y(a, prop, b[prop]);
+      if (__getOwnPropSymbols$z)
+        for (var prop of __getOwnPropSymbols$z(b)) {
+          if (__propIsEnum$z.call(b, prop))
+            __defNormalProp$y(a, prop, b[prop]);
         }
       return a;
     };
+    function assertReadable(texture, generated = false) {
+      const format = texture.source.format;
+      if (!format.endsWith("float") && !isIntegerFormat(format) && !format.startsWith("depth") && format !== "stencil8") {
+        return;
+      }
+      if (generated) texture.destroy(true);
+      throw new Error(
+        `[ExtractSystem] can't read ${format} textures: extract reads 8-bit color only. Extract a Mesh whose shader reads the texture and outputs color instead.`
+      );
+    }
     const imageTypes = {
       png: "image/png",
       jpg: "image/jpeg",
@@ -46898,11 +47600,11 @@ ${parts.join("\n")}
       }
       _normalizeOptions(options, defaults = {}) {
         if (options instanceof Container || options instanceof Texture) {
-          return __spreadValues$w({
+          return __spreadValues$y({
             target: options
           }, defaults);
         }
-        return __spreadValues$w(__spreadValues$w({}, defaults), options);
+        return __spreadValues$y(__spreadValues$y({}, defaults), options);
       }
       /**
        * Creates an IImage from a display object or texture.
@@ -47043,6 +47745,7 @@ ${parts.join("\n")}
        *     antialias: true
        * });
        * ```
+       * @throws If the target is a float, integer or depth texture
        * @see {@link ExtractOptions} For detailed options
        * @see {@link ExtractSystem.image} For HTMLImage output
        * @see {@link ExtractSystem.pixels} For raw pixel data
@@ -47053,9 +47756,11 @@ ${parts.join("\n")}
         const target = options.target;
         const renderer = this._renderer;
         if (target instanceof Texture) {
+          assertReadable(target);
           return renderer.texture.generateCanvas(target);
         }
         const texture = renderer.textureGenerator.generateTexture(options);
+        assertReadable(texture, true);
         const canvas = renderer.texture.generateCanvas(texture);
         texture.destroy(true);
         return canvas;
@@ -47063,28 +47768,29 @@ ${parts.join("\n")}
       /**
        * Returns a one-dimensional array containing the pixel data of the entire texture in RGBA order,
        * with integer values between 0 and 255 (inclusive).
-       * > [!NOE] The returned array is a flat Uint8Array where every 4 values represent RGBA
+       * > [!NOTE] `pixels` is a flat Uint8ClampedArray where every 4 values represent RGBA
        * @param options - The options for extracting the image, or the target to extract
-       * @returns One-dimensional Uint8Array containing the pixel data in RGBA format
+       * @returns The RGBA `pixels` as a flat Uint8ClampedArray, with their `width` and `height`
        * @example
        * ```ts
        * // Basic pixel extraction
        * const sprite = new Sprite(texture);
-       * const pixels = renderer.extract.pixels(sprite);
+       * const { pixels } = renderer.extract.pixels(sprite);
        * console.log(pixels[0], pixels[1], pixels[2], pixels[3]); // R,G,B,A values
        *
        * // Extract with custom region
-       * const pixels = renderer.extract.pixels({
+       * const { pixels } = renderer.extract.pixels({
        *     target: sprite,
        *     frame: new Rectangle(0, 0, 100, 100)
        * });
        *
        * // Extract with high resolution
-       * const pixels = renderer.extract.pixels({
+       * const { pixels } = renderer.extract.pixels({
        *     target: sprite,
        *     resolution: 2
        * });
        * ```
+       * @throws If the target is a float, integer or depth texture
        * @see {@link ExtractOptions} For detailed options
        * @see {@link ExtractSystem.canvas} For canvas output
        * @see {@link ExtractSystem.image} For image output
@@ -47095,6 +47801,7 @@ ${parts.join("\n")}
         const target = options.target;
         const renderer = this._renderer;
         const texture = target instanceof Texture ? target : renderer.textureGenerator.generateTexture(options);
+        assertReadable(texture, !(target instanceof Texture));
         const pixelInfo = renderer.texture.getPixels(texture);
         if (target instanceof Container) {
           texture.destroy(true);
@@ -47267,33 +47974,33 @@ ${parts.join("\n")}
     let ExtractSystem = _ExtractSystem;
 
     "use strict";
-    var __defProp$v = Object.defineProperty;
-    var __defProps$h = Object.defineProperties;
-    var __getOwnPropDescs$h = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$w = Object.getOwnPropertySymbols;
-    var __hasOwnProp$w = Object.prototype.hasOwnProperty;
-    var __propIsEnum$w = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$v = (obj, key, value) => key in obj ? __defProp$v(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$v = (a, b) => {
+    var __defProp$x = Object.defineProperty;
+    var __defProps$i = Object.defineProperties;
+    var __getOwnPropDescs$i = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$y = Object.getOwnPropertySymbols;
+    var __hasOwnProp$y = Object.prototype.hasOwnProperty;
+    var __propIsEnum$y = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$x = (obj, key, value) => key in obj ? __defProp$x(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$x = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$w.call(b, prop))
-          __defNormalProp$v(a, prop, b[prop]);
-      if (__getOwnPropSymbols$w)
-        for (var prop of __getOwnPropSymbols$w(b)) {
-          if (__propIsEnum$w.call(b, prop))
-            __defNormalProp$v(a, prop, b[prop]);
+        if (__hasOwnProp$y.call(b, prop))
+          __defNormalProp$x(a, prop, b[prop]);
+      if (__getOwnPropSymbols$y)
+        for (var prop of __getOwnPropSymbols$y(b)) {
+          if (__propIsEnum$y.call(b, prop))
+            __defNormalProp$x(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$h = (a, b) => __defProps$h(a, __getOwnPropDescs$h(b));
+    var __spreadProps$i = (a, b) => __defProps$i(a, __getOwnPropDescs$i(b));
     var __objRest$b = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$w.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$y.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$w)
-        for (var prop of __getOwnPropSymbols$w(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$w.call(source, prop))
+      if (source != null && __getOwnPropSymbols$y)
+        for (var prop of __getOwnPropSymbols$y(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$y.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -47310,7 +48017,7 @@ ${parts.join("\n")}
        */
       static create(options) {
         const _a = options, { dynamic, textureOptions } = _a, rest = __objRest$b(_a, ["dynamic", "textureOptions"]);
-        return new RenderTexture(__spreadProps$h(__spreadValues$v({}, textureOptions), {
+        return new RenderTexture(__spreadProps$i(__spreadValues$x({}, textureOptions), {
           source: new TextureSource(rest),
           dynamic: dynamic != null ? dynamic : false
         }));
@@ -47329,25 +48036,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$u = Object.defineProperty;
-    var __defProps$g = Object.defineProperties;
-    var __getOwnPropDescs$g = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$v = Object.getOwnPropertySymbols;
-    var __hasOwnProp$v = Object.prototype.hasOwnProperty;
-    var __propIsEnum$v = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$u = (obj, key, value) => key in obj ? __defProp$u(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$u = (a, b) => {
+    var __defProp$w = Object.defineProperty;
+    var __defProps$h = Object.defineProperties;
+    var __getOwnPropDescs$h = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$x = Object.getOwnPropertySymbols;
+    var __hasOwnProp$x = Object.prototype.hasOwnProperty;
+    var __propIsEnum$x = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$w = (obj, key, value) => key in obj ? __defProp$w(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$w = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$v.call(b, prop))
-          __defNormalProp$u(a, prop, b[prop]);
-      if (__getOwnPropSymbols$v)
-        for (var prop of __getOwnPropSymbols$v(b)) {
-          if (__propIsEnum$v.call(b, prop))
-            __defNormalProp$u(a, prop, b[prop]);
+        if (__hasOwnProp$x.call(b, prop))
+          __defNormalProp$w(a, prop, b[prop]);
+      if (__getOwnPropSymbols$x)
+        for (var prop of __getOwnPropSymbols$x(b)) {
+          if (__propIsEnum$x.call(b, prop))
+            __defNormalProp$w(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$g = (a, b) => __defProps$g(a, __getOwnPropDescs$g(b));
+    var __spreadProps$h = (a, b) => __defProps$h(a, __getOwnPropDescs$h(b));
     const tempRect = new Rectangle();
     const tempBounds = new Bounds();
     const noColor = [0, 0, 0, 0];
@@ -47417,7 +48124,7 @@ ${parts.join("\n")}
         };
         region.width = Math.max(region.width, 1 / resolution) | 0;
         region.height = Math.max(region.height, 1 / resolution) | 0;
-        const target = RenderTexture.create(__spreadProps$g(__spreadValues$u({}, options.textureSourceOptions), {
+        const target = RenderTexture.create(__spreadProps$h(__spreadValues$w({}, options.textureSourceOptions), {
           width: region.width,
           height: region.height,
           resolution,
@@ -47481,19 +48188,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$t = Object.defineProperty;
-    var __getOwnPropSymbols$u = Object.getOwnPropertySymbols;
-    var __hasOwnProp$u = Object.prototype.hasOwnProperty;
-    var __propIsEnum$u = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$t = (obj, key, value) => key in obj ? __defProp$t(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$t = (a, b) => {
+    var __defProp$v = Object.defineProperty;
+    var __getOwnPropSymbols$w = Object.getOwnPropertySymbols;
+    var __hasOwnProp$w = Object.prototype.hasOwnProperty;
+    var __propIsEnum$w = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$v = (obj, key, value) => key in obj ? __defProp$v(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$v = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$u.call(b, prop))
-          __defNormalProp$t(a, prop, b[prop]);
-      if (__getOwnPropSymbols$u)
-        for (var prop of __getOwnPropSymbols$u(b)) {
-          if (__propIsEnum$u.call(b, prop))
-            __defNormalProp$t(a, prop, b[prop]);
+        if (__hasOwnProp$w.call(b, prop))
+          __defNormalProp$v(a, prop, b[prop]);
+      if (__getOwnPropSymbols$w)
+        for (var prop of __getOwnPropSymbols$w(b)) {
+          if (__propIsEnum$w.call(b, prop))
+            __defNormalProp$v(a, prop, b[prop]);
         }
       return a;
     };
@@ -47516,7 +48223,7 @@ ${parts.join("\n")}
        * @param options - Configuration options
        */
       init(options) {
-        options = __spreadValues$t(__spreadValues$t({}, _GCSystem.defaultOptions), options);
+        options = __spreadValues$v(__spreadValues$v({}, _GCSystem.defaultOptions), options);
         this.maxUnusedTime = options.gcMaxUnusedTime;
         this._frequency = options.gcFrequency;
         this.enabled = options.gcActive;
@@ -48086,19 +48793,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$s = Object.defineProperty;
-    var __getOwnPropSymbols$t = Object.getOwnPropertySymbols;
-    var __hasOwnProp$t = Object.prototype.hasOwnProperty;
-    var __propIsEnum$t = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$s = (obj, key, value) => key in obj ? __defProp$s(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$s = (a, b) => {
+    var __defProp$u = Object.defineProperty;
+    var __getOwnPropSymbols$v = Object.getOwnPropertySymbols;
+    var __hasOwnProp$v = Object.prototype.hasOwnProperty;
+    var __propIsEnum$v = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$u = (obj, key, value) => key in obj ? __defProp$u(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$u = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$t.call(b, prop))
-          __defNormalProp$s(a, prop, b[prop]);
-      if (__getOwnPropSymbols$t)
-        for (var prop of __getOwnPropSymbols$t(b)) {
-          if (__propIsEnum$t.call(b, prop))
-            __defNormalProp$s(a, prop, b[prop]);
+        if (__hasOwnProp$v.call(b, prop))
+          __defNormalProp$u(a, prop, b[prop]);
+      if (__getOwnPropSymbols$v)
+        for (var prop of __getOwnPropSymbols$v(b)) {
+          if (__propIsEnum$v.call(b, prop))
+            __defNormalProp$u(a, prop, b[prop]);
         }
       return a;
     };
@@ -48115,7 +48822,7 @@ ${parts.join("\n")}
        * @param options - Configuration options for the renderer
        */
       init(options) {
-        options = __spreadValues$s(__spreadValues$s({}, _RenderableGCSystem.defaultOptions), options);
+        options = __spreadValues$u(__spreadValues$u({}, _RenderableGCSystem.defaultOptions), options);
         this.maxUnusedTime = options.renderableGCMaxUnusedTime;
       }
       /**
@@ -48327,19 +49034,19 @@ ${parts.join("\n")}
     let TextureGCSystem = _TextureGCSystem;
 
     "use strict";
-    var __defProp$r = Object.defineProperty;
-    var __getOwnPropSymbols$s = Object.getOwnPropertySymbols;
-    var __hasOwnProp$s = Object.prototype.hasOwnProperty;
-    var __propIsEnum$s = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$r = (obj, key, value) => key in obj ? __defProp$r(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$r = (a, b) => {
+    var __defProp$t = Object.defineProperty;
+    var __getOwnPropSymbols$u = Object.getOwnPropertySymbols;
+    var __hasOwnProp$u = Object.prototype.hasOwnProperty;
+    var __propIsEnum$u = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$t = (obj, key, value) => key in obj ? __defProp$t(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$t = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$s.call(b, prop))
-          __defNormalProp$r(a, prop, b[prop]);
-      if (__getOwnPropSymbols$s)
-        for (var prop of __getOwnPropSymbols$s(b)) {
-          if (__propIsEnum$s.call(b, prop))
-            __defNormalProp$r(a, prop, b[prop]);
+        if (__hasOwnProp$u.call(b, prop))
+          __defNormalProp$t(a, prop, b[prop]);
+      if (__getOwnPropSymbols$u)
+        for (var prop of __getOwnPropSymbols$u(b)) {
+          if (__propIsEnum$u.call(b, prop))
+            __defNormalProp$t(a, prop, b[prop]);
         }
       return a;
     };
@@ -48362,6 +49069,8 @@ ${parts.join("\n")}
         this._size = new Float32Array(2);
         /** if true, then when the render target is destroyed, it will destroy all the textures that were created for it. */
         this._managedColorTextures = false;
+        /** if true, the target created its depth-stencil texture, so destroying the target destroys it too */
+        this._managedDepthStencilTexture = false;
         /** depth capability requested for this target — via options, attachment format, or the mask system @internal */
         this._depth = false;
         /** stencil capability requested for this target — via options, attachment format, or the mask system @internal */
@@ -48389,7 +49098,7 @@ ${parts.join("\n")}
         }
       }
       _normalizeOptions(options) {
-        const opts = __spreadValues$r(__spreadValues$r({}, _RenderTarget.defaultOptions), options);
+        const opts = __spreadValues$t(__spreadValues$t({}, _RenderTarget.defaultOptions), options);
         const colorAttachments = [];
         let depthStencilAttachment;
         if (typeof opts.colorTextures === "number") {
@@ -48403,7 +49112,6 @@ ${parts.join("\n")}
                   resolution: opts.resolution,
                   antialias: opts.antialias
                 }),
-                loadOp: "clear",
                 storeOp: "store"
               });
             }
@@ -48412,7 +49120,6 @@ ${parts.join("\n")}
           opts.colorTextures.forEach((texture) => {
             colorAttachments.push({
               texture: texture.source,
-              loadOp: "clear",
               storeOp: "store"
             });
           });
@@ -48467,7 +49174,10 @@ ${parts.join("\n")}
         this._colorTextures || (this._colorTextures = this.colorAttachments.map((a) => a.texture));
         return this._colorTextures;
       }
-      /** The stencil and depth buffer will write to this texture in WebGPU. */
+      /**
+       * The texture the depth and stencil buffers write to. On an antialiased target shaders can't
+       * read it as a normal depth texture, see {@link RenderTargetOptions.depthStencilTexture}.
+       */
       get depthStencilTexture() {
         var _a, _b;
         return (_b = (_a = this.depthStencilAttachment) == null ? void 0 : _a.texture) != null ? _b : null;
@@ -48527,7 +49237,7 @@ ${parts.join("\n")}
           });
         }
         if (this.depthStencilAttachment) {
-          this.depthStencilAttachment.texture.destroy();
+          if (this._managedDepthStencilTexture) this.depthStencilAttachment.texture.destroy();
           delete this.depthStencilAttachment;
         }
         this.colorAttachments = null;
@@ -48541,25 +49251,26 @@ ${parts.join("\n")}
        * @param resolution
        */
       _createDepthStencilTexture(width, height, resolution) {
-        var _a;
-        (_a = this.depthStencilAttachment) != null ? _a : this.depthStencilAttachment = {
-          texture: new TextureSource({
-            width,
-            height,
-            resolution,
-            format: "depth24plus-stencil8",
-            autoGenerateMipmaps: false,
-            antialias: false,
-            mipLevelCount: 1
-            // sampleCount: handled by the render target system..
-          })
-        };
+        if (this.depthStencilAttachment) return this.depthStencilAttachment;
+        const texture = new TextureSource({
+          width,
+          height,
+          resolution,
+          format: "depth24plus-stencil8",
+          autoGenerateMipmaps: false,
+          antialias: false,
+          mipLevelCount: 1
+          // sampleCount: handled by the render target system..
+        });
+        texture.resize(width, height, resolution);
+        this._managedDepthStencilTexture = true;
+        this.depthStencilAttachment = { texture };
         return this.depthStencilAttachment;
       }
     };
     /**
      * emits when the render target is destroyed, before its attachments are released.
-     * letting the renderer know that it needs to free the framebuffers and MSAA buffers it built for it
+     * letting the renderer know that it needs to free the framebuffers and other GPU objects it built for it
      * @event destroy
      */
     /** The default options for a render target */
@@ -48585,19 +49296,19 @@ ${parts.join("\n")}
     let RenderTarget = _RenderTarget;
 
     "use strict";
-    var __defProp$q = Object.defineProperty;
-    var __getOwnPropSymbols$r = Object.getOwnPropertySymbols;
-    var __hasOwnProp$r = Object.prototype.hasOwnProperty;
-    var __propIsEnum$r = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$q = (obj, key, value) => key in obj ? __defProp$q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$q = (a, b) => {
+    var __defProp$s = Object.defineProperty;
+    var __getOwnPropSymbols$t = Object.getOwnPropertySymbols;
+    var __hasOwnProp$t = Object.prototype.hasOwnProperty;
+    var __propIsEnum$t = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$s = (obj, key, value) => key in obj ? __defProp$s(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$s = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$r.call(b, prop))
-          __defNormalProp$q(a, prop, b[prop]);
-      if (__getOwnPropSymbols$r)
-        for (var prop of __getOwnPropSymbols$r(b)) {
-          if (__propIsEnum$r.call(b, prop))
-            __defNormalProp$q(a, prop, b[prop]);
+        if (__hasOwnProp$t.call(b, prop))
+          __defNormalProp$s(a, prop, b[prop]);
+      if (__getOwnPropSymbols$t)
+        for (var prop of __getOwnPropSymbols$t(b)) {
+          if (__propIsEnum$t.call(b, prop))
+            __defNormalProp$s(a, prop, b[prop]);
         }
       return a;
     };
@@ -48606,7 +49317,7 @@ ${parts.join("\n")}
     function getCanvasTexture(canvas, options) {
       if (!canvasCache.has(canvas)) {
         const texture = new Texture({
-          source: new CanvasSource(__spreadValues$q({
+          source: new CanvasSource(__spreadValues$s({
             resource: canvas
           }, options))
         });
@@ -48626,30 +49337,30 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$p = Object.defineProperty;
-    var __getOwnPropSymbols$q = Object.getOwnPropertySymbols;
-    var __hasOwnProp$q = Object.prototype.hasOwnProperty;
-    var __propIsEnum$q = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$p = (obj, key, value) => key in obj ? __defProp$p(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$p = (a, b) => {
+    var __defProp$r = Object.defineProperty;
+    var __getOwnPropSymbols$s = Object.getOwnPropertySymbols;
+    var __hasOwnProp$s = Object.prototype.hasOwnProperty;
+    var __propIsEnum$s = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$r = (obj, key, value) => key in obj ? __defProp$r(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$r = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$q.call(b, prop))
-          __defNormalProp$p(a, prop, b[prop]);
-      if (__getOwnPropSymbols$q)
-        for (var prop of __getOwnPropSymbols$q(b)) {
-          if (__propIsEnum$q.call(b, prop))
-            __defNormalProp$p(a, prop, b[prop]);
+        if (__hasOwnProp$s.call(b, prop))
+          __defNormalProp$r(a, prop, b[prop]);
+      if (__getOwnPropSymbols$s)
+        for (var prop of __getOwnPropSymbols$s(b)) {
+          if (__propIsEnum$s.call(b, prop))
+            __defNormalProp$r(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$a = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$q.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$s.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$q)
-        for (var prop of __getOwnPropSymbols$q(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$q.call(source, prop))
+      if (source != null && __getOwnPropSymbols$s)
+        for (var prop of __getOwnPropSymbols$s(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$s.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -48685,7 +49396,7 @@ ${parts.join("\n")}
        * @param options - the options for the view
        */
       init(options) {
-        options = __spreadValues$p(__spreadValues$p({}, _ViewSystem.defaultOptions), options);
+        options = __spreadValues$r(__spreadValues$r({}, _ViewSystem.defaultOptions), options);
         if (options.view) {
           deprecation(v8_0_0, "ViewSystem.view has been renamed to ViewSystem.canvas");
           options.canvas = options.view;
@@ -48694,6 +49405,9 @@ ${parts.join("\n")}
         this.canvas = options.canvas || DOMAdapter.get().createCanvas();
         this.antialias = !!options.antialias;
         const _a = options, { depth } = _a, canvasOptions = __objRest$a(_a, ["depth"]);
+        if (!canvasOptions.format && this._renderer.type === RendererType.WEBGPU) {
+          canvasOptions.format = DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
+        }
         this.texture = getCanvasTexture(this.canvas, canvasOptions);
         this.renderTarget = new RenderTarget({
           colorTextures: [this.texture],
@@ -48713,6 +49427,7 @@ ${parts.join("\n")}
        */
       resize(desiredScreenWidth, desiredScreenHeight, resolution) {
         this.texture.source.resize(desiredScreenWidth, desiredScreenHeight, resolution);
+        this._updateScreenSize();
         this.screen.width = this.texture.frame.width;
         this.screen.height = this.texture.frame.height;
       }
@@ -48736,12 +49451,13 @@ ${parts.join("\n")}
       }
       /**
        * Tells the texture and canvas pools how big this renderer's screen is, in physical pixels, so they
-       * can hand out screen sized resources instead of rounding every request up to a power of two.
+       * can hand out screen sized resources instead of rounding every request up to a power of two. The
+       * texture pool is told the resolution as well, to fit textures of other resolutions to the screen.
        */
       _updateScreenSize() {
         const { pixelWidth, pixelHeight } = this.texture.source;
         const uid = this._renderer.uid;
-        TexturePool.setScreenSize(uid, pixelWidth, pixelHeight);
+        TexturePool.setScreenSize(uid, pixelWidth, pixelHeight, this.resolution);
         CanvasPool.setScreenSize(uid, pixelWidth, pixelHeight);
       }
     };
@@ -48850,9 +49566,9 @@ ${parts.join("\n")}
         /** the pushed bindings; each entry is a replayable BindOptions that pop() re-binds */
         this._renderTargetStack = [];
         /**
-         * the state of the current binding, written on every bind — backs the `renderSurface`,
-         * `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases `_bindFrame`
-         * and must never be handed out by reference.
+         * the state of the current binding, written by every bind that succeeds — backs the
+         * `renderSurface`, `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases
+         * `_bindFrame` and must never be handed out by reference.
          */
         this._bindState = {
           target: null,
@@ -48917,8 +49633,7 @@ ${parts.join("\n")}
         flipY = options.flipY;
         frame = options.frame;
         const renderTarget = this.getRenderTarget(renderSurface);
-        const didChange = this.renderTarget !== renderTarget || !!renderTarget.flipY !== !!flipY;
-        this.renderTarget = renderTarget;
+        const didChange = this.renderTarget !== renderTarget || !!this._bindState.flipY !== !!flipY;
         const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
         if (renderTarget.pixelWidth !== gpuRenderTarget.width || renderTarget.pixelHeight !== gpuRenderTarget.height) {
           this.adaptor.resizeGpuRenderTarget(renderTarget);
@@ -48931,12 +49646,6 @@ ${parts.join("\n")}
         if (layer < 0 || layer >= layerCount) {
           throw new Error(`[RenderTargetSystem] layer ${layer} is out of bounds (layer count=${layerCount}).`);
         }
-        const bindState = this._bindState;
-        bindState.target = renderSurface;
-        bindState.frame = frame ? this._bindFrame.copyFrom(frame) : void 0;
-        bindState.mipLevel = mipLevel;
-        bindState.layer = layer;
-        bindState.flipY = flipY;
         const pixelWidth = Math.max(source.pixelWidth >> mipLevel, 1);
         const pixelHeight = Math.max(source.pixelHeight >> mipLevel, 1);
         if (!frame && renderSurface instanceof Texture) {
@@ -48987,6 +49696,13 @@ ${parts.join("\n")}
           !renderTarget.isRoot !== !!renderTarget.flipY
         );
         this.adaptor.startRenderPass(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+        this.renderTarget = renderTarget;
+        const bindState = this._bindState;
+        bindState.target = renderSurface;
+        bindState.frame = options.frame ? this._bindFrame.copyFrom(options.frame) : void 0;
+        bindState.mipLevel = mipLevel;
+        bindState.layer = layer;
+        bindState.flipY = flipY;
         if (didChange) {
           this.onRenderTargetChange.emit(renderTarget);
         }
@@ -49208,6 +49924,10 @@ ${parts.join("\n")}
        * **Important Note:** When using the copied depth buffer in a subsequent render pass,
        * you must ensure you do not clear the depth buffer again. If you need to clear the color
        * buffer of the destination render target, use `clear: CLEAR.COLOR` to preserve the copied depth data.
+       *
+       * Copying from an antialiased target resolves its multisampled depth, keeping sample 0 of each pixel,
+       * and copies depth only. So does copying part of a texture on WebGPU, which only copies depth/stencil
+       * textures whole.
        * @example
        * ```js
        * renderer.renderTarget.copyDepthTexture(
@@ -49352,7 +50072,7 @@ ${parts.join("\n")}
         this._releaseGpuRenderTarget(renderTarget);
       }
       /**
-       * Frees the backend objects (framebuffers, renderbuffers, MSAA textures) cached for a render target.
+       * Frees the backend objects (framebuffers, own renderbuffers, a canvas's MSAA textures) cached for a render target.
        * @param renderTarget - the render target whose backend counterpart is no longer needed
        */
       _releaseGpuRenderTarget(renderTarget) {
@@ -49363,7 +50083,19 @@ ${parts.join("\n")}
         }
       }
       getGpuRenderTarget(renderTarget) {
-        return this._gpuRenderTargetHash[renderTarget.uid] || (this._gpuRenderTargetHash[renderTarget.uid] = this.adaptor.initGpuRenderTarget(renderTarget));
+        return this._gpuRenderTargetHash[renderTarget.uid] || (this._gpuRenderTargetHash[renderTarget.uid] = this._initGpuRenderTarget(renderTarget));
+      }
+      _initGpuRenderTarget(renderTarget) {
+        const attachments = renderTarget.colorAttachments;
+        if (attachments.some((attachment) => attachment.texture.antialias)) {
+          const index = attachments.findIndex((attachment) => isIntegerFormat(attachment.texture.format));
+          if (index !== -1) {
+            throw new Error(
+              `[RenderTargetSystem] color attachment ${index} is ${attachments[index].texture.format}, an integer format, and integer formats can't be antialiased. Create the render target's textures without antialias.`
+            );
+          }
+        }
+        return this.adaptor.initGpuRenderTarget(renderTarget);
       }
       resetState() {
         this.renderTarget = null;
@@ -49683,8 +50415,6 @@ ${parts.join("\n")}
     "use strict";
     class GlBuffer {
       constructor(buffer, type) {
-        this._lastBindBaseLocation = -1;
-        this._lastBindCallId = -1;
         this.buffer = buffer || null;
         this.updateID = -1;
         this.byteLength = -1;
@@ -49695,8 +50425,6 @@ ${parts.join("\n")}
         this.updateID = -1;
         this.byteLength = -1;
         this.type = -1;
-        this._lastBindBaseLocation = -1;
-        this._lastBindCallId = -1;
       }
     }
 
@@ -49706,11 +50434,13 @@ ${parts.join("\n")}
        * @param {Renderer} renderer - The renderer this System works for.
        */
       constructor(renderer) {
-        /** Cache keeping track of the base bound buffer bases */
-        this._boundBufferBases = /* @__PURE__ */ Object.create(null);
-        this._minBaseLocation = 0;
-        this._nextBindBaseIndex = this._minBaseLocation;
-        this._bindCallId = 0;
+        /**
+         * What each uniform buffer binding slot holds, so an unchanged binding is not sent again.
+         * A whole-buffer binding records a size of -1.
+         */
+        this._boundBuffers = [];
+        this._boundOffsets = [];
+        this._boundSizes = [];
         this._renderer = renderer;
         this._managedBuffers = new GCManagedHash({
           renderer,
@@ -49724,13 +50454,13 @@ ${parts.join("\n")}
         this._managedBuffers.destroy();
         this._renderer = null;
         this._gl = null;
-        this._boundBufferBases = {};
+        this._boundBuffers.length = 0;
       }
       /** Sets up the renderer context and necessary buffers. */
       contextChange() {
         this._gl = this._renderer.gl;
         this.destroyAll(true);
-        this._maxBindings = this._renderer.limits.maxUniformBindings;
+        this._boundBuffers.length = 0;
       }
       getGlBuffer(buffer) {
         buffer._gcLastUsed = this._renderer.gc.now;
@@ -49746,114 +50476,164 @@ ${parts.join("\n")}
         gl.bindBuffer(glBuffer.type, glBuffer.buffer);
       }
       /**
-       * Binds an uniform buffer to at the given index.
+       * Binds a whole uniform buffer to a binding slot.
        *
        * A cache is used so a buffer will not be bound again if already bound.
        * @param glBuffer - the buffer to bind
-       * @param index - the base index to bind it to.
+       * @param index - the binding slot to bind it to.
        */
       bindBufferBase(glBuffer, index) {
-        const { _gl: gl } = this;
-        if (this._boundBufferBases[index] !== glBuffer) {
-          this._boundBufferBases[index] = glBuffer;
-          glBuffer._lastBindBaseLocation = index;
-          gl.bindBufferBase(gl.UNIFORM_BUFFER, index, glBuffer.buffer);
-        }
-      }
-      nextBindBase(hasTransformFeedback) {
-        this._bindCallId++;
-        this._minBaseLocation = 0;
-        if (hasTransformFeedback) {
-          this._boundBufferBases[0] = null;
-          this._minBaseLocation = 1;
-          if (this._nextBindBaseIndex < 1) {
-            this._nextBindBaseIndex = 1;
-          }
-        }
-      }
-      freeLocationForBufferBase(glBuffer) {
-        let freeIndex = this.getLastBindBaseLocation(glBuffer);
-        if (freeIndex >= this._minBaseLocation) {
-          glBuffer._lastBindCallId = this._bindCallId;
-          return freeIndex;
-        }
-        let loop = 0;
-        let nextIndex = this._nextBindBaseIndex;
-        while (loop < 2) {
-          if (nextIndex >= this._maxBindings) {
-            nextIndex = this._minBaseLocation;
-            loop++;
-          }
-          const curBuf = this._boundBufferBases[nextIndex];
-          if (curBuf && curBuf._lastBindCallId === this._bindCallId) {
-            nextIndex++;
-            continue;
-          }
-          break;
-        }
-        freeIndex = nextIndex;
-        this._nextBindBaseIndex = nextIndex + 1;
-        if (loop >= 2) {
-          return -1;
-        }
-        glBuffer._lastBindCallId = this._bindCallId;
-        this._boundBufferBases[freeIndex] = null;
-        return freeIndex;
-      }
-      getLastBindBaseLocation(glBuffer) {
-        const index = glBuffer._lastBindBaseLocation;
-        if (this._boundBufferBases[index] === glBuffer) {
-          return index;
-        }
-        return -1;
+        if (this._boundBuffers[index] === glBuffer && this._boundSizes[index] === -1) return;
+        this._boundBuffers[index] = glBuffer;
+        this._boundOffsets[index] = 0;
+        this._boundSizes[index] = -1;
+        this._gl.bindBufferBase(this._gl.UNIFORM_BUFFER, index, glBuffer.buffer);
       }
       /**
-       * Binds a buffer whilst also binding its range.
-       * This will make the buffer start from the offset supplied rather than 0 when it is read.
-       * @param glBuffer - the buffer to bind
-       * @param index - the base index to bind at, defaults to 0
-       * @param offset - the offset to bind at (this is blocks of 256). 0 = 0, 1 = 256, 2 = 512 etc
-       * @param size - the size to bind at (this is blocks of 256).
+       * Binds part of a uniform buffer to a binding slot, so it is read from the offset supplied rather than 0.
+       *
+       * A cache is used so a range will not be bound again if already bound.
+       * @param glBuffer - the buffer to bind, which must have been uploaded
+       * @param index - the binding slot to bind it to, defaults to 0
+       * @param offset - the byte offset to bind at, defaults to 0. Must be a multiple of
+       * `renderer.limits.minUniformBufferOffsetAlignment`.
+       * @param size - the number of bytes to bind, defaults to the rest of the buffer after `offset`
        */
-      bindBufferRange(glBuffer, index, offset, size) {
-        const { _gl: gl } = this;
-        offset || (offset = 0);
-        index || (index = 0);
-        this._boundBufferBases[index] = null;
-        gl.bindBufferRange(gl.UNIFORM_BUFFER, index || 0, glBuffer.buffer, offset * 256, size || 256);
+      bindBufferRange(glBuffer, index = 0, offset = 0, size) {
+        size != null ? size : size = glBuffer.byteLength - offset;
+        if (this._boundBuffers[index] === glBuffer && this._boundOffsets[index] === offset && this._boundSizes[index] === size) return;
+        this._boundBuffers[index] = glBuffer;
+        this._boundOffsets[index] = offset;
+        this._boundSizes[index] = size;
+        this._gl.bindBufferRange(this._gl.UNIFORM_BUFFER, index, glBuffer.buffer, offset, size);
       }
       /**
        * Will ensure the data in the buffer is uploaded to the GPU.
+       *
+       * Runs on each `update` event of a vertex or uniform buffer once it has a `GlBuffer`, and when a geometry
+       * or uniform block that uses the buffer is bound. The second call for one update is a no-op.
        * @param {Buffer} buffer - the buffer to update
        */
       updateBuffer(buffer) {
-        const { _gl: gl } = this;
         const glBuffer = this.getGlBuffer(buffer);
-        if (buffer._updateID === glBuffer.updateID) {
-          return glBuffer;
+        this._upload(buffer, glBuffer, glBuffer.type);
+        return glBuffer;
+      }
+      /**
+       * Writes bytes into a buffer's GPU storage, creating the storage first if the buffer has none yet.
+       * `buffer.data` is not changed.
+       *
+       * Use it on a buffer created size-only (`new Buffer({ size, usage })`), which keeps no CPU copy, or on a
+       * region never uploaded from the buffer's `data`: a later `buffer.update()` uploads from `data` and would
+       * overwrite the region.
+       *
+       * - The buffer needs `BufferUsage.COPY_DST`. On WebGPU, `offset` and `data.byteLength` must be multiples of 4.
+       * - An index buffer with no `data` is drawn in its `indexFormat` (`uint32` by default), so write indices
+       *   of that type into it.
+       * - Contents written this way exist only on the GPU, so they are lost with the context or device.
+       *   Write them again on the renderer's `contextChange`.
+       * - A buffer with no `data` is never garbage collected, so destroy it when you are done with it. One with
+       *   `data` is restored from `data` after a collection, losing these contents, unless `autoGarbageCollect` is off.
+       * - On WebGPU the write is queued ahead of the frame, which is submitted at the end of the render, so it
+       *   applies to the whole frame, including draws recorded earlier in the same render.
+       * @param buffer - the buffer to write into
+       * @param data - the bytes to write, `data.byteLength` of them starting at `data.byteOffset`
+       * @param offset - the byte offset in the buffer to write at, defaults to 0
+       */
+      write(buffer, data, offset = 0) {
+        const { _gl: gl } = this;
+        const glBuffer = this._ensureStorage(buffer);
+        const webGL1 = this._renderer.context.webGLVersion !== 2;
+        if (webGL1 && glBuffer.type === BUFFER_TYPE.ELEMENT_ARRAY_BUFFER && this._renderer.geometry._activeVao) {
+          this._renderer.geometry.resetState();
         }
+        const target = webGL1 ? glBuffer.type : gl.COPY_WRITE_BUFFER;
+        gl.bindBuffer(target, glBuffer.buffer);
+        gl.bufferSubData(target, offset, data);
+      }
+      /**
+       * Copies bytes from one buffer to another on the GPU, creating either buffer's GPU storage first if it has
+       * none yet. Use it to move a buffer's contents into a larger one when it grows. Neither buffer's `data` is
+       * changed.
+       *
+       * A later `to.update()` uploads from `to.data` and would overwrite the copied region, so copy into a
+       * size-only buffer (`new Buffer({ size, usage })`) or a region never uploaded from `data`.
+       *
+       * - `from` needs `BufferUsage.COPY_SRC` and `to` needs `BufferUsage.COPY_DST`. On WebGPU, `size` and both
+       *   offsets must be multiples of 4.
+       * - WebGL1 has no buffer-to-buffer copy, so this throws there.
+       * - Contents copied this way exist only on the GPU, so they are lost with the context or device.
+       *   Write them again on the renderer's `contextChange`.
+       * - A buffer with no `data` is never garbage collected, so destroy it when you are done with it. One with
+       *   `data` is restored from `data` after a collection, losing these contents, unless `autoGarbageCollect` is off.
+       * - On WebGPU the copy is submitted ahead of the frame, which is submitted at the end of the render, so it
+       *   applies to the whole frame, including draws recorded earlier in the same render.
+       * @param from - the buffer to copy from
+       * @param to - the buffer to copy into
+       * @param size - the number of bytes to copy
+       * @param fromOffset - the byte offset in `from` to copy from, defaults to 0
+       * @param toOffset - the byte offset in `to` to copy to, defaults to 0
+       */
+      copy(from, to, size, fromOffset = 0, toOffset = 0) {
+        if (this._renderer.context.webGLVersion !== 2) {
+          throw new Error("[GlBufferSystem] Copying between buffers requires WebGL2.");
+        }
+        const { _gl: gl } = this;
+        const source = this._ensureStorage(from).buffer;
+        const destination = this._ensureStorage(to).buffer;
+        gl.bindBuffer(gl.COPY_READ_BUFFER, source);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, destination);
+        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, fromOffset, toOffset, size);
+      }
+      /**
+       * Returns the buffer's `GlBuffer`, giving it storage if it has none: `getGlBuffer` creates the buffer object,
+       * but only the first upload allocates it. That upload binds the buffer to its own target, which fixes its
+       * type on WebGL2, so for an index buffer the bound vertex array is unbound first to keep it unchanged.
+       * @param buffer - the buffer that needs storage
+       */
+      _ensureStorage(buffer) {
+        const glBuffer = this.getGlBuffer(buffer);
+        if (glBuffer.byteLength >= 0) return glBuffer;
+        if (glBuffer.type === BUFFER_TYPE.ELEMENT_ARRAY_BUFFER && this._renderer.geometry._activeVao) {
+          this._renderer.geometry.resetState();
+        }
+        this._upload(buffer, glBuffer, glBuffer.type);
+        return glBuffer;
+      }
+      /**
+       * Uploads the buffer's latest update through `target`, if it has not been uploaded yet.
+       * @param buffer - the buffer to upload
+       * @param glBuffer - its `GlBuffer`
+       * @param target - the binding point to upload through
+       */
+      _upload(buffer, glBuffer, target) {
+        const { _gl: gl } = this;
+        if (buffer._updateID === glBuffer.updateID) return;
         glBuffer.updateID = buffer._updateID;
-        gl.bindBuffer(glBuffer.type, glBuffer.buffer);
+        gl.bindBuffer(target, glBuffer.buffer);
         const data = buffer.data;
         const drawType = buffer.descriptor.usage & BufferUsage.STATIC ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW;
         if (data) {
           if (glBuffer.byteLength >= data.byteLength) {
-            gl.bufferSubData(
-              glBuffer.type,
-              buffer._updateOffset,
-              data,
-              buffer._updateOffset / data.BYTES_PER_ELEMENT,
-              (buffer._updateSize || data.byteLength) / data.BYTES_PER_ELEMENT
-            );
+            const start = buffer._updateOffset / data.BYTES_PER_ELEMENT;
+            const length = (buffer._updateSize || data.byteLength) / data.BYTES_PER_ELEMENT;
+            if (this._renderer.context.webGLVersion === 2) {
+              gl.bufferSubData(target, buffer._updateOffset, data, start, length);
+            } else {
+              gl.bufferSubData(
+                target,
+                buffer._updateOffset,
+                length === data.length ? data : data.subarray(start, start + length)
+              );
+            }
           } else {
             glBuffer.byteLength = data.byteLength;
-            gl.bufferData(glBuffer.type, data, drawType);
+            gl.bufferData(target, data, drawType);
           }
         } else {
           glBuffer.byteLength = buffer.descriptor.size;
-          gl.bufferData(glBuffer.type, glBuffer.byteLength, drawType);
+          gl.bufferData(target, glBuffer.byteLength, drawType);
         }
-        return glBuffer;
       }
       /**
        * dispose all WebGL resources of all managed buffers
@@ -49863,6 +50643,8 @@ ${parts.join("\n")}
         this._managedBuffers.removeAll(contextLost);
       }
       onBufferUnload(buffer, contextLost = false) {
+        buffer.off("update", this.updateBuffer, this);
+        buffer.off("update", this._updateIndexBuffer, this);
         const glBuffer = buffer._gpuData[this._renderer.uid];
         if (!glBuffer) return;
         if (!contextLost) this._gl.deleteBuffer(glBuffer.buffer);
@@ -49882,11 +50664,36 @@ ${parts.join("\n")}
         }
         const glBuffer = new GlBuffer(gl.createBuffer(), type);
         buffer._gpuData[this._renderer.uid] = glBuffer;
-        this._managedBuffers.add(buffer);
+        if (this._managedBuffers.add(buffer)) {
+          if (type === BUFFER_TYPE.ELEMENT_ARRAY_BUFFER) {
+            buffer.on("update", this._updateIndexBuffer, this);
+          } else {
+            buffer.on("update", this.updateBuffer, this);
+          }
+        }
         return glBuffer;
       }
+      /**
+       * Uploads an index buffer's update without changing any vertex array's index buffer.
+       *
+       * ELEMENT_ARRAY_BUFFER is vertex array state, so binding an index buffer there to upload it would make it
+       * the index buffer of whichever vertex array is bound. WebGL2 uploads through COPY_WRITE_BUFFER instead,
+       * which no vertex array reads. WebGL1 has no copy target, so it unbinds the vertex array first, and the
+       * next `geometry.bind()` binds its own again.
+       * @param buffer - the index buffer that was updated
+       */
+      _updateIndexBuffer(buffer) {
+        const glBuffer = this.getGlBuffer(buffer);
+        if (glBuffer.byteLength < 0) return;
+        if (this._renderer.context.webGLVersion === 2) {
+          this._upload(buffer, glBuffer, this._gl.COPY_WRITE_BUFFER);
+          return;
+        }
+        if (this._renderer.geometry._activeVao) this._renderer.geometry.resetState();
+        this._upload(buffer, glBuffer, glBuffer.type);
+      }
       resetState() {
-        this._boundBufferBases = /* @__PURE__ */ Object.create(null);
+        this._boundBuffers.length = 0;
       }
     }
     /** @ignore */
@@ -49898,25 +50705,25 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$o = Object.defineProperty;
-    var __defProps$f = Object.defineProperties;
-    var __getOwnPropDescs$f = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$p = Object.getOwnPropertySymbols;
-    var __hasOwnProp$p = Object.prototype.hasOwnProperty;
-    var __propIsEnum$p = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$o = (obj, key, value) => key in obj ? __defProp$o(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$o = (a, b) => {
+    var __defProp$q = Object.defineProperty;
+    var __defProps$g = Object.defineProperties;
+    var __getOwnPropDescs$g = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$r = Object.getOwnPropertySymbols;
+    var __hasOwnProp$r = Object.prototype.hasOwnProperty;
+    var __propIsEnum$r = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$q = (obj, key, value) => key in obj ? __defProp$q(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$q = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$p.call(b, prop))
-          __defNormalProp$o(a, prop, b[prop]);
-      if (__getOwnPropSymbols$p)
-        for (var prop of __getOwnPropSymbols$p(b)) {
-          if (__propIsEnum$p.call(b, prop))
-            __defNormalProp$o(a, prop, b[prop]);
+        if (__hasOwnProp$r.call(b, prop))
+          __defNormalProp$q(a, prop, b[prop]);
+      if (__getOwnPropSymbols$r)
+        for (var prop of __getOwnPropSymbols$r(b)) {
+          if (__propIsEnum$r.call(b, prop))
+            __defNormalProp$q(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$f = (a, b) => __defProps$f(a, __getOwnPropDescs$f(b));
+    var __spreadProps$g = (a, b) => __defProps$g(a, __getOwnPropDescs$g(b));
     const _GlContextSystem = class _GlContextSystem {
       /** @param renderer - The renderer this System works for. */
       constructor(renderer) {
@@ -49963,7 +50770,7 @@ ${parts.join("\n")}
       }
       init(options) {
         var _a, _b;
-        options = __spreadValues$o(__spreadValues$o({}, _GlContextSystem.defaultOptions), options);
+        options = __spreadValues$q(__spreadValues$q({}, _GlContextSystem.defaultOptions), options);
         let multiView = this.multiView = options.multiView;
         if (options.context && multiView) {
           warn("Renderer created with both a context and multiview enabled. Disabling multiView as both cannot work together.");
@@ -50059,7 +50866,7 @@ ${parts.join("\n")}
           loseContext: gl.getExtension("WEBGL_lose_context")
         };
         if (this.webGLVersion === 1) {
-          this.extensions = __spreadProps$f(__spreadValues$o({}, common), {
+          this.extensions = __spreadProps$g(__spreadValues$q({}, common), {
             drawBuffers: gl.getExtension("WEBGL_draw_buffers"),
             depthTexture: gl.getExtension("WEBGL_depth_texture"),
             vertexArrayObject: gl.getExtension("OES_vertex_array_object") || gl.getExtension("MOZ_OES_vertex_array_object") || gl.getExtension("WEBKIT_OES_vertex_array_object"),
@@ -50073,7 +50880,7 @@ ${parts.join("\n")}
             srgb: gl.getExtension("EXT_sRGB")
           });
         } else {
-          this.extensions = __spreadProps$f(__spreadValues$o({}, common), {
+          this.extensions = __spreadProps$g(__spreadValues$q({}, common), {
             colorBufferFloat: gl.getExtension("EXT_color_buffer_float")
           });
           const provokeExt = gl.getExtension("WEBGL_provoking_vertex");
@@ -50582,9 +51389,9 @@ ${parts.join("\n")}
         const glTopology = topologyToGlMap[topology || geometry.topology];
         instanceCount != null ? instanceCount : instanceCount = geometry.instanceCount;
         if (geometry.indexBuffer) {
-          const byteSize = geometry.indexBuffer.data.BYTES_PER_ELEMENT;
+          const byteSize = geometry.indexBuffer.indexFormat === "uint16" ? 2 : 4;
           const glType = byteSize === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
-          const count = size || geometry.indexCount || geometry.indexBuffer.data.length;
+          const count = size || geometry.indexCount || geometry.indexBuffer._indexLength;
           const byteOffset = (start || 0) * byteSize;
           if (instanceCount !== 1) {
             gl.drawElementsInstanced(glTopology, count, glType, byteOffset, instanceCount);
@@ -50621,19 +51428,19 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$n = Object.defineProperty;
-    var __getOwnPropSymbols$o = Object.getOwnPropertySymbols;
-    var __hasOwnProp$o = Object.prototype.hasOwnProperty;
-    var __propIsEnum$o = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$n = (obj, key, value) => key in obj ? __defProp$n(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$n = (a, b) => {
+    var __defProp$p = Object.defineProperty;
+    var __getOwnPropSymbols$q = Object.getOwnPropertySymbols;
+    var __hasOwnProp$q = Object.prototype.hasOwnProperty;
+    var __propIsEnum$q = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$p = (obj, key, value) => key in obj ? __defProp$p(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$p = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$o.call(b, prop))
-          __defNormalProp$n(a, prop, b[prop]);
-      if (__getOwnPropSymbols$o)
-        for (var prop of __getOwnPropSymbols$o(b)) {
-          if (__propIsEnum$o.call(b, prop))
-            __defNormalProp$n(a, prop, b[prop]);
+        if (__hasOwnProp$q.call(b, prop))
+          __defNormalProp$p(a, prop, b[prop]);
+      if (__getOwnPropSymbols$q)
+        for (var prop of __getOwnPropSymbols$q(b)) {
+          if (__propIsEnum$q.call(b, prop))
+            __defNormalProp$p(a, prop, b[prop]);
         }
       return a;
     };
@@ -50660,7 +51467,7 @@ ${parts.join("\n")}
         this._renderer = renderer;
       }
       init(options = {}) {
-        const { useBackBuffer, antialias } = __spreadValues$n(__spreadValues$n({}, _GlBackBufferSystem.defaultOptions), options);
+        const { useBackBuffer, antialias } = __spreadValues$p(__spreadValues$p({}, _GlBackBufferSystem.defaultOptions), options);
         this.useBackBuffer = useBackBuffer;
         this._antialias = antialias;
         if (!this._renderer.context.supports.msaa) {
@@ -50836,6 +51643,7 @@ ${parts.join("\n")}
         this.maxBatchableTextures = checkMaxIfStatementsInShader(this.maxTextures, gl);
         const isWebGl2 = this._renderer.context.webGLVersion === 2;
         this.maxUniformBindings = isWebGl2 ? gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS) : 0;
+        this.minUniformBufferOffsetAlignment = isWebGl2 ? gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) : 0;
       }
       destroy() {
       }
@@ -50866,7 +51674,20 @@ ${parts.join("\n")}
          * @internal
          */
         this._attachedLayer = 0;
-        this.msaaRenderBuffer = [];
+        /**
+         * Which color attachments the framebuffer's draw buffers currently enable, one bit per
+         * attachment. Only tracked for targets with several attachments; `-1` means unknown.
+         * @internal
+         */
+        this._drawBuffersMask = -1;
+        /**
+         * Tracks which renderbuffer is currently attached as this MSAA target's depth/stencil, when it has a
+         * depth/stencil texture. WebGL textures can't be multisampled, so the texture keeps its samples in its
+         * `GlTexture.msaaRenderBuffer` and the target attaches that; it is only re-attached when the texture makes
+         * a new one. It belongs to the texture, so the target never deletes it.
+         * @internal
+         */
+        this._attachedDepthStencilRenderBuffer = null;
         /**
          * The stencil state the stencil system and the mask pipe track for this target on this renderer.
          * It lives here rather than in a uid-keyed record so it is restored when the target is bound again
@@ -51331,25 +52152,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$m = Object.defineProperty;
-    var __defProps$e = Object.defineProperties;
-    var __getOwnPropDescs$e = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$n = Object.getOwnPropertySymbols;
-    var __hasOwnProp$n = Object.prototype.hasOwnProperty;
-    var __propIsEnum$n = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$m = (obj, key, value) => key in obj ? __defProp$m(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$m = (a, b) => {
+    var __defProp$o = Object.defineProperty;
+    var __defProps$f = Object.defineProperties;
+    var __getOwnPropDescs$f = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$p = Object.getOwnPropertySymbols;
+    var __hasOwnProp$p = Object.prototype.hasOwnProperty;
+    var __propIsEnum$p = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$o = (obj, key, value) => key in obj ? __defProp$o(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$o = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$n.call(b, prop))
-          __defNormalProp$m(a, prop, b[prop]);
-      if (__getOwnPropSymbols$n)
-        for (var prop of __getOwnPropSymbols$n(b)) {
-          if (__propIsEnum$n.call(b, prop))
-            __defNormalProp$m(a, prop, b[prop]);
+        if (__hasOwnProp$p.call(b, prop))
+          __defNormalProp$o(a, prop, b[prop]);
+      if (__getOwnPropSymbols$p)
+        for (var prop of __getOwnPropSymbols$p(b)) {
+          if (__propIsEnum$p.call(b, prop))
+            __defNormalProp$o(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$e = (a, b) => __defProps$e(a, __getOwnPropDescs$e(b));
+    var __spreadProps$f = (a, b) => __defProps$f(a, __getOwnPropDescs$f(b));
     function loopMatrix(col, row) {
       const total = col * row;
       return `
@@ -51427,7 +52248,7 @@ ${parts.join("\n")}
       "mat2x4<f32>": loopMatrix(2, 4),
       "mat3x4<f32>": loopMatrix(3, 4)
     };
-    const uboSyncFunctionsWGSL = __spreadProps$e(__spreadValues$m({}, uboSyncFunctionsSTD40), {
+    const uboSyncFunctionsWGSL = __spreadProps$f(__spreadValues$o({}, uboSyncFunctionsSTD40), {
       "mat2x2<f32>": `
         data[offset] = v[0];
         data[offset + 1] = v[1];
@@ -51497,6 +52318,14 @@ ${parts.join("\n")}
          * it unknown when external GL code may have changed the binding.
          */
         this._boundFramebuffer = void 0;
+        /**
+         * Whether the canvas's own framebuffer is multisampled: the browser antialiases it when the context
+         * was created with `antialias`, which a root target's `msaa` flag (Pixi's own MSAA) doesn't cover.
+         */
+        this._canvasMultisampled = false;
+        /** scratch clear values for integer attachments (see _clearEachAttachment) */
+        this._clearUint = new Uint32Array(4);
+        this._clearInt = new Int32Array(4);
       }
       init(renderer, renderTargetSystem) {
         this._renderer = renderer;
@@ -51504,14 +52333,13 @@ ${parts.join("\n")}
         renderer.runners.contextChange.add(this);
       }
       contextChange() {
+        var _a;
         this._clearColorCache = [0, 0, 0, 0];
         this._viewPortCache = new Rectangle();
         this._boundFramebuffer = void 0;
         const gl = this._renderer.gl;
+        this._canvasMultisampled = !!((_a = gl.getContextAttributes()) == null ? void 0 : _a.antialias);
         this._drawBuffersCache = [];
-        for (let i = 1; i <= 16; i++) {
-          this._drawBuffersCache[i] = Array.from({ length: i }, (_, j) => gl.COLOR_ATTACHMENT0 + j);
-        }
       }
       copyToTexture(sourceRenderSurfaceTexture, destinationTexture, originSrc, size, originDest) {
         const renderTargetSystem = this._renderTargetSystem;
@@ -51535,13 +52363,35 @@ ${parts.join("\n")}
         return destinationTexture;
       }
       copyDepthTexture(source, destination, originSrc, size, originDest) {
+        var _a;
         const renderTargetSystem = this._renderTargetSystem;
         const gl = this._renderer.gl;
         this.finishRenderPass(source);
         const destinationRenderTarget = renderTargetSystem.getRenderTarget(destination);
         const srcGl = renderTargetSystem.getGpuRenderTarget(source);
         const dstGl = renderTargetSystem.getGpuRenderTarget(destinationRenderTarget);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcGl.framebuffer);
+        let readFramebuffer = srcGl.framebuffer;
+        const multisampled = srcGl.msaa || source.isRoot && this._canvasMultisampled;
+        if (multisampled && (originSrc.x !== originDest.x || originSrc.y !== originDest.y)) {
+          (_a = srcGl.resolveTargetFramebuffer) != null ? _a : srcGl.resolveTargetFramebuffer = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, srcGl.resolveTargetFramebuffer);
+          this._attachDepthStencilTexture(source, 0, 0);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcGl.framebuffer);
+          gl.blitFramebuffer(
+            originSrc.x,
+            originSrc.y,
+            originSrc.x + size.width,
+            originSrc.y + size.height,
+            originSrc.x,
+            originSrc.y,
+            originSrc.x + size.width,
+            originSrc.y + size.height,
+            gl.DEPTH_BUFFER_BIT,
+            gl.NEAREST
+          );
+          readFramebuffer = srcGl.resolveTargetFramebuffer;
+        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFramebuffer);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstGl.framebuffer);
         this._boundFramebuffer = void 0;
         gl.blitFramebuffer(
@@ -51619,13 +52469,18 @@ ${parts.join("\n")}
         }
         if (gpuRenderTarget.framebuffer) {
           if (renderTarget.depthStencilAttachment) {
-            this._attachDepthStencilTexture(renderTarget, mipLevel, layer);
+            if (gpuRenderTarget.msaa) {
+              this._attachMsaaDepthStencil(renderTarget, gpuRenderTarget);
+            } else {
+              this._attachDepthStencilTexture(renderTarget, mipLevel, layer);
+            }
           } else if (!gpuRenderTarget.depthStencilRenderBuffer && (renderTarget.stencil || renderTarget.depth)) {
             this._initStencil(gpuRenderTarget);
           }
         }
-        if (renderTarget.colorAttachments.length > 1) {
-          this._setDrawBuffers(renderTarget, gl);
+        const colorCount = renderTarget.colorAttachments.length;
+        if (colorCount > 1 && gpuRenderTarget._drawBuffersMask === -1) {
+          this._setDrawBuffers(renderTarget, (1 << colorCount) - 1);
         }
         let viewPortY = viewport.y;
         if (renderTarget.isRoot) {
@@ -51645,6 +52500,76 @@ ${parts.join("\n")}
           );
         }
         this.clear(renderTarget, clear, clearColor);
+        const activeProgram = this._renderer.shader._activeProgram;
+        if (colorCount > 1 && activeProgram) {
+          this.setFragmentOutputs(activeProgram, renderTarget);
+        }
+      }
+      /**
+       * On a target with several color attachments, switches on only the attachments the program has a
+       * fragment output for. GLES leaves an attachment undefined when it's switched on but the shader
+       * doesn't write it, so a color-only draw would otherwise overwrite every other attachment.
+       * WebGL1 keeps every attachment on, as it always has.
+       *
+       * Takes the program rather than its outputs so they're only read (and parsed, on first use)
+       * for a target that has several attachments.
+       * @param program - the bound program; outputs it couldn't read switch every attachment on
+       * @param renderTarget - the target to switch attachments on; defaults to the bound one, which is
+       * still the previous target while `bind` is opening a pass
+       * @internal
+       */
+      setFragmentOutputs(program, renderTarget = this._renderTargetSystem.renderTarget) {
+        var _a, _b;
+        const count = (_a = renderTarget == null ? void 0 : renderTarget.colorAttachments.length) != null ? _a : 0;
+        if (count < 2 || this._renderer.context.webGLVersion === 1) return;
+        const all = (1 << count) - 1;
+        this._setDrawBuffers(renderTarget, ((_b = program.fragmentOutputMask) != null ? _b : all) & all);
+      }
+      /**
+       * Sets which color attachments are switched on: exactly those in `mask` (one bit each: 0b101 = 0 and 2),
+       * and records the setting on the target, so a call that changes nothing makes no GL call.
+       *
+       * Draw buffers belong to a framebuffer and can only be set while it's bound, so a target that
+       * isn't bound is left alone; its next pass sets it. Single-attachment targets are never touched.
+       * @param renderTarget - the target whose attachments to switch
+       * @param mask - the attachments to switch on
+       */
+      _setDrawBuffers(renderTarget, mask) {
+        if (renderTarget.colorAttachments.length < 2) return;
+        const glRenderTarget = this._renderTargetSystem.getGpuRenderTarget(renderTarget);
+        if (glRenderTarget.framebuffer !== this._boundFramebuffer) return;
+        if (glRenderTarget._drawBuffersMask === mask) return;
+        glRenderTarget._drawBuffersMask = mask;
+        const buffers = this._getDrawBuffers(mask);
+        if (this._renderer.context.webGLVersion === 1) {
+          const ext = this._renderer.context.extensions.drawBuffers;
+          if (!ext) {
+            warn("[RenderTexture] This WebGL1 context does not support rendering to multiple targets");
+          } else {
+            ext.drawBuffersWEBGL(buffers);
+          }
+        } else {
+          this._renderer.gl.drawBuffers(buffers);
+        }
+      }
+      /**
+       * The `gl.drawBuffers` list for a mask. It runs only up to the last attachment that's on: GL
+       * switches off every draw buffer past the end of the list, so the same list serves a target with
+       * any number of attachments. A mask of 0 (a shader with no color output) is `[NONE]`.
+       * @param mask - the attachments to enable, one bit each
+       * @returns the cached list
+       */
+      _getDrawBuffers(mask) {
+        let buffers = this._drawBuffersCache[mask];
+        if (!buffers) {
+          const gl = this._renderer.gl;
+          buffers = this._drawBuffersCache[mask] = [];
+          for (let i = 0; mask >> i > 0; i++) {
+            buffers[i] = mask & 1 << i ? gl.COLOR_ATTACHMENT0 + i : gl.NONE;
+          }
+          if (buffers.length === 0) buffers[0] = gl.NONE;
+        }
+        return buffers;
       }
       finishRenderPass(renderTarget) {
         const renderTargetSystem = this._renderTargetSystem;
@@ -51653,18 +52578,40 @@ ${parts.join("\n")}
         const gl = this._renderer.gl;
         gl.bindFramebuffer(gl.FRAMEBUFFER, glRenderTarget.resolveTargetFramebuffer);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, glRenderTarget.framebuffer);
-        gl.blitFramebuffer(
-          0,
-          0,
-          glRenderTarget.width,
-          glRenderTarget.height,
-          0,
-          0,
-          glRenderTarget.width,
-          glRenderTarget.height,
-          gl.COLOR_BUFFER_BIT,
-          gl.NEAREST
-        );
+        const count = renderTarget.colorAttachments.length;
+        if (count === 1) {
+          gl.blitFramebuffer(
+            0,
+            0,
+            glRenderTarget.width,
+            glRenderTarget.height,
+            0,
+            0,
+            glRenderTarget.width,
+            glRenderTarget.height,
+            gl.COLOR_BUFFER_BIT,
+            gl.NEAREST
+          );
+        } else {
+          for (let i = 0; i < count; i++) {
+            gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+            gl.drawBuffers(this._getDrawBuffers(1 << i));
+            gl.blitFramebuffer(
+              0,
+              0,
+              glRenderTarget.width,
+              glRenderTarget.height,
+              0,
+              0,
+              glRenderTarget.width,
+              glRenderTarget.height,
+              gl.COLOR_BUFFER_BIT,
+              gl.NEAREST
+            );
+          }
+          gl.readBuffer(gl.COLOR_ATTACHMENT0);
+          gl.drawBuffers(this._getDrawBuffers(1));
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, glRenderTarget.framebuffer);
         this._boundFramebuffer = glRenderTarget.framebuffer;
       }
@@ -51687,7 +52634,7 @@ ${parts.join("\n")}
         } else {
           this._initColor(renderTarget, glRenderTarget);
         }
-        if (renderTarget.depthStencilAttachment) {
+        if (renderTarget.depthStencilAttachment && !glRenderTarget.msaa) {
           this._attachDepthStencilTexture(renderTarget, 0, 0);
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -51708,41 +52655,89 @@ ${parts.join("\n")}
           gl.deleteRenderbuffer(gpuRenderTarget.depthStencilRenderBuffer);
           gpuRenderTarget.depthStencilRenderBuffer = null;
         }
-        gpuRenderTarget.msaaRenderBuffer.forEach((renderBuffer) => {
-          gl.deleteRenderbuffer(renderBuffer);
-        });
-        gpuRenderTarget.msaaRenderBuffer.length = 0;
       }
+      /**
+       * Clears the target, when a pass opens and on an explicit `clear()`. `clear` decides whether color
+       * clears, and a color attachment whose own `loadOp` is `'load'` keeps its contents anyway. WebGL1
+       * clears all or none.
+       * @param renderTarget - the target to clear
+       * @param clear - what to clear
+       * @param clearColor - the colour for attachments without a `clearValue`
+       * @param _viewport - unused on WebGL
+       * @param _mipLevel - unused on WebGL
+       * @param layer - must be 0 on WebGL
+       */
       clear(renderTarget, clear, clearColor, _viewport, _mipLevel = 0, layer = 0) {
-        if (!clear) return;
+        var _a, _b;
         if (layer !== 0) {
           throw new Error("[RenderTargetSystem] Clearing array layers is not supported in WebGL renderer.");
         }
-        const renderTargetSystem = this._renderTargetSystem;
         if (typeof clear === "boolean") {
           clear = clear ? CLEAR.ALL : CLEAR.NONE;
         }
-        if (renderTarget.colorAttachments.length === 0) {
-          clear &= ~CLEAR.COLOR;
-          if (!clear) return;
-        }
-        const gl = this._renderer.gl;
-        const forceDepthMask = !!(clear & CLEAR.DEPTH) && !this._renderer.state.depthMaskEnabled;
+        const attachments = renderTarget.colorAttachments;
+        let colorMask = 0;
         if (clear & CLEAR.COLOR) {
-          clearColor != null ? clearColor : clearColor = renderTargetSystem.defaultClearColor;
-          const clearColorCache = this._clearColorCache;
-          const clearColorArray = clearColor;
-          if (clearColorCache[0] !== clearColorArray[0] || clearColorCache[1] !== clearColorArray[1] || clearColorCache[2] !== clearColorArray[2] || clearColorCache[3] !== clearColorArray[3]) {
-            clearColorCache[0] = clearColorArray[0];
-            clearColorCache[1] = clearColorArray[1];
-            clearColorCache[2] = clearColorArray[2];
-            clearColorCache[3] = clearColorArray[3];
-            gl.clearColor(clearColorArray[0], clearColorArray[1], clearColorArray[2], clearColorArray[3]);
+          for (let i = 0; i < attachments.length; i++) {
+            if (attachments[i].loadOp !== "load") colorMask |= 1 << i;
           }
         }
+        if (!colorMask) clear &= ~CLEAR.COLOR;
+        if (!clear) return;
+        const gl = this._renderer.gl;
+        const forceDepthMask = !!(clear & CLEAR.DEPTH) && !this._renderer.state.depthMaskEnabled;
         if (forceDepthMask) gl.depthMask(true);
-        gl.clear(clear);
+        if (clear & CLEAR.COLOR) {
+          const glRenderTarget = this._renderTargetSystem.getGpuRenderTarget(renderTarget);
+          const eachAlone = this._renderer.context.webGLVersion === 2 && (attachments.length > 1 || isIntegerFormat(attachments[0].texture.format));
+          if (eachAlone && glRenderTarget.framebuffer === this._boundFramebuffer) {
+            const previousMask = glRenderTarget._drawBuffersMask;
+            this._setDrawBuffers(renderTarget, (1 << attachments.length) - 1);
+            this._clearEachAttachment(renderTarget, colorMask, clearColor);
+            if (previousMask !== -1) this._setDrawBuffers(renderTarget, previousMask);
+            clear &= ~CLEAR.COLOR;
+          } else {
+            const color = (_b = (_a = attachments[0].clearValue) != null ? _a : clearColor) != null ? _b : this._renderTargetSystem.defaultClearColor;
+            const cache = this._clearColorCache;
+            if (cache[0] !== color[0] || cache[1] !== color[1] || cache[2] !== color[2] || cache[3] !== color[3]) {
+              cache[0] = color[0];
+              cache[1] = color[1];
+              cache[2] = color[2];
+              cache[3] = color[3];
+              gl.clearColor(color[0], color[1], color[2], color[3]);
+            }
+          }
+        }
+        if (clear) gl.clear(clear);
         if (forceDepthMask) gl.depthMask(false);
+      }
+      /**
+       * Clears the color attachments in `mask` (one bit each), each to its own `clearValue` or to
+       * `clearColor` where it has none, with the `clearBuffer` call that matches its format. Integer
+       * attachments take the numbers as integers, as WebGPU converts them.
+       * @param renderTarget - the target to clear; its attachments are all switched on
+       * @param mask - the attachments to clear
+       * @param clearColor - the colour for attachments without a `clearValue`
+       */
+      _clearEachAttachment(renderTarget, mask, clearColor) {
+        var _a;
+        const gl = this._renderer.gl;
+        const attachments = renderTarget.colorAttachments;
+        const fallback = clearColor != null ? clearColor : this._renderTargetSystem.defaultClearColor;
+        for (let i = 0; i < attachments.length; i++) {
+          if (!(mask & 1 << i)) continue;
+          const format = attachments[i].texture.format;
+          const color = (_a = attachments[i].clearValue) != null ? _a : fallback;
+          if (format.endsWith("uint")) {
+            this._clearUint.set(color);
+            gl.clearBufferuiv(gl.COLOR, i, this._clearUint);
+          } else if (format.endsWith("sint")) {
+            this._clearInt.set(color);
+            gl.clearBufferiv(gl.COLOR, i, this._clearInt);
+          } else {
+            gl.clearBufferfv(gl.COLOR, i, color);
+          }
+        }
       }
       resizeGpuRenderTarget(renderTarget) {
         if (renderTarget.isRoot) return;
@@ -51805,13 +52800,7 @@ ${parts.join("\n")}
           }
         });
         if (glRenderTarget.msaa) {
-          const viewFramebuffer = gl.createFramebuffer();
-          glRenderTarget.framebuffer = viewFramebuffer;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, viewFramebuffer);
-          renderTarget.colorAttachments.forEach((_, i) => {
-            const msaaRenderBuffer = gl.createRenderbuffer();
-            glRenderTarget.msaaRenderBuffer[i] = msaaRenderBuffer;
-          });
+          glRenderTarget.framebuffer = gl.createFramebuffer();
         } else {
           glRenderTarget.framebuffer = resolveTargetFramebuffer;
         }
@@ -51841,32 +52830,52 @@ ${parts.join("\n")}
         if (glRenderTarget.msaa) {
           const renderer = this._renderer;
           const gl = renderer.gl;
-          const viewFramebuffer = glRenderTarget.framebuffer;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, viewFramebuffer);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, glRenderTarget.framebuffer);
           renderTarget.colorAttachments.forEach((colorAttachment, i) => {
-            const source2 = colorAttachment.texture;
-            renderer.texture.bindSource(source2, 0);
-            const glSource = renderer.texture.getGlSource(source2);
-            const glInternalFormat = glSource.internalFormat;
-            const msaaRenderBuffer = glRenderTarget.msaaRenderBuffer[i];
-            gl.bindRenderbuffer(
-              gl.RENDERBUFFER,
-              msaaRenderBuffer
-            );
-            gl.renderbufferStorageMultisample(
-              gl.RENDERBUFFER,
-              4,
-              glInternalFormat,
-              source2.pixelWidth,
-              source2.pixelHeight
-            );
             gl.framebufferRenderbuffer(
               gl.FRAMEBUFFER,
               gl.COLOR_ATTACHMENT0 + i,
               gl.RENDERBUFFER,
-              msaaRenderBuffer
+              renderer.texture.getMsaaRenderBuffer(colorAttachment.texture)
             );
           });
+        }
+      }
+      /**
+       * Attaches the samples of an MSAA target's depth/stencil texture to its framebuffer, which is bound. They
+       * are kept in a renderbuffer with the texture (see GlTextureSystem.getMsaaRenderBuffer), so every MSAA
+       * target over the texture tests and writes the same depth. Runs every pass: getting the renderbuffer marks
+       * the texture used, which nothing else does as the target never binds it, so the GC can't unload samples
+       * in use; and it follows the texture's size, reallocating the storage after a resize.
+       * @param renderTarget - the target, which has a depth/stencil texture
+       * @param glRenderTarget - its backend target
+       */
+      _attachMsaaDepthStencil(renderTarget, glRenderTarget) {
+        const gl = this._renderer.gl;
+        const textures = this._renderer.texture;
+        const source = renderTarget.depthStencilAttachment.texture;
+        const ownRenderBuffer = glRenderTarget.depthStencilRenderBuffer;
+        if (ownRenderBuffer) {
+          const glTexture = textures.getGlSource(source);
+          if (!glTexture.msaaRenderBuffer && glTexture.internalFormat === gl.DEPTH24_STENCIL8) {
+            glTexture.msaaRenderBuffer = ownRenderBuffer;
+            glTexture.msaaWidth = glRenderTarget.width;
+            glTexture.msaaHeight = glRenderTarget.height;
+            glRenderTarget._attachedDepthStencilRenderBuffer = ownRenderBuffer;
+          } else {
+            gl.deleteRenderbuffer(ownRenderBuffer);
+          }
+          glRenderTarget.depthStencilRenderBuffer = null;
+        }
+        const renderBuffer = textures.getMsaaRenderBuffer(source);
+        if (glRenderTarget._attachedDepthStencilRenderBuffer !== renderBuffer) {
+          glRenderTarget._attachedDepthStencilRenderBuffer = renderBuffer;
+          gl.framebufferRenderbuffer(
+            gl.FRAMEBUFFER,
+            this._getDepthStencilAttachmentPoint(renderTarget),
+            gl.RENDERBUFFER,
+            renderBuffer
+          );
         }
       }
       _attachDepthStencilTexture(renderTarget, mipLevel, layer) {
@@ -51875,15 +52884,7 @@ ${parts.join("\n")}
         const source = renderTarget.depthStencilAttachment.texture;
         const glSource = renderer.texture.getGlSource(source);
         const glTexture = glSource.texture;
-        const format = source.format;
-        let attachment;
-        if (format === "depth24plus-stencil8" || format === "depth32float-stencil8") {
-          attachment = gl.DEPTH_STENCIL_ATTACHMENT;
-        } else if (format === "stencil8") {
-          attachment = gl.STENCIL_ATTACHMENT;
-        } else {
-          attachment = gl.DEPTH_ATTACHMENT;
-        }
+        const attachment = this._getDepthStencilAttachmentPoint(renderTarget);
         if (glSource.target === gl.TEXTURE_2D) {
           gl.framebufferTexture2D(
             gl.FRAMEBUFFER,
@@ -51909,6 +52910,22 @@ ${parts.join("\n")}
             mipLevel
           );
         }
+      }
+      /**
+       * The framebuffer attachment point for a target's depth/stencil buffer. It must match the
+       * buffer's aspects, or the framebuffer is incomplete.
+       * @param renderTarget - the target whose depth/stencil buffer is being attached
+       */
+      _getDepthStencilAttachmentPoint(renderTarget) {
+        const gl = this._renderer.gl;
+        const format = renderTarget.depthStencilAttachment.texture.format;
+        if (format === "depth24plus-stencil8" || format === "depth32float-stencil8") {
+          return gl.DEPTH_STENCIL_ATTACHMENT;
+        }
+        if (format === "stencil8") {
+          return gl.STENCIL_ATTACHMENT;
+        }
+        return gl.DEPTH_ATTACHMENT;
       }
       _initStencil(glRenderTarget) {
         if (glRenderTarget.framebuffer === null) return;
@@ -51970,20 +52987,6 @@ ${parts.join("\n")}
           );
         }
       }
-      _setDrawBuffers(renderTarget, gl) {
-        const count = renderTarget.colorAttachments.length;
-        const bufferArray = this._drawBuffersCache[count];
-        if (this._renderer.context.webGLVersion === 1) {
-          const ext = this._renderer.context.extensions.drawBuffers;
-          if (!ext) {
-            warn("[RenderTexture] This WebGL1 context does not support rendering to multiple targets");
-          } else {
-            ext.drawBuffersWEBGL(bufferArray);
-          }
-        } else {
-          gl.drawBuffers(bufferArray);
-        }
-      }
       /**
        * Forget the GL-call caches (framebuffer binding, viewport, clear color) so the next pass
        * re-applies them. Called via the renderer's `resetState` runner when external GL code may
@@ -52033,12 +53036,18 @@ ${parts.join("\n")}
        * Create a new Buffer Resource.
        * @param options - The options for the buffer resource
        * @param options.buffer - The underlying buffer that this resource is using
-       * @param options.offset - The offset of the buffer this resource is using.
-       * If not provided, then it will use the offset of the buffer.
-       * @param options.size - The size of the buffer this resource is using.
-       * If not provided, then it will use the size of the buffer.
+       * @param options.offset - The byte offset into the buffer this resource starts at, defaulting to 0.
+       * Must be a multiple of `renderer.limits.minUniformBufferOffsetAlignment`.
+       * @param options.size - The number of bytes this resource covers.
+       * If not provided, it covers the rest of the buffer after `offset`.
+       * @param options.watch - Listen to the buffer, defaulting to true. A watched resource changes its id and
+       * emits `change` when the buffer resizes, unloads or is destroyed, so the bind groups holding it rebuild.
+       * Pass false when many resources share one buffer and every bind group holds them with
+       * `BindGroup.setResourceUnwatched`, as thousands of listeners on one buffer cost memory and time to add and
+       * remove. An unwatched resource keeps its id through those changes, so whoever owns it must
+       * replace it with a new resource once the buffer changes, or bind groups keep using the old GPU buffer.
        */
-      constructor({ buffer, offset, size }) {
+      constructor({ buffer, offset, size, watch = true }) {
         super();
         /**
          * emits when the underlying buffer has changed shape (i.e. resized)
@@ -52070,7 +53079,8 @@ ${parts.join("\n")}
         this.buffer = buffer;
         this.offset = offset | 0;
         this.size = size;
-        this.buffer.on("change", this.onBufferChange, this);
+        this.watch = watch;
+        if (watch) this.buffer.on("change", this.onBufferChange, this);
       }
       /**
        * The GC tracks the underlying buffer, not this resource — a GC stamp here (see
@@ -52100,6 +53110,7 @@ ${parts.join("\n")}
           this.buffer.destroy();
         }
         this.emit("change", this);
+        if (this.watch) this.buffer.off("change", this.onBufferChange, this);
         this.buffer = null;
         this.removeAllListeners();
       }
@@ -52146,6 +53157,11 @@ ${parts.join("\n")}
     }
 
     "use strict";
+    function invert(layout) {
+      const names = {};
+      for (const name in layout) names[layout[name]] = name;
+      return names;
+    }
     function generateShaderSyncCode(shader, shaderSystem) {
       const funcFragments = [];
       const headerFragments = [`
@@ -52160,37 +53176,29 @@ ${parts.join("\n")}
       const programData = shaderSystem._getProgramData(shader.glProgram);
       for (const i in shader.groups) {
         const group = shader.groups[i];
+        const bindingNames = group.layout ? invert(group.layout) : shader._uniformBindMap[i];
         funcFragments.push(`
             resources = g[${i}].resources;
         `);
         for (const j in group.resources) {
           const resource = group.resources[j];
-          if (resource instanceof UniformGroup) {
-            if (resource.ubo) {
-              const resName = shader._uniformBindMap[i][Number(j)];
+          if (resource instanceof UniformGroup && !resource.ubo) {
+            funcFragments.push(`
+                    ugS.updateUniformGroup(resources[${j}], p, sD);
+                `);
+          } else if (resource instanceof UniformGroup || resource instanceof BufferResource) {
+            const resName = bindingNames[Number(j)];
+            const blockData = shader.glProgram._uniformBlockData[resName];
+            if (blockData) {
               funcFragments.push(`
                         sS.bindUniformBlock(
                             resources[${j}],
-                            '${resName}',
-                            ${shader.glProgram._uniformBlockData[resName].index}
+                            '${resName}'
                         );
                     `);
-            } else {
-              funcFragments.push(`
-                        ugS.updateUniformGroup(resources[${j}], p, sD);
-                    `);
             }
-          } else if (resource instanceof BufferResource) {
-            const resName = shader._uniformBindMap[i][Number(j)];
-            funcFragments.push(`
-                    sS.bindUniformBlock(
-                        resources[${j}],
-                        '${resName}',
-                        ${shader.glProgram._uniformBlockData[resName].index}
-                    );
-                `);
           } else if (resource instanceof TextureSource || resource instanceof TextureView) {
-            const uniformName = shader._uniformBindMap[i][j];
+            const uniformName = bindingNames[Number(j)];
             const uniformData = programData.uniformData[uniformName];
             if (uniformData) {
               if (!addedTextureSystem) {
@@ -52226,14 +53234,12 @@ ${parts.join("\n")}
         this.uniformData = uniformData;
         this.uniformGroups = {};
         this.uniformDirtyGroups = {};
-        this.uniformBlockBindings = {};
       }
       /** Destroys this program. */
       destroy() {
         this.uniformData = null;
         this.uniformGroups = null;
         this.uniformDirtyGroups = null;
-        this.uniformBlockBindings = null;
         this.program = null;
       }
     }
@@ -52441,7 +53447,7 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    function getUboData(program, gl) {
+    function getUboData(program, gl, firstBinding = 0) {
       if (!gl.ACTIVE_UNIFORM_BLOCKS) return {};
       const uniformBlocks = {};
       const totalUniformsBlocks = gl.getProgramParameter(program, gl.ACTIVE_UNIFORM_BLOCKS);
@@ -52452,6 +53458,7 @@ ${parts.join("\n")}
         uniformBlocks[name] = {
           name,
           index: uniformBlockIndex,
+          binding: uniformBlockIndex + firstBinding,
           size
         };
       }
@@ -52554,7 +53561,11 @@ ${parts.join("\n")}
         !/^[ \t]*#[ \t]*version[ \t]+300[ \t]+es[ \t]*$/m.test(program.vertex)
       );
       program._uniformData = getUniformData(webGLProgram, gl);
-      program._uniformBlockData = getUboData(webGLProgram, gl);
+      program._uniformBlockData = getUboData(webGLProgram, gl, transformFeedbackVaryings ? 1 : 0);
+      for (const name in program._uniformBlockData) {
+        const { index, binding } = program._uniformBlockData[name];
+        gl.uniformBlockBinding(webGLProgram, index, binding);
+      }
       gl.deleteShader(glVertShader);
       gl.deleteShader(glFragShader);
       const uniformData = {};
@@ -52571,8 +53582,7 @@ ${parts.join("\n")}
 
     "use strict";
     const defaultSyncData = {
-      textureCount: 0,
-      blockIndex: 0
+      textureCount: 0
     };
     class GlShaderSystem {
       constructor(renderer) {
@@ -52598,12 +53608,10 @@ ${parts.join("\n")}
         this._setProgram(shader.glProgram);
         if (skipSync) return;
         defaultSyncData.textureCount = 0;
-        defaultSyncData.blockIndex = 0;
         let syncFunction = this._shaderSyncFunctions[shader.glProgram._key];
         if (!syncFunction) {
           syncFunction = this._shaderSyncFunctions[shader.glProgram._key] = this._generateShaderSync(shader, this);
         }
-        this._renderer.buffer.nextBindBase(!!shader.glProgram.transformFeedbackVaryings);
         syncFunction(this._renderer, shader, defaultSyncData);
       }
       /**
@@ -52617,38 +53625,36 @@ ${parts.join("\n")}
        * Binds a uniform block to the shader.
        * @param uniformGroup - the uniform group to bind
        * @param name - the name of the uniform block
-       * @param index - the index of the uniform block
        */
-      bindUniformBlock(uniformGroup, name, index = 0) {
+      bindUniformBlock(uniformGroup, name) {
         const bufferSystem = this._renderer.buffer;
-        const programData = this._getProgramData(this._activeProgram);
+        const { binding } = this._activeProgram._uniformBlockData[name];
         const isBufferResource = uniformGroup._bufferResource;
         if (!isBufferResource) {
           this._renderer.ubo.updateUniformGroup(uniformGroup);
         }
-        const buffer = uniformGroup.buffer;
-        const glBuffer = bufferSystem.updateBuffer(buffer);
-        const boundLocation = bufferSystem.freeLocationForBufferBase(glBuffer);
-        if (isBufferResource) {
-          const { offset, size } = uniformGroup;
-          if (offset === 0 && size === buffer.data.byteLength) {
-            bufferSystem.bindBufferBase(glBuffer, boundLocation);
-          } else {
-            bufferSystem.bindBufferRange(glBuffer, boundLocation, offset);
-          }
-        } else if (bufferSystem.getLastBindBaseLocation(glBuffer) !== boundLocation) {
-          bufferSystem.bindBufferBase(glBuffer, boundLocation);
+        const glBuffer = bufferSystem.updateBuffer(uniformGroup.buffer);
+        if (!isBufferResource) {
+          bufferSystem.bindBufferBase(glBuffer, binding);
+          return;
         }
-        const uniformBlockIndex = this._activeProgram._uniformBlockData[name].index;
-        if (programData.uniformBlockBindings[index] === boundLocation) return;
-        programData.uniformBlockBindings[index] = boundLocation;
-        this._renderer.gl.uniformBlockBinding(programData.program, uniformBlockIndex, boundLocation);
+        const { offset, size } = uniformGroup;
+        if (offset === 0 && (size === void 0 || size === glBuffer.byteLength)) {
+          bufferSystem.bindBufferBase(glBuffer, binding);
+          return;
+        }
+        const alignment = this._renderer.limits.minUniformBufferOffsetAlignment;
+        if (offset % alignment !== 0) {
+          warn(`[GlShaderSystem] uniform block "${name}" has a BufferResource offset of ${offset}, which is not a multiple of renderer.limits.minUniformBufferOffsetAlignment (${alignment}). WebGL will not bind it.`);
+        }
+        bufferSystem.bindBufferRange(glBuffer, binding, offset, size);
       }
       _setProgram(program) {
         if (this._activeProgram === program) return;
         this._activeProgram = program;
         const programData = this._getProgramData(program);
         this._gl.useProgram(programData.program);
+        this._renderer.renderTarget.adaptor.setFragmentOutputs(program);
       }
       /**
        * @param program - the program to get the data for
@@ -53011,6 +54017,8 @@ ${parts.join("\n")}
 
     "use strict";
     const { BLEND, OFFSET, CULLING, DEPTH_TEST, WINDING, DEPTH_MASK } = STATE_BITS;
+    const CHECK_BLEND = 0;
+    const CHECK_OFFSET = 1;
     const _GlStateSystem = class _GlStateSystem {
       constructor(renderer) {
         /**
@@ -53032,7 +54040,7 @@ ${parts.join("\n")}
         this.map[DEPTH_TEST] = this.setDepthTest;
         this.map[WINDING] = this.setFrontFace;
         this.map[DEPTH_MASK] = this.setDepthMask;
-        this.checks = [];
+        this.checks = [null, null];
         this.defaultState = State.for2d();
         renderer.renderTarget.onRenderTargetChange.add(this);
       }
@@ -53054,6 +54062,7 @@ ${parts.join("\n")}
        * @param {*} state - The state to set.
        */
       set(state) {
+        var _a;
         state || (state = this.defaultState);
         if (this.stateId !== state.data) {
           let diff = this.stateId ^ state.data;
@@ -53067,8 +54076,9 @@ ${parts.join("\n")}
           }
           this.stateId = state.data;
         }
-        for (let i = 0; i < this.checks.length; i++) {
-          this.checks[i](this, state);
+        const checks = this.checks;
+        for (let i = 0; i < checks.length; i++) {
+          (_a = checks[i]) == null ? void 0 : _a.call(checks, this, state);
         }
       }
       /**
@@ -53076,12 +54086,14 @@ ${parts.join("\n")}
        * @param {*} state - The state to set
        */
       forceState(state) {
+        var _a;
         state || (state = this.defaultState);
         for (let i = 0; i < this.map.length; i++) {
           this.map[i].call(this, !!(state.data & 1 << i));
         }
-        for (let i = 0; i < this.checks.length; i++) {
-          this.checks[i](this, state);
+        const checks = this.checks;
+        for (let i = 0; i < checks.length; i++) {
+          (_a = checks[i]) == null ? void 0 : _a.call(checks, this, state);
         }
         this.stateId = state.data;
       }
@@ -53090,7 +54102,7 @@ ${parts.join("\n")}
        * @param value - Turn on or off WebGl blending.
        */
       setBlend(value) {
-        this._updateCheck(_GlStateSystem._checkBlendMode, value);
+        this.checks[CHECK_BLEND] = value ? _GlStateSystem._checkBlendMode : null;
         this.gl[value ? "enable" : "disable"](this.gl.BLEND);
       }
       /**
@@ -53098,7 +54110,7 @@ ${parts.join("\n")}
        * @param value - Turn on or off webgl polygon offset testing.
        */
       setOffset(value) {
-        this._updateCheck(_GlStateSystem._checkPolygonOffset, value);
+        this.checks[CHECK_OFFSET] = value ? _GlStateSystem._checkPolygonOffset : null;
         this.gl[value ? "enable" : "disable"](this.gl.POLYGON_OFFSET_FILL);
       }
       /**
@@ -53197,23 +54209,6 @@ ${parts.join("\n")}
         this.setBlendMode("normal");
       }
       /**
-       * Checks to see which updates should be checked based on which settings have been activated.
-       *
-       * For example, if blend is enabled then we should check the blend modes each time the state is changed
-       * or if polygon fill is activated then we need to check if the polygon offset changes.
-       * The idea is that we only check what we have too.
-       * @param func - the checking function to add or remove
-       * @param value - should the check function be added or removed.
-       */
-      _updateCheck(func, value) {
-        const index = this.checks.indexOf(func);
-        if (value && index === -1) {
-          this.checks.push(func);
-        } else if (!value && index !== -1) {
-          this.checks.splice(index, 1);
-        }
-      }
-      /**
        * A private little wrapper function that we call to check the blend mode.
        * @param system - the System to perform the state check on
        * @param state - the state that the blendMode will pulled from
@@ -53255,6 +54250,17 @@ ${parts.join("\n")}
          * @internal
          */
         this._layerInitMask = 0;
+        /**
+         * The samples an antialiased render target draws into this texture through, as WebGL textures can't
+         * hold samples. Every render target over the texture shares it (see GlTextureSystem.getMsaaRenderBuffer).
+         */
+        this.msaaRenderBuffer = null;
+        /**
+         * The size `msaaRenderBuffer`'s storage was last allocated at, -1 until it is. This object outlives a
+         * resize of its source, so the storage is reallocated when the source's size no longer matches.
+         */
+        this.msaaWidth = -1;
+        this.msaaHeight = -1;
         this.texture = texture;
         this.width = -1;
         this.height = -1;
@@ -53268,77 +54274,65 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    function getTexelRangeRects(start, end, width, height, out) {
-      start = Math.max(0, start);
-      end = Math.min(end, width * height);
-      if (start >= end) return 0;
-      const firstRow = Math.floor(start / width);
-      const firstX = start - firstRow * width;
-      const lastRow = Math.floor(end / width);
-      const lastX = end - lastRow * width;
-      if (firstRow === lastRow) {
-        out[0].set(firstX, firstRow, lastX - firstX, 1);
-        return 1;
-      }
+    function getTexelRangeBoxes(start, end, width, height, depthOrArrayLayers, out) {
+      const layerSize = width * height;
+      let i = Math.max(0, start);
       let count = 0;
-      let firstFullRow = firstRow;
-      if (firstX > 0) {
-        out[count++].set(firstX, firstRow, width - firstX, 1);
-        firstFullRow++;
-      }
-      if (lastRow > firstFullRow) {
-        out[count++].set(0, firstFullRow, width, lastRow - firstFullRow);
-      }
-      if (lastX > 0) {
-        out[count++].set(0, lastRow, lastX, 1);
+      end = Math.min(end, layerSize * depthOrArrayLayers);
+      while (i < end) {
+        const box = out[count++];
+        const remaining = end - i;
+        box.x = i % width;
+        box.y = Math.floor(i / width) % height;
+        box.z = Math.floor(i / layerSize);
+        box.width = width;
+        box.height = 1;
+        box.depthOrArrayLayers = 1;
+        if (box.x > 0 || remaining < width) {
+          box.width = Math.min(width - box.x, remaining);
+        } else if (box.y > 0 || remaining < layerSize) {
+          box.height = Math.min(height - box.y, Math.floor(remaining / width));
+        } else {
+          box.height = height;
+          box.depthOrArrayLayers = Math.floor(remaining / layerSize);
+        }
+        i += box.width * box.height * box.depthOrArrayLayers;
       }
       return count;
     }
 
     "use strict";
-    const tempRects$1 = [new Rectangle(), new Rectangle(), new Rectangle()];
+    const tempBoxes$1 = Array.from({ length: 5 }, () => ({
+      x: 0,
+      y: 0,
+      z: 0,
+      width: 0,
+      height: 0,
+      depthOrArrayLayers: 0
+    }));
     const glUploadBufferImageResource = {
       id: "buffer",
       upload(source, glTexture, gl, _webGLVersion, targetOverride, forceAllocation = false) {
         const target = targetOverride || glTexture.target;
         const resource = source.resource;
-        if (target === GL_TARGETS.TEXTURE_3D || target === GL_TARGETS.TEXTURE_2D_ARRAY) {
-          if (forceAllocation || glTexture.width !== source.width || glTexture.height !== source.height) {
-            gl.texImage3D(
-              target,
-              0,
-              glTexture.internalFormat,
-              source.width,
-              source.height,
-              source.depthOrArrayLayers,
-              0,
-              glTexture.format,
-              glTexture.type,
-              resource
-            );
-          } else {
-            gl.texSubImage3D(
-              target,
-              0,
-              0,
-              0,
-              0,
-              source.width,
-              source.height,
-              source.depthOrArrayLayers,
-              glTexture.format,
-              glTexture.type,
-              resource
-            );
-          }
-          glTexture.width = source.width;
-          glTexture.height = source.height;
-          return;
-        }
-        const texelCount = source.width * source.height;
+        const is3D = target === GL_TARGETS.TEXTURE_3D || target === GL_TARGETS.TEXTURE_2D_ARRAY;
+        const texelCount = source.width * source.height * source.depthOrArrayLayers;
         const needsAllocation = forceAllocation || glTexture.width !== source.width || glTexture.height !== source.height;
         const isPartial = source._updateStart > 0 || source._updateEnd < texelCount;
-        if (needsAllocation) {
+        if (needsAllocation && is3D) {
+          gl.texImage3D(
+            target,
+            0,
+            glTexture.internalFormat,
+            source.width,
+            source.height,
+            source.depthOrArrayLayers,
+            0,
+            glTexture.format,
+            glTexture.type,
+            resource
+          );
+        } else if (needsAllocation) {
           gl.texImage2D(
             target,
             0,
@@ -53352,28 +54346,63 @@ ${parts.join("\n")}
           );
         } else if (isPartial) {
           const elementsPerTexel = resource.length / texelCount;
-          const count = getTexelRangeRects(
+          const count = getTexelRangeBoxes(
             source._updateStart,
             source._updateEnd,
             source.width,
             source.height,
-            tempRects$1
+            source.depthOrArrayLayers,
+            tempBoxes$1
           );
           for (let i = 0; i < count; i++) {
-            const rect = tempRects$1[i];
-            const offset = (rect.y * source.width + rect.x) * elementsPerTexel;
-            gl.texSubImage2D(
-              target,
-              0,
-              rect.x,
-              rect.y,
-              rect.width,
-              rect.height,
-              glTexture.format,
-              glTexture.type,
-              resource.subarray(offset, offset + rect.width * rect.height * elementsPerTexel)
+            const box = tempBoxes$1[i];
+            const offset = ((box.z * source.height + box.y) * source.width + box.x) * elementsPerTexel;
+            const data = resource.subarray(
+              offset,
+              offset + box.width * box.height * box.depthOrArrayLayers * elementsPerTexel
             );
+            if (is3D) {
+              gl.texSubImage3D(
+                target,
+                0,
+                box.x,
+                box.y,
+                box.z,
+                box.width,
+                box.height,
+                box.depthOrArrayLayers,
+                glTexture.format,
+                glTexture.type,
+                data
+              );
+            } else {
+              gl.texSubImage2D(
+                target,
+                0,
+                box.x,
+                box.y,
+                box.width,
+                box.height,
+                glTexture.format,
+                glTexture.type,
+                data
+              );
+            }
           }
+        } else if (is3D) {
+          gl.texSubImage3D(
+            target,
+            0,
+            0,
+            0,
+            0,
+            source.width,
+            source.height,
+            source.depthOrArrayLayers,
+            glTexture.format,
+            glTexture.type,
+            resource
+          );
         } else {
           gl.texSubImage2D(
             target,
@@ -53652,10 +54681,14 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    const defaultForceAllocation = isSafari();
+    let defaultForceAllocation;
+    function getDefaultForceAllocation() {
+      defaultForceAllocation != null ? defaultForceAllocation : defaultForceAllocation = isSafari();
+      return defaultForceAllocation;
+    }
     const glUploadVideoResource = {
       id: "video",
-      upload(source, glTexture, gl, webGLVersion, targetOverride, forceAllocation = defaultForceAllocation) {
+      upload(source, glTexture, gl, webGLVersion, targetOverride, forceAllocation = getDefaultForceAllocation()) {
         if (!source.isValid) {
           const target = targetOverride != null ? targetOverride : glTexture.target;
           gl.texImage2D(
@@ -53735,7 +54768,7 @@ ${parts.join("\n")}
       if (style.compare) {
         gl[glFunctionName](castParam, gl.TEXTURE_COMPARE_FUNC, compareModeToGlCompare[style.compare]);
         gl[glFunctionName](castParam, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-      } else if (!firstCreation) {
+      } else if (!firstCreation && gl.TEXTURE_COMPARE_MODE) {
         gl[glFunctionName](castParam, gl.TEXTURE_COMPARE_MODE, gl.NONE);
       }
     }
@@ -53796,25 +54829,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$l = Object.defineProperty;
-    var __defProps$d = Object.defineProperties;
-    var __getOwnPropDescs$d = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$m = Object.getOwnPropertySymbols;
-    var __hasOwnProp$m = Object.prototype.hasOwnProperty;
-    var __propIsEnum$m = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$l = (obj, key, value) => key in obj ? __defProp$l(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$l = (a, b) => {
+    var __defProp$n = Object.defineProperty;
+    var __defProps$e = Object.defineProperties;
+    var __getOwnPropDescs$e = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$o = Object.getOwnPropertySymbols;
+    var __hasOwnProp$o = Object.prototype.hasOwnProperty;
+    var __propIsEnum$o = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$n = (obj, key, value) => key in obj ? __defProp$n(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$n = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$m.call(b, prop))
-          __defNormalProp$l(a, prop, b[prop]);
-      if (__getOwnPropSymbols$m)
-        for (var prop of __getOwnPropSymbols$m(b)) {
-          if (__propIsEnum$m.call(b, prop))
-            __defNormalProp$l(a, prop, b[prop]);
+        if (__hasOwnProp$o.call(b, prop))
+          __defNormalProp$n(a, prop, b[prop]);
+      if (__getOwnPropSymbols$o)
+        for (var prop of __getOwnPropSymbols$o(b)) {
+          if (__propIsEnum$o.call(b, prop))
+            __defNormalProp$n(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$d = (a, b) => __defProps$d(a, __getOwnPropDescs$d(b));
+    var __spreadProps$e = (a, b) => __defProps$e(a, __getOwnPropDescs$e(b));
     function mapFormatToGlInternalFormat(gl, extensions) {
       let srgb = {};
       let bgra8unorm = gl.RGBA;
@@ -53830,7 +54863,7 @@ ${parts.join("\n")}
           "bgra8unorm-srgb": extensions.srgb.SRGB8_ALPHA8_EXT
         };
       }
-      return __spreadValues$l(__spreadValues$l(__spreadValues$l(__spreadValues$l(__spreadValues$l(__spreadValues$l(__spreadProps$d(__spreadValues$l({
+      return __spreadValues$n(__spreadValues$n(__spreadValues$n(__spreadValues$n(__spreadValues$n(__spreadValues$n(__spreadProps$e(__spreadValues$n({
         // 8-bit formats
         r8unorm: gl.R8,
         r8snorm: gl.R8_SNORM,
@@ -54026,25 +55059,25 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$k = Object.defineProperty;
-    var __defProps$c = Object.defineProperties;
-    var __getOwnPropDescs$c = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$l = Object.getOwnPropertySymbols;
-    var __hasOwnProp$l = Object.prototype.hasOwnProperty;
-    var __propIsEnum$l = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$k = (obj, key, value) => key in obj ? __defProp$k(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$k = (a, b) => {
+    var __defProp$m = Object.defineProperty;
+    var __defProps$d = Object.defineProperties;
+    var __getOwnPropDescs$d = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$n = Object.getOwnPropertySymbols;
+    var __hasOwnProp$n = Object.prototype.hasOwnProperty;
+    var __propIsEnum$n = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$m = (obj, key, value) => key in obj ? __defProp$m(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$m = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$l.call(b, prop))
-          __defNormalProp$k(a, prop, b[prop]);
-      if (__getOwnPropSymbols$l)
-        for (var prop of __getOwnPropSymbols$l(b)) {
-          if (__propIsEnum$l.call(b, prop))
-            __defNormalProp$k(a, prop, b[prop]);
+        if (__hasOwnProp$n.call(b, prop))
+          __defNormalProp$m(a, prop, b[prop]);
+      if (__getOwnPropSymbols$n)
+        for (var prop of __getOwnPropSymbols$n(b)) {
+          if (__propIsEnum$n.call(b, prop))
+            __defNormalProp$m(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$c = (a, b) => __defProps$c(a, __getOwnPropDescs$c(b));
+    var __spreadProps$d = (a, b) => __defProps$d(a, __getOwnPropDescs$d(b));
     const BYTES_PER_PIXEL = 4;
     const _GlTextureSystem = class _GlTextureSystem {
       constructor(renderer) {
@@ -54064,13 +55097,13 @@ ${parts.join("\n")}
           onUnload: this.onSourceUnload.bind(this),
           name: "glTexture"
         });
-        const baseUploaders = __spreadValues$k({
+        const baseUploaders = __spreadValues$m({
           image: glUploadImageResource,
           buffer: glUploadBufferImageResource,
           video: glUploadVideoResource,
           compressed: glUploadCompressedTextureResource
         }, _GlTextureSystem.uploadExtensions);
-        this._uploads = __spreadProps$c(__spreadValues$k({}, baseUploaders), {
+        this._uploads = __spreadProps$d(__spreadValues$m({}, baseUploaders), {
           cube: createGlUploadCubeTextureResource(baseUploaders)
         });
       }
@@ -54252,6 +55285,7 @@ ${parts.join("\n")}
         if (!contextLost) {
           this.unbind(source);
           this._gl.deleteTexture(glTexture.texture);
+          if (glTexture.msaaRenderBuffer) this._gl.deleteRenderbuffer(glTexture.msaaRenderBuffer);
         }
         source.off("update", this.onSourceUpdate, this);
         source.off("resize", this.onSourceUpdate, this);
@@ -54423,6 +55457,32 @@ ${parts.join("\n")}
         source._gcLastUsed = this._renderer.gc.now;
         return source._gpuData[this._renderer.uid] || this._initSource(source);
       }
+      /**
+       * The multisampled renderbuffer an antialiased texture is drawn into, made on first use, with its storage
+       * at the texture's current size. It belongs to the texture, so every render target over the texture shares
+       * its samples, and it is deleted with the texture's GL texture.
+       * @param source - a colour attachment of an antialiased target, or its depth/stencil texture
+       * @returns its multisampled renderbuffer
+       */
+      getMsaaRenderBuffer(source) {
+        var _a;
+        const gl = this._gl;
+        const glTexture = this.getGlSource(source);
+        (_a = glTexture.msaaRenderBuffer) != null ? _a : glTexture.msaaRenderBuffer = gl.createRenderbuffer();
+        if (glTexture.msaaWidth !== source.pixelWidth || glTexture.msaaHeight !== source.pixelHeight) {
+          glTexture.msaaWidth = source.pixelWidth;
+          glTexture.msaaHeight = source.pixelHeight;
+          gl.bindRenderbuffer(gl.RENDERBUFFER, glTexture.msaaRenderBuffer);
+          gl.renderbufferStorageMultisample(
+            gl.RENDERBUFFER,
+            4,
+            glTexture.internalFormat,
+            source.pixelWidth,
+            source.pixelHeight
+          );
+        }
+        return glTexture.msaaRenderBuffer;
+      }
       generateCanvas(texture) {
         const { pixels, width, height } = this.getPixels(texture);
         const canvas = DOMAdapter.get().createCanvas();
@@ -54503,7 +55563,44 @@ ${parts.join("\n")}
     "use strict";
 
     "use strict";
-    class GlGraphicsAdaptor {
+    class AbstractGlGraphicsAdaptor {
+      /**
+       * Returns the shader used when the context has no custom shader.
+       * @param _renderData - The render data of the context
+       */
+      _getShader(_renderData) {
+        return this.shader;
+      }
+      execute(graphicsPipe, renderable) {
+        const context = renderable.context;
+        const renderer = graphicsPipe.renderer;
+        const renderData = this._getRenderData(renderer, context);
+        const { batcher, instructions } = renderData;
+        const shader = context.customShader || this._getShader(renderData);
+        shader.groups[0] = renderer.globalUniforms.bindGroup;
+        renderer.state.set(graphicsPipe.state);
+        renderer.shader.bind(shader);
+        renderer.geometry.bind(batcher.geometry, shader.glProgram);
+        const batches = instructions.instructions;
+        for (let i = 0; i < instructions.instructionSize; i++) {
+          const batch = batches[i];
+          if (batch.size) {
+            for (let j = 0; j < batch.textures.count; j++) {
+              renderer.texture.bind(batch.textures.textures[j], j);
+            }
+            renderer.texture.unbindIntegerTextures(batch.textures.count);
+            renderer.geometry.draw(batch.topology, batch.size, batch.start);
+          }
+        }
+      }
+      destroy() {
+        this.shader.destroy(true);
+        this.shader = null;
+      }
+    }
+
+    "use strict";
+    class GlGraphicsAdaptor extends AbstractGlGraphicsAdaptor {
       contextChange(renderer) {
         const uniforms = new UniformGroup({
           uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
@@ -54528,34 +55625,8 @@ ${parts.join("\n")}
           }
         });
       }
-      execute(graphicsPipe, renderable) {
-        const context = renderable.context;
-        const shader = context.customShader || this.shader;
-        const renderer = graphicsPipe.renderer;
-        const contextSystem = renderer.graphicsContext;
-        const {
-          batcher,
-          instructions
-        } = contextSystem.getContextRenderData(context);
-        shader.groups[0] = renderer.globalUniforms.bindGroup;
-        renderer.state.set(graphicsPipe.state);
-        renderer.shader.bind(shader);
-        renderer.geometry.bind(batcher.geometry, shader.glProgram);
-        const batches = instructions.instructions;
-        for (let i = 0; i < instructions.instructionSize; i++) {
-          const batch = batches[i];
-          if (batch.size) {
-            for (let j = 0; j < batch.textures.count; j++) {
-              renderer.texture.bind(batch.textures.textures[j], j);
-            }
-            renderer.texture.unbindIntegerTextures(batch.textures.count);
-            renderer.geometry.draw(batch.topology, batch.size, batch.start);
-          }
-        }
-      }
-      destroy() {
-        this.shader.destroy(true);
-        this.shader = null;
+      _getRenderData(renderer, context) {
+        return renderer.graphicsContext.getContextRenderData(context);
       }
     }
     /** @ignore */
@@ -54670,13 +55741,18 @@ ${parts.join("\n")}
     };
 
     "use strict";
+    let nextCacheId = 0;
     class GpuBindGroupEntry {
-      constructor(gpuBindGroup, now) {
+      constructor(gpuBindGroup, now, keyLow, keyHigh, layoutKey, cacheId) {
         this.autoGarbageCollect = true;
         /** Part of the {@link GCable} contract; a cached bind group owns no per-renderer GPU data. */
         this._gpuData = null;
         this.gpuBindGroup = gpuBindGroup;
         this._gcLastUsed = now;
+        this.keyLow = keyLow;
+        this.keyHigh = keyHigh;
+        this.layoutKey = layoutKey;
+        this.cacheId = cacheId;
       }
       /**
        * Native bind groups have no destroy; dropping the reference is the whole release. Anything
@@ -54689,34 +55765,61 @@ ${parts.join("\n")}
     }
     class BindGroupSystem {
       constructor(renderer) {
+        /**
+         * The cached native bind groups, one per slot. A slot is 30 bits of the content and layout keys,
+         * which keeps it a small integer; the entry holds the whole of both keys and a hit compares them.
+         * Two different keys that land on one slot replace each other.
+         */
         this._hash = /* @__PURE__ */ Object.create(null);
+        this._cacheId = 0;
         this._renderer = renderer;
         renderer.gc.addResourceHash(this, "_hash", "resource");
         renderer.gc.addCollection(this, "_hash", "hash");
       }
       contextChange(gpu) {
         this._gpu = gpu;
+        this._cacheId = ++nextCacheId;
         this._hash = /* @__PURE__ */ Object.create(null);
       }
       getBindGroup(bindGroup, program, groupIndex) {
-        const key = `${bindGroup._key}:${program._layoutKey << 4 | groupIndex}`;
-        const entry = this._hash[key];
-        if (entry) {
+        const layoutKey = program._layoutKey << 4 | groupIndex;
+        let entry = bindGroup._gpuEntry;
+        if (entry !== null && bindGroup._gpuEntryLayoutKey === layoutKey && entry.gpuBindGroup !== null && entry.cacheId === this._cacheId) {
           entry._gcLastUsed = this._renderer.gc.now;
           return entry.gpuBindGroup;
         }
-        return this._createBindGroup(key, bindGroup, program, groupIndex);
+        const keyLow = bindGroup._keyLow;
+        const keyHigh = bindGroup._keyHigh;
+        const slot = (keyLow ^ Math.imul(layoutKey + 1, 2654435761)) & 1073741823;
+        entry = this._hash[slot];
+        if (entry && entry.keyLow === keyLow && entry.keyHigh === keyHigh && entry.layoutKey === layoutKey) {
+          entry._gcLastUsed = this._renderer.gc.now;
+        } else {
+          const gpuBindGroup = this._createBindGroup(bindGroup, program, groupIndex);
+          entry = new GpuBindGroupEntry(
+            gpuBindGroup,
+            this._renderer.gc.now,
+            keyLow,
+            keyHigh,
+            layoutKey,
+            this._cacheId
+          );
+          this._hash[slot] = entry;
+        }
+        bindGroup._gpuEntry = entry;
+        bindGroup._gpuEntryLayoutKey = layoutKey;
+        return entry.gpuBindGroup;
       }
-      _createBindGroup(key, group, program, groupIndex) {
-        var _a, _b;
+      _createBindGroup(group, program, groupIndex) {
         const device = this._gpu.device;
-        const groupLayout = program.layout[groupIndex];
+        const programLayout = program.layout[groupIndex];
+        const groupLayout = group.layout;
         const entries = [];
         const renderer = this._renderer;
-        for (const j in groupLayout) {
-          const resource = (_a = group.resources[j]) != null ? _a : group.resources[groupLayout[j]];
+        for (const j in programLayout) {
+          const resource = group.resources[groupLayout ? groupLayout[j] : programLayout[j]];
           if (!resource || resource.destroyed) {
-            throw new Error(`[BindGroup] the resource bound as '${j}' was destroyed while a shader still uses it. Remove it from the shader before destroying it.`);
+            throw new Error(`[BindGroup] no usable resource for the shader's '${j}' binding: it was never set, was destroyed while a shader still uses it, or is missing from the bind group's layout.`);
           }
           let gpuResource;
           if (resource._resourceType === "uniformGroup") {
@@ -54740,7 +55843,8 @@ ${parts.join("\n")}
             gpuResource = {
               buffer: renderer.buffer.getGPUBuffer(bufferResource.buffer),
               offset: bufferResource.offset,
-              size: (_b = bufferResource.size) != null ? _b : bufferResource.buffer.descriptor.size
+              // undefined binds the rest of the buffer after the offset
+              size: bufferResource.size
             };
           } else if (resource._resourceType === "textureSampler") {
             const sampler = resource;
@@ -54753,17 +55857,15 @@ ${parts.join("\n")}
             gpuResource = renderer.texture.getTextureView(textureView.source, textureView.viewDescriptor);
           }
           entries.push({
-            binding: groupLayout[j],
+            binding: programLayout[j],
             resource: gpuResource
           });
         }
         const layout = renderer.shader.getProgramData(program).bindGroups[groupIndex];
-        const gpuBindGroup = device.createBindGroup({
+        return device.createBindGroup({
           layout,
           entries
         });
-        this._hash[key] = new GpuBindGroupEntry(gpuBindGroup, renderer.gc.now);
-        return gpuBindGroup;
       }
       destroy() {
         this._hash = null;
@@ -54780,8 +55882,9 @@ ${parts.join("\n")}
 
     "use strict";
     class GpuBufferData {
-      constructor(gpuBuffer) {
+      constructor(gpuBuffer, updateID) {
         this.gpuBuffer = gpuBuffer;
+        this.updateID = updateID;
       }
       destroy() {
         this.gpuBuffer.destroy();
@@ -54809,9 +55912,10 @@ ${parts.join("\n")}
       }
       updateBuffer(buffer) {
         const gpuBuffer = this.getGPUBuffer(buffer);
+        const gpuData = buffer._gpuData[this._renderer.uid];
         const data = buffer.data;
-        if (buffer._updateID && data) {
-          buffer._updateID = 0;
+        if (gpuData.updateID !== buffer._updateID && data) {
+          gpuData.updateID = buffer._updateID;
           this._gpu.device.queue.writeBuffer(
             gpuBuffer,
             buffer._updateOffset,
@@ -54823,6 +55927,65 @@ ${parts.join("\n")}
         }
         return gpuBuffer;
       }
+      /**
+       * Writes bytes into a buffer's GPU storage, creating the storage first if the buffer has none yet.
+       * `buffer.data` is not changed.
+       *
+       * Use it on a buffer created size-only (`new Buffer({ size, usage })`), which keeps no CPU copy, or on a
+       * region never uploaded from the buffer's `data`: a later `buffer.update()` uploads from `data` and would
+       * overwrite the region.
+       *
+       * - The buffer needs `BufferUsage.COPY_DST`. On WebGPU, `offset` and `data.byteLength` must be multiples of 4.
+       * - An index buffer with no `data` is drawn in its `indexFormat` (`uint32` by default), so write indices
+       *   of that type into it.
+       * - Contents written this way exist only on the GPU, so they are lost with the context or device.
+       *   Write them again on the renderer's `contextChange`.
+       * - A buffer with no `data` is never garbage collected, so destroy it when you are done with it. One with
+       *   `data` is restored from `data` after a collection, losing these contents, unless `autoGarbageCollect` is off.
+       * - On WebGPU the write is queued ahead of the frame, which is submitted at the end of the render, so it
+       *   applies to the whole frame, including draws recorded earlier in the same render.
+       * @param buffer - the buffer to write into
+       * @param data - the bytes to write, `data.byteLength` of them starting at `data.byteOffset`
+       * @param offset - the byte offset in the buffer to write at, defaults to 0
+       */
+      write(buffer, data, offset = 0) {
+        this._gpu.device.queue.writeBuffer(
+          this.getGPUBuffer(buffer),
+          offset,
+          data.buffer,
+          data.byteOffset,
+          data.byteLength
+        );
+      }
+      /**
+       * Copies bytes from one buffer to another on the GPU, creating either buffer's GPU storage first if it has
+       * none yet. Use it to move a buffer's contents into a larger one when it grows. Neither buffer's `data` is
+       * changed.
+       *
+       * A later `to.update()` uploads from `to.data` and would overwrite the copied region, so copy into a
+       * size-only buffer (`new Buffer({ size, usage })`) or a region never uploaded from `data`.
+       *
+       * - `from` needs `BufferUsage.COPY_SRC` and `to` needs `BufferUsage.COPY_DST`. On WebGPU, `size` and both
+       *   offsets must be multiples of 4.
+       * - WebGL1 has no buffer-to-buffer copy, so this throws there.
+       * - Contents copied this way exist only on the GPU, so they are lost with the context or device.
+       *   Write them again on the renderer's `contextChange`.
+       * - A buffer with no `data` is never garbage collected, so destroy it when you are done with it. One with
+       *   `data` is restored from `data` after a collection, losing these contents, unless `autoGarbageCollect` is off.
+       * - On WebGPU the copy is submitted ahead of the frame, which is submitted at the end of the render, so it
+       *   applies to the whole frame, including draws recorded earlier in the same render.
+       * @param from - the buffer to copy from
+       * @param to - the buffer to copy into
+       * @param size - the number of bytes to copy
+       * @param fromOffset - the byte offset in `from` to copy from, defaults to 0
+       * @param toOffset - the byte offset in `to` to copy to, defaults to 0
+       */
+      copy(from, to, size, fromOffset = 0, toOffset = 0) {
+        const device = this._gpu.device;
+        const encoder = device.createCommandEncoder({ label: "GpuBufferSystem.copy" });
+        encoder.copyBufferToBuffer(this.getGPUBuffer(from), fromOffset, this.getGPUBuffer(to), toOffset, size);
+        device.queue.submit([encoder.finish()]);
+      }
       /** dispose all WebGL resources of all managed buffers */
       destroyAll() {
         this._managedBuffers.removeAll();
@@ -54833,7 +55996,6 @@ ${parts.join("\n")}
       }
       createGPUBuffer(buffer) {
         const gpuBuffer = this._gpu.device.createBuffer(buffer.descriptor);
-        buffer._updateID = 0;
         if (buffer.data) {
           fastCopy(
             buffer.data.buffer,
@@ -54843,7 +56005,7 @@ ${parts.join("\n")}
           );
           gpuBuffer.unmap();
         }
-        buffer._gpuData[this._renderer.uid] = new GpuBufferData(gpuBuffer);
+        buffer._gpuData[this._renderer.uid] = new GpuBufferData(gpuBuffer, buffer._updateID);
         if (this._managedBuffers.add(buffer)) {
           buffer.on("update", this.updateBuffer, this);
           buffer.on("change", this.onBufferChange, this);
@@ -54852,7 +56014,6 @@ ${parts.join("\n")}
       }
       onBufferChange(buffer) {
         this._managedBuffers.remove(buffer);
-        buffer._updateID = 0;
         this.createGPUBuffer(buffer);
       }
       destroy() {
@@ -54930,6 +56091,28 @@ ${parts.join("\n")}
     };
 
     "use strict";
+    function isWebKit(range) {
+      var _a;
+      const { userAgent } = DOMAdapter.get().getNavigator();
+      if (!/AppleWebKit\//.test(userAgent) || /Chrome\/|Chromium\//.test(userAgent)) return false;
+      if (!range) return true;
+      const version = (_a = /Version\/([\d.]+)/.exec(userAgent)) == null ? void 0 : _a[1];
+      if (!version) return true;
+      if (range.from && compareVersions(version, range.from) < 0) return false;
+      if (range.before && compareVersions(version, range.before) >= 0) return false;
+      return true;
+    }
+    function compareVersions(a, b) {
+      const pa = a.split(".");
+      const pb = b.split(".");
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const diff = (parseInt(pa[i], 10) || 0) - (parseInt(pb[i], 10) || 0);
+        if (diff) return diff;
+      }
+      return 0;
+    }
+
+    "use strict";
     const tileBasedVendors = /* @__PURE__ */ new Set(["apple", "arm", "qualcomm", "img-tec"]);
     class GpuDeviceSystem {
       /**
@@ -54945,11 +56128,14 @@ ${parts.join("\n")}
         return this._initPromise;
       }
       _setGpu(gpu) {
-        var _a, _b;
+        var _a, _b, _c;
         this.gpu = gpu;
         this.extensions = {
-          transientAttachment: typeof GPUTextureUsage.TRANSIENT_ATTACHMENT === "number",
-          tileBased: tileBasedVendors.has((_b = (_a = gpu.adapter) == null ? void 0 : _a.info) == null ? void 0 : _b.vendor)
+          // Safari 27.1+ loses the device when a command buffer is submitted while another holds an unsubmitted pass
+          // on a transient (memoryless) texture: its lazy clear blits into it. WebKit main has the fix, so Safari 28
+          // is clean. https://github.com/pixijs/pixijs/issues/12344
+          transientAttachment: typeof GPUTextureUsage.TRANSIENT_ATTACHMENT === "number" && !isWebKit({ from: "27.1", before: "28" }),
+          tileBased: (_c = this._options.tileBasedGpu) != null ? _c : tileBasedVendors.has((_b = (_a = gpu.adapter) == null ? void 0 : _a.info) == null ? void 0 : _b.vendor)
         };
         if (!this._options.gpu) {
           void gpu.device.lost.then(() => this._restoreDevice()).catch((e) => warn("WebGPU device was lost and could not be restored", e));
@@ -54994,13 +56180,20 @@ ${parts.join("\n")}
           "indirect-first-instance",
           // more formats for TextureSource `storage`
           "bgra8unorm-storage",
-          "texture-formats-tier1"
+          "texture-formats-tier1",
+          // implied by texture-formats-tier1, but Firefox offers it without tier1; lets rg11b10ufloat be drawn into
+          "rg11b10ufloat-renderable"
         ].filter((feature) => adapter.features.has(feature));
         const device = await adapter.requestDevice({
           requiredFeatures,
           requiredLimits: {
             maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
-            maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage
+            maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
+            // the spec default is 256; the adapter's own value is always supported and often smaller
+            minUniformBufferOffsetAlignment: adapter.limits.minUniformBufferOffsetAlignment,
+            // the spec defaults are 256 MiB and 128 MiB; a larger buffer is invalid, and so is every draw from it
+            maxBufferSize: adapter.limits.maxBufferSize,
+            maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize
           }
         });
         return { adapter, device };
@@ -55033,7 +56226,12 @@ ${parts.join("\n")}
        * Force the use of the fallback adapter
        * @default false
        */
-      forceFallbackAdapter: false
+      forceFallbackAdapter: false,
+      /**
+       * {@link WebGPUOptions.tileBasedGpu}
+       * @default undefined
+       */
+      tileBasedGpu: void 0
     };
 
     "use strict";
@@ -55056,7 +56254,7 @@ ${parts.join("\n")}
     class GpuEncoderSystem {
       constructor(renderer) {
         /**
-         * Per-slot cache of the last (bindGroup, program, resource-key) bound to that
+         * Per-slot cache of the last (bindGroup, program, cache entry) bound to that
          * group index. All three prongs must match for the encoder to skip rebinding —
          * see {@link setBindGroup}. Slots are allocated once in the constructor and
          * mutated in place to avoid per-call allocation on the hot path.
@@ -55065,7 +56263,7 @@ ${parts.join("\n")}
         this._boundVertexBuffer = /* @__PURE__ */ Object.create(null);
         this._renderer = renderer;
         for (let i = 0; i < 16; i++) {
-          this._boundBindGroup[i] = { bindGroup: null, program: null, key: null };
+          this._boundBindGroup[i] = { bindGroup: null, program: null, entry: null };
         }
       }
       renderStart() {
@@ -55223,23 +56421,22 @@ ${parts.join("\n")}
       _setIndexBuffer(buffer) {
         if (this._boundIndexBuffer === buffer) return;
         this._boundIndexBuffer = buffer;
-        const indexFormat = buffer.data.BYTES_PER_ELEMENT === 2 ? "uint16" : "uint32";
-        this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), indexFormat);
+        this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), buffer.indexFormat);
       }
       resetBindGroup(index) {
         const slot = this._boundBindGroup[index];
         slot.bindGroup = null;
         slot.program = null;
-        slot.key = null;
+        slot.entry = null;
       }
       setBindGroup(index, bindGroup, program) {
         const slot = this._boundBindGroup[index];
-        if (slot.bindGroup === bindGroup && slot.program === program && slot.key === bindGroup._key) return;
+        if (slot.bindGroup === bindGroup && slot.program === program && slot.entry === bindGroup._gpuEntry) return;
         slot.bindGroup = bindGroup;
         slot.program = program;
-        slot.key = bindGroup._key;
         bindGroup._touch(this._renderer.gc.now);
         const gpuBindGroup = this._renderer.bindGroup.getBindGroup(bindGroup, program, index);
+        slot.entry = bindGroup._gpuEntry;
         this.renderPassEncoder.setBindGroup(index, gpuBindGroup);
       }
       setGeometry(geometry, program) {
@@ -55265,23 +56462,32 @@ ${parts.join("\n")}
       }
       _syncBindGroup(bindGroup) {
         const resources = bindGroup.resources;
-        const keys = bindGroup._resourceKeys;
+        const keys = bindGroup._syncKeys;
         for (let i = 0; i < keys.length; i++) {
           const resource = resources[keys[i]];
-          if (!resource) continue;
-          if (resource.isUniformGroup) {
-            this._renderer.ubo.updateUniformGroup(resource);
-          }
+          if (resource) this._renderer.ubo.updateUniformGroup(resource);
         }
       }
       draw(options) {
-        const { geometry, shader, state, topology, size, start, baseVertex, instanceCount, skipSync, firstInstance } = options;
+        const {
+          geometry,
+          shader,
+          state,
+          topology,
+          size,
+          start,
+          baseVertex,
+          instanceCount,
+          skipSync,
+          skipBindGroups,
+          firstInstance
+        } = options;
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
         if (geometry.indexBuffer) {
           this.renderPassEncoder.drawIndexed(
-            size || geometry.indexCount || geometry.indexBuffer.data.length,
+            size || geometry.indexCount || geometry.indexBuffer._indexLength,
             instanceCount != null ? instanceCount : geometry.instanceCount,
             start || 0,
             baseVertex || 0,
@@ -55306,14 +56512,15 @@ ${parts.join("\n")}
        * @param options.state - Optional render state (blending, depth, etc.).
        * @param options.topology - Optional primitive topology override.
        * @param options.skipSync - If true, skips syncing uniform groups to their GPU buffers.
+       * @param options.skipBindGroups - If true, leaves the bind groups as they are, as in {@link GpuEncoderSystem#draw}.
        * @param options.indirectBuffer - The GPU buffer containing the indirect draw parameters.
        * @param options.indirectOffset - Byte offset into the indirect buffer.
        */
       drawIndirect(options) {
-        const { geometry, shader, state, topology, skipSync, indirectBuffer, indirectOffset } = options;
+        const { geometry, shader, state, topology, skipSync, skipBindGroups, indirectBuffer, indirectOffset } = options;
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
         if (geometry.indexBuffer) {
           this.renderPassEncoder.drawIndexedIndirect(indirectBuffer, indirectOffset);
         } else {
@@ -55338,7 +56545,7 @@ ${parts.join("\n")}
           const slot = this._boundBindGroup[i];
           slot.bindGroup = null;
           slot.program = null;
-          slot.key = null;
+          slot.entry = null;
           this._boundVertexBuffer[i] = null;
         }
         this._boundIndexBuffer = null;
@@ -55381,6 +56588,7 @@ ${parts.join("\n")}
           device.limits.maxSamplersPerShaderStage
         );
         this.maxBatchableTextures = this.maxTextures;
+        this.minUniformBufferOffsetAlignment = device.limits.minUniformBufferOffsetAlignment;
         this._detectOverrideConstantsSupport(device);
       }
       _detectOverrideConstantsSupport(device) {
@@ -55574,11 +56782,9 @@ ${parts.join("\n")}
         this._batchBuffer = new UboBatch({ minUniformOffsetAlignment });
         const totalBuffers = 256 / minUniformOffsetAlignment;
         for (let i = 0; i < totalBuffers; i++) {
-          let usage = BufferUsage.UNIFORM | BufferUsage.COPY_DST;
-          if (i === 0) usage |= BufferUsage.COPY_SRC;
           this._buffers.push(new Buffer({
             data: this._batchBuffer.data,
-            usage
+            usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST
           }));
         }
       }
@@ -55642,18 +56848,18 @@ ${parts.join("\n")}
         const firstBuffer = this._buffers[0];
         firstBuffer.update(this._batchBuffer.byteIndex);
         bufferSystem.updateBuffer(firstBuffer);
-        const commandEncoder = this._renderer.gpu.device.createCommandEncoder();
+        const data = this._batchBuffer.data;
+        const size = this._batchBuffer.byteIndex - minUniformOffsetAlignment;
+        if (size <= 0) return;
         for (let i = 1; i < this._buffers.length; i++) {
-          const buffer = this._buffers[i];
-          commandEncoder.copyBufferToBuffer(
-            bufferSystem.getGPUBuffer(firstBuffer),
-            minUniformOffsetAlignment,
-            bufferSystem.getGPUBuffer(buffer),
+          this._renderer.gpu.device.queue.writeBuffer(
+            bufferSystem.getGPUBuffer(this._buffers[i]),
             0,
-            this._batchBuffer.byteIndex
+            data.buffer,
+            data.byteOffset + minUniformOffsetAlignment,
+            size
           );
         }
-        this._renderer.gpu.device.queue.submit([commandEncoder.finish()]);
       }
       destroy() {
         var _a;
@@ -55683,25 +56889,25 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$j = Object.defineProperty;
-    var __defProps$b = Object.defineProperties;
-    var __getOwnPropDescs$b = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$k = Object.getOwnPropertySymbols;
-    var __hasOwnProp$k = Object.prototype.hasOwnProperty;
-    var __propIsEnum$k = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$j = (obj, key, value) => key in obj ? __defProp$j(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$j = (a, b) => {
+    var __defProp$l = Object.defineProperty;
+    var __defProps$c = Object.defineProperties;
+    var __getOwnPropDescs$c = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$m = Object.getOwnPropertySymbols;
+    var __hasOwnProp$m = Object.prototype.hasOwnProperty;
+    var __propIsEnum$m = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$l = (obj, key, value) => key in obj ? __defProp$l(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$l = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$k.call(b, prop))
-          __defNormalProp$j(a, prop, b[prop]);
-      if (__getOwnPropSymbols$k)
-        for (var prop of __getOwnPropSymbols$k(b)) {
-          if (__propIsEnum$k.call(b, prop))
-            __defNormalProp$j(a, prop, b[prop]);
+        if (__hasOwnProp$m.call(b, prop))
+          __defNormalProp$l(a, prop, b[prop]);
+      if (__getOwnPropSymbols$m)
+        for (var prop of __getOwnPropSymbols$m(b)) {
+          if (__propIsEnum$m.call(b, prop))
+            __defNormalProp$l(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$b = (a, b) => __defProps$b(a, __getOwnPropDescs$b(b));
+    var __spreadProps$c = (a, b) => __defProps$c(a, __getOwnPropDescs$c(b));
     const topologyStringToId = {
       "point-list": 0,
       "line-list": 1,
@@ -55734,21 +56940,24 @@ ${parts.join("\n")}
       }
       return source;
     }
-    function getGraphicsStateKey(geometryLayout, shaderKey, state, blendMode, topology, overrideId) {
-      return geometryLayout * 35184372088832 + shaderKey * 536870912 + overrideId * 16384 + (state << 8) + (blendMode << 3) + topology;
+    function getGeometryShaderKey(geometryLayout, shaderKey) {
+      return geometryLayout * 65536 + shaderKey;
+    }
+    function getDrawStateKey(state, blendMode, topology, overrideId) {
+      return overrideId * 16384 + (state << 8) + (blendMode << 3) + topology;
     }
     const colorFormatIds = /* @__PURE__ */ Object.create(null);
     let nextColorFormatId = 0;
-    function getColorFormatId(format) {
-      let id = colorFormatIds[format];
-      if (id === void 0) id = colorFormatIds[format] = nextColorFormatId++;
+    function getColorFormatId(formats) {
+      let id = colorFormatIds[formats];
+      if (id === void 0) id = colorFormatIds[formats] = nextColorFormatId++;
       return id;
     }
-    function getGlobalStateKey(stencilStateId, multiSampleCount, colorMask, colorTargetCount, depthStencilFormat, colorFormatId, depthReadOnly, invertFrontFace) {
-      return invertFrontFace << 20 | colorFormatId << 16 | depthStencilFormat << 13 | colorMask << 9 | stencilStateId << 6 | depthReadOnly << 5 | colorTargetCount << 1 | multiSampleCount;
+    function getGlobalStateKey(stencilStateId, multiSampleCount, colorMask, depthStencilFormat, colorFormatId, depthReadOnly, invertFrontFace) {
+      return colorFormatId << 13 | invertFrontFace << 12 | depthStencilFormat << 9 | colorMask << 5 | stencilStateId << 2 | depthReadOnly << 1 | multiSampleCount;
     }
-    function getBundleStateKey(multiSampleCount, colorTargetCount, depthStencilFormat, depthReadOnly, stencilReadOnly, invertFrontFace, colorFormatId) {
-      return colorFormatId << 11 | invertFrontFace << 10 | stencilReadOnly << 9 | depthReadOnly << 8 | depthStencilFormat << 5 | colorTargetCount << 1 | multiSampleCount;
+    function getBundleStateKey(multiSampleCount, depthStencilFormat, depthReadOnly, stencilReadOnly, invertFrontFace, colorFormatId) {
+      return colorFormatId << 7 | invertFrontFace << 6 | stencilReadOnly << 5 | depthReadOnly << 4 | depthStencilFormat << 1 | multiSampleCount;
     }
     class PipelineSystem {
       constructor(renderer) {
@@ -55759,8 +56968,7 @@ ${parts.join("\n")}
         this._pipeStateCaches = /* @__PURE__ */ Object.create(null);
         this._colorMask = 15;
         this._multisampleCount = 1;
-        this._colorTargetCount = 1;
-        this._colorFormat = "bgra8unorm";
+        this._colorFormats = ["bgra8unorm"];
         this._colorFormatId = getColorFormatId("bgra8unorm");
         this._depthStencilFormat = "depth24plus-stencil8";
         this._depthStencilFormatData = emptyDepthStencilFormatData;
@@ -55782,16 +56990,14 @@ ${parts.join("\n")}
         this._updatePipeHash();
       }
       setRenderTarget(renderTarget) {
-        var _a, _b, _c, _d, _e, _f, _g;
+        var _a, _b, _c, _d, _e, _f;
         const colorTexture = (_a = renderTarget.colorAttachments[0]) == null ? void 0 : _a.texture;
         this._multisampleCount = (colorTexture == null ? void 0 : colorTexture.source.antialias) ? 4 : 1;
-        this._colorTargetCount = renderTarget.colorAttachments.length;
-        this._colorFormat = (_b = colorTexture == null ? void 0 : colorTexture.format) != null ? _b : "bgra8unorm";
-        this._colorFormatId = getColorFormatId(this._colorFormat);
-        this._depthStencilFormat = (_c = renderTarget.depthStencilAttachment) == null ? void 0 : _c.texture.format;
+        this._setColorFormats(renderTarget);
+        this._depthStencilFormat = (_b = renderTarget.depthStencilAttachment) == null ? void 0 : _b.texture.format;
         this._depthStencilFormatData = depthStencilFormatMap[this._depthStencilFormat] || emptyDepthStencilFormatData;
-        this._depthReadOnly = (_e = (_d = renderTarget.depthStencilAttachment) == null ? void 0 : _d.depthReadOnly) != null ? _e : false;
-        this._stencilReadOnly = (_g = (_f = renderTarget.depthStencilAttachment) == null ? void 0 : _f.stencilReadOnly) != null ? _g : this._depthReadOnly;
+        this._depthReadOnly = (_d = (_c = renderTarget.depthStencilAttachment) == null ? void 0 : _c.depthReadOnly) != null ? _d : false;
+        this._stencilReadOnly = (_f = (_e = renderTarget.depthStencilAttachment) == null ? void 0 : _e.stencilReadOnly) != null ? _f : this._depthReadOnly;
         this._invertFrontFace = this._renderer.renderTarget.isFrontFaceInverted(renderTarget, renderTarget.flipY);
         this._updatePipeHash();
       }
@@ -55824,9 +57030,8 @@ ${parts.join("\n")}
         const formatData = this._depthStencilFormatData;
         return getBundleStateKey(
           // normalize the raw sample count (1 or 4 — WebGPU's only renderable counts) to a
-          // true single bit, so it cannot spill into the colorTargetCount field above it
+          // true single bit, so it cannot spill into the field above it
           this._multisampleCount === 1 ? 0 : 1,
-          this._colorTargetCount,
           formatData.index,
           // the same two flags getBundleDescriptor sets — keep them in step
           formatData.depth && this._depthReadOnly ? 1 : 0,
@@ -55843,12 +57048,8 @@ ${parts.join("\n")}
        * @returns A descriptor for creating a GPURenderBundleEncoder.
        */
       getBundleDescriptor() {
-        const colorFormats = [];
-        for (let i = 0; i < this._colorTargetCount; i++) {
-          colorFormats.push(this._colorFormat);
-        }
         const descriptor = {
-          colorFormats,
+          colorFormats: this._colorFormats.slice(),
           sampleCount: this._multisampleCount
         };
         const formatData = this._depthStencilFormatData;
@@ -55877,14 +57078,7 @@ ${parts.join("\n")}
           ensureAttributes(geometry, program.attributeData);
           this._generateBufferKey(geometry);
         }
-        return getGraphicsStateKey(
-          geometry._layoutKey,
-          program._layoutKey,
-          state.data,
-          state._blendModeId,
-          topologyStringToId[topology],
-          overrides.id
-        );
+        return getGeometryShaderKey(geometry._layoutKey, program._layoutKey) * 536870912 + getDrawStateKey(state.data, state._blendModeId, topologyStringToId[topology], overrides.id);
       }
       getPipeline(geometry, program, state, topology, overrides) {
         if (!geometry._layoutKey) {
@@ -55893,29 +57087,26 @@ ${parts.join("\n")}
         }
         topology || (topology = geometry.topology);
         overrides || (overrides = emptyOverrides);
-        const key = getGraphicsStateKey(
-          geometry._layoutKey,
-          program._layoutKey,
-          state.data,
-          state._blendModeId,
-          topologyStringToId[topology],
-          overrides.id
-        );
-        let pipeline = this._pipeCache.get(key);
+        const geometryShaderKey = getGeometryShaderKey(geometry._layoutKey, program._layoutKey);
+        const drawStateKey = getDrawStateKey(state.data, state._blendModeId, topologyStringToId[topology], overrides.id);
+        let pipelines = this._pipeCache.get(geometryShaderKey);
+        if (!pipelines) {
+          pipelines = /* @__PURE__ */ new Map();
+          this._pipeCache.set(geometryShaderKey, pipelines);
+        }
+        let pipeline = pipelines.get(drawStateKey);
         if (!pipeline) {
           pipeline = this._createPipeline(geometry, program, state, topology, overrides);
-          this._pipeCache.set(key, pipeline);
+          pipelines.set(drawStateKey, pipeline);
         }
         return pipeline;
       }
       _createPipeline(geometry, program, state, topology, overrides) {
         const device = this._gpu.device;
         const buffers = this._createVertexBufferLayouts(geometry, program);
-        const blendModes = this._renderer.state.getColorTargets(state, this._colorTargetCount, this._colorFormat);
+        const blendModes = this._renderer.state.getColorTargets(state, this._colorFormats);
         const writeMask = this._stencilMode === STENCIL_MODES.RENDERING_MASK_ADD ? 0 : this._colorMask;
-        for (let i = 0; i < blendModes.length; i++) {
-          blendModes[i].writeMask = writeMask;
-        }
+        this._applyFragmentOutputs(blendModes, program, writeMask);
         const layout = this._renderer.shader.getProgramData(program).pipeline;
         const hasOverrides = Object.keys(overrides.data).length > 0;
         let vertexSource = program.vertex.source;
@@ -55933,13 +57124,13 @@ ${parts.join("\n")}
           // TODO later check if its helpful to create..
           // layout,
           vertex: {
-            module: this._getModule(vertexSource),
+            module: this._getModule(vertexSource, program.name),
             entryPoint: program.vertex.entryPoint,
             constants,
             buffers
           },
           fragment: {
-            module: this._getModule(fragmentSource),
+            module: this._getModule(fragmentSource, program.name),
             entryPoint: program.fragment.entryPoint,
             targets: blendModes,
             constants
@@ -55965,7 +57156,7 @@ ${parts.join("\n")}
         };
         if (this._depthStencilFormatData.depth || this._depthStencilFormatData.stencil) {
           const formatData = this._depthStencilFormatData;
-          descriptor.depthStencil = __spreadProps$b(__spreadValues$j({}, this._stencilState), {
+          descriptor.depthStencil = __spreadProps$c(__spreadValues$l({}, this._stencilState), {
             format: this._depthStencilFormat,
             depthWriteEnabled: formatData.depth ? state.depthMask && !this._depthReadOnly : false,
             depthCompare: formatData.depth && state.depthTest ? "less" : "always"
@@ -55974,13 +57165,14 @@ ${parts.join("\n")}
         const pipeline = device.createRenderPipeline(descriptor);
         return pipeline;
       }
-      _getModule(code) {
-        return this._moduleCache[code] || this._createModule(code);
+      _getModule(code, name) {
+        return this._moduleCache[code] || this._createModule(code, name);
       }
-      _createModule(code) {
+      _createModule(code, name) {
         const device = this._gpu.device;
         this._moduleCache[code] = device.createShaderModule({
-          code
+          code,
+          label: name ? `PIXI Shader Module (${name})` : "PIXI Shader Module"
         });
         return this._moduleCache[code];
       }
@@ -56025,6 +57217,11 @@ ${parts.join("\n")}
        * @returns The buffer names, indexed by vertex buffer slot.
        */
       getBufferNamesToBind(geometry, program) {
+        if (!geometry._layoutKey) {
+          ensureAttributes(geometry, program.attributeData);
+          this._generateBufferKey(geometry);
+        }
+        if (!program._attributeLocationsKey) this._generateAttributeLocationsKey(program);
         const key = geometry._layoutKey << 16 | program._attributeLocationsKey;
         if (this._bindingNamesCache[key]) return this._bindingNamesCache[key];
         const data = this._createVertexBufferLayouts(geometry, program);
@@ -56080,15 +57277,47 @@ ${parts.join("\n")}
         this._bufferLayoutsCache[key] = vertexBuffersLayout;
         return vertexBuffersLayout;
       }
+      /**
+       * Reads the color attachment formats off a render target and interns the list. A one-attachment
+       * list joins to its bare format, so that target keeps the id it has always had; a depth-only
+       * target has an empty list.
+       * @param renderTarget - the render target being bound
+       */
+      _setColorFormats(renderTarget) {
+        const attachments = renderTarget.colorAttachments;
+        const formats = this._colorFormats;
+        formats.length = attachments.length;
+        for (let i = 0; i < attachments.length; i++) {
+          formats[i] = attachments[i].texture.format;
+        }
+        this._colorFormatId = getColorFormatId(formats.join("|"));
+      }
+      /**
+       * Writes only the attachments the fragment shader has an output for: WebGPU rejects a non-zero
+       * write mask on a target the shader doesn't write, and leaving it alone is what a draw that
+       * doesn't output to it means. The program is part of the per-draw key, so this needs no key
+       * bits of its own.
+       * @param targets - the color targets, one per attachment
+       * @param program - the program whose fragment outputs decide which targets are written
+       * @param writeMask - the mask for every written target
+       */
+      _applyFragmentOutputs(targets, program, writeMask) {
+        var _a;
+        const outputs = (_a = program.fragmentOutputMask) != null ? _a : -1;
+        for (let i = 0; i < targets.length; i++) {
+          const written = (outputs & 1 << i) !== 0;
+          targets[i].writeMask = written ? writeMask : 0;
+          if (!written) targets[i].blend = void 0;
+        }
+      }
       _updatePipeHash() {
         var _a, _b;
         const key = getGlobalStateKey(
           this._stencilMode,
           // normalize the raw sample count (1 or 4 — WebGPU's only renderable counts) to a
-          // true single bit, so it cannot spill into the colorTargetCount field above it
+          // true single bit, so it cannot spill into the field above it
           this._multisampleCount === 1 ? 0 : 1,
           this._colorMask,
-          this._colorTargetCount,
           this._depthStencilFormatData.index,
           this._colorFormatId,
           this._depthReadOnly ? 1 : 0,
@@ -56111,6 +57340,125 @@ ${parts.join("\n")}
       type: [ExtensionType.WebGPUSystem],
       name: "pipeline"
     };
+
+    "use strict";
+    class GpuDepthCopy {
+      constructor(renderer) {
+        /** by source sample count */
+        this._variants = /* @__PURE__ */ Object.create(null);
+        /** one bind group per source texture, dropped with the texture when a resize replaces it */
+        this._bindGroups = /* @__PURE__ */ new WeakMap();
+        /** reused by every copy, so a copy allocates nothing once its pipeline and bind group exist */
+        this._depthStencilAttachment = {
+          view: null,
+          depthLoadOp: "load",
+          depthStoreOp: "store"
+        };
+        this._passDescriptor = {
+          label: "depth-copy",
+          colorAttachments: [],
+          depthStencilAttachment: this._depthStencilAttachment
+        };
+        this._renderer = renderer;
+        this._device = renderer.gpu.device;
+      }
+      /**
+       * Records the copy of a region of a depth texture into another depth texture. Must be recorded outside a
+       * render pass.
+       * @param commandEncoder - the encoder to record the copy on
+       * @param source - the depth texture to read, created with `TEXTURE_BINDING`; it may be multisampled
+       * @param destination - the single-sample texture to write depth into; it must have a depth aspect
+       * @param originSrc - the top left of the region in the source
+       * @param originSrc.x - its x, in pixels
+       * @param originSrc.y - its y, in pixels
+       * @param size - the size of the region
+       * @param size.width - its width, in pixels
+       * @param size.height - its height, in pixels
+       * @param originDest - where the region lands in the destination
+       * @param originDest.x - its x, in pixels
+       * @param originDest.y - its y, in pixels
+       */
+      copy(commandEncoder, source, destination, originSrc, size, originDest) {
+        var _a, _b, _c, _d;
+        const sourceTexture = this._renderer.texture.getGpuSource(source);
+        const sampleCount = sourceTexture.sampleCount;
+        const variant = (_b = (_a = this._variants)[sampleCount]) != null ? _b : _a[sampleCount] = this._createVariant(sampleCount);
+        let bindGroup = this._bindGroups.get(sourceTexture);
+        if (!bindGroup) {
+          bindGroup = this._device.createBindGroup({
+            layout: variant.layout,
+            entries: [{ binding: 0, resource: sourceTexture.createView({ aspect: "depth-only" }) }]
+          });
+          this._bindGroups.set(sourceTexture, bindGroup);
+        }
+        const format = destination.format;
+        const attachment = this._depthStencilAttachment;
+        const stencil = format.includes("stencil");
+        attachment.view = this._renderer.texture.getTextureView(destination);
+        attachment.stencilLoadOp = stencil ? "load" : void 0;
+        attachment.stencilStoreOp = stencil ? "store" : void 0;
+        const pass = commandEncoder.beginRenderPass(this._passDescriptor);
+        attachment.view = null;
+        const packed = (originSrc.x - originDest.x + 32768 | originSrc.y - originDest.y + 32768 << 16) >>> 0;
+        pass.setViewport(originDest.x, originDest.y, size.width, size.height, 0, 1);
+        pass.setPipeline((_d = (_c = variant.pipelines)[format]) != null ? _d : _c[format] = this._createPipeline(format, variant));
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3, 1, 0, packed);
+        pass.end();
+      }
+      _createVariant(sampleCount) {
+        const multisampled = sampleCount > 1;
+        const layout = this._device.createBindGroupLayout({
+          entries: [{
+            binding: 0,
+            visibility: GPUShaderStage.FRAGMENT,
+            texture: { sampleType: "depth", multisampled }
+          }]
+        });
+        const module = this._device.createShaderModule({
+          label: "depth-copy",
+          code: (
+            /* wgsl */
+            `
+                @group(0) @binding(0) var source: ${multisampled ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
+
+                struct Varyings {
+                    @builtin(position) position: vec4<f32>,
+                    @location(0) @interpolate(flat) offset: vec2<i32>,
+                };
+
+                @vertex
+                fn vertexMain(@builtin(vertex_index) i: u32, @builtin(instance_index) packed: u32) -> Varyings {
+                    let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+                    let offset = vec2<i32>(i32(packed & 0xffffu), i32(packed >> 16u)) - vec2<i32>(32768);
+
+                    return Varyings(vec4<f32>(pos[i], 0.0, 1.0), offset);
+                }
+
+                @fragment
+                fn fragmentMain(varyings: Varyings) -> @builtin(frag_depth) f32 {
+                    return textureLoad(source, vec2<i32>(varyings.position.xy) + varyings.offset, 0);
+                }
+            `
+          )
+        });
+        return {
+          layout,
+          pipelineLayout: this._device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+          module,
+          pipelines: /* @__PURE__ */ Object.create(null)
+        };
+      }
+      _createPipeline(format, variant) {
+        return this._device.createRenderPipeline({
+          label: "depth-copy",
+          layout: variant.pipelineLayout,
+          vertex: { module: variant.module, entryPoint: "vertexMain" },
+          fragment: { module: variant.module, entryPoint: "fragmentMain", targets: [] },
+          depthStencil: { format, depthWriteEnabled: true, depthCompare: "always" }
+        });
+      }
+    }
 
     "use strict";
     class GpuMsaaRestore {
@@ -56148,7 +57496,7 @@ ${parts.join("\n")}
           width: colorTexture.width,
           height: colorTexture.height,
           resolution: colorTexture._resolution,
-          format: gpuRenderTarget.msaaTextures[index].format,
+          format: colorTexture.format,
           autoGenerateMipmaps: false,
           // every restore copies into it afresh, so an idle one can be freed and re-created on the next restore
           autoGarbageCollect: true
@@ -56253,18 +57601,22 @@ ${parts.join("\n")}
          * texture each frame, so a different one means nothing has been drawn this frame yet.
          */
         this.canvasTextures = [];
-        this.msaaTextures = [];
+        /**
+         * Per antialiased canvas attachment, the samples it draws into. A texture's samples are kept with its GPU
+         * data (see GpuTextureSystem.getMsaaTexture), but a canvas has none, so its samples stay with the target.
+         */
+        this.canvasMsaaTextures = [];
         /**
          * The user marked this multisampled target `transient` (single pass, never reopened), so its MSAA
          * depth/stencil is discarded too. Read once from the colour texture, like `msaa`. Separate from each
-         * `msaaTextures[i].transient`, which is also set on every tile-based GPU.
+         * colour attachment's samples' `transient`, which is also set on every tile-based GPU.
          */
         this.transient = false;
         this.msaaSamples = 1;
         /**
          * Per MSAA colour attachment, the copy of its resolved image that a reopened pass draws back in (see
          * GpuMsaaRestore), as FilterSystem's `backTexture` is a copy of what a filter draws over. Created on the
-         * first restore, then resized and destroyed with `msaaTextures`.
+         * first restore, then resized with the target and destroyed with it.
          */
         this.msaaBackTextures = [];
         /**
@@ -56281,19 +57633,48 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$i = Object.defineProperty;
-    var __getOwnPropSymbols$j = Object.getOwnPropertySymbols;
-    var __hasOwnProp$j = Object.prototype.hasOwnProperty;
-    var __propIsEnum$j = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$i = (obj, key, value) => key in obj ? __defProp$i(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$i = (a, b) => {
+    class GpuMsaaTexture {
+      /**
+       * @param renderer - the renderer whose device makes it
+       * @param source - the texture it holds the samples of, which sets its format and size
+       */
+      constructor(renderer, source) {
+        const { tileBased, transientAttachment } = renderer.device.extensions;
+        this.transient = tileBased || source.transient;
+        let usage = GPUTextureUsage.RENDER_ATTACHMENT;
+        if (this.transient && transientAttachment) usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT;
+        this.texture = renderer.gpu.device.createTexture({
+          label: source.label,
+          size: { width: source.pixelWidth, height: source.pixelHeight, depthOrArrayLayers: source.depthOrArrayLayers },
+          format: source.format,
+          sampleCount: 4,
+          // WebGPU requires multisampled textures to have exactly 1 mip level
+          mipLevelCount: 1,
+          usage
+        });
+        this.view = this.texture.createView();
+      }
+      destroy() {
+        this.texture.destroy();
+        this.texture = null;
+        this.view = null;
+      }
+    }
+
+    "use strict";
+    var __defProp$k = Object.defineProperty;
+    var __getOwnPropSymbols$l = Object.getOwnPropertySymbols;
+    var __hasOwnProp$l = Object.prototype.hasOwnProperty;
+    var __propIsEnum$l = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$k = (obj, key, value) => key in obj ? __defProp$k(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$k = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$j.call(b, prop))
-          __defNormalProp$i(a, prop, b[prop]);
-      if (__getOwnPropSymbols$j)
-        for (var prop of __getOwnPropSymbols$j(b)) {
-          if (__propIsEnum$j.call(b, prop))
-            __defNormalProp$i(a, prop, b[prop]);
+        if (__hasOwnProp$l.call(b, prop))
+          __defNormalProp$k(a, prop, b[prop]);
+      if (__getOwnPropSymbols$l)
+        for (var prop of __getOwnPropSymbols$l(b)) {
+          if (__propIsEnum$l.call(b, prop))
+            __defNormalProp$k(a, prop, b[prop]);
         }
       return a;
     };
@@ -56304,7 +57685,7 @@ ${parts.join("\n")}
     };
     function getCanvasContextFormat(format) {
       if (canvasAllowedFormats[format]) return format;
-      const preferred = navigator.gpu.getPreferredCanvasFormat();
+      const preferred = DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
       warn(`[WebGPU] CanvasSource format '${format}' is not a valid GPUCanvasContext format. Falling back to '${preferred}'. Allowed formats are: bgra8unorm, rgba8unorm, rgba16float.`);
       return preferred;
     }
@@ -56324,12 +57705,14 @@ ${parts.join("\n")}
         renderer.runners.contextChange.add(this);
         renderer.runners.destroy.add(this);
       }
-      /** Drops the restore helper, whose pipelines belong to the old device. The next restore makes a new one. */
+      /** Drops the MSAA helpers, whose pipelines belong to the old device. The next use makes new ones. */
       contextChange() {
         this._msaaRestore = null;
+        this._depthCopy = null;
       }
       destroy() {
         this._msaaRestore = null;
+        this._depthCopy = null;
       }
       copyToTexture(sourceRenderSurfaceTexture, destinationTexture, originSrc, size, originDest) {
         const renderer = this._renderer;
@@ -56354,35 +57737,58 @@ ${parts.join("\n")}
         return destinationTexture;
       }
       copyDepthTexture(source, destination, originSrc, size, originDest) {
+        var _a;
         const renderer = this._renderer;
         this.finishRenderPass();
         const srcDepth = source.depthStencilAttachment.texture;
+        const dstDepth = destination.source;
         const srcGpu = renderer.texture.getGpuSource(srcDepth);
-        const dstGpu = renderer.texture.getGpuSource(destination.source);
+        const dstGpu = renderer.texture.getGpuSource(dstDepth);
+        const drawn = srcGpu.sampleCount > 1 || originSrc.x !== 0 || originSrc.y !== 0 || originDest.x !== 0 || originDest.y !== 0 || size.width !== srcGpu.width || size.height !== srcGpu.height || size.width !== dstGpu.width || size.height !== dstGpu.height;
+        if (drawn) {
+          if (srcDepth.transient) {
+            warn("[RenderTargetSystem] copyDepthTexture: the source target is transient, so its multisampled depth is discarded at the end of each pass and there is nothing to copy");
+            return;
+          }
+          if (!srcDepth.format.includes("depth") || !dstDepth.format.includes("depth")) {
+            warn(`[RenderTargetSystem] copyDepthTexture: copying from an antialiased target or a region copies depth only, so both textures need a depth aspect (got '${srcDepth.format}' to '${dstDepth.format}')`);
+            return;
+          }
+        }
         const standAlone = renderer.encoder.commandEncoder === null;
         const commandEncoder = standAlone ? renderer.gpu.device.createCommandEncoder() : renderer.encoder.commandEncoder;
-        commandEncoder.copyTextureToTexture(
-          { texture: srcGpu, origin: originSrc },
-          { texture: dstGpu, origin: originDest },
-          { width: size.width, height: size.height }
-        );
+        if (drawn) {
+          (_a = this._depthCopy) != null ? _a : this._depthCopy = new GpuDepthCopy(renderer);
+          this._depthCopy.copy(commandEncoder, srcDepth, dstDepth, originSrc, size, originDest);
+        } else {
+          commandEncoder.copyTextureToTexture({ texture: srcGpu }, { texture: dstGpu }, size);
+        }
         if (standAlone) {
           renderer.gpu.device.queue.submit([commandEncoder.finish()]);
         }
       }
+      /**
+       * Opens a pass on the target. The bind's `clear` decides whether color clears, and a color
+       * attachment whose own `loadOp` is `'load'` keeps its contents anyway.
+       * @param renderTarget - the target to render to
+       * @param clear - what to clear
+       * @param clearColor - the colour for attachments without a `clearValue`
+       * @param viewport - the viewport
+       * @param mipLevel - the mip level to render to
+       * @param layer - the array layer to render to
+       */
       startRenderPass(renderTarget, clear = true, clearColor, viewport, mipLevel = 0, layer = 0) {
-        var _a, _b;
         const renderTargetSystem = this._renderTargetSystem;
         const gpuRenderTarget = renderTargetSystem.getGpuRenderTarget(renderTarget);
-        if (layer !== 0 && ((_a = gpuRenderTarget.msaaTextures) == null ? void 0 : _a.length)) {
+        if (layer !== 0 && gpuRenderTarget.msaa) {
           throw new Error("[RenderTargetSystem] Rendering to array layers is not supported with MSAA render targets.");
         }
-        if (mipLevel > 0 && ((_b = gpuRenderTarget.msaaTextures) == null ? void 0 : _b.length)) {
+        if (mipLevel > 0 && gpuRenderTarget.msaa) {
           throw new Error("[RenderTargetSystem] Rendering to mip levels is not supported with MSAA render targets.");
         }
         let clearBits = clear;
-        if (typeof clearBits === "boolean") {
-          clearBits = clearBits ? CLEAR.ALL : CLEAR.NONE;
+        if (typeof clear === "boolean") {
+          clearBits = clear ? CLEAR.ALL : CLEAR.NONE;
         }
         if ((renderTarget.stencil || renderTarget.depth) && !renderTarget.depthStencilAttachment) {
           renderTarget.ensureDepthStencilTexture();
@@ -56395,7 +57801,7 @@ ${parts.join("\n")}
           this._renderer.encoder.setViewport(viewport);
           return;
         }
-        const { descriptor, restore } = this._buildDescriptor(renderTarget, clear, clearColor, mipLevel, layer);
+        const { descriptor, restore } = this._buildDescriptor(renderTarget, clearBits, clearColor, mipLevel, layer);
         gpuRenderTarget.descriptor = descriptor;
         const encoder = this._renderer.encoder;
         if (restore) {
@@ -56462,7 +57868,7 @@ ${parts.join("\n")}
        * `load`. Those buffers were discarded, so the pass must restore them before drawing.
        * @param renderTarget - the target to render to
        * @param clear - what to clear
-       * @param clearValue - the colour to clear to
+       * @param clearValue - the colour to clear attachments that have no `clearValue` of their own to
        * @param mipLevel - the mip level to render to
        * @param layer - the array layer to render to
        */
@@ -56476,7 +57882,7 @@ ${parts.join("\n")}
         const gpuRenderTarget = renderTargetSystem.getGpuRenderTarget(renderTarget);
         const colorAttachments = renderTarget.colorAttachments.map(
           (colorAttachment, i) => {
-            var _a2, _b2;
+            var _a2, _b2, _c2, _d2, _e2;
             const colorTexture = colorAttachment.texture;
             const context = colorTexture instanceof CanvasSource ? colorTexture._gpuContext : null;
             let view;
@@ -56499,17 +57905,15 @@ ${parts.join("\n")}
                 colorAttachment.viewDescriptor
               );
             }
-            const msaaTexture = gpuRenderTarget.msaaTextures[i];
-            if (msaaTexture) {
+            let msaa = null;
+            if (colorTexture.antialias) {
+              msaa = context ? (_b2 = (_a2 = gpuRenderTarget.canvasMsaaTextures)[i]) != null ? _b2 : _a2[i] = new GpuMsaaTexture(this._renderer, colorTexture) : this._renderer.texture.getMsaaTexture(colorTexture);
               resolveTarget = view;
-              view = this._renderer.texture.getTextureView(msaaTexture);
+              view = msaa.view;
             }
-            let loadOp = colorAttachment.loadOp;
-            if (clear !== void 0) {
-              loadOp = clear & CLEAR.COLOR ? "clear" : "load";
-            }
-            clearValue != null ? clearValue : clearValue = renderTargetSystem.defaultClearColor;
-            const transient = !!(msaaTexture == null ? void 0 : msaaTexture.transient);
+            const clearsColor = (clear & CLEAR.COLOR) !== 0;
+            let loadOp = clearsColor && colorAttachment.loadOp !== "load" ? "clear" : "load";
+            const transient = !!(msaa == null ? void 0 : msaa.transient);
             const load = transient && loadOp !== "clear";
             const restore = load && !newCanvasFrame;
             if (load) {
@@ -56519,7 +57923,7 @@ ${parts.join("\n")}
             const baseAttachment = {
               view,
               resolveTarget,
-              storeOp: transient ? "discard" : (_a2 = colorAttachment.storeOp) != null ? _a2 : "store",
+              storeOp: transient ? "discard" : (_c2 = colorAttachment.storeOp) != null ? _c2 : "store",
               loadOp
             };
             if (colorTexture.dimension === "3d") {
@@ -56528,8 +57932,7 @@ ${parts.join("\n")}
             if (load) {
               baseAttachment.clearValue = [0, 0, 0, 0];
             } else if (loadOp === "clear") {
-              clearValue != null ? clearValue : clearValue = (_b2 = colorAttachment.clearValue) != null ? _b2 : renderTargetSystem.defaultClearColor;
-              baseAttachment.clearValue = clearValue;
+              baseAttachment.clearValue = (_e2 = (_d2 = colorAttachment.clearValue) != null ? _d2 : clearValue) != null ? _e2 : renderTargetSystem.defaultClearColor;
             }
             for (const key in colorAttachment) {
               if (key !== "texture" && key !== "viewDescriptor" && key !== "clearValue" && key !== "loadOp" && key !== "storeOp") {
@@ -56551,7 +57954,8 @@ ${parts.join("\n")}
             view: this._renderer.texture.getTextureRenderTargetView(
               attachment.texture,
               mipLevel,
-              layer,
+              // a single-layer depth/stencil is shared by every layer of the colour target, as on WebGL
+              attachment.texture.depthOrArrayLayers > 1 ? layer : 0,
               attachment.viewDescriptor
             )
           };
@@ -56621,7 +58025,7 @@ ${parts.join("\n")}
             const alphaMode = colorTexture.transparent ? "premultiplied" : "opaque";
             const canvasFormat = getCanvasContextFormat(colorTexture.format);
             try {
-              context.configure(__spreadValues$i({
+              context.configure(__spreadValues$k({
                 device: this._renderer.gpu.device,
                 usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
                 format: canvasFormat,
@@ -56632,21 +58036,7 @@ ${parts.join("\n")}
             }
             gpuRenderTarget.contexts[i] = context;
           }
-          gpuRenderTarget.msaa = colorTexture.source.antialias;
-          if (colorTexture.antialias) {
-            const msaaTexture = new TextureSource({
-              width: 0,
-              height: 0,
-              sampleCount: 4,
-              // WebGPU requires multisampled textures to have exactly 1 mip level, so this must never
-              // inherit TextureSource.defaultOptions.autoGenerateMipmaps
-              autoGenerateMipmaps: false,
-              transient: this._renderer.device.extensions.tileBased || gpuRenderTarget.transient,
-              arrayLayerCount: colorTexture.arrayLayerCount,
-              format: colorTexture.format
-            });
-            gpuRenderTarget.msaaTextures[i] = msaaTexture;
-          }
+          gpuRenderTarget.msaa || (gpuRenderTarget.msaa = colorTexture.source.antialias);
         });
         if (gpuRenderTarget.msaa) {
           gpuRenderTarget.msaaSamples = 4;
@@ -56671,13 +58061,13 @@ ${parts.join("\n")}
         gpuRenderTarget.contexts.forEach((context) => {
           context.unconfigure();
         });
-        gpuRenderTarget.msaaTextures.forEach((texture) => {
+        gpuRenderTarget.canvasMsaaTextures.forEach((texture) => {
           texture.destroy();
         });
         gpuRenderTarget.msaaBackTextures.forEach((texture) => {
           texture == null ? void 0 : texture.destroy();
         });
-        gpuRenderTarget.msaaTextures.length = 0;
+        gpuRenderTarget.canvasMsaaTextures.length = 0;
         gpuRenderTarget.msaaBackTextures.length = 0;
         gpuRenderTarget.contexts.length = 0;
       }
@@ -56692,7 +58082,10 @@ ${parts.join("\n")}
           renderTarget.colorAttachments.forEach((colorAttachment, i) => {
             var _a, _b;
             const colorTexture = colorAttachment.texture;
-            (_a = gpuRenderTarget.msaaTextures[i]) == null ? void 0 : _a.resize(colorTexture.width, colorTexture.height, colorTexture._resolution);
+            if (colorTexture instanceof CanvasSource && colorTexture.antialias) {
+              (_a = gpuRenderTarget.canvasMsaaTextures[i]) == null ? void 0 : _a.destroy();
+              gpuRenderTarget.canvasMsaaTextures[i] = null;
+            }
             (_b = gpuRenderTarget.msaaBackTextures[i]) == null ? void 0 : _b.resize(
               colorTexture.width,
               colorTexture.height,
@@ -56770,8 +58163,8 @@ ${parts.join("\n")}
     };
     GpuBlendModesToPixi.add = {
       alpha: {
-        srcFactor: "src-alpha",
-        dstFactor: "one-minus-src-alpha",
+        srcFactor: "one",
+        dstFactor: "one",
         operation: "add"
       },
       color: {
@@ -56872,7 +58265,7 @@ ${parts.join("\n")}
       },
       color: {
         srcFactor: "zero",
-        dstFactor: "one-minus-src",
+        dstFactor: "one-minus-src-alpha",
         operation: "add"
       }
     };
@@ -56913,17 +58306,18 @@ ${parts.join("\n")}
       /**
        * Gets the blend mode data for the current state
        * @param state - The state to get the blend mode from
-       * @param count - The number of color targets to create
-       * @param format - The texture format of the color attachments (assumed uniform across attachments)
+       * @param formats - The texture format of each color attachment; one target is created per format
        */
-      getColorTargets(state, count, format) {
+      getColorTargets(state, formats) {
         const blend = state.blend ? GpuBlendModesToPixi[state.blendMode] || GpuBlendModesToPixi.normal : void 0;
         const targets = [];
-        for (let i = 0; i < count; i++) {
+        for (let i = 0; i < formats.length; i++) {
+          const format = formats[i];
           targets[i] = {
             format,
             writeMask: 0,
-            blend
+            // integer formats can't blend: WebGPU rejects a blend on them, and WebGL skips it
+            blend: isIntegerFormat(format) ? void 0 : blend
           };
         }
         return targets;
@@ -56941,7 +58335,14 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    const tempRects = [new Rectangle(), new Rectangle(), new Rectangle()];
+    const tempBoxes = Array.from({ length: 5 }, () => ({
+      x: 0,
+      y: 0,
+      z: 0,
+      width: 0,
+      height: 0,
+      depthOrArrayLayers: 0
+    }));
     const gpuUploadBufferImageResource = {
       type: "image",
       upload(source, gpuTexture, gpu, originZOverride = 0) {
@@ -56950,30 +58351,21 @@ ${parts.join("\n")}
         const height = source.pixelHeight | 0;
         const depth = source.depthOrArrayLayers;
         const bytesPerPixel = resource.byteLength / (width * height * depth);
-        if (depth > 1) {
-          gpu.device.queue.writeTexture(
-            { texture: gpuTexture, origin: { x: 0, y: 0, z: originZOverride } },
-            resource,
-            { offset: 0, rowsPerImage: height, bytesPerRow: width * bytesPerPixel },
-            { width, height, depthOrArrayLayers: depth }
-          );
-          return;
-        }
-        const count = getTexelRangeRects(source._updateStart, source._updateEnd, width, height, tempRects);
+        const count = getTexelRangeBoxes(source._updateStart, source._updateEnd, width, height, depth, tempBoxes);
         for (let i = 0; i < count; i++) {
-          const rect = tempRects[i];
+          const box = tempBoxes[i];
           gpu.device.queue.writeTexture(
-            { texture: gpuTexture, origin: { x: rect.x, y: rect.y, z: originZOverride } },
+            { texture: gpuTexture, origin: { x: box.x, y: box.y, z: box.z + originZOverride } },
             resource,
             {
-              offset: (rect.y * width + rect.x) * bytesPerPixel,
-              rowsPerImage: rect.height,
+              offset: ((box.z * height + box.y) * width + box.x) * bytesPerPixel,
+              rowsPerImage: height,
               bytesPerRow: width * bytesPerPixel
             },
             {
-              width: rect.width,
-              height: rect.height,
-              depthOrArrayLayers: 1
+              width: box.width,
+              height: box.height,
+              depthOrArrayLayers: box.depthOrArrayLayers
             }
           );
         }
@@ -56987,9 +58379,29 @@ ${parts.join("\n")}
       "bc3-rgba-unorm": { blockBytes: 16, blockWidth: 4, blockHeight: 4 },
       "bc7-rgba-unorm": { blockBytes: 16, blockWidth: 4, blockHeight: 4 },
       "etc1-rgb-unorm": { blockBytes: 8, blockWidth: 4, blockHeight: 4 },
-      "etc2-rgba8unorm": { blockBytes: 16, blockWidth: 4, blockHeight: 4 },
-      "astc-4x4-unorm": { blockBytes: 16, blockWidth: 4, blockHeight: 4 }
+      "etc2-rgba8unorm": { blockBytes: 16, blockWidth: 4, blockHeight: 4 }
     };
+    for (const footprint of [
+      "4x4",
+      "5x4",
+      "5x5",
+      "6x5",
+      "6x6",
+      "8x5",
+      "8x6",
+      "8x8",
+      "10x5",
+      "10x6",
+      "10x8",
+      "10x10",
+      "12x10",
+      "12x12"
+    ]) {
+      const [blockWidth, blockHeight] = footprint.split("x").map(Number);
+      const blockData = { blockBytes: 16, blockWidth, blockHeight };
+      blockDataMap[`astc-${footprint}-unorm`] = blockData;
+      blockDataMap[`astc-${footprint}-unorm-srgb`] = blockData;
+    }
     const defaultBlockData = { blockBytes: 4, blockWidth: 1, blockHeight: 1 };
     const gpuUploadCompressedTextureResource = {
       type: "compressed",
@@ -57333,37 +58745,42 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$h = Object.defineProperty;
-    var __defProps$a = Object.defineProperties;
-    var __getOwnPropDescs$a = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$i = Object.getOwnPropertySymbols;
-    var __hasOwnProp$i = Object.prototype.hasOwnProperty;
-    var __propIsEnum$i = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$h = (obj, key, value) => key in obj ? __defProp$h(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$h = (a, b) => {
+    var __defProp$j = Object.defineProperty;
+    var __defProps$b = Object.defineProperties;
+    var __getOwnPropDescs$b = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$k = Object.getOwnPropertySymbols;
+    var __hasOwnProp$k = Object.prototype.hasOwnProperty;
+    var __propIsEnum$k = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$j = (obj, key, value) => key in obj ? __defProp$j(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$j = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$i.call(b, prop))
-          __defNormalProp$h(a, prop, b[prop]);
-      if (__getOwnPropSymbols$i)
-        for (var prop of __getOwnPropSymbols$i(b)) {
-          if (__propIsEnum$i.call(b, prop))
-            __defNormalProp$h(a, prop, b[prop]);
+        if (__hasOwnProp$k.call(b, prop))
+          __defNormalProp$j(a, prop, b[prop]);
+      if (__getOwnPropSymbols$k)
+        for (var prop of __getOwnPropSymbols$k(b)) {
+          if (__propIsEnum$k.call(b, prop))
+            __defNormalProp$j(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$a = (a, b) => __defProps$a(a, __getOwnPropDescs$a(b));
+    var __spreadProps$b = (a, b) => __defProps$b(a, __getOwnPropDescs$b(b));
     class GPUTextureGpuData {
       constructor(gpuTexture) {
         this.textureView = null;
         this.textureViews = /* @__PURE__ */ Object.create(null);
+        /** The samples of an antialiased texture, made on first render into it (see {@link GpuTextureSystem.getMsaaTexture}). */
+        this.msaa = null;
         this.gpuTexture = gpuTexture;
       }
       /** Destroys this GPU data instance. */
       destroy() {
+        var _a;
         this.gpuTexture.destroy();
+        (_a = this.msaa) == null ? void 0 : _a.destroy();
         this.textureView = null;
         this.textureViews = null;
         this.gpuTexture = null;
+        this.msaa = null;
       }
     }
     const SRGB_CAPABLE = /^(rgba8|bgra8|bc[1237]-rgba-|etc2-rgb8|etc2-rgb8a1|etc2-rgba8|astc-\d+x\d+-)unorm$/;
@@ -57385,13 +58802,13 @@ ${parts.join("\n")}
           onUnload: this.onSourceUnload.bind(this),
           name: "gpuTextureSource"
         });
-        const baseUploaders = __spreadValues$h({
+        const baseUploaders = __spreadValues$j({
           image: gpuUploadImageResource,
           buffer: gpuUploadBufferImageResource,
           video: gpuUploadVideoResource,
           compressed: gpuUploadCompressedTextureResource
         }, _GpuTextureSystem.uploadExtensions);
-        this._uploads = __spreadProps$a(__spreadValues$h({}, baseUploaders), {
+        this._uploads = __spreadProps$b(__spreadValues$j({}, baseUploaders), {
           cube: createGpuUploadCubeTextureResource(baseUploaders)
         });
       }
@@ -57427,8 +58844,12 @@ ${parts.join("\n")}
         let viewFormats;
         if (source.sampleCount > 1) {
           usage = GPUTextureUsage.RENDER_ATTACHMENT;
-          if (source.transient && this._renderer.device.extensions.transientAttachment) {
-            usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT;
+          if (source.transient) {
+            if (this._renderer.device.extensions.transientAttachment) {
+              usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT;
+            }
+          } else if (source.format.includes("depth")) {
+            usage |= GPUTextureUsage.TEXTURE_BINDING;
           }
         } else {
           usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
@@ -57516,6 +58937,20 @@ ${parts.join("\n")}
         return ((_a = source._gpuData[this._renderer.uid]) == null ? void 0 : _a.gpuTexture) || this.initSource(source);
       }
       /**
+       * The multisampled texture an antialiased texture is drawn into, made on first use. It belongs to the
+       * texture, so every render target over the texture shares its samples, and it goes with the texture's GPU
+       * texture: when the texture is destroyed, unloaded or resized.
+       * @param source - the antialiased texture
+       * @returns its multisampled texture
+       */
+      getMsaaTexture(source) {
+        var _a;
+        this.getGpuSource(source);
+        const gpuData = source._gpuData[this._renderer.uid];
+        (_a = gpuData.msaa) != null ? _a : gpuData.msaa = new GpuMsaaTexture(this._renderer, source);
+        return gpuData.msaa;
+      }
+      /**
        * this returns s bind group for a specific texture, the bind group contains
        * - the texture source
        * - the texture style
@@ -57548,7 +58983,7 @@ ${parts.join("\n")}
           gpuData = source._gpuData[this._renderer.uid];
         }
         const descriptorKey = viewDescriptor ? getViewDescriptorKey(viewDescriptor) : 0;
-        (_a = gpuData.textureViews)[descriptorKey] || (_a[descriptorKey] = gpuData.gpuTexture.createView(__spreadValues$h({
+        (_a = gpuData.textureViews)[descriptorKey] || (_a[descriptorKey] = gpuData.gpuTexture.createView(__spreadValues$j({
           dimension: source.viewDimension
         }, viewDescriptor)));
         return gpuData.textureViews[descriptorKey];
@@ -57568,7 +59003,7 @@ ${parts.join("\n")}
         if (viewDescriptor) {
           descriptorKey = `${descriptorKey}.${getViewDescriptorKey(viewDescriptor)}`;
         }
-        (_a = gpuData.textureViews)[descriptorKey] || (_a[descriptorKey] = gpuData.gpuTexture.createView(__spreadValues$h({
+        (_a = gpuData.textureViews)[descriptorKey] || (_a[descriptorKey] = gpuData.gpuTexture.createView(__spreadValues$j({
           dimension: is3D ? "3d" : "2d",
           baseMipLevel: mipLevel,
           mipLevelCount: 1,
@@ -57584,10 +59019,12 @@ ${parts.join("\n")}
         canvas.width = texture.source.pixelWidth;
         canvas.height = texture.source.pixelHeight;
         const context = canvas.getContext("webgpu");
+        const sourceFormat = texture.source.format.replace("-srgb", "");
+        const format = canvasAllowedFormats[sourceFormat] ? sourceFormat : DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
         context.configure({
           device: renderer.gpu.device,
           usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-          format: DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat(),
+          format,
           alphaMode: "premultiplied"
         });
         commandEncoder.copyTextureToTexture({
@@ -57651,49 +59088,41 @@ ${parts.join("\n")}
     "use strict";
 
     "use strict";
-    class GpuGraphicsAdaptor {
+    class AbstractGpuGraphicsAdaptor {
       constructor() {
         this._maxTextures = 0;
       }
-      contextChange(renderer) {
-        const localUniforms = new UniformGroup({
-          uTransformMatrix: { value: new Matrix(), type: "mat3x3<f32>" },
-          uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
-          uRound: { value: 0, type: "f32" }
-        });
-        this._maxTextures = renderer.limits.maxBatchableTextures;
-        const gpuProgram = compileHighShaderGpuProgram({
-          name: "graphics",
-          bits: [
-            colorBit,
-            generateTextureBatchBit(this._maxTextures),
-            localUniformBitGroup2,
-            roundPixelsBit
-          ]
-        });
-        this.shader = new Shader({
-          gpuProgram,
-          resources: {
-            // added on the fly!
-            localUniforms
-          }
-        });
+      /**
+       * Returns the shader used when the context has no custom shader.
+       * @param _renderData - The render data of the context
+       */
+      _getShader(_renderData) {
+        return this.shader;
       }
       execute(graphicsPipe, renderable) {
         const context = renderable.context;
-        const shader = context.customShader || this.shader;
         const renderer = graphicsPipe.renderer;
-        const contextSystem = renderer.graphicsContext;
-        const {
-          batcher,
-          instructions
-        } = contextSystem.getContextRenderData(context);
+        const renderData = this._getRenderData(renderer, context);
+        const { batcher, instructions } = renderData;
+        const shader = context.customShader || this._getShader(renderData);
         const encoder = renderer.encoder;
         encoder.setGeometry(batcher.geometry, shader.gpuProgram);
         const globalUniformsBindGroup = renderer.globalUniforms.bindGroup;
         encoder.setBindGroup(0, globalUniformsBindGroup, shader.gpuProgram);
         const localBindGroup = renderer.renderPipes.uniformBatch.getUniformBindGroup(shader.resources.localUniforms, true);
         encoder.setBindGroup(2, localBindGroup, shader.gpuProgram);
+        const layout = shader.gpuProgram.layout;
+        for (let i = 3; i < layout.length; i++) {
+          const bindGroup = shader.groups[i];
+          if (!layout[i] || !bindGroup) continue;
+          for (const key in bindGroup.resources) {
+            const resource = bindGroup.resources[key];
+            if (resource == null ? void 0 : resource.isUniformGroup) {
+              renderer.ubo.updateUniformGroup(resource);
+            }
+          }
+          encoder.setBindGroup(i, bindGroup, shader.gpuProgram);
+        }
         const batches = instructions.instructions;
         let topology = null;
         for (let i = 0; i < instructions.instructionSize; i++) {
@@ -57729,6 +59158,37 @@ ${parts.join("\n")}
       destroy() {
         this.shader.destroy();
         this.shader = null;
+      }
+    }
+
+    "use strict";
+    class GpuGraphicsAdaptor extends AbstractGpuGraphicsAdaptor {
+      contextChange(renderer) {
+        const localUniforms = new UniformGroup({
+          uTransformMatrix: { value: new Matrix(), type: "mat3x3<f32>" },
+          uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
+          uRound: { value: 0, type: "f32" }
+        });
+        this._maxTextures = renderer.limits.maxBatchableTextures;
+        const gpuProgram = compileHighShaderGpuProgram({
+          name: "graphics",
+          bits: [
+            colorBit,
+            generateTextureBatchBit(this._maxTextures),
+            localUniformBitGroup2,
+            roundPixelsBit
+          ]
+        });
+        this.shader = new Shader({
+          gpuProgram,
+          resources: {
+            // added on the fly!
+            localUniforms
+          }
+        });
+      }
+      _getRenderData(renderer, context) {
+        return renderer.graphicsContext.getContextRenderData(context);
       }
     }
     /** @ignore */
@@ -57898,33 +59358,33 @@ ${parts.join("\n")}
     });
 
     "use strict";
-    var __defProp$g = Object.defineProperty;
-    var __defProps$9 = Object.defineProperties;
-    var __getOwnPropDescs$9 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$h = Object.getOwnPropertySymbols;
-    var __hasOwnProp$h = Object.prototype.hasOwnProperty;
-    var __propIsEnum$h = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$g = (obj, key, value) => key in obj ? __defProp$g(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$g = (a, b) => {
+    var __defProp$i = Object.defineProperty;
+    var __defProps$a = Object.defineProperties;
+    var __getOwnPropDescs$a = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$j = Object.getOwnPropertySymbols;
+    var __hasOwnProp$j = Object.prototype.hasOwnProperty;
+    var __propIsEnum$j = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$i = (obj, key, value) => key in obj ? __defProp$i(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$i = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$h.call(b, prop))
-          __defNormalProp$g(a, prop, b[prop]);
-      if (__getOwnPropSymbols$h)
-        for (var prop of __getOwnPropSymbols$h(b)) {
-          if (__propIsEnum$h.call(b, prop))
-            __defNormalProp$g(a, prop, b[prop]);
+        if (__hasOwnProp$j.call(b, prop))
+          __defNormalProp$i(a, prop, b[prop]);
+      if (__getOwnPropSymbols$j)
+        for (var prop of __getOwnPropSymbols$j(b)) {
+          if (__propIsEnum$j.call(b, prop))
+            __defNormalProp$i(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$9 = (a, b) => __defProps$9(a, __getOwnPropDescs$9(b));
+    var __spreadProps$a = (a, b) => __defProps$a(a, __getOwnPropDescs$a(b));
     var __objRest$9 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$h.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$j.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$h)
-        for (var prop of __getOwnPropSymbols$h(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$h.call(source, prop))
+      if (source != null && __getOwnPropSymbols$j)
+        for (var prop of __getOwnPropSymbols$j(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$j.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -57932,37 +59392,35 @@ ${parts.join("\n")}
     class CubeTextureSource extends TextureSource {
       constructor(options) {
         const _a = options, { faces } = _a, rest = __objRest$9(_a, ["faces"]);
-        CubeTextureSource._validateFaces(faces);
-        const first = faces.right;
-        const derivedResolution = first.resolution;
-        const derivedFormat = first.format;
-        const derivedAlphaMode = first.alphaMode;
+        const first = faces == null ? void 0 : faces.right;
+        if (faces) {
+          CubeTextureSource._validateFaces(faces);
+        }
         const ignoredKeys = [
-          "resolution",
-          "format",
-          "alphaMode",
+          ...faces ? ["width", "height", "resolution", "format", "alphaMode"] : [],
           "dimensions",
-          "viewDimension"
+          "viewDimension",
+          "arrayLayerCount"
         ].filter((key) => rest[key] !== void 0);
         if (ignoredKeys.length) {
           warn(
-            `[CubeTextureSource] Ignoring option(s) [${ignoredKeys.join(", ")}]; these are derived from face sources.`
+            `[CubeTextureSource] Ignoring option(s) [${ignoredKeys.join(", ")}]; a cube has 6 layers, and its size and format come from the faces when given.`
           );
         }
-        super(__spreadProps$9(__spreadValues$g({}, rest), {
+        super(__spreadProps$a(__spreadValues$i(__spreadValues$i({}, rest), faces && {
           resource: faces,
-          // Keep these aligned with the face sources so any code that reads width/height works.
           width: first.width,
           height: first.height,
+          resolution: first.resolution,
+          format: first.format,
+          alphaMode: first.alphaMode
+        }), {
           viewDimension: "cube",
-          arrayLayerCount: 6,
-          resolution: derivedResolution,
-          format: derivedFormat,
-          alphaMode: derivedAlphaMode
+          arrayLayerCount: 6
         }));
-        /** @internal */
-        this.uploadMethodId = "cube";
+        this.uploadMethodId = faces ? "cube" : "unknown";
         this.faces = faces;
+        if (!faces) return;
         for (const key of Object.keys(faces)) {
           const face = faces[key];
           face.on("update", this._onFaceUpdate, this);
@@ -58022,40 +59480,40 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$f = Object.defineProperty;
-    var __defProps$8 = Object.defineProperties;
-    var __getOwnPropDescs$8 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$g = Object.getOwnPropertySymbols;
-    var __hasOwnProp$g = Object.prototype.hasOwnProperty;
-    var __propIsEnum$g = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$f = (obj, key, value) => key in obj ? __defProp$f(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$f = (a, b) => {
+    var __defProp$h = Object.defineProperty;
+    var __defProps$9 = Object.defineProperties;
+    var __getOwnPropDescs$9 = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$i = Object.getOwnPropertySymbols;
+    var __hasOwnProp$i = Object.prototype.hasOwnProperty;
+    var __propIsEnum$i = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$h = (obj, key, value) => key in obj ? __defProp$h(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$h = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$g.call(b, prop))
-          __defNormalProp$f(a, prop, b[prop]);
-      if (__getOwnPropSymbols$g)
-        for (var prop of __getOwnPropSymbols$g(b)) {
-          if (__propIsEnum$g.call(b, prop))
-            __defNormalProp$f(a, prop, b[prop]);
+        if (__hasOwnProp$i.call(b, prop))
+          __defNormalProp$h(a, prop, b[prop]);
+      if (__getOwnPropSymbols$i)
+        for (var prop of __getOwnPropSymbols$i(b)) {
+          if (__propIsEnum$i.call(b, prop))
+            __defNormalProp$h(a, prop, b[prop]);
         }
       return a;
     };
-    var __spreadProps$8 = (a, b) => __defProps$8(a, __getOwnPropDescs$8(b));
+    var __spreadProps$9 = (a, b) => __defProps$9(a, __getOwnPropDescs$9(b));
     var __objRest$8 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$g.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$i.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$g)
-        for (var prop of __getOwnPropSymbols$g(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$g.call(source, prop))
+      if (source != null && __getOwnPropSymbols$i)
+        for (var prop of __getOwnPropSymbols$i(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$i.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
     };
     const faceKeys = ["left", "right", "top", "bottom", "front", "back"];
     function getCubeCacheKey(faceIds, options) {
-      const opts = options ? __spreadValues$f({}, options) : {};
+      const opts = options ? __spreadValues$h({}, options) : {};
       delete opts.label;
       const optKeys = Object.keys(opts).sort();
       const optPart = optKeys.length ? `|${optKeys.map((k) => `${k}=${String(opts[k])}`).join("&")}` : "";
@@ -58097,7 +59555,7 @@ ${parts.join("\n")}
           faceSources[key] = toTexture(faces[key]).source;
         }
         const cubeTexture = new CubeTexture({
-          source: new CubeTextureSource(__spreadProps$8(__spreadValues$f({}, sourceOptions), {
+          source: new CubeTextureSource(__spreadProps$9(__spreadValues$h({}, sourceOptions), {
             faces: faceSources
           })),
           label: sourceOptions.label
@@ -58335,30 +59793,30 @@ ${parts.join("\n")}
     "use strict";
 
     "use strict";
-    var __defProp$e = Object.defineProperty;
-    var __getOwnPropSymbols$f = Object.getOwnPropertySymbols;
-    var __hasOwnProp$f = Object.prototype.hasOwnProperty;
-    var __propIsEnum$f = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$e = (obj, key, value) => key in obj ? __defProp$e(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$e = (a, b) => {
+    var __defProp$g = Object.defineProperty;
+    var __getOwnPropSymbols$h = Object.getOwnPropertySymbols;
+    var __hasOwnProp$h = Object.prototype.hasOwnProperty;
+    var __propIsEnum$h = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$g = (obj, key, value) => key in obj ? __defProp$g(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$g = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$f.call(b, prop))
-          __defNormalProp$e(a, prop, b[prop]);
-      if (__getOwnPropSymbols$f)
-        for (var prop of __getOwnPropSymbols$f(b)) {
-          if (__propIsEnum$f.call(b, prop))
-            __defNormalProp$e(a, prop, b[prop]);
+        if (__hasOwnProp$h.call(b, prop))
+          __defNormalProp$g(a, prop, b[prop]);
+      if (__getOwnPropSymbols$h)
+        for (var prop of __getOwnPropSymbols$h(b)) {
+          if (__propIsEnum$h.call(b, prop))
+            __defNormalProp$g(a, prop, b[prop]);
         }
       return a;
     };
     var __objRest$7 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$f.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$h.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$f)
-        for (var prop of __getOwnPropSymbols$f(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$f.call(source, prop))
+      if (source != null && __getOwnPropSymbols$h)
+        for (var prop of __getOwnPropSymbols$h(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$h.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -58373,7 +59831,7 @@ ${parts.join("\n")}
           options = { render: options };
         }
         const _a = options, { render } = _a, rest = __objRest$7(_a, ["render"]);
-        super(__spreadValues$e({
+        super(__spreadValues$g({
           label: "RenderContainer"
         }, rest));
         /** @internal */
@@ -58439,6 +59897,2648 @@ ${parts.join("\n")}
       world.d = ltc * ptb + ltd * ptd;
       world.tx = lttx * pta + ltty * ptc + parent.tx;
       world.ty = lttx * ptb + ltty * ptd + parent.ty;
+    }
+
+    "use strict";
+    class CanvasSmoothGraphicsPipe {
+      constructor(renderer) {
+        this.renderer = renderer;
+      }
+      validateRenderable(graphics) {
+        return this.renderer.renderPipes.graphics.validateRenderable(graphics);
+      }
+      addRenderable(graphics, instructionSet) {
+        this.renderer.renderPipes.graphics.addRenderable(graphics, instructionSet);
+      }
+      updateRenderable(graphics) {
+        this.renderer.renderPipes.graphics.updateRenderable(graphics);
+      }
+      execute(graphics) {
+        this.renderer.renderPipes.graphics.execute(graphics);
+      }
+      destroy() {
+        this.renderer = null;
+      }
+    }
+    /** @ignore */
+    CanvasSmoothGraphicsPipe.extension = {
+      type: [
+        ExtensionType.CanvasPipes
+      ],
+      name: "smoothGraphics"
+    };
+
+    "use strict";
+    function generateGlSampleSrc(maxTextures) {
+      let src = "";
+      for (let i = 0; i < maxTextures; i++) {
+        if (i > 0) src += "\nelse ";
+        if (i < maxTextures - 1) src += `if(textureId < ${i}.5)`;
+        src += `
+{ texColor = texture2D(uTextures[${i}], vTextureCoord); }`;
+      }
+      return src;
+    }
+    function buildGlVertexSrc(includeLocalUniforms = true, textured = false) {
+      return `
+precision highp float;
+
+const float FILL = 1.0;
+const float BEVEL = 4.0;
+const float MITER = 8.0;
+const float ROUND = 12.0;
+const float JOINT_CAP_BUTT = 16.0;
+const float JOINT_CAP_SQUARE = 18.0;
+const float JOINT_CAP_ROUND = 20.0;
+const float FILL_EXPAND = 24.0;
+
+const float CAP_BUTT = 1.0;
+const float CAP_SQUARE = 2.0;
+const float CAP_ROUND = 3.0;
+const float CAP_BUTT2 = 4.0;
+
+const float MITER_LIMIT = 10.0;
+
+attribute vec2 aPrev;
+attribute vec2 aPoint1;
+attribute vec2 aPoint2;
+attribute vec2 aNext;
+attribute float aTravel;
+attribute float aVertexJoint;
+attribute float aLineWidth;
+attribute float aStylePacked;
+attribute vec4 aColor;
+attribute vec2 aTextureIdAndRound;
+${textured ? "attribute vec3 aUvU;\nattribute vec3 aUvV;" : ""}
+
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform vec2 uResolution;
+uniform vec4 uWorldColorAlpha;
+${includeLocalUniforms ? "uniform mat3 uTransformMatrix;\nuniform vec4 uColor;" : ""}
+
+varying vec4 vLine1;
+varying vec4 vLine2;
+varying vec4 vArc;
+varying float vType;
+varying vec4 vColor;
+varying vec2 vTextureCoord;
+varying vec2 vTravel;
+varying float vTextureId;
+
+vec2 doBisect(vec2 norm, float len, vec2 norm2, float len2,
+    float dy, float inner) {
+    vec2 bisect = (norm + norm2) / 2.0;
+    bisect /= dot(norm, bisect);
+    vec2 shift = dy * bisect;
+    if (inner > 0.5) {
+        if (len < len2) {
+            if (abs(dy * (bisect.x * norm.y - bisect.y * norm.x)) > len) {
+                return dy * norm;
+            }
+        } else {
+            if (abs(dy * (bisect.x * norm2.y - bisect.y * norm2.x)) > len2) {
+                return dy * norm;
+            }
+        }
+    }
+    return dy * bisect;
+}
+
+float getScale(mat3 m, float scaleMode) {
+    if (scaleMode > 0.5) {
+        vec2 d = (m * vec3(1.0, 1.0, 0.0)).xy;
+        return sqrt(dot(d, d) * 0.5);
+    }
+    return 1.0;
+}
+
+void main(void){
+    ${includeLocalUniforms ? "mat3 worldMatrix = uWorldTransformMatrix * uTransformMatrix;" : "mat3 worldMatrix = uWorldTransformMatrix;"}
+
+    vec2 pointA = (worldMatrix * vec3(aPoint1, 1.0)).xy;
+    vec2 pointB = (worldMatrix * vec3(aPoint2, 1.0)).xy;
+
+    vec2 xBasis = pointB - pointA;
+    float len = length(xBasis);
+    vec2 forward = xBasis / len;
+    vec2 norm = vec2(forward.y, -forward.x);
+
+    float type = floor(aVertexJoint / 16.0);
+    float vertexNum = aVertexJoint - type * 16.0;
+    float dx = 0.0, dy = 1.0;
+
+    float capType = floor(type / 32.0);
+    type -= capType * 32.0;
+
+    float scaleMode = floor(aStylePacked);
+    float alignment = aStylePacked - scaleMode;
+
+    float renderGroupScale = getScale(worldMatrix, scaleMode);
+    float lineWidth = aLineWidth * renderGroupScale;
+    float avgScale = renderGroupScale;
+
+    lineWidth *= 0.5;
+    float lineAlignment = 2.0 * alignment - 1.0;
+    // number of render target pixels per world unit, AA is computed in render target pixels
+    float resolution = abs(uProjectionMatrix[0][0]) * uResolution.x * 0.5;
+    float expand = 1.0 / resolution;
+
+    vTextureId = aTextureIdAndRound.y;
+    vTextureCoord = vec2(0.0);
+
+    vec2 pos;
+
+    if (capType == CAP_ROUND) {
+        vertexNum += 4.0;
+        type = JOINT_CAP_ROUND;
+        capType = 0.0;
+        lineAlignment = -lineAlignment;
+    }
+
+    vLine1 = vec4(0.0, 10.0, 1.0, 0.0);
+    vLine2 = vec4(0.0, 10.0, 1.0, 0.0);
+    vArc = vec4(0.0);
+    if (type == FILL) {
+        pos = pointA;
+        vType = 0.0;
+        vLine2 = vec4(-2.0, -2.0, -2.0, 0.0);
+    } else if (type >= FILL_EXPAND && type < FILL_EXPAND + 7.5) {
+        float flags = type - FILL_EXPAND;
+        float flag3 = floor(flags / 4.0);
+        float flag2 = floor((flags - flag3 * 4.0) / 2.0);
+        float flag1 = flags - flag3 * 4.0 - flag2 * 2.0;
+
+        vec2 prev = (worldMatrix * vec3(aPrev, 1.0)).xy;
+
+        if (vertexNum < 0.5) {
+            pos = prev;
+        } else if (vertexNum < 1.5) {
+            pos = pointA;
+        } else {
+            pos = pointB;
+        }
+        float len2 = length(aNext);
+        vec2 bisect = (worldMatrix * vec3(aNext, 0.0)).xy;
+        if (len2 > 0.01) {
+            bisect = normalize(bisect) * len2;
+        }
+
+        vec2 n1 = normalize(vec2(pointA.y - prev.y, -(pointA.x - prev.x)));
+        vec2 n2 = normalize(vec2(pointB.y - pointA.y, -(pointB.x - pointA.x)));
+        vec2 n3 = normalize(vec2(prev.y - pointB.y, -(prev.x - pointB.x)));
+
+        if (n1.x * n2.y - n1.y * n2.x < 0.0) {
+            n1 = -n1;
+            n2 = -n2;
+            n3 = -n3;
+        }
+        pos += bisect * expand;
+
+        vLine1 = vec4(16.0, 16.0, 16.0, -1.0);
+        if (flag1 > 0.5) {
+            vLine1.x = -dot(pos - prev, n1);
+        }
+        if (flag2 > 0.5) {
+            vLine1.y = -dot(pos - pointA, n2);
+        }
+        if (flag3 > 0.5) {
+            vLine1.z = -dot(pos - pointB, n3);
+        }
+        vLine1.xyz *= resolution;
+        vType = 2.0;
+    } else if (type >= BEVEL) {
+        float dy = lineWidth + expand;
+        float shift = lineWidth * lineAlignment;
+        float inner = 0.0;
+        if (vertexNum >= 1.5) {
+            dy = -dy;
+            inner = 1.0;
+        }
+
+        vec2 base, next, xBasis2, bisect;
+        float flag = 0.0;
+        float side2 = 1.0;
+        if (vertexNum < 0.5 || vertexNum > 2.5 && vertexNum < 3.5) {
+            next = (worldMatrix * vec3(aPrev, 1.0)).xy;
+            base = pointA;
+            flag = type - floor(type / 2.0) * 2.0;
+            side2 = -1.0;
+        } else {
+            next = (worldMatrix * vec3(aNext, 1.0)).xy;
+            base = pointB;
+            if (type >= MITER && type < MITER + 3.5) {
+                flag = step(MITER + 1.5, type);
+            }
+        }
+        xBasis2 = next - base;
+        float len2 = length(xBasis2);
+        vec2 norm2 = vec2(xBasis2.y, -xBasis2.x) / len2;
+        float D = norm.x * norm2.y - norm.y * norm2.x;
+        if (D < 0.0) {
+            inner = 1.0 - inner;
+        }
+
+        norm2 *= side2;
+
+        float collinear = step(0.0, dot(norm, norm2));
+
+        vType = 0.0;
+        float dy2 = -1000.0;
+
+        if (abs(D) < 0.01 && collinear < 0.5) {
+            if (type >= ROUND && type < ROUND + 1.5) {
+                type = JOINT_CAP_ROUND;
+            }
+        }
+
+        vLine1 = vec4(0.0, lineWidth, max(abs(norm.x), abs(norm.y)), min(abs(norm.x), abs(norm.y)));
+        vLine2 = vec4(0.0, lineWidth, max(abs(norm2.x), abs(norm2.y)), min(abs(norm2.x), abs(norm2.y)));
+
+        if (vertexNum < 3.5) {
+            if (abs(D) < 0.01 && collinear < 0.5) {
+                pos = (shift + dy) * norm;
+            } else {
+                if (flag < 0.5 && inner < 0.5) {
+                    pos = (shift + dy) * norm;
+                } else {
+                    pos = doBisect(norm, len, norm2, len2, shift + dy, inner);
+                }
+            }
+            vLine2.y = -1000.0;
+            if (capType >= CAP_BUTT && capType < CAP_ROUND) {
+                float extra = step(CAP_SQUARE, capType) * lineWidth;
+                vec2 back = -forward;
+                if (vertexNum < 0.5 || vertexNum > 2.5) {
+                    pos += back * (expand + extra);
+                    dy2 = expand;
+                } else {
+                    dy2 = dot(pos + base - pointA, back) - extra;
+                }
+            }
+            if (type >= JOINT_CAP_BUTT && type < JOINT_CAP_SQUARE + 0.5) {
+                float extra = step(JOINT_CAP_SQUARE, type) * lineWidth;
+                if (vertexNum < 0.5 || vertexNum > 2.5) {
+                    vLine2.y = dot(pos + base - pointB, forward) - extra;
+                } else {
+                    pos += forward * (expand + extra);
+                    vLine2.y = expand;
+                    if (capType >= CAP_BUTT) {
+                        dy2 -= expand + extra;
+                    }
+                }
+            }
+        } else if (type >= JOINT_CAP_ROUND && type < JOINT_CAP_ROUND + 1.5) {
+            base += shift * norm;
+            if (inner > 0.5) {
+                dy = -dy;
+                inner = 0.0;
+            }
+            vec2 d2 = abs(dy) * forward;
+            if (vertexNum < 4.5) {
+                dy = -dy;
+                pos = dy * norm;
+            } else if (vertexNum < 5.5) {
+                pos = dy * norm;
+            } else if (vertexNum < 6.5) {
+                pos = dy * norm + d2;
+                vArc.x = abs(dy);
+            } else {
+                dy = -dy;
+                pos = dy * norm + d2;
+                vArc.x = abs(dy);
+            }
+            vLine2 = vec4(0.0, lineWidth * 2.0 + 10.0, 1.0, 0.0);
+            vArc.y = dy;
+            vArc.z = 0.0;
+            vArc.w = lineWidth;
+            vType = 3.0;
+        } else if (abs(D) < 0.01 && collinear < 0.5) {
+            pos = dy * norm;
+        } else {
+            if (inner > 0.5) {
+                dy = -dy;
+                inner = 0.0;
+            }
+            float side = sign(dy);
+            vec2 norm3 = normalize(norm + norm2);
+
+            if (type >= MITER && type < MITER + 3.5) {
+                vec2 farVertex = doBisect(norm, len, norm2, len2, shift + dy, 0.0);
+                if (length(farVertex) > abs(shift + dy) * MITER_LIMIT) {
+                    type = BEVEL;
+                }
+            }
+
+            if (vertexNum < 4.5) {
+                pos = doBisect(norm, len, norm2, len2, shift - dy, 1.0);
+            } else if (vertexNum < 5.5) {
+                pos = (shift + dy) * norm;
+            } else if (vertexNum > 7.5) {
+                pos = (shift + dy) * norm2;
+            } else {
+                if (type >= ROUND && type < ROUND + 1.5) {
+                    pos = doBisect(norm, len, norm2, len2, shift + dy, 0.0);
+                    float d2 = abs(shift + dy);
+                    if (length(pos) > abs(shift + dy) * 1.5) {
+                        if (vertexNum < 6.5) {
+                            pos.x = (shift + dy) * norm.x - d2 * norm.y;
+                            pos.y = (shift + dy) * norm.y + d2 * norm.x;
+                        } else {
+                            pos.x = (shift + dy) * norm2.x + d2 * norm2.y;
+                            pos.y = (shift + dy) * norm2.y - d2 * norm2.x;
+                        }
+                    }
+                } else if (type >= MITER && type < MITER + 3.5) {
+                    pos = doBisect(norm, len, norm2, len2, shift + dy, 0.0);
+                } else if (type >= BEVEL && type < BEVEL + 1.5) {
+                    float d2 = side / resolution;
+                    if (vertexNum < 6.5) {
+                        pos = (shift + dy) * norm + d2 * norm3;
+                    } else {
+                        pos = (shift + dy) * norm2 + d2 * norm3;
+                    }
+                }
+            }
+
+            if (type >= ROUND && type < ROUND + 1.5) {
+                vArc.x = side * dot(pos, norm3);
+                vArc.y = pos.x * norm3.y - pos.y * norm3.x;
+                vArc.z = dot(norm, norm3) * (lineWidth + side * shift);
+                vArc.w = lineWidth + side * shift;
+                vType = 3.0;
+            } else if (type >= MITER && type < MITER + 3.5) {
+                vType = 1.0;
+            } else if (type >= BEVEL && type < BEVEL + 1.5) {
+                vType = 4.0;
+                vArc.z = dot(norm, norm3) * (lineWidth + side * shift) - side * dot(pos, norm3);
+            }
+
+            dy = side * (dot(pos, norm) - shift);
+            dy2 = side * (dot(pos, norm2) - shift);
+        }
+
+        pos += base;
+        vLine1.xy = vec2(dy, vLine1.y) * resolution;
+        vLine2.xy = vec2(dy2, vLine2.y) * resolution;
+        vArc = vArc * resolution;
+        vTravel = vec2(aTravel * avgScale + dot(pos - pointA, vec2(-norm.y, norm.x)), avgScale);
+    }
+
+${textured ? glUvBlock() : ""}
+    gl_Position = vec4((uProjectionMatrix * vec3(pos, 1.0)).xy, 0.0, 1.0);
+
+    // the uniform color is premultiplied, only the vertex color has to be
+    vColor = vec4(aColor.rgb * aColor.a, aColor.a) * ${includeLocalUniforms ? "uColor * uWorldColorAlpha" : "uWorldColorAlpha"};
+}
+`;
+    }
+    function glUvBlock() {
+      return `
+    vec2 rel = pos - worldMatrix[2].xy;
+    float det = worldMatrix[0][0] * worldMatrix[1][1] - worldMatrix[1][0] * worldMatrix[0][1];
+    vec3 local = vec3(
+        (worldMatrix[1][1] * rel.x - worldMatrix[1][0] * rel.y) / det,
+        (worldMatrix[0][0] * rel.y - worldMatrix[0][1] * rel.x) / det,
+        1.0);
+    vTextureCoord = vec2(dot(aUvU, local), dot(aUvV, local));
+`;
+    }
+    function glFragmentPreamble(maxTextures, extraUniforms = "") {
+      return `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+#else
+  precision mediump float;
+#endif
+
+varying vec4 vColor;
+varying vec4 vLine1;
+varying vec4 vLine2;
+varying vec4 vArc;
+varying float vType;
+varying float vTextureId;
+varying vec2 vTextureCoord;
+varying vec2 vTravel;
+// must be named uTextures to match getBatchSamplersUniformGroup()
+uniform sampler2D uTextures[${maxTextures}];
+${extraUniforms}`;
+    }
+    function glPixelLineFunction() {
+      return `
+float pixelLine(float x, float A, float B) {
+    return clamp(x + 0.5, 0.0, 1.0);
+}
+`;
+    }
+    function glHhaaAlphaBlock() {
+      return `    if (vType < 0.5) {
+        float left = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float right = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float near = vLine2.x - 0.5;
+        float far = min(vLine2.x + 0.5, 0.0);
+        float top = vLine2.y - 0.5;
+        float bottom = min(vLine2.y + 0.5, 0.0);
+        alpha = (right - left) * max(bottom - top, 0.0) * max(far - near, 0.0);
+    } else if (vType < 1.5) {
+        float a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        float b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        alpha = a2 * b2 - a1 * b1;
+    } else if (vType < 2.5) {
+        alpha *= max(min(vLine1.x + 0.5, 1.0), 0.0);
+        alpha *= max(min(vLine1.y + 0.5, 1.0), 0.0);
+        alpha *= max(min(vLine1.z + 0.5, 1.0), 0.0);
+    } else if (vType < 3.5) {
+        float a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        float b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        float alpha_miter = a2 * b2 - a1 * b1;
+        float alpha_plane = clamp(vArc.z - vArc.x + 0.5, 0.0, 1.0);
+        float d = length(vArc.xy);
+        float circle_hor = max(min(vArc.w, d + 0.5) - max(-vArc.w, d - 0.5), 0.0);
+        float circle_vert = min(vArc.w * 2.0, 1.0);
+        float alpha_circle = circle_hor * circle_vert;
+        alpha = min(alpha_miter, max(alpha_circle, alpha_plane));
+    } else {
+        float a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        float b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        float b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        alpha = a2 * b2 - a1 * b1;
+        alpha *= clamp(vArc.z + 0.5, 0.0, 1.0);
+    }
+`;
+    }
+    function glTextureSampleAndOutput(maxTextures) {
+      const sampleSrc = generateGlSampleSrc(maxTextures);
+      return `
+    vec4 texColor;
+    float textureId = floor(vTextureId + 0.5);
+    ${sampleSrc}
+
+    gl_FragColor = vColor * texColor * alpha;
+}
+`;
+    }
+    function wgslTextureBindingsAndBranches(maxTextures) {
+      let bindings = "";
+      let branches = "";
+      for (let i = 0; i < maxTextures; i++) {
+        bindings += `@group(1) @binding(${i * 2}) var uTexture${i}: texture_2d<f32>;
+`;
+        bindings += `@group(1) @binding(${i * 2 + 1}) var uSampler${i}: sampler;
+`;
+        const cond = i < maxTextures - 1 ? `if textureIndex == ${i}u` : "";
+        const elseStr = i > 0 ? "else " : "";
+        branches += `    ${elseStr}${cond} {
+`;
+        branches += `        texColor = textureSampleGrad(uTexture${i}, uSampler${i}, vTextureCoord, uvDx, uvDy);
+`;
+        branches += `    }
+`;
+      }
+      return { bindings, branches };
+    }
+    function wgslStructsAndConstants(textured = false) {
+      return `struct GlobalUniforms {
+    uProjectionMatrix: mat3x3<f32>,
+    uWorldTransformMatrix: mat3x3<f32>,
+    uWorldColorAlpha: vec4<f32>,
+    uResolution: vec2<f32>,
+}
+
+@group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
+
+struct VSInput {
+    @location(0) aPrev: vec2<f32>,
+    @location(1) aPoint1: vec2<f32>,
+    @location(2) aPoint2: vec2<f32>,
+    @location(3) aNext: vec2<f32>,
+    @location(4) aTravel: f32,
+    @location(5) aVertexJoint: f32,
+    @location(6) aLineWidth: f32,
+    @location(7) aStylePacked: f32,
+    @location(8) aColor: vec4<f32>,
+    @location(9) aTextureIdAndRound: vec2<u32>,
+${textured ? "    @location(10) aUvU: vec3<f32>,\n    @location(11) aUvV: vec3<f32>,\n" : ""}}
+
+struct VSOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) vLine1: vec4<f32>,
+    @location(1) vLine2: vec4<f32>,
+    @location(2) vArc: vec4<f32>,
+    @location(3) vType: f32,
+    @location(4) vColor: vec4<f32>,
+    @location(5) vTextureCoord: vec2<f32>,
+    @location(6) vTravel: vec2<f32>,
+    @location(7) @interpolate(flat) vTextureId: u32,
+}
+
+const FILL: f32 = 1.0;
+const BEVEL: f32 = 4.0;
+const MITER: f32 = 8.0;
+const ROUND: f32 = 12.0;
+const JOINT_CAP_BUTT: f32 = 16.0;
+const JOINT_CAP_SQUARE: f32 = 18.0;
+const JOINT_CAP_ROUND: f32 = 20.0;
+const FILL_EXPAND: f32 = 24.0;
+const CAP_BUTT: f32 = 1.0;
+const CAP_SQUARE: f32 = 2.0;
+const CAP_ROUND: f32 = 3.0;
+const MITER_LIMIT: f32 = 10.0;
+`;
+    }
+    function wgslLocalUniformsBlock() {
+      return `struct LocalUniforms {
+    uTransformMatrix: mat3x3<f32>,
+    uColor: vec4<f32>,
+    uRound: f32,
+}
+
+@group(2) @binding(0) var<uniform> localUniforms: LocalUniforms;
+`;
+    }
+    function wgslHelperFunctions() {
+      return `fn doBisect(norm: vec2<f32>, len: f32, norm2: vec2<f32>, len2: f32, dy: f32, inner: f32) -> vec2<f32> {
+    var bisect = (norm + norm2) / 2.0;
+    bisect = bisect / dot(norm, bisect);
+    if (inner > 0.5) {
+        if (len < len2) {
+            if (abs(dy * (bisect.x * norm.y - bisect.y * norm.x)) > len) {
+                return dy * norm;
+            }
+        } else {
+            if (abs(dy * (bisect.x * norm2.y - bisect.y * norm2.x)) > len2) {
+                return dy * norm;
+            }
+        }
+    }
+    return dy * bisect;
+}
+
+fn getScale(m: mat3x3<f32>, scaleMode: f32) -> f32 {
+    if (scaleMode > 0.5) {
+        let d = (m * vec3<f32>(1.0, 1.0, 0.0)).xy;
+        return sqrt(dot(d, d) * 0.5);
+    }
+    return 1.0;
+}
+`;
+    }
+    function wgslVertexBody(worldMatrixExpr, colorUniformExpr, textured = false) {
+      return `@vertex
+fn mainVertex(input: VSInput) -> VSOutput {
+    var output: VSOutput;
+    let worldMatrix = ${worldMatrixExpr};
+
+    let pointA = (worldMatrix * vec3<f32>(input.aPoint1, 1.0)).xy;
+    let pointB = (worldMatrix * vec3<f32>(input.aPoint2, 1.0)).xy;
+
+    let xBasis = pointB - pointA;
+    let segLen = length(xBasis);
+    let forward = xBasis / segLen;
+    let norm = vec2<f32>(forward.y, -forward.x);
+
+    var jointType = floor(input.aVertexJoint / 16.0);
+    var vertexNum = input.aVertexJoint - jointType * 16.0;
+
+    var capType = floor(jointType / 32.0);
+    jointType = jointType - capType * 32.0;
+
+    let scaleMode = floor(input.aStylePacked);
+    let alignmentVal = input.aStylePacked - scaleMode;
+
+    let renderGroupScale = getScale(worldMatrix, scaleMode);
+    var lineWidth = input.aLineWidth * renderGroupScale * 0.5;
+    let avgScale = renderGroupScale;
+    var lineAlignment = 2.0 * alignmentVal - 1.0;
+    // number of render target pixels per world unit, AA is computed in render target pixels
+    let resolution = abs(globalUniforms.uProjectionMatrix[0][0]) * globalUniforms.uResolution.x * 0.5;
+    let expand = 1.0 / resolution;
+
+    output.vTextureId = input.aTextureIdAndRound.y;
+    output.vTextureCoord = vec2<f32>(0.0);
+    output.vLine1 = vec4<f32>(0.0, 10.0, 1.0, 0.0);
+    output.vLine2 = vec4<f32>(0.0, 10.0, 1.0, 0.0);
+    output.vArc = vec4<f32>(0.0);
+    output.vType = 0.0;
+    output.vTravel = vec2<f32>(0.0);
+
+    var pos = vec2<f32>(0.0);
+
+    if (capType == CAP_ROUND) {
+        vertexNum += 4.0;
+        jointType = JOINT_CAP_ROUND;
+        capType = 0.0;
+        lineAlignment = -lineAlignment;
+    }
+
+    if (jointType == FILL) {
+        pos = pointA;
+        output.vType = 0.0;
+        output.vLine2 = vec4<f32>(-2.0, -2.0, -2.0, 0.0);
+    } else if (jointType >= FILL_EXPAND && jointType < FILL_EXPAND + 7.5) {
+        let flags = jointType - FILL_EXPAND;
+        let flag3 = floor(flags / 4.0);
+        let flag2 = floor((flags - flag3 * 4.0) / 2.0);
+        let flag1 = flags - flag3 * 4.0 - flag2 * 2.0;
+
+        let prev = (worldMatrix * vec3<f32>(input.aPrev, 1.0)).xy;
+
+        if (vertexNum < 0.5) {
+            pos = prev;
+        } else if (vertexNum < 1.5) {
+            pos = pointA;
+        } else {
+            pos = pointB;
+        }
+        let len2 = length(input.aNext);
+        var bisect = (worldMatrix * vec3<f32>(input.aNext, 0.0)).xy;
+        if (len2 > 0.01) {
+            bisect = normalize(bisect) * len2;
+        }
+
+        var n1 = normalize(vec2<f32>(pointA.y - prev.y, -(pointA.x - prev.x)));
+        var n2 = normalize(vec2<f32>(pointB.y - pointA.y, -(pointB.x - pointA.x)));
+        var n3 = normalize(vec2<f32>(prev.y - pointB.y, -(prev.x - pointB.x)));
+
+        if (n1.x * n2.y - n1.y * n2.x < 0.0) {
+            n1 = -n1; n2 = -n2; n3 = -n3;
+        }
+        pos += bisect * expand;
+
+        output.vLine1 = vec4<f32>(16.0, 16.0, 16.0, -1.0);
+        if (flag1 > 0.5) { output.vLine1.x = -dot(pos - prev, n1); }
+        if (flag2 > 0.5) { output.vLine1.y = -dot(pos - pointA, n2); }
+        if (flag3 > 0.5) { output.vLine1.z = -dot(pos - pointB, n3); }
+        output.vLine1 = vec4<f32>(output.vLine1.xyz * resolution, output.vLine1.w);
+        output.vType = 2.0;
+    } else if (jointType >= BEVEL) {
+        var dy = lineWidth + expand;
+        let shift = lineWidth * lineAlignment;
+        var inner: f32 = 0.0;
+        if (vertexNum >= 1.5) { dy = -dy; inner = 1.0; }
+
+        var base: vec2<f32>;
+        var nextPt: vec2<f32>;
+        var flag: f32 = 0.0;
+        var side2: f32 = 1.0;
+        if (vertexNum < 0.5 || (vertexNum > 2.5 && vertexNum < 3.5)) {
+            nextPt = (worldMatrix * vec3<f32>(input.aPrev, 1.0)).xy;
+            base = pointA;
+            flag = jointType - floor(jointType / 2.0) * 2.0;
+            side2 = -1.0;
+        } else {
+            nextPt = (worldMatrix * vec3<f32>(input.aNext, 1.0)).xy;
+            base = pointB;
+            if (jointType >= MITER && jointType < MITER + 3.5) {
+                flag = step(MITER + 1.5, jointType);
+            }
+        }
+        let xBasis2 = nextPt - base;
+        let len2 = length(xBasis2);
+        var norm2 = vec2<f32>(xBasis2.y, -xBasis2.x) / len2;
+        let D = norm.x * norm2.y - norm.y * norm2.x;
+        if (D < 0.0) { inner = 1.0 - inner; }
+        norm2 *= side2;
+        let collinear = step(0.0, dot(norm, norm2));
+
+        output.vType = 0.0;
+        var dy2: f32 = -1000.0;
+
+        if (abs(D) < 0.01 && collinear < 0.5) {
+            if (jointType >= ROUND && jointType < ROUND + 1.5) {
+                jointType = JOINT_CAP_ROUND;
+            }
+        }
+
+        output.vLine1 = vec4<f32>(0.0, lineWidth, max(abs(norm.x), abs(norm.y)), min(abs(norm.x), abs(norm.y)));
+        output.vLine2 = vec4<f32>(0.0, lineWidth, max(abs(norm2.x), abs(norm2.y)), min(abs(norm2.x), abs(norm2.y)));
+
+        if (vertexNum < 3.5) {
+            if (abs(D) < 0.01 && collinear < 0.5) {
+                pos = (shift + dy) * norm;
+            } else {
+                if (flag < 0.5 && inner < 0.5) {
+                    pos = (shift + dy) * norm;
+                } else {
+                    pos = doBisect(norm, segLen, norm2, len2, shift + dy, inner);
+                }
+            }
+            output.vLine2 = vec4<f32>(output.vLine2.x, -1000.0, output.vLine2.z, output.vLine2.w);
+            if (capType >= CAP_BUTT && capType < CAP_ROUND) {
+                let extra = step(CAP_SQUARE, capType) * lineWidth;
+                let back = -forward;
+                if (vertexNum < 0.5 || vertexNum > 2.5) {
+                    pos += back * (expand + extra);
+                    dy2 = expand;
+                } else {
+                    dy2 = dot(pos + base - pointA, back) - extra;
+                }
+            }
+            if (jointType >= JOINT_CAP_BUTT && jointType < JOINT_CAP_SQUARE + 0.5) {
+                let extra = step(JOINT_CAP_SQUARE, jointType) * lineWidth;
+                if (vertexNum < 0.5 || vertexNum > 2.5) {
+                    output.vLine2 = vec4<f32>(output.vLine2.x, dot(pos + base - pointB, forward) - extra, output.vLine2.z, output.vLine2.w);
+                } else {
+                    pos += forward * (expand + extra);
+                    output.vLine2 = vec4<f32>(output.vLine2.x, expand, output.vLine2.z, output.vLine2.w);
+                    if (capType >= CAP_BUTT) {
+                        dy2 -= expand + extra;
+                    }
+                }
+            }
+        } else if (jointType >= JOINT_CAP_ROUND && jointType < JOINT_CAP_ROUND + 1.5) {
+            var baseShifted = base + shift * norm;
+            if (inner > 0.5) { dy = -dy; inner = 0.0; }
+            let d2 = abs(dy) * forward;
+            if (vertexNum < 4.5) { dy = -dy; pos = dy * norm; }
+            else if (vertexNum < 5.5) { pos = dy * norm; }
+            else if (vertexNum < 6.5) { pos = dy * norm + d2; output.vArc = vec4<f32>(abs(dy), output.vArc.y, output.vArc.z, output.vArc.w); }
+            else { dy = -dy; pos = dy * norm + d2; output.vArc = vec4<f32>(abs(dy), output.vArc.y, output.vArc.z, output.vArc.w); }
+            output.vLine2 = vec4<f32>(0.0, lineWidth * 2.0 + 10.0, 1.0, 0.0);
+            output.vArc = vec4<f32>(output.vArc.x, dy, 0.0, lineWidth);
+            output.vType = 3.0;
+            base = baseShifted;
+        } else if (abs(D) < 0.01 && collinear < 0.5) {
+            pos = dy * norm;
+        } else {
+            if (inner > 0.5) { dy = -dy; inner = 0.0; }
+            let side = sign(dy);
+            let norm3 = normalize(norm + norm2);
+
+            if (jointType >= MITER && jointType < MITER + 3.5) {
+                let farVertex = doBisect(norm, segLen, norm2, len2, shift + dy, 0.0);
+                if (length(farVertex) > abs(shift + dy) * MITER_LIMIT) {
+                    jointType = BEVEL;
+                }
+            }
+
+            if (vertexNum < 4.5) {
+                pos = doBisect(norm, segLen, norm2, len2, shift - dy, 1.0);
+            } else if (vertexNum < 5.5) {
+                pos = (shift + dy) * norm;
+            } else if (vertexNum > 7.5) {
+                pos = (shift + dy) * norm2;
+            } else {
+                if (jointType >= ROUND && jointType < ROUND + 1.5) {
+                    pos = doBisect(norm, segLen, norm2, len2, shift + dy, 0.0);
+                    let dd = abs(shift + dy);
+                    if (length(pos) > abs(shift + dy) * 1.5) {
+                        if (vertexNum < 6.5) {
+                            pos = vec2<f32>((shift + dy) * norm.x - dd * norm.y, (shift + dy) * norm.y + dd * norm.x);
+                        } else {
+                            pos = vec2<f32>((shift + dy) * norm2.x + dd * norm2.y, (shift + dy) * norm2.y - dd * norm2.x);
+                        }
+                    }
+                } else if (jointType >= MITER && jointType < MITER + 3.5) {
+                    pos = doBisect(norm, segLen, norm2, len2, shift + dy, 0.0);
+                } else if (jointType >= BEVEL && jointType < BEVEL + 1.5) {
+                    let dd = side / resolution;
+                    if (vertexNum < 6.5) {
+                        pos = (shift + dy) * norm + dd * norm3;
+                    } else {
+                        pos = (shift + dy) * norm2 + dd * norm3;
+                    }
+                }
+            }
+
+            if (jointType >= ROUND && jointType < ROUND + 1.5) {
+                output.vArc = vec4<f32>(side * dot(pos, norm3), pos.x * norm3.y - pos.y * norm3.x, dot(norm, norm3) * (lineWidth + side * shift), lineWidth + side * shift);
+                output.vType = 3.0;
+            } else if (jointType >= MITER && jointType < MITER + 3.5) {
+                output.vType = 1.0;
+            } else if (jointType >= BEVEL && jointType < BEVEL + 1.5) {
+                output.vType = 4.0;
+                output.vArc = vec4<f32>(output.vArc.x, output.vArc.y, dot(norm, norm3) * (lineWidth + side * shift) - side * dot(pos, norm3), output.vArc.w);
+            }
+
+            dy = side * (dot(pos, norm) - shift);
+            dy2 = side * (dot(pos, norm2) - shift);
+        }
+
+        pos += base;
+        output.vLine1 = vec4<f32>(dy * resolution, output.vLine1.y * resolution, output.vLine1.z, output.vLine1.w);
+        output.vLine2 = vec4<f32>(dy2 * resolution, output.vLine2.y * resolution, output.vLine2.z, output.vLine2.w);
+        output.vArc = output.vArc * resolution;
+        output.vTravel = vec2<f32>(input.aTravel * avgScale + dot(pos - pointA, vec2<f32>(-norm.y, norm.x)), avgScale);
+    }
+
+${textured ? wgslUvBlock() : ""}
+    output.position = vec4<f32>((globalUniforms.uProjectionMatrix * vec3<f32>(pos, 1.0)).xy, 0.0, 1.0);
+    // the uniform color is premultiplied, only the vertex color has to be
+    output.vColor = vec4<f32>(input.aColor.rgb * input.aColor.a, input.aColor.a) * ${colorUniformExpr};
+
+    return output;
+}
+`;
+    }
+    function wgslUvBlock() {
+      return `
+    let rel = pos - worldMatrix[2].xy;
+    let det = worldMatrix[0][0] * worldMatrix[1][1] - worldMatrix[1][0] * worldMatrix[0][1];
+    let local = vec3<f32>(
+        (worldMatrix[1][1] * rel.x - worldMatrix[1][0] * rel.y) / det,
+        (worldMatrix[0][0] * rel.y - worldMatrix[0][1] * rel.x) / det,
+        1.0);
+    output.vTextureCoord = vec2<f32>(dot(input.aUvU, local), dot(input.aUvV, local));
+`;
+    }
+    function wgslPixelLineFunction() {
+      return `fn pixelLine(x: f32, A: f32, B: f32) -> f32 {
+    return clamp(x + 0.5, 0.0, 1.0);
+}
+`;
+    }
+    function wgslFragmentOpen() {
+      return `@fragment
+fn mainFragment(input: VSOutput) -> @location(0) vec4<f32> {
+    var alpha: f32 = 1.0;
+    let vLine1 = input.vLine1;
+    let vLine2 = input.vLine2;
+    let vArc = input.vArc;
+`;
+    }
+    function wgslHhaaAlphaBlock() {
+      return `
+    if (input.vType < 0.5) {
+        let left = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let right = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let near = vLine2.x - 0.5;
+        let far = min(vLine2.x + 0.5, 0.0);
+        let top = vLine2.y - 0.5;
+        let bottom = min(vLine2.y + 0.5, 0.0);
+        alpha = (right - left) * max(bottom - top, 0.0) * max(far - near, 0.0);
+    } else if (input.vType < 1.5) {
+        let a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        let b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        alpha = a2 * b2 - a1 * b1;
+    } else if (input.vType < 2.5) {
+        alpha *= max(min(vLine1.x + 0.5, 1.0), 0.0);
+        alpha *= max(min(vLine1.y + 0.5, 1.0), 0.0);
+        alpha *= max(min(vLine1.z + 0.5, 1.0), 0.0);
+    } else if (input.vType < 3.5) {
+        let a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        let b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        let alpha_miter = a2 * b2 - a1 * b1;
+        let alpha_plane = clamp(vArc.z - vArc.x + 0.5, 0.0, 1.0);
+        let d = length(vArc.xy);
+        let circle_hor = max(min(vArc.w, d + 0.5) - max(-vArc.w, d - 0.5), 0.0);
+        let circle_vert = min(vArc.w * 2.0, 1.0);
+        let alpha_circle = circle_hor * circle_vert;
+        alpha = min(alpha_miter, max(alpha_circle, alpha_plane));
+    } else {
+        let a1 = pixelLine(-vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let a2 = pixelLine(vLine1.y - vLine1.x, vLine1.z, vLine1.w);
+        let b1 = pixelLine(-vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        let b2 = pixelLine(vLine2.y - vLine2.x, vLine2.z, vLine2.w);
+        alpha = a2 * b2 - a1 * b1;
+        alpha *= clamp(vArc.z + 0.5, 0.0, 1.0);
+    }
+`;
+    }
+    function wgslTextureSampleAndReturn(sampleBranches) {
+      return `    var texColor: vec4<f32> = vec4<f32>(1.0);
+    let textureIndex = input.vTextureId;
+    let vTextureCoord = input.vTextureCoord;
+    let uvDx = dpdx(vTextureCoord);
+    let uvDy = dpdy(vTextureCoord);
+${sampleBranches}
+
+    return input.vColor * texColor * alpha;
+}
+`;
+    }
+    function generateSmoothGlSource(options) {
+      const { maxTextures, localUniforms = false, textured = false, fragmentHeader = "", fragmentAlpha = "" } = options;
+      const fragment = `${glFragmentPreamble(maxTextures, fragmentHeader)}${glPixelLineFunction()}
+void main(void){
+    float alpha = 1.0;
+${glHhaaAlphaBlock()}${fragmentAlpha}${glTextureSampleAndOutput(maxTextures)}`;
+      return { vertex: buildGlVertexSrc(localUniforms, textured), fragment };
+    }
+    function generateSmoothWgslSource(options) {
+      const { maxTextures, localUniforms = false, textured = false, fragmentHeader = "", fragmentAlpha = "" } = options;
+      const { bindings, branches } = wgslTextureBindingsAndBranches(maxTextures);
+      const worldMatrix = localUniforms ? "globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix" : "globalUniforms.uWorldTransformMatrix";
+      const uniformColor = localUniforms ? "localUniforms.uColor * globalUniforms.uWorldColorAlpha" : "globalUniforms.uWorldColorAlpha";
+      return `
+${wgslStructsAndConstants(textured)}${localUniforms ? wgslLocalUniformsBlock() : ""}${fragmentHeader}${bindings}
+${wgslHelperFunctions()}${wgslVertexBody(worldMatrix, uniformColor, textured)}${wgslPixelLineFunction()}${wgslFragmentOpen()}${wgslHhaaAlphaBlock()}${fragmentAlpha}${wgslTextureSampleAndReturn(branches)}`;
+    }
+
+    "use strict";
+    var __defProp$f = Object.defineProperty;
+    var __defProps$8 = Object.defineProperties;
+    var __getOwnPropDescs$8 = Object.getOwnPropertyDescriptors;
+    var __getOwnPropSymbols$g = Object.getOwnPropertySymbols;
+    var __hasOwnProp$g = Object.prototype.hasOwnProperty;
+    var __propIsEnum$g = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$f = (obj, key, value) => key in obj ? __defProp$f(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$f = (a, b) => {
+      for (var prop in b || (b = {}))
+        if (__hasOwnProp$g.call(b, prop))
+          __defNormalProp$f(a, prop, b[prop]);
+      if (__getOwnPropSymbols$g)
+        for (var prop of __getOwnPropSymbols$g(b)) {
+          if (__propIsEnum$g.call(b, prop))
+            __defNormalProp$f(a, prop, b[prop]);
+        }
+      return a;
+    };
+    var __spreadProps$8 = (a, b) => __defProps$8(a, __getOwnPropDescs$8(b));
+    function getSmoothGlProgram(options) {
+      return GlProgram.from(__spreadProps$8(__spreadValues$f({}, generateSmoothGlSource(options)), { name: options.name }));
+    }
+    function getSmoothGpuProgram(options) {
+      const source = generateSmoothWgslSource(options);
+      return GpuProgram.from({
+        vertex: { source, entryPoint: "mainVertex" },
+        fragment: { source, entryPoint: "mainFragment" },
+        name: options.name
+      });
+    }
+    class SmoothShader extends Shader {
+      /**
+       * @param maxTextures - Max batch textures
+       * @param textured - Whether the vertices carry a texture coordinate matrix
+       */
+      constructor(maxTextures, textured = false) {
+        const options = { maxTextures, textured, name: textured ? "smooth-batch-textured" : "smooth-batch" };
+        super({
+          glProgram: getSmoothGlProgram(options),
+          gpuProgram: getSmoothGpuProgram(options),
+          resources: {
+            batchSamplers: getBatchSamplersUniformGroup(maxTextures)
+          }
+        });
+        this.maxTextures = maxTextures;
+      }
+    }
+
+    "use strict";
+    class GlSmoothGraphicsAdaptor extends AbstractGlGraphicsAdaptor {
+      contextChange(renderer) {
+        const uniforms = new UniformGroup({
+          uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
+          uTransformMatrix: { value: new Matrix(), type: "mat3x3<f32>" },
+          uRound: { value: 0, type: "f32" }
+        });
+        const maxTextures = renderer.limits.maxBatchableTextures;
+        const batchSamplers = getBatchSamplersUniformGroup(maxTextures);
+        this.shader = new Shader({
+          glProgram: getSmoothGlProgram({ name: "smooth-local", maxTextures, localUniforms: true }),
+          resources: { localUniforms: uniforms, batchSamplers }
+        });
+        this._texturedShader = new Shader({
+          glProgram: getSmoothGlProgram({
+            name: "smooth-local-textured",
+            maxTextures,
+            localUniforms: true,
+            textured: true
+          }),
+          resources: { localUniforms: uniforms, batchSamplers }
+        });
+      }
+      _getRenderData(renderer, context) {
+        return renderer.smoothGraphicsContext.getContextRenderData(context);
+      }
+      _getShader(renderData) {
+        return renderData.textured ? this._texturedShader : this.shader;
+      }
+      destroy() {
+        this._texturedShader.destroy();
+        this._texturedShader = null;
+        this.shader.destroy();
+        this.shader = null;
+      }
+    }
+    /** @ignore */
+    GlSmoothGraphicsAdaptor.extension = {
+      type: [
+        ExtensionType.WebGLPipesAdaptor
+      ],
+      name: "smoothGraphics"
+    };
+
+    "use strict";
+    class GpuSmoothGraphicsAdaptor extends AbstractGpuGraphicsAdaptor {
+      contextChange(renderer) {
+        const localUniforms = new UniformGroup({
+          uTransformMatrix: { value: new Matrix(), type: "mat3x3<f32>" },
+          uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
+          uRound: { value: 0, type: "f32" }
+        });
+        const maxTextures = this._maxTextures = renderer.limits.maxBatchableTextures;
+        this.shader = new Shader({
+          gpuProgram: getSmoothGpuProgram({ name: "smooth-local", maxTextures, localUniforms: true }),
+          resources: { localUniforms }
+        });
+        this._texturedShader = new Shader({
+          gpuProgram: getSmoothGpuProgram({
+            name: "smooth-local-textured",
+            maxTextures,
+            localUniforms: true,
+            textured: true
+          }),
+          resources: { localUniforms }
+        });
+      }
+      _getRenderData(renderer, context) {
+        return renderer.smoothGraphicsContext.getContextRenderData(context);
+      }
+      _getShader(renderData) {
+        return renderData.textured ? this._texturedShader : this.shader;
+      }
+      destroy() {
+        this._texturedShader.destroy();
+        this._texturedShader = null;
+        super.destroy();
+      }
+    }
+    /** @ignore */
+    GpuSmoothGraphicsAdaptor.extension = {
+      type: [
+        ExtensionType.WebGPUPipesAdaptor
+      ],
+      name: "smoothGraphics"
+    };
+
+    "use strict";
+    class BatchableSmoothGraphics extends AbstractBatchableGraphics {
+      constructor() {
+        super(...arguments);
+        this.batcherName = "smooth";
+        /** Line width in local space, 0 for fills */
+        this.lineWidth = 0;
+        /** Stroke alignment: 1 = inner, 0.5 = centered, 0 = outer */
+        this.alignment = 0.5;
+        /** Whether the line width is in screen pixels instead of scaling with the transform */
+        this.pixelLine = false;
+        /** Maps local coordinates to texture coordinates, only used by the 'smoothTextured' batcher */
+        this.uvMatrix = null;
+      }
+      get uvs() {
+        return this.geometryData.vertices;
+      }
+      get positions() {
+        return this.geometryData.vertices;
+      }
+      get indices() {
+        return this.geometryData.indices;
+      }
+      copyTo(target) {
+        target.indexOffset = this.indexOffset;
+        target.indexSize = this.indexSize;
+        target.attributeOffset = this.attributeOffset;
+        target.attributeSize = this.attributeSize;
+        target.baseColor = this.baseColor;
+        target.alpha = this.alpha;
+        target.texture = this.texture;
+        target.geometryData = this.geometryData;
+        target.topology = this.topology;
+        target.lineWidth = this.lineWidth;
+        target.alignment = this.alignment;
+        target.pixelLine = this.pixelLine;
+        target.uvMatrix = this.uvMatrix;
+        target.batcherName = this.batcherName;
+      }
+      destroy() {
+        super.destroy();
+        this.geometryData = null;
+        this.uvMatrix = null;
+      }
+    }
+
+    "use strict";
+    var JOINT_TYPE = /* @__PURE__ */ ((JOINT_TYPE2) => {
+      JOINT_TYPE2[JOINT_TYPE2["NONE"] = 0] = "NONE";
+      JOINT_TYPE2[JOINT_TYPE2["FILL"] = 1] = "FILL";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_BEVEL"] = 4] = "JOINT_BEVEL";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_MITER"] = 8] = "JOINT_MITER";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_ROUND"] = 12] = "JOINT_ROUND";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_CAP_BUTT"] = 16] = "JOINT_CAP_BUTT";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_CAP_SQUARE"] = 18] = "JOINT_CAP_SQUARE";
+      JOINT_TYPE2[JOINT_TYPE2["JOINT_CAP_ROUND"] = 20] = "JOINT_CAP_ROUND";
+      JOINT_TYPE2[JOINT_TYPE2["FILL_EXPAND"] = 24] = "FILL_EXPAND";
+      JOINT_TYPE2[JOINT_TYPE2["CAP_BUTT"] = 32] = "CAP_BUTT";
+      JOINT_TYPE2[JOINT_TYPE2["CAP_SQUARE"] = 64] = "CAP_SQUARE";
+      JOINT_TYPE2[JOINT_TYPE2["CAP_ROUND"] = 96] = "CAP_ROUND";
+      JOINT_TYPE2[JOINT_TYPE2["CAP_BUTT2"] = 128] = "CAP_BUTT2";
+      return JOINT_TYPE2;
+    })(JOINT_TYPE || {});
+    const FILL_EXPAND_BASES = {
+      /** Default: vertices are based on prev, point1, point2 */
+      TRIANGLE: 0,
+      /** Vertices are based on point1, point2, point2 (first half of an edge strip) */
+      FRINGE_1: 1 << 8,
+      /** Vertices are based on point1, point2, point1 (second half of an edge strip) */
+      FRINGE_2: 2 << 8
+    };
+
+    "use strict";
+    var __defProp$e = Object.defineProperty;
+    var __getOwnPropSymbols$f = Object.getOwnPropertySymbols;
+    var __hasOwnProp$f = Object.prototype.hasOwnProperty;
+    var __propIsEnum$f = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$e = (obj, key, value) => key in obj ? __defProp$e(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$e = (a, b) => {
+      for (var prop in b || (b = {}))
+        if (__hasOwnProp$f.call(b, prop))
+          __defNormalProp$e(a, prop, b[prop]);
+      if (__getOwnPropSymbols$f)
+        for (var prop of __getOwnPropSymbols$f(b)) {
+          if (__propIsEnum$f.call(b, prop))
+            __defNormalProp$e(a, prop, b[prop]);
+        }
+      return a;
+    };
+    const placeHolderBufferData = new Float32Array(1);
+    const placeHolderIndexData = new Uint32Array(1);
+    class SmoothBatchGeometry extends Geometry {
+      /**
+       * @param textured - whether to include the texture coordinate matrix attributes
+       */
+      constructor(textured = false) {
+        const vertexSize = textured ? 20 : 14;
+        const attributeBuffer = new Buffer({
+          data: placeHolderBufferData,
+          label: "attribute-smooth-batch-buffer",
+          usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+          shrinkToFit: false
+        });
+        const indexBuffer = new Buffer({
+          data: placeHolderIndexData,
+          label: "index-smooth-batch-buffer",
+          usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
+          shrinkToFit: false
+        });
+        const stride = vertexSize * 4;
+        super({
+          attributes: __spreadValues$e({
+            aPrev: {
+              buffer: attributeBuffer,
+              format: "float32x2",
+              stride,
+              offset: 0
+            },
+            aPoint1: {
+              buffer: attributeBuffer,
+              format: "float32x2",
+              stride,
+              offset: 2 * 4
+            },
+            aPoint2: {
+              buffer: attributeBuffer,
+              format: "float32x2",
+              stride,
+              offset: 4 * 4
+            },
+            aNext: {
+              buffer: attributeBuffer,
+              format: "float32x2",
+              stride,
+              offset: 6 * 4
+            },
+            aTravel: {
+              buffer: attributeBuffer,
+              format: "float32",
+              stride,
+              offset: 8 * 4
+            },
+            aVertexJoint: {
+              buffer: attributeBuffer,
+              format: "float32",
+              stride,
+              offset: 9 * 4
+            },
+            aLineWidth: {
+              buffer: attributeBuffer,
+              format: "float32",
+              stride,
+              offset: 10 * 4
+            },
+            aStylePacked: {
+              buffer: attributeBuffer,
+              format: "float32",
+              stride,
+              offset: 11 * 4
+            },
+            aColor: {
+              buffer: attributeBuffer,
+              format: "unorm8x4",
+              stride,
+              offset: 12 * 4
+            },
+            aTextureIdAndRound: {
+              buffer: attributeBuffer,
+              format: "uint16x2",
+              stride,
+              offset: 13 * 4
+            }
+          }, textured ? {
+            aUvU: {
+              buffer: attributeBuffer,
+              format: "float32x3",
+              stride,
+              offset: 14 * 4
+            },
+            aUvV: {
+              buffer: attributeBuffer,
+              format: "float32x3",
+              stride,
+              offset: 17 * 4
+            }
+          } : {}),
+          indexBuffer
+        });
+      }
+    }
+
+    "use strict";
+    const sharedShaders = { plain: null, textured: null };
+    const GEOM_STRIDE$1 = 10;
+    const _SmoothBatcher = class _SmoothBatcher extends Batcher {
+      constructor(options) {
+        var _a;
+        super(options);
+        this.geometry = new SmoothBatchGeometry(this.textured);
+        this.name = _SmoothBatcher.extension.name;
+        this.vertexSize = this.textured ? 20 : 14;
+        this.shader = this._getSharedShader((_a = options == null ? void 0 : options.maxTextures) != null ? _a : getMaxTexturesPerBatch());
+      }
+      /** Whether this batcher writes the texture coordinate matrix (20 floats per vertex). */
+      get textured() {
+        return false;
+      }
+      /**
+       * Packs the 10 floats per vertex of an element into 14 (or 20) floats per vertex, with its transform and style.
+       * @param element - Smooth graphics batchable element
+       * @param float32View - Output float32 view
+       * @param uint32View - Output uint32 view
+       * @param index - Starting float offset in output
+       * @param textureId - Texture slot ID
+       */
+      packAttributes(element, float32View, uint32View, index, textureId) {
+        const smoothElement = element;
+        const wt = smoothElement.transform;
+        const a = wt.a;
+        const b = wt.b;
+        const c = wt.c;
+        const d = wt.d;
+        const tx = wt.tx;
+        const ty = wt.ty;
+        const srcFloats = smoothElement.geometryData.vertices;
+        const offset = smoothElement.attributeOffset;
+        const count = smoothElement.attributeSize;
+        const elementScale = smoothElement.pixelLine ? 1 : Math.sqrt(Math.abs(a * d - b * c));
+        const effectiveLineWidth = smoothElement.lineWidth * elementScale;
+        const stylePacked = (smoothElement.pixelLine ? 0 : 1) + Math.max(0, Math.min(smoothElement.alignment, 0.999));
+        const argb = smoothElement.color;
+        const textureIdAndRound = textureId << 16 | smoothElement.roundPixels & 65535;
+        const textured = this.textured;
+        let ua = 0;
+        let ub = 0;
+        let uc = 0;
+        let ud = 0;
+        let utx = 0;
+        let uty = 0;
+        if (textured && smoothElement.uvMatrix) {
+          const m = smoothElement.uvMatrix;
+          const det = a * d - b * c;
+          const ia = d / det;
+          const ib = -b / det;
+          const ic = -c / det;
+          const id = a / det;
+          const itx = (c * ty - d * tx) / det;
+          const ity = (b * tx - a * ty) / det;
+          ua = m.a * ia + m.c * ib;
+          ub = m.b * ia + m.d * ib;
+          uc = m.a * ic + m.c * id;
+          ud = m.b * ic + m.d * id;
+          utx = m.a * itx + m.c * ity + m.tx;
+          uty = m.b * itx + m.d * ity + m.ty;
+        }
+        for (let i = 0; i < count; i++) {
+          const srcBase = (offset + i) * GEOM_STRIDE$1;
+          const prevX = srcFloats[srcBase];
+          const prevY = srcFloats[srcBase + 1];
+          float32View[index] = a * prevX + c * prevY + tx;
+          float32View[index + 1] = b * prevX + d * prevY + ty;
+          const p1x = srcFloats[srcBase + 2];
+          const p1y = srcFloats[srcBase + 3];
+          float32View[index + 2] = a * p1x + c * p1y + tx;
+          float32View[index + 3] = b * p1x + d * p1y + ty;
+          const p2x = srcFloats[srcBase + 4];
+          const p2y = srcFloats[srcBase + 5];
+          float32View[index + 4] = a * p2x + c * p2y + tx;
+          float32View[index + 5] = b * p2x + d * p2y + ty;
+          const nextX = srcFloats[srcBase + 6];
+          const nextY = srcFloats[srcBase + 7];
+          const joint = Math.floor(srcFloats[srcBase + 9] / 16) & 31;
+          if (joint >= JOINT_TYPE.FILL_EXPAND) {
+            const vx = a * nextX + c * nextY;
+            const vy = b * nextX + d * nextY;
+            const vLen = Math.sqrt(vx * vx + vy * vy);
+            const k = vLen > 0 ? Math.sqrt(nextX * nextX + nextY * nextY) / vLen : 0;
+            float32View[index + 6] = vx * k;
+            float32View[index + 7] = vy * k;
+          } else {
+            float32View[index + 6] = a * nextX + c * nextY + tx;
+            float32View[index + 7] = b * nextX + d * nextY + ty;
+          }
+          float32View[index + 8] = srcFloats[srcBase + 8] * elementScale;
+          float32View[index + 9] = srcFloats[srcBase + 9];
+          float32View[index + 10] = effectiveLineWidth;
+          float32View[index + 11] = stylePacked;
+          uint32View[index + 12] = argb;
+          uint32View[index + 13] = textureIdAndRound;
+          if (textured) {
+            float32View[index + 14] = ua;
+            float32View[index + 15] = uc;
+            float32View[index + 16] = utx;
+            float32View[index + 17] = ub;
+            float32View[index + 18] = ud;
+            float32View[index + 19] = uty;
+            index += 20;
+          } else {
+            index += 14;
+          }
+        }
+      }
+      /**
+       * Smooth graphics elements are never quads.
+       * @param _element - unused
+       * @param _float32View - unused
+       * @param _uint32View - unused
+       * @param _index - unused
+       * @param _textureId - unused
+       */
+      packQuadAttributes(_element, _float32View, _uint32View, _index, _textureId) {
+      }
+      /**
+       * Updates the maximum number of textures used in the shader.
+       * @param maxTextures - new max textures
+       * @internal
+       */
+      _updateMaxTextures(maxTextures) {
+        if (this.shader.maxTextures === maxTextures) return;
+        this.shader = this._getSharedShader(maxTextures);
+      }
+      _getSharedShader(maxTextures) {
+        const key = this.textured ? "textured" : "plain";
+        let shader = sharedShaders[key];
+        if (!shader || shader.maxTextures !== maxTextures) {
+          shader = sharedShaders[key] = new SmoothShader(maxTextures, this.textured);
+        }
+        return shader;
+      }
+      destroy() {
+        this.shader = null;
+        super.destroy();
+      }
+    };
+    /** @ignore */
+    _SmoothBatcher.extension = {
+      type: [
+        ExtensionType.Batcher
+      ],
+      name: "smooth"
+    };
+    let SmoothBatcher = _SmoothBatcher;
+    const _SmoothTexturedBatcher = class _SmoothTexturedBatcher extends SmoothBatcher {
+      constructor() {
+        super(...arguments);
+        this.name = _SmoothTexturedBatcher.extension.name;
+      }
+      get textured() {
+        return true;
+      }
+    };
+    /** @ignore */
+    _SmoothTexturedBatcher.extension = {
+      type: [
+        ExtensionType.Batcher
+      ],
+      name: "smoothTextured"
+    };
+    let SmoothTexturedBatcher = _SmoothTexturedBatcher;
+
+    "use strict";
+    class SmoothBuildData {
+      constructor() {
+        /** Flat array of vertex positions [x0, y0, x1, y1, ...] */
+        this.verts = [];
+        /** Joint type for each vertex (JOINT_TYPE enum values, possibly OR'd with cap flags) */
+        this.joints = [];
+        /** Total vertex count after segment packing */
+        this.vertexSize = 0;
+        /** Total index count after segment packing */
+        this.indexSize = 0;
+      }
+      clear() {
+        this.verts.length = 0;
+        this.joints.length = 0;
+        this.vertexSize = 0;
+        this.indexSize = 0;
+      }
+      destroy() {
+        this.verts.length = 0;
+        this.joints.length = 0;
+      }
+    }
+
+    "use strict";
+    const vertsByJoint = [];
+    for (let i = 0; i < 256; i++) {
+      vertsByJoint.push(0);
+    }
+    vertsByJoint[JOINT_TYPE.FILL] = 1;
+    for (let i = 0; i < 8; i++) {
+      vertsByJoint[JOINT_TYPE.FILL_EXPAND + i] = 3;
+    }
+    vertsByJoint[JOINT_TYPE.JOINT_BEVEL] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_BEVEL + 1] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_BEVEL + 2] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_BEVEL + 3] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_ROUND] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_ROUND + 1] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_ROUND + 2] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_ROUND + 3] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_MITER] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_MITER + 1] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_MITER + 2] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_MITER + 3] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_BUTT] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_BUTT + 1] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_SQUARE] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_SQUARE + 1] = 4;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_ROUND] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.JOINT_CAP_ROUND + 1] = 4 + 5;
+    vertsByJoint[JOINT_TYPE.CAP_ROUND] = 4;
+    const fillExpandBases = [];
+    fillExpandBases[FILL_EXPAND_BASES.TRIANGLE >> 8] = [0, 1, 2];
+    fillExpandBases[FILL_EXPAND_BASES.FRINGE_1 >> 8] = [1, 2, 2];
+    fillExpandBases[FILL_EXPAND_BASES.FRINGE_2 >> 8] = [1, 2, 1];
+    const GEOM_STRIDE = 10;
+    class SmoothSegmentPacker {
+      /**
+       * Count vertices and indices needed for a range of joints.
+       * @param jointStart - Start index in the joints array
+       * @param jointLen - Number of joints to process
+       * @param triangleCount - Number of earcut triangle indices (for FILL joints)
+       * @param target - Build data to accumulate sizes into
+       */
+      updateBufferSize(jointStart, jointLen, triangleCount, target) {
+        const { joints } = target;
+        let foundTriangle = false;
+        let vertexSize = 0;
+        let indexSize = 0;
+        for (let i = jointStart; i < jointStart + jointLen; i++) {
+          const prevCap = joints[i] & ~31;
+          const joint = joints[i] & 31;
+          if (joint === JOINT_TYPE.FILL) {
+            foundTriangle = true;
+            vertexSize++;
+            continue;
+          }
+          if (joint >= JOINT_TYPE.FILL_EXPAND) {
+            vertexSize += 3;
+            indexSize += 3;
+            continue;
+          }
+          const vs = vertsByJoint[joint] + vertsByJoint[prevCap];
+          if (vs >= 4) {
+            vertexSize += vs;
+            indexSize += 6 + 3 * Math.max(vs - 6, 0);
+          }
+        }
+        if (foundTriangle) {
+          indexSize += triangleCount;
+        }
+        target.vertexSize += vertexSize;
+        target.indexSize += indexSize;
+      }
+      /**
+       * Pack joint/vert data into an interleaved Float32Array + index array.
+       * Writes 10 floats per vertex (geometry only).
+       * @param jointStart - Start index in the joints array
+       * @param jointLen - Number of joints to process
+       * @param triangles - Earcut triangle indices (relative to FILL vertex start)
+       * @param buildData - Source build data (joints + verts)
+       * @param bufFloat - Output float32 buffer
+       * @param indices - Output index buffer
+       * @param bufferPos - Starting float offset in bufFloat
+       * @param indexPos - Starting offset in indices
+       * @returns Updated [bufferPos, indexPos]
+       */
+      packInterleavedGeometry(jointStart, jointLen, triangles, buildData, bufFloat, indices, bufferPos, indexPos) {
+        const { joints, verts } = buildData;
+        let bufPos = bufferPos;
+        let indPos = indexPos;
+        let index = bufferPos / GEOM_STRIDE;
+        let hasTriangle = false;
+        let travel = 0;
+        for (let j = jointStart; j < jointStart + jointLen; j++) {
+          const fullJoint = joints[j];
+          const prevCap = joints[j] & ~31;
+          const joint = joints[j] & 31;
+          if (joint === JOINT_TYPE.FILL) {
+            hasTriangle = true;
+            const x12 = verts[j * 2];
+            const y12 = verts[j * 2 + 1];
+            bufFloat[bufPos] = x12;
+            bufFloat[bufPos + 1] = y12;
+            bufFloat[bufPos + 2] = x12;
+            bufFloat[bufPos + 3] = y12;
+            bufFloat[bufPos + 4] = x12;
+            bufFloat[bufPos + 5] = y12;
+            bufFloat[bufPos + 6] = x12;
+            bufFloat[bufPos + 7] = y12;
+            bufFloat[bufPos + 8] = travel;
+            bufFloat[bufPos + 9] = 16 * joint;
+            bufPos += GEOM_STRIDE;
+            continue;
+          }
+          if (joint >= JOINT_TYPE.FILL_EXPAND) {
+            const prevX2 = verts[j * 2];
+            const prevY2 = verts[j * 2 + 1];
+            const x12 = verts[j * 2 + 2];
+            const y12 = verts[j * 2 + 3];
+            const x22 = verts[j * 2 + 4];
+            const y22 = verts[j * 2 + 5];
+            const bis = j + 3;
+            const bases = fillExpandBases[fullJoint >> 8];
+            for (let i = 0; i < 3; i++) {
+              bufFloat[bufPos] = prevX2;
+              bufFloat[bufPos + 1] = prevY2;
+              bufFloat[bufPos + 2] = x12;
+              bufFloat[bufPos + 3] = y12;
+              bufFloat[bufPos + 4] = x22;
+              bufFloat[bufPos + 5] = y22;
+              bufFloat[bufPos + 6] = verts[(bis + i) * 2];
+              bufFloat[bufPos + 7] = verts[(bis + i) * 2 + 1];
+              bufFloat[bufPos + 8] = travel;
+              bufFloat[bufPos + 9] = 16 * joint + bases[i];
+              bufPos += GEOM_STRIDE;
+            }
+            indices[indPos] = index;
+            indices[indPos + 1] = index + 1;
+            indices[indPos + 2] = index + 2;
+            indPos += 3;
+            index += 3;
+            continue;
+          }
+          const vs = vertsByJoint[joint] + vertsByJoint[prevCap];
+          if (vs === 0) {
+            continue;
+          }
+          const x1 = verts[j * 2];
+          const y1 = verts[j * 2 + 1];
+          const x2 = verts[j * 2 + 2];
+          const y2 = verts[j * 2 + 3];
+          const prevX = verts[j * 2 - 2];
+          const prevY = verts[j * 2 - 1];
+          const dist = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+          if (vertsByJoint[joint] === 0) {
+            travel -= dist;
+          }
+          let nextX;
+          let nextY;
+          if ((joint & ~2) !== JOINT_TYPE.JOINT_CAP_BUTT) {
+            nextX = verts[j * 2 + 4];
+            nextY = verts[j * 2 + 5];
+          } else {
+            nextX = x1;
+            nextY = y1;
+          }
+          for (let i = 0; i < vs; i++) {
+            bufFloat[bufPos] = prevX;
+            bufFloat[bufPos + 1] = prevY;
+            bufFloat[bufPos + 2] = x1;
+            bufFloat[bufPos + 3] = y1;
+            bufFloat[bufPos + 4] = x2;
+            bufFloat[bufPos + 5] = y2;
+            bufFloat[bufPos + 6] = nextX;
+            bufFloat[bufPos + 7] = nextY;
+            bufFloat[bufPos + 8] = travel;
+            bufFloat[bufPos + 9] = 16 * fullJoint + i;
+            bufPos += GEOM_STRIDE;
+          }
+          travel += dist;
+          indices[indPos] = index;
+          indices[indPos + 1] = index + 1;
+          indices[indPos + 2] = index + 2;
+          indices[indPos + 3] = index;
+          indices[indPos + 4] = index + 2;
+          indices[indPos + 5] = index + 3;
+          indPos += 6;
+          for (let k = 5; k + 1 < vs; k++) {
+            indices[indPos] = index + 4;
+            indices[indPos + 1] = index + k;
+            indices[indPos + 2] = index + k + 1;
+            indPos += 3;
+          }
+          index += vs;
+        }
+        if (hasTriangle) {
+          for (let i = 0; i < triangles.length; i++) {
+            indices[indPos + i] = triangles[i] + index;
+          }
+          indPos += triangles.length;
+        }
+        return [bufPos, indPos];
+      }
+    }
+
+    "use strict";
+    function buildSmoothCirclePath(x, y, rx, ry, dx, dy) {
+      if (!(rx >= 0 && ry >= 0 && dx >= 0 && dy >= 0)) {
+        return [];
+      }
+      const n = Math.ceil(2.3 * Math.sqrt(rx + ry));
+      const m = n * 8 + (dx ? 4 : 0) + (dy ? 4 : 0);
+      const points = new Array(m);
+      if (m === 0) {
+        return points;
+      }
+      if (n === 0) {
+        points.length = 8;
+        points[0] = points[6] = x + dx;
+        points[1] = points[3] = y + dy;
+        points[2] = points[4] = x - dx;
+        points[5] = points[7] = y - dy;
+        return points;
+      }
+      let j1 = 0;
+      let j2 = n * 4 + (dx ? 2 : 0) + 2;
+      let j3 = j2;
+      let j4 = m;
+      {
+        const x0 = dx + rx;
+        const y0 = dy;
+        const x1p = x + x0;
+        const x2p = x - x0;
+        const y1p = y + y0;
+        points[j1++] = x1p;
+        points[j1++] = y1p;
+        points[--j2] = y1p;
+        points[--j2] = x2p;
+        if (dy) {
+          const y2p = y - y0;
+          points[j3++] = x2p;
+          points[j3++] = y2p;
+          points[--j4] = y2p;
+          points[--j4] = x1p;
+        }
+      }
+      for (let i = 1; i < n; i++) {
+        const a = Math.PI / 2 * (i / n);
+        const x0 = dx + Math.cos(a) * rx;
+        const y0 = dy + Math.sin(a) * ry;
+        const x1p = x + x0;
+        const x2p = x - x0;
+        const y1p = y + y0;
+        const y2p = y - y0;
+        points[j1++] = x1p;
+        points[j1++] = y1p;
+        points[--j2] = y1p;
+        points[--j2] = x2p;
+        points[j3++] = x2p;
+        points[j3++] = y2p;
+        points[--j4] = y2p;
+        points[--j4] = x1p;
+      }
+      {
+        const x0 = dx;
+        const y0 = dy + ry;
+        const x1p = x + x0;
+        const x2p = x - x0;
+        const y1p = y + y0;
+        const y2p = y - y0;
+        points[j1++] = x1p;
+        points[j1++] = y1p;
+        points[--j4] = y2p;
+        points[--j4] = x1p;
+        if (dx) {
+          points[j1++] = x2p;
+          points[j1++] = y1p;
+          points[--j4] = y2p;
+          points[--j4] = x2p;
+        }
+      }
+      return points;
+    }
+    function reversePoints(points) {
+      for (let i = 0, j = points.length - 2; i < j; i += 2, j -= 2) {
+        const x = points[i];
+        const y = points[i + 1];
+        points[i] = points[j];
+        points[i + 1] = points[j + 1];
+        points[j] = x;
+        points[j + 1] = y;
+      }
+    }
+    function buildSmoothCircleFill(cx, cy, points, fillAA, buildData) {
+      const { verts, joints } = buildData;
+      if (points.length === 0) {
+        return [];
+      }
+      if (getOrientationOfPoints(points) > 0) {
+        reversePoints(points);
+      }
+      if (!fillAA) {
+        const triangles = [];
+        let vertPos = 1;
+        const center = 0;
+        verts.push(cx, cy);
+        joints.push(JOINT_TYPE.FILL);
+        verts.push(points[0], points[1]);
+        joints.push(JOINT_TYPE.FILL);
+        for (let i = 2; i < points.length; i += 2) {
+          verts.push(points[i], points[i + 1]);
+          joints.push(JOINT_TYPE.FILL);
+          triangles.push(vertPos++, center, vertPos);
+        }
+        triangles.push(center + 1, center, vertPos);
+        return triangles;
+      }
+      const len = points.length;
+      let x1 = points[len - 2];
+      let y1 = points[len - 1];
+      let nx1 = y1 - points[len - 3];
+      let ny1 = points[len - 4] - x1;
+      const n1 = Math.sqrt(nx1 * nx1 + ny1 * ny1);
+      nx1 /= n1;
+      ny1 /= n1;
+      let bx1;
+      let by1;
+      for (let i = 0; i < len; i += 2) {
+        const x2 = points[i];
+        const y2 = points[i + 1];
+        let nx2 = y2 - y1;
+        let ny2 = x1 - x2;
+        const n2 = Math.sqrt(nx2 * nx2 + ny2 * ny2);
+        nx2 /= n2;
+        ny2 /= n2;
+        let bx2 = nx1 + nx2;
+        let by2 = ny1 + ny2;
+        const b2 = nx2 * bx2 + ny2 * by2;
+        bx2 /= b2;
+        by2 /= b2;
+        if (i > 0) {
+          verts.push(bx2, by2);
+        } else {
+          bx1 = bx2;
+          by1 = by2;
+        }
+        verts.push(cx, cy);
+        verts.push(x1, y1);
+        verts.push(x2, y2);
+        verts.push(0, 0);
+        verts.push(bx2, by2);
+        joints.push(JOINT_TYPE.FILL_EXPAND + 2);
+        joints.push(JOINT_TYPE.NONE);
+        joints.push(JOINT_TYPE.NONE);
+        joints.push(JOINT_TYPE.NONE);
+        joints.push(JOINT_TYPE.NONE);
+        joints.push(JOINT_TYPE.NONE);
+        x1 = x2;
+        y1 = y2;
+        nx1 = nx2;
+        ny1 = ny2;
+      }
+      verts.push(bx1, by1);
+      return [];
+    }
+    function buildSmoothCircleLine(points, buildData) {
+      const { verts, joints } = buildData;
+      const joint = points.length === 8 ? JOINT_TYPE.JOINT_MITER : JOINT_TYPE.JOINT_MITER + 3;
+      const len = points.length;
+      if (len === 0) {
+        return;
+      }
+      verts.push(points[len - 2], points[len - 1]);
+      joints.push(JOINT_TYPE.NONE);
+      for (let i = 0; i < len; i += 2) {
+        verts.push(points[i], points[i + 1]);
+        joints.push(joint);
+      }
+      verts.push(points[0], points[1]);
+      joints.push(JOINT_TYPE.NONE);
+      verts.push(points[2], points[3]);
+      joints.push(JOINT_TYPE.NONE);
+    }
+
+    "use strict";
+    const tempPn = [];
+    const tempOwner = [];
+    const tempNormals = [];
+    const tempBisectors = [];
+    const MAX_BISECTOR = 3;
+    function removeDuplicatePoints(points) {
+      let n = 0;
+      for (let i = 0; i < points.length; i += 2) {
+        const x = points[i];
+        const y = points[i + 1];
+        if (n > 0 && Math.abs(x - points[n - 2]) < closePointEps && Math.abs(y - points[n - 1]) < closePointEps) {
+          continue;
+        }
+        points[n++] = x;
+        points[n++] = y;
+      }
+      while (n > 2 && Math.abs(points[0] - points[n - 2]) < closePointEps && Math.abs(points[1] - points[n - 1]) < closePointEps) {
+        n -= 2;
+      }
+      points.length = n;
+      return points;
+    }
+    function isConvex(points) {
+      const n = points.length / 2;
+      let sign = 0;
+      for (let i = 0; i < n; i++) {
+        const i1 = (i + 1) % n * 2;
+        const i2 = (i + 2) % n * 2;
+        const cross = (points[i1] - points[i * 2]) * (points[i2 + 1] - points[i1 + 1]) - (points[i1 + 1] - points[i * 2 + 1]) * (points[i2] - points[i1]);
+        if (Math.abs(cross) < closePointEps) continue;
+        if (sign === 0) sign = Math.sign(cross);
+        else if (sign !== Math.sign(cross)) return false;
+      }
+      return true;
+    }
+    function fixOrientation(points, hole = false) {
+      const m = points.length;
+      if (m < 6) return;
+      const orientation = getOrientationOfPoints(points);
+      const needsReverse = !hole && orientation === 1 || hole && orientation === -1;
+      if (needsReverse) {
+        const n = m / 2;
+        for (let i = n + n % 2; i < m; i += 2) {
+          const i1 = m - i - 2;
+          const i2 = m - i - 1;
+          [points[i1], points[i]] = [points[i], points[i1]];
+          [points[i2], points[i + 1]] = [points[i + 1], points[i2]];
+        }
+      }
+    }
+    function buildSmoothFill(points, holes, fillAA, buildData) {
+      const { verts, joints } = buildData;
+      const eps = closePointEps;
+      removeDuplicatePoints(points);
+      holes = holes.map((hole) => removeDuplicatePoints(hole)).filter((hole) => hole.length >= 6);
+      if (points.length < 6) {
+        return [];
+      }
+      if (fillAA && holes.length === 0 && isConvex(points)) {
+        let cx = 0;
+        let cy = 0;
+        for (let i = 0; i < points.length; i += 2) {
+          cx += points[i];
+          cy += points[i + 1];
+        }
+        return buildSmoothCircleFill(cx * 2 / points.length, cy * 2 / points.length, points, true, buildData);
+      }
+      let allPoints = points;
+      const holeArray = [];
+      fixOrientation(points, false);
+      for (let i = 0; i < holes.length; i++) {
+        const hole = holes[i];
+        fixOrientation(hole, true);
+        holeArray.push(allPoints.length / 2);
+        allPoints = allPoints.concat(hole);
+      }
+      const triangles = earcut(allPoints, holeArray, 2);
+      if (!triangles || triangles.length === 0) {
+        return [];
+      }
+      if (!fillAA) {
+        for (let i = 0; i < allPoints.length; i += 2) {
+          verts.push(allPoints[i], allPoints[i + 1]);
+          joints.push(JOINT_TYPE.FILL);
+        }
+        return triangles;
+      }
+      const n = allPoints.length >> 1;
+      const pn = tempPn;
+      pn.length = n * 2;
+      let start = 0;
+      for (let i = 0; i <= holeArray.length; i++) {
+        let finish = points.length / 2;
+        if (i > 0) {
+          finish = i < holeArray.length ? holeArray[i] : n;
+        }
+        pn[start * 2] = finish - 1;
+        pn[(finish - 1) * 2 + 1] = start;
+        for (let j = start; j + 1 < finish; j++) {
+          pn[j * 2 + 1] = j + 1;
+          pn[j * 2 + 2] = j;
+        }
+        start = finish;
+      }
+      const owner = tempOwner;
+      owner.length = n;
+      owner.fill(-1);
+      for (let i = 0; i < triangles.length; i += 3) {
+        for (let j = 0; j < 3; j++) {
+          const a = triangles[i + j];
+          const b = triangles[i + (j + 1) % 3];
+          const c = triangles[i + (j + 2) % 3];
+          if (pn[a * 2 + 1] === b) {
+            owner[a] = c;
+          } else if (pn[b * 2 + 1] === a) {
+            owner[b] = c;
+          }
+        }
+      }
+      const normals = tempNormals;
+      normals.length = n * 2;
+      for (let i = 0; i < n; i++) {
+        const next = pn[i * 2 + 1];
+        const dx = allPoints[next * 2] - allPoints[i * 2];
+        const dy = allPoints[next * 2 + 1] - allPoints[i * 2 + 1];
+        const d = Math.sqrt(dx * dx + dy * dy);
+        let nx = 0;
+        let ny = 0;
+        if (owner[i] >= 0 && d > eps) {
+          nx = dy / d;
+          ny = -dx / d;
+          const c = owner[i];
+          if (nx * (allPoints[c * 2] - allPoints[i * 2]) + ny * (allPoints[c * 2 + 1] - allPoints[i * 2 + 1]) > 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+        }
+        normals[i * 2] = nx;
+        normals[i * 2 + 1] = ny;
+      }
+      const bisectors = tempBisectors;
+      bisectors.length = n * 2;
+      for (let i = 0; i < n; i++) {
+        const prev = pn[i * 2];
+        let nx1 = normals[prev * 2];
+        let ny1 = normals[prev * 2 + 1];
+        let nx2 = normals[i * 2];
+        let ny2 = normals[i * 2 + 1];
+        if (nx1 === 0 && ny1 === 0) {
+          nx1 = nx2;
+          ny1 = ny2;
+        } else if (nx2 === 0 && ny2 === 0) {
+          nx2 = nx1;
+          ny2 = ny1;
+        }
+        let bx = nx1 + nx2;
+        let by = ny1 + ny2;
+        const d = bx * nx1 + by * ny1;
+        if (d < eps) {
+          bx = nx1;
+          by = ny1;
+        } else {
+          bx /= d;
+          by /= d;
+        }
+        const bLen = Math.sqrt(bx * bx + by * by);
+        if (bLen > MAX_BISECTOR) {
+          bx *= MAX_BISECTOR / bLen;
+          by *= MAX_BISECTOR / bLen;
+        }
+        bisectors[i * 2] = bx;
+        bisectors[i * 2 + 1] = by;
+      }
+      for (let i = 0; i < triangles.length; i += 3) {
+        joints.push(
+          JOINT_TYPE.FILL_EXPAND,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE
+        );
+        for (let j = 0; j < 3; j++) {
+          const idx = triangles[i + j];
+          verts.push(allPoints[idx * 2], allPoints[idx * 2 + 1]);
+        }
+        for (let j = 0; j < 3; j++) {
+          const idx = triangles[i + j];
+          verts.push(-bisectors[idx * 2], -bisectors[idx * 2 + 1]);
+        }
+      }
+      for (let a = 0; a < n; a++) {
+        const c = owner[a];
+        if (c < 0 || normals[a * 2] === 0 && normals[a * 2 + 1] === 0) continue;
+        const b = pn[a * 2 + 1];
+        const ax = allPoints[a * 2];
+        const ay = allPoints[a * 2 + 1];
+        const bx = allPoints[b * 2];
+        const by = allPoints[b * 2 + 1];
+        const cx = allPoints[c * 2];
+        const cy = allPoints[c * 2 + 1];
+        joints.push(
+          JOINT_TYPE.FILL_EXPAND + 2 + FILL_EXPAND_BASES.FRINGE_1,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE
+        );
+        verts.push(
+          cx,
+          cy,
+          ax,
+          ay,
+          bx,
+          by,
+          -bisectors[a * 2],
+          -bisectors[a * 2 + 1],
+          -bisectors[b * 2],
+          -bisectors[b * 2 + 1],
+          bisectors[b * 2],
+          bisectors[b * 2 + 1]
+        );
+        joints.push(
+          JOINT_TYPE.FILL_EXPAND + 2 + FILL_EXPAND_BASES.FRINGE_2,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE,
+          JOINT_TYPE.NONE
+        );
+        verts.push(
+          cx,
+          cy,
+          ax,
+          ay,
+          bx,
+          by,
+          -bisectors[a * 2],
+          -bisectors[a * 2 + 1],
+          bisectors[b * 2],
+          bisectors[b * 2 + 1],
+          bisectors[a * 2],
+          bisectors[a * 2 + 1]
+        );
+      }
+      return [];
+    }
+
+    "use strict";
+    function mapCap(cap) {
+      switch (cap) {
+        case "square":
+          return JOINT_TYPE.CAP_SQUARE;
+        case "round":
+          return JOINT_TYPE.CAP_ROUND;
+        default:
+          return JOINT_TYPE.CAP_BUTT;
+      }
+    }
+    function mapJoin(join) {
+      switch (join) {
+        case "bevel":
+          return JOINT_TYPE.JOINT_BEVEL;
+        case "round":
+          return JOINT_TYPE.JOINT_ROUND;
+        default:
+          return JOINT_TYPE.JOINT_MITER;
+      }
+    }
+    function buildSmoothLine(points, closed, join, cap, buildData) {
+      const len = points.length;
+      if (len <= 2) {
+        return;
+      }
+      const { verts, joints } = buildData;
+      const joint = mapJoin(join);
+      const capType = mapCap(cap);
+      let prevCap = 0;
+      let prevX;
+      let prevY;
+      if (closed) {
+        prevX = points[len - 2];
+        prevY = points[len - 1];
+        joints.push(JOINT_TYPE.NONE);
+      } else {
+        prevX = points[2];
+        prevY = points[3];
+        if (capType === JOINT_TYPE.CAP_ROUND) {
+          verts.push(points[0], points[1]);
+          joints.push(JOINT_TYPE.NONE);
+          joints.push(JOINT_TYPE.CAP_ROUND);
+          prevCap = 0;
+        } else {
+          prevCap = capType;
+          joints.push(JOINT_TYPE.NONE);
+        }
+      }
+      verts.push(prevX, prevY);
+      for (let i = 0; i < len; i += 2) {
+        const x1 = points[i];
+        const y1 = points[i + 1];
+        let endJoint = joint;
+        if (i + 2 >= len) {
+          if (!closed) {
+            endJoint = JOINT_TYPE.NONE;
+          }
+        } else if (i + 4 >= len) {
+          if (!closed) {
+            if (capType === JOINT_TYPE.CAP_ROUND) {
+              endJoint = JOINT_TYPE.JOINT_CAP_ROUND;
+            } else if (capType === JOINT_TYPE.CAP_BUTT) {
+              endJoint = JOINT_TYPE.JOINT_CAP_BUTT;
+            } else if (capType === JOINT_TYPE.CAP_SQUARE) {
+              endJoint = JOINT_TYPE.JOINT_CAP_SQUARE;
+            }
+          }
+        }
+        endJoint += prevCap;
+        prevCap = 0;
+        verts.push(x1, y1);
+        joints.push(endJoint);
+      }
+      if (closed) {
+        verts.push(points[0], points[1]);
+        joints.push(JOINT_TYPE.NONE);
+        verts.push(points[2], points[3]);
+        joints.push(JOINT_TYPE.NONE);
+      } else {
+        verts.push(points[len - 4], points[len - 3]);
+        joints.push(JOINT_TYPE.NONE);
+      }
+    }
+
+    "use strict";
+    const packer = new SmoothSegmentPacker();
+    const tempMatrix$1 = new Matrix();
+    const buildDataCache = new SmoothBuildData();
+    function usesCircleBuilder(shapeType) {
+      return shapeType === "circle" || shapeType === "ellipse" || shapeType === "roundedRectangle";
+    }
+    function getCircleParams(shape) {
+      if (shape instanceof Circle) {
+        return [shape.x, shape.y, shape.radius, shape.radius, 0, 0];
+      }
+      if (shape instanceof Ellipse) {
+        return [shape.x, shape.y, shape.halfWidth, shape.halfHeight, 0, 0];
+      }
+      const rr = shape;
+      const halfWidth = rr.width / 2;
+      const halfHeight = rr.height / 2;
+      const r = Math.max(0, Math.min(rr.radius, Math.min(halfWidth, halfHeight)));
+      return [rr.x + halfWidth, rr.y + halfHeight, r, r, halfWidth - r, halfHeight - r];
+    }
+    function buildSmoothContextData(context, batches) {
+      batches.length = 0;
+      for (let i = 0; i < context.instructions.length; i++) {
+        const instruction = context.instructions[i];
+        if (instruction.action === "texture") {
+          addTexture(instruction.data, batches);
+          continue;
+        }
+        if (instruction.action !== "fill" && instruction.action !== "stroke") {
+          continue;
+        }
+        const isStroke = instruction.action === "stroke";
+        const shapePath = instruction.data.path.shapePath;
+        const style = instruction.data.style;
+        const hole = instruction.data.hole;
+        if (isStroke && hole) {
+          addShapePath(hole.shapePath.shapePrimitives, style, true, null, batches);
+        }
+        addShapePath(shapePath.shapePrimitives, style, isStroke, hole == null ? void 0 : hole.shapePath.shapePrimitives, batches);
+      }
+    }
+    function addShapePath(primitives, style, isStroke, holePrimitives, batches) {
+      const buildData = buildDataCache;
+      primitives.forEach(({ shape, transform: matrix }, index) => {
+        var _a, _b;
+        const holes = !isStroke && holePrimitives && index === primitives.length - 1 ? getHoleArrays(holePrimitives) : null;
+        const isCircleShape = usesCircleBuilder(shape.type);
+        buildData.clear();
+        let points;
+        let triangles = [];
+        if (isCircleShape) {
+          const [cx, cy, rx, ry, dx, dy] = getCircleParams(shape);
+          points = buildSmoothCirclePath(cx, cy, rx, ry, dx, dy);
+          if (matrix) {
+            transformVertices(points, matrix);
+          }
+          if (!isStroke) {
+            const tcx = matrix ? matrix.a * cx + matrix.c * cy + matrix.tx : cx;
+            const tcy = matrix ? matrix.b * cx + matrix.d * cy + matrix.ty : cy;
+            triangles = holes ? buildSmoothFill(points, holes, true, buildData) : buildSmoothCircleFill(tcx, tcy, points, true, buildData);
+          } else {
+            buildSmoothCircleLine(points, buildData);
+          }
+        } else {
+          points = [];
+          const build = shapeBuilders[shape.type];
+          if (!build || !build.build(shape, points)) {
+            return;
+          }
+          if (matrix) {
+            transformVertices(points, matrix);
+          }
+          if (!isStroke) {
+            triangles = buildSmoothFill(points, holes != null ? holes : [], true, buildData);
+          } else {
+            const strokeStyle = style;
+            const closed = (_a = shape.closePath) != null ? _a : true;
+            const eps = closePointEps;
+            const cleanPoints = [points[0], points[1]];
+            for (let k = 2; k < points.length; k += 2) {
+              const px = points[k - 2];
+              const py = points[k - 1];
+              const cx2 = points[k];
+              const cy2 = points[k + 1];
+              if (Math.abs(px - cx2) >= eps || Math.abs(py - cy2) >= eps) {
+                cleanPoints.push(cx2, cy2);
+              }
+            }
+            if (cleanPoints.length <= 2) {
+              return;
+            }
+            const finalPoints = [cleanPoints[0], cleanPoints[1]];
+            const eps2 = eps * eps;
+            for (let k = 2; k + 2 < cleanPoints.length; k += 2) {
+              const dx1 = cleanPoints[k - 2] - cleanPoints[k];
+              const dy1 = cleanPoints[k - 1] - cleanPoints[k + 1];
+              const dx2 = cleanPoints[k + 2] - cleanPoints[k];
+              const dy2 = cleanPoints[k + 3] - cleanPoints[k + 1];
+              if (Math.abs(dx2 * dy1 - dy2 * dx1) < eps2) {
+                if (dx1 * dx2 + dy1 * dy2 < -eps2) {
+                  continue;
+                }
+              }
+              finalPoints.push(cleanPoints[k], cleanPoints[k + 1]);
+            }
+            finalPoints.push(cleanPoints[cleanPoints.length - 2], cleanPoints[cleanPoints.length - 1]);
+            if (finalPoints.length <= 2) {
+              return;
+            }
+            if (closed) {
+              const fx = finalPoints[0];
+              const fy = finalPoints[1];
+              const lx = finalPoints[finalPoints.length - 2];
+              const ly = finalPoints[finalPoints.length - 1];
+              if (Math.abs(fx - lx) < eps && Math.abs(fy - ly) < eps) {
+                finalPoints.pop();
+                finalPoints.pop();
+              }
+            }
+            buildSmoothLine(finalPoints, closed, strokeStyle.join, strokeStyle.cap, buildData);
+          }
+        }
+        const batchable = packBatchable(buildData, triangles);
+        if (!batchable) {
+          return;
+        }
+        if (isStroke) {
+          const strokeStyle = style;
+          batchable.lineWidth = strokeStyle.width;
+          let alignment = strokeStyle.alignment;
+          if (alignment !== 0.5) {
+            alignment = (alignment - 0.5) * getOrientationOfPoints(points) + 0.5;
+          }
+          batchable.alignment = alignment;
+          batchable.pixelLine = !!strokeStyle.pixelLine;
+        } else {
+          batchable.lineWidth = 0;
+          batchable.alignment = 0.5;
+          batchable.pixelLine = true;
+        }
+        batchable.baseColor = style.color;
+        batchable.alpha = style.alpha;
+        setTexture(
+          batchable,
+          (_b = style.texture) != null ? _b : Texture.WHITE,
+          () => generateTextureMatrix(new Matrix(), style, shape, matrix)
+        );
+        batches.push(batchable);
+      });
+    }
+    function addTexture(data, batches) {
+      const { image: texture, dx, dy, dw, dh, transform } = data;
+      const buildData = buildDataCache;
+      const points = [dx, dy, dx + dw, dy, dx + dw, dy + dh, dx, dy + dh];
+      if (transform) {
+        transformVertices(points, transform);
+      }
+      buildData.clear();
+      const triangles = buildSmoothFill(points, [], true, buildData);
+      const batchable = packBatchable(buildData, triangles);
+      if (!batchable) {
+        return;
+      }
+      batchable.lineWidth = 0;
+      batchable.alignment = 0.5;
+      batchable.pixelLine = true;
+      batchable.baseColor = data.style;
+      batchable.alpha = data.alpha;
+      setTexture(batchable, texture, () => {
+        const { x0, y0, x1, y1, x3, y3 } = texture.uvs;
+        const uvMatrix = new Matrix(
+          (x1 - x0) / dw,
+          (y1 - y0) / dw,
+          (x3 - x0) / dh,
+          (y3 - y0) / dh
+        );
+        uvMatrix.tx = x0 - dx * uvMatrix.a - dy * uvMatrix.c;
+        uvMatrix.ty = y0 - dx * uvMatrix.b - dy * uvMatrix.d;
+        if (transform) {
+          uvMatrix.append(tempMatrix$1.copyFrom(transform).invert());
+        }
+        return uvMatrix;
+      });
+      batches.push(batchable);
+    }
+    function packBatchable(buildData, triangles) {
+      const jointStart = 0;
+      const jointLen = buildData.joints.length;
+      packer.updateBufferSize(jointStart, jointLen, triangles.length, buildData);
+      if (buildData.vertexSize === 0) {
+        return null;
+      }
+      const geomFloats = new Float32Array(buildData.vertexSize * 10);
+      const geomIndices = buildData.indexSize > 65535 ? new Uint32Array(buildData.indexSize) : new Uint16Array(buildData.indexSize);
+      const [, finalIndexPos] = packer.packInterleavedGeometry(
+        jointStart,
+        jointLen,
+        triangles,
+        buildData,
+        geomFloats,
+        geomIndices,
+        0,
+        0
+      );
+      const batchable = BigPool.get(BatchableSmoothGraphics);
+      batchable.geometryData = {
+        vertices: geomFloats,
+        indices: geomIndices
+      };
+      batchable.indexOffset = 0;
+      batchable.indexSize = finalIndexPos;
+      batchable.attributeOffset = 0;
+      batchable.attributeSize = buildData.vertexSize;
+      return batchable;
+    }
+    function setTexture(batchable, texture, getUvMatrix) {
+      batchable.texture = texture;
+      if (texture === Texture.WHITE) {
+        batchable.batcherName = "smooth";
+        batchable.uvMatrix = null;
+      } else {
+        batchable.batcherName = "smoothTextured";
+        batchable.uvMatrix = getUvMatrix();
+      }
+    }
+    function getHoleArrays(holePrimitives) {
+      const holeArrays = [];
+      for (let k = 0; k < holePrimitives.length; k++) {
+        const { shape, transform } = holePrimitives[k];
+        const holePoints = [];
+        if (shapeBuilders[shape.type].build(shape, holePoints)) {
+          if (transform) {
+            transformVertices(holePoints, transform);
+          }
+          holeArrays.push(holePoints);
+        }
+      }
+      return holeArrays;
+    }
+
+    "use strict";
+    const glDashAlpha = `
+    float dd = uDash * vTravel.y;
+    if (dd > 0.0) {
+        float gg = uGap * vTravel.y;
+        if (gg > 0.0) {
+            float t = mod(vTravel.x, dd + gg);
+            alpha *= mix(
+                min(0.5 * dd + 0.5 - abs(t - 0.5 * dd), 1.0),
+                max(abs(t - 0.5 * gg - dd) - 0.5 * gg + 0.5, 0.0),
+                step(dd, t)
+            );
+        }
+    } else {
+        alpha = 0.0;
+    }
+`;
+    const wgslDashHeader = `
+struct DashUniforms {
+    uDash: f32,
+    uGap: f32,
+}
+
+@group(3) @binding(0) var<uniform> dashUniforms: DashUniforms;
+`;
+    const wgslDashAlpha = `
+    let dd = dashUniforms.uDash * input.vTravel.y;
+    if (dd > 0.0) {
+        let gg = dashUniforms.uGap * input.vTravel.y;
+        if (gg > 0.0) {
+            let t = input.vTravel.x % (dd + gg);
+            alpha *= mix(
+                min(0.5 * dd + 0.5 - abs(t - 0.5 * dd), 1.0),
+                max(abs(t - 0.5 * gg - dd) - 0.5 * gg + 0.5, 0.0),
+                step(dd, t)
+            );
+        }
+    } else {
+        alpha = 0.0;
+    }
+`;
+    class DashLineShader extends Shader {
+      /**
+       * @param options - Dash and gap lengths
+       */
+      constructor(options) {
+        const { dash = 8, gap = 5, maxTextures = 1 } = options != null ? options : {};
+        const localUniforms = new UniformGroup({
+          uTransformMatrix: { value: new Matrix(), type: "mat3x3<f32>" },
+          uColor: { value: new Float32Array([1, 1, 1, 1]), type: "vec4<f32>" },
+          uRound: { value: 0, type: "f32" }
+        });
+        const dashUniforms = new UniformGroup({
+          uDash: { value: dash, type: "f32" },
+          uGap: { value: gap, type: "f32" }
+        });
+        super({
+          glProgram: getSmoothGlProgram({
+            name: "smooth-dash",
+            maxTextures,
+            localUniforms: true,
+            fragmentHeader: "uniform float uDash;\nuniform float uGap;\n",
+            fragmentAlpha: glDashAlpha
+          }),
+          gpuProgram: getSmoothGpuProgram({
+            name: "smooth-dash",
+            maxTextures,
+            localUniforms: true,
+            fragmentHeader: wgslDashHeader,
+            fragmentAlpha: wgslDashAlpha
+          }),
+          resources: {
+            localUniforms,
+            dashUniforms,
+            batchSamplers: getBatchSamplersUniformGroup(maxTextures)
+          }
+        });
+        this._dashUniforms = dashUniforms;
+      }
+      /**
+       * Length of each dash, in pixels at a scale of 1. Set it to 0 to hide the strokes.
+       * @default 8
+       */
+      get dash() {
+        return this._dashUniforms.uniforms.uDash;
+      }
+      set dash(value) {
+        this._dashUniforms.uniforms.uDash = value;
+      }
+      /**
+       * Length of each gap between dashes, in pixels at a scale of 1.
+       * @default 5
+       */
+      get gap() {
+        return this._dashUniforms.uniforms.uGap;
+      }
+      set gap(value) {
+        this._dashUniforms.uniforms.uGap = value;
+      }
+    }
+
+    "use strict";
+    class SmoothGraphicsContextRenderData extends AbstractGraphicsContextRenderData {
+      constructor() {
+        super(...arguments);
+        /** Whether the batcher uses the textured vertex format */
+        this.textured = false;
+      }
+      init(options) {
+        const textured = !!options.textured;
+        if (this.batcher && this.textured !== textured) {
+          this.batcher.destroy();
+          this.batcher = null;
+        }
+        this.textured = textured;
+        super.init(options);
+      }
+      _createBatcher(maxTextures) {
+        return this.textured ? new SmoothTexturedBatcher({ maxTextures }) : new SmoothBatcher({ maxTextures });
+      }
+    }
+    class GpuSmoothGraphicsContext extends AbstractGpuGraphicsContext {
+    }
+    class SmoothGraphicsContextSystem extends AbstractGraphicsContextSystem {
+      constructor(renderer) {
+        super(renderer, "smoothGraphicsContext");
+      }
+      _createGpuContext() {
+        return new GpuSmoothGraphicsContext();
+      }
+      _buildContextData(context, gpuContext) {
+        buildSmoothContextData(context, gpuContext.batches);
+      }
+      _getGeometrySize(gpuContext) {
+        let attributes = 0;
+        let indices = 0;
+        for (let i = 0; i < gpuContext.batches.length; i++) {
+          attributes += gpuContext.batches[i].attributeSize;
+          indices += gpuContext.batches[i].indexSize;
+        }
+        return { attributes, indices };
+      }
+      _getRenderData(maxTextures, gpuContext) {
+        const textured = gpuContext.batches.some((batch) => batch.batcherName === "smoothTextured");
+        return BigPool.get(SmoothGraphicsContextRenderData, { maxTextures, textured });
+      }
+    }
+    /** @ignore */
+    SmoothGraphicsContextSystem.extension = {
+      type: [
+        ExtensionType.WebGLSystem,
+        ExtensionType.WebGPUSystem
+      ],
+      name: "smoothGraphicsContext"
+    };
+
+    "use strict";
+    class SmoothGraphicsPipe extends AbstractGraphicsPipe {
+      constructor(renderer, adaptor) {
+        super(renderer, adaptor, "smoothGraphics");
+        this._batchableClass = BatchableSmoothGraphics;
+      }
+      get _contextSystem() {
+        return this.renderer.smoothGraphicsContext;
+      }
+    }
+    /** @ignore */
+    SmoothGraphicsPipe.extension = {
+      type: [
+        ExtensionType.WebGLPipes,
+        ExtensionType.WebGPUPipes
+      ],
+      name: "smoothGraphics"
+    };
+
+    "use strict";
+    extensions.add(
+      SmoothGraphicsPipe,
+      CanvasSmoothGraphicsPipe,
+      SmoothGraphicsContextSystem,
+      GlSmoothGraphicsAdaptor,
+      GpuSmoothGraphicsAdaptor,
+      SmoothBatcher,
+      SmoothTexturedBatcher
+    );
+
+    "use strict";
+    var __defProp$d = Object.defineProperty;
+    var __getOwnPropSymbols$e = Object.getOwnPropertySymbols;
+    var __hasOwnProp$e = Object.prototype.hasOwnProperty;
+    var __propIsEnum$e = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$d = (obj, key, value) => key in obj ? __defProp$d(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$d = (a, b) => {
+      for (var prop in b || (b = {}))
+        if (__hasOwnProp$e.call(b, prop))
+          __defNormalProp$d(a, prop, b[prop]);
+      if (__getOwnPropSymbols$e)
+        for (var prop of __getOwnPropSymbols$e(b)) {
+          if (__propIsEnum$e.call(b, prop))
+            __defNormalProp$d(a, prop, b[prop]);
+        }
+      return a;
+    };
+    class SmoothGraphics extends Graphics {
+      /**
+       * @param options - Options for the SmoothGraphics, or a context to draw
+       */
+      constructor(options) {
+        if (options instanceof GraphicsContext) {
+          options = { context: options };
+        }
+        super(__spreadValues$d({ label: "SmoothGraphics" }, options));
+        /** @internal */
+        this.renderPipeId = "smoothGraphics";
+      }
+      /**
+       * Creates a new SmoothGraphics with the same context.
+       * @param deep - Whether to clone the context too, instead of sharing it
+       * @returns A new SmoothGraphics
+       */
+      clone(deep = false) {
+        if (deep) {
+          return new SmoothGraphics(this.context.clone());
+        }
+        this._ownedContext = null;
+        return new SmoothGraphics(this.context);
+      }
     }
 
     "use strict";
@@ -58884,19 +62984,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$d = Object.defineProperty;
-    var __getOwnPropSymbols$e = Object.getOwnPropertySymbols;
-    var __hasOwnProp$e = Object.prototype.hasOwnProperty;
-    var __propIsEnum$e = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$d = (obj, key, value) => key in obj ? __defProp$d(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$d = (a, b) => {
+    var __defProp$c = Object.defineProperty;
+    var __getOwnPropSymbols$d = Object.getOwnPropertySymbols;
+    var __hasOwnProp$d = Object.prototype.hasOwnProperty;
+    var __propIsEnum$d = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$c = (obj, key, value) => key in obj ? __defProp$c(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$c = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$e.call(b, prop))
-          __defNormalProp$d(a, prop, b[prop]);
-      if (__getOwnPropSymbols$e)
-        for (var prop of __getOwnPropSymbols$e(b)) {
-          if (__propIsEnum$e.call(b, prop))
-            __defNormalProp$d(a, prop, b[prop]);
+        if (__hasOwnProp$d.call(b, prop))
+          __defNormalProp$c(a, prop, b[prop]);
+      if (__getOwnPropSymbols$d)
+        for (var prop of __getOwnPropSymbols$d(b)) {
+          if (__propIsEnum$d.call(b, prop))
+            __defNormalProp$c(a, prop, b[prop]);
         }
       return a;
     };
@@ -58908,7 +63008,7 @@ ${parts.join("\n")}
        * @param {Function} [options.sortFunction] - Custom function to sort layer children. Default sorts by zIndex
        */
       constructor(options = {}) {
-        options = __spreadValues$d(__spreadValues$d({}, _RenderLayer.defaultOptions), options);
+        options = __spreadValues$c(__spreadValues$c({}, _RenderLayer.defaultOptions), options);
         super();
         /**
          * The list of objects that this layer is responsible for rendering. Objects in this list maintain
@@ -59338,19 +63438,19 @@ ${parts.join("\n")}
     let RenderLayer = _RenderLayer;
 
     "use strict";
-    var __defProp$c = Object.defineProperty;
-    var __getOwnPropSymbols$d = Object.getOwnPropertySymbols;
-    var __hasOwnProp$d = Object.prototype.hasOwnProperty;
-    var __propIsEnum$d = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$c = (obj, key, value) => key in obj ? __defProp$c(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$c = (a, b) => {
+    var __defProp$b = Object.defineProperty;
+    var __getOwnPropSymbols$c = Object.getOwnPropertySymbols;
+    var __hasOwnProp$c = Object.prototype.hasOwnProperty;
+    var __propIsEnum$c = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$b = (obj, key, value) => key in obj ? __defProp$b(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$b = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$d.call(b, prop))
-          __defNormalProp$c(a, prop, b[prop]);
-      if (__getOwnPropSymbols$d)
-        for (var prop of __getOwnPropSymbols$d(b)) {
-          if (__propIsEnum$d.call(b, prop))
-            __defNormalProp$c(a, prop, b[prop]);
+        if (__hasOwnProp$c.call(b, prop))
+          __defNormalProp$b(a, prop, b[prop]);
+      if (__getOwnPropSymbols$c)
+        for (var prop of __getOwnPropSymbols$c(b)) {
+          if (__propIsEnum$c.call(b, prop))
+            __defNormalProp$b(a, prop, b[prop]);
         }
       return a;
     };
@@ -59376,7 +63476,7 @@ ${parts.join("\n")}
        */
       build(options) {
         var _a, _b, _c, _d;
-        options = __spreadValues$c(__spreadValues$c({}, _PlaneGeometry.defaultOptions), options);
+        options = __spreadValues$b(__spreadValues$b({}, _PlaneGeometry.defaultOptions), options);
         this.verticesX = (_a = this.verticesX) != null ? _a : options.verticesX;
         this.verticesY = (_b = this.verticesY) != null ? _b : options.verticesY;
         this.width = (_c = this.width) != null ? _c : options.width;
@@ -59670,21 +63770,21 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$b = Object.defineProperty;
+    var __defProp$a = Object.defineProperty;
     var __defProps$7 = Object.defineProperties;
     var __getOwnPropDescs$7 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$c = Object.getOwnPropertySymbols;
-    var __hasOwnProp$c = Object.prototype.hasOwnProperty;
-    var __propIsEnum$c = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$b = (obj, key, value) => key in obj ? __defProp$b(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$b = (a, b) => {
+    var __getOwnPropSymbols$b = Object.getOwnPropertySymbols;
+    var __hasOwnProp$b = Object.prototype.hasOwnProperty;
+    var __propIsEnum$b = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$a = (obj, key, value) => key in obj ? __defProp$a(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$a = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$c.call(b, prop))
-          __defNormalProp$b(a, prop, b[prop]);
-      if (__getOwnPropSymbols$c)
-        for (var prop of __getOwnPropSymbols$c(b)) {
-          if (__propIsEnum$c.call(b, prop))
-            __defNormalProp$b(a, prop, b[prop]);
+        if (__hasOwnProp$b.call(b, prop))
+          __defNormalProp$a(a, prop, b[prop]);
+      if (__getOwnPropSymbols$b)
+        for (var prop of __getOwnPropSymbols$b(b)) {
+          if (__propIsEnum$b.call(b, prop))
+            __defNormalProp$a(a, prop, b[prop]);
         }
       return a;
     };
@@ -59692,11 +63792,11 @@ ${parts.join("\n")}
     var __objRest$6 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$c.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$b.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$c)
-        for (var prop of __getOwnPropSymbols$c(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$c.call(source, prop))
+      if (source != null && __getOwnPropSymbols$b)
+        for (var prop of __getOwnPropSymbols$b(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$b.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -59706,7 +63806,7 @@ ${parts.join("\n")}
        * @param options - Options to be applied to PerspectiveMesh
        */
       constructor(options) {
-        options = __spreadValues$b(__spreadValues$b({}, _PerspectiveMesh.defaultOptions), options);
+        options = __spreadValues$a(__spreadValues$a({}, _PerspectiveMesh.defaultOptions), options);
         const _a = options, { texture, verticesX, verticesY } = _a, rest = __objRest$6(_a, ["texture", "verticesX", "verticesY"]);
         const planeGeometry = new PerspectivePlaneGeometry(definedProps({
           width: texture.width,
@@ -59714,7 +63814,7 @@ ${parts.join("\n")}
           verticesX,
           verticesY
         }));
-        super(definedProps(__spreadProps$7(__spreadValues$b({}, rest), { geometry: planeGeometry })));
+        super(definedProps(__spreadProps$7(__spreadValues$a({}, rest), { geometry: planeGeometry })));
         this._texture = texture;
         this.geometry.setCorners(
           options.x0,
@@ -59852,21 +63952,21 @@ ${parts.join("\n")}
     let PerspectiveMesh = _PerspectiveMesh;
 
     "use strict";
-    var __defProp$a = Object.defineProperty;
+    var __defProp$9 = Object.defineProperty;
     var __defProps$6 = Object.defineProperties;
     var __getOwnPropDescs$6 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$b = Object.getOwnPropertySymbols;
-    var __hasOwnProp$b = Object.prototype.hasOwnProperty;
-    var __propIsEnum$b = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$a = (obj, key, value) => key in obj ? __defProp$a(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$a = (a, b) => {
+    var __getOwnPropSymbols$a = Object.getOwnPropertySymbols;
+    var __hasOwnProp$a = Object.prototype.hasOwnProperty;
+    var __propIsEnum$a = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$9 = (obj, key, value) => key in obj ? __defProp$9(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$9 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$b.call(b, prop))
-          __defNormalProp$a(a, prop, b[prop]);
-      if (__getOwnPropSymbols$b)
-        for (var prop of __getOwnPropSymbols$b(b)) {
-          if (__propIsEnum$b.call(b, prop))
-            __defNormalProp$a(a, prop, b[prop]);
+        if (__hasOwnProp$a.call(b, prop))
+          __defNormalProp$9(a, prop, b[prop]);
+      if (__getOwnPropSymbols$a)
+        for (var prop of __getOwnPropSymbols$a(b)) {
+          if (__propIsEnum$a.call(b, prop))
+            __defNormalProp$9(a, prop, b[prop]);
         }
       return a;
     };
@@ -59874,11 +63974,11 @@ ${parts.join("\n")}
     var __objRest$5 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$b.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$a.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$b)
-        for (var prop of __getOwnPropSymbols$b(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$b.call(source, prop))
+      if (source != null && __getOwnPropSymbols$a)
+        for (var prop of __getOwnPropSymbols$a(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$a.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -59895,7 +63995,7 @@ ${parts.join("\n")}
           verticesX,
           verticesY
         }));
-        super(definedProps(__spreadProps$6(__spreadValues$a({}, rest), { geometry: planeGeometry, texture })));
+        super(definedProps(__spreadProps$6(__spreadValues$9({}, rest), { geometry: planeGeometry, texture })));
         this.texture = texture;
         this.autoResize = true;
       }
@@ -59957,19 +64057,19 @@ ${parts.join("\n")}
     }
 
     "use strict";
-    var __defProp$9 = Object.defineProperty;
-    var __getOwnPropSymbols$a = Object.getOwnPropertySymbols;
-    var __hasOwnProp$a = Object.prototype.hasOwnProperty;
-    var __propIsEnum$a = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$9 = (obj, key, value) => key in obj ? __defProp$9(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$9 = (a, b) => {
+    var __defProp$8 = Object.defineProperty;
+    var __getOwnPropSymbols$9 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$9 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$9 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$8 = (obj, key, value) => key in obj ? __defProp$8(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$8 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$a.call(b, prop))
-          __defNormalProp$9(a, prop, b[prop]);
-      if (__getOwnPropSymbols$a)
-        for (var prop of __getOwnPropSymbols$a(b)) {
-          if (__propIsEnum$a.call(b, prop))
-            __defNormalProp$9(a, prop, b[prop]);
+        if (__hasOwnProp$9.call(b, prop))
+          __defNormalProp$8(a, prop, b[prop]);
+      if (__getOwnPropSymbols$9)
+        for (var prop of __getOwnPropSymbols$9(b)) {
+          if (__propIsEnum$9.call(b, prop))
+            __defNormalProp$8(a, prop, b[prop]);
         }
       return a;
     };
@@ -59978,7 +64078,7 @@ ${parts.join("\n")}
        * @param options - Options to be applied to rope geometry
        */
       constructor(options) {
-        const { width, points, textureScale } = __spreadValues$9(__spreadValues$9({}, _RopeGeometry.defaultOptions), options);
+        const { width, points, textureScale } = __spreadValues$8(__spreadValues$8({}, _RopeGeometry.defaultOptions), options);
         super({
           positions: new Float32Array(points.length * 4),
           uvs: new Float32Array(points.length * 4),
@@ -60117,21 +64217,21 @@ ${parts.join("\n")}
     let RopeGeometry = _RopeGeometry;
 
     "use strict";
-    var __defProp$8 = Object.defineProperty;
+    var __defProp$7 = Object.defineProperty;
     var __defProps$5 = Object.defineProperties;
     var __getOwnPropDescs$5 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$9 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$9 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$9 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$8 = (obj, key, value) => key in obj ? __defProp$8(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$8 = (a, b) => {
+    var __getOwnPropSymbols$8 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$8 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$8 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$7 = (obj, key, value) => key in obj ? __defProp$7(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$7 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$9.call(b, prop))
-          __defNormalProp$8(a, prop, b[prop]);
-      if (__getOwnPropSymbols$9)
-        for (var prop of __getOwnPropSymbols$9(b)) {
-          if (__propIsEnum$9.call(b, prop))
-            __defNormalProp$8(a, prop, b[prop]);
+        if (__hasOwnProp$8.call(b, prop))
+          __defNormalProp$7(a, prop, b[prop]);
+      if (__getOwnPropSymbols$8)
+        for (var prop of __getOwnPropSymbols$8(b)) {
+          if (__propIsEnum$8.call(b, prop))
+            __defNormalProp$7(a, prop, b[prop]);
         }
       return a;
     };
@@ -60139,11 +64239,11 @@ ${parts.join("\n")}
     var __objRest$4 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$9.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$8.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$9)
-        for (var prop of __getOwnPropSymbols$9(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$9.call(source, prop))
+      if (source != null && __getOwnPropSymbols$8)
+        for (var prop of __getOwnPropSymbols$8(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$8.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -60159,12 +64259,12 @@ ${parts.join("\n")}
        * and downsampling here. If set to zero, texture will be stretched instead.
        */
       constructor(options) {
-        const _a = __spreadValues$8(__spreadValues$8({}, _MeshRope.defaultOptions), options), { width, texture, points, textureScale } = _a, rest = __objRest$4(_a, ["width", "texture", "points", "textureScale"]);
+        const _a = __spreadValues$7(__spreadValues$7({}, _MeshRope.defaultOptions), options), { width, texture, points, textureScale } = _a, rest = __objRest$4(_a, ["width", "texture", "points", "textureScale"]);
         const ropeGeometry = new RopeGeometry(definedProps({ width: width != null ? width : texture.height, points, textureScale }));
         if (textureScale > 0) {
           texture.source.style.addressMode = "repeat";
         }
-        super(definedProps(__spreadProps$5(__spreadValues$8({}, rest), {
+        super(definedProps(__spreadProps$5(__spreadValues$7({}, rest), {
           texture,
           geometry: ropeGeometry
         })));
@@ -60207,21 +64307,21 @@ ${parts.join("\n")}
     let MeshRope = _MeshRope;
 
     "use strict";
-    var __defProp$7 = Object.defineProperty;
+    var __defProp$6 = Object.defineProperty;
     var __defProps$4 = Object.defineProperties;
     var __getOwnPropDescs$4 = Object.getOwnPropertyDescriptors;
-    var __getOwnPropSymbols$8 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$8 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$8 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$7 = (obj, key, value) => key in obj ? __defProp$7(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$7 = (a, b) => {
+    var __getOwnPropSymbols$7 = Object.getOwnPropertySymbols;
+    var __hasOwnProp$7 = Object.prototype.hasOwnProperty;
+    var __propIsEnum$7 = Object.prototype.propertyIsEnumerable;
+    var __defNormalProp$6 = (obj, key, value) => key in obj ? __defProp$6(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+    var __spreadValues$6 = (a, b) => {
       for (var prop in b || (b = {}))
-        if (__hasOwnProp$8.call(b, prop))
-          __defNormalProp$7(a, prop, b[prop]);
-      if (__getOwnPropSymbols$8)
-        for (var prop of __getOwnPropSymbols$8(b)) {
-          if (__propIsEnum$8.call(b, prop))
-            __defNormalProp$7(a, prop, b[prop]);
+        if (__hasOwnProp$7.call(b, prop))
+          __defNormalProp$6(a, prop, b[prop]);
+      if (__getOwnPropSymbols$7)
+        for (var prop of __getOwnPropSymbols$7(b)) {
+          if (__propIsEnum$7.call(b, prop))
+            __defNormalProp$6(a, prop, b[prop]);
         }
       return a;
     };
@@ -60229,11 +64329,11 @@ ${parts.join("\n")}
     var __objRest$3 = (source, exclude) => {
       var target = {};
       for (var prop in source)
-        if (__hasOwnProp$8.call(source, prop) && exclude.indexOf(prop) < 0)
+        if (__hasOwnProp$7.call(source, prop) && exclude.indexOf(prop) < 0)
           target[prop] = source[prop];
-      if (source != null && __getOwnPropSymbols$8)
-        for (var prop of __getOwnPropSymbols$8(source)) {
-          if (exclude.indexOf(prop) < 0 && __propIsEnum$8.call(source, prop))
+      if (source != null && __getOwnPropSymbols$7)
+        for (var prop of __getOwnPropSymbols$7(source)) {
+          if (exclude.indexOf(prop) < 0 && __propIsEnum$7.call(source, prop))
             target[prop] = source[prop];
         }
       return target;
@@ -60250,7 +64350,7 @@ ${parts.join("\n")}
           indices,
           topology
         }));
-        super(definedProps(__spreadProps$4(__spreadValues$7({}, rest), {
+        super(definedProps(__spreadProps$4(__spreadValues$6({}, rest), {
           texture,
           geometry
         })));
@@ -60410,6 +64510,7 @@ ${parts.join("\n")}
     `);
       funcFragments.unshift(`
         var stride = ${offset};
+        var offset = 0, w0 = 0, w1 = 0, h0 = 0, h1 = 0;
     `);
       const functionSource = funcFragments.join("\n");
       return new Function("ps", "f32v", "u32v", functionSource);
@@ -60752,31 +64853,22 @@ ${parts.join("\n")}
     };
 
     "use strict";
-    var __defProp$6 = Object.defineProperty;
-    var __getOwnPropSymbols$7 = Object.getOwnPropertySymbols;
-    var __hasOwnProp$7 = Object.prototype.hasOwnProperty;
-    var __propIsEnum$7 = Object.prototype.propertyIsEnumerable;
-    var __defNormalProp$6 = (obj, key, value) => key in obj ? __defProp$6(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-    var __spreadValues$6 = (a, b) => {
-      for (var prop in b || (b = {}))
-        if (__hasOwnProp$7.call(b, prop))
-          __defNormalProp$6(a, prop, b[prop]);
-      if (__getOwnPropSymbols$7)
-        for (var prop of __getOwnPropSymbols$7(b)) {
-          if (__propIsEnum$7.call(b, prop))
-            __defNormalProp$6(a, prop, b[prop]);
-        }
-      return a;
-    };
     const _Particle = class _Particle {
       constructor(options) {
-        if (options instanceof Texture) {
-          this.texture = options;
-          assignWithIgnore(this, _Particle.defaultOptions, {});
-        } else {
-          const combined = __spreadValues$6(__spreadValues$6({}, _Particle.defaultOptions), options);
-          assignWithIgnore(this, combined, {});
-        }
+        var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+        const defaults = _Particle.defaultOptions;
+        const isTexture = options instanceof Texture;
+        const opts = isTexture ? defaults : options != null ? options : defaults;
+        this.texture = isTexture ? options : (_a = opts.texture) != null ? _a : defaults.texture;
+        this.anchorX = (_b = opts.anchorX) != null ? _b : defaults.anchorX;
+        this.anchorY = (_c = opts.anchorY) != null ? _c : defaults.anchorY;
+        this.x = (_d = opts.x) != null ? _d : defaults.x;
+        this.y = (_e = opts.y) != null ? _e : defaults.y;
+        this.scaleX = (_f = opts.scaleX) != null ? _f : defaults.scaleX;
+        this.scaleY = (_g = opts.scaleY) != null ? _g : defaults.scaleY;
+        this.rotation = (_h = opts.rotation) != null ? _h : defaults.rotation;
+        this.tint = (_i = opts.tint) != null ? _i : defaults.tint;
+        this.alpha = (_j = opts.alpha) != null ? _j : defaults.alpha;
       }
       /**
        * The transparency of the particle. Values range from 0 (fully transparent)
@@ -60853,7 +64945,7 @@ ${parts.join("\n")}
         return bgr2rgb(this._tint);
       }
       set tint(value) {
-        this._tint = Color.shared.setValue(value != null ? value : 16777215).toBgrNumber();
+        this._tint = typeof value === "number" ? bgr2rgb(value) : Color.shared.setValue(value != null ? value : 16777215).toBgrNumber();
         this._updateColor();
       }
       _updateColor() {
@@ -61050,6 +65142,7 @@ ${parts.join("\n")}
       return target;
     };
     const emptyBounds = new Bounds(0, 0, 0, 0);
+    const BULK_REMOVE_THRESHOLD = 48;
     const _ParticleContainer = class _ParticleContainer extends ViewContainer {
       /**
        * @param options - The options for creating the sprite.
@@ -61138,6 +65231,10 @@ ${parts.join("\n")}
        * @see {@link ParticleContainer#removeParticleAt} For removing a particle at a specific index
        */
       removeParticle(...children) {
+        if (children.length > BULK_REMOVE_THRESHOLD) {
+          if (this._removeParticlesInOnePass(children)) this.onViewUpdate();
+          return children[0];
+        }
         let didRemove = false;
         for (let i = 0; i < children.length; i++) {
           const index = this.particleChildren.indexOf(children[i]);
@@ -61148,6 +65245,35 @@ ${parts.join("\n")}
         }
         if (didRemove) this.onViewUpdate();
         return children[0];
+      }
+      /**
+       * Removes many particles with a single compaction of `particleChildren` instead of an
+       * indexOf + splice per particle. Each argument removes the first remaining occurrence of that
+       * particle, the same as the per-particle path, and the order of the kept particles is unchanged.
+       * @param children - The particles to remove
+       * @returns true if any particle was removed
+       */
+      _removeParticlesInOnePass(children) {
+        var _a;
+        const counts = /* @__PURE__ */ new Map();
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i];
+          counts.set(child, ((_a = counts.get(child)) != null ? _a : 0) + 1);
+        }
+        const particles = this.particleChildren;
+        const length = particles.length;
+        let write = 0;
+        for (let read = 0; read < length; read++) {
+          const particle = particles[read];
+          const count = counts.get(particle);
+          if (count) {
+            counts.set(particle, count - 1);
+          } else {
+            particles[write++] = particle;
+          }
+        }
+        particles.length = write;
+        return write !== length;
       }
       /**
        * Updates the particle container's internal state. Call this method after manually modifying
@@ -62529,7 +66655,9 @@ ${parts.join("\n")}
         this.chars = res.chars;
         this.words = res.words;
         this.lines = res.lines;
-        this.addChild(...this.lines);
+        if (this.lines.length > 0) {
+          this.addChild(...this.lines);
+        }
         this.charAnchor = this._charAnchor;
         this.wordAnchor = this._wordAnchor;
         this.lineAnchor = this._lineAnchor;
@@ -63421,8 +67549,15 @@ ${parts.join("\n")}
 
     "use strict";
 
+    exports.AbstractBatchableGraphics = AbstractBatchableGraphics;
     exports.AbstractBitmapFont = AbstractBitmapFont;
     exports.AbstractBitmapTextPipe = AbstractBitmapTextPipe;
+    exports.AbstractGlGraphicsAdaptor = AbstractGlGraphicsAdaptor;
+    exports.AbstractGpuGraphicsAdaptor = AbstractGpuGraphicsAdaptor;
+    exports.AbstractGpuGraphicsContext = AbstractGpuGraphicsContext;
+    exports.AbstractGraphicsContextRenderData = AbstractGraphicsContextRenderData;
+    exports.AbstractGraphicsContextSystem = AbstractGraphicsContextSystem;
+    exports.AbstractGraphicsPipe = AbstractGraphicsPipe;
     exports.AbstractRenderer = AbstractRenderer;
     exports.AbstractSplitText = AbstractSplitText;
     exports.AbstractText = AbstractText;
@@ -63450,6 +67585,7 @@ ${parts.join("\n")}
     exports.BatchableGraphics = BatchableGraphics;
     exports.BatchableHTMLText = BatchableHTMLText;
     exports.BatchableMesh = BatchableMesh;
+    exports.BatchableSmoothGraphics = BatchableSmoothGraphics;
     exports.BatchableSprite = BatchableSprite;
     exports.BatchableText = BatchableText;
     exports.Batcher = Batcher;
@@ -63495,6 +67631,7 @@ ${parts.join("\n")}
     exports.CanvasRenderTargetSystem = CanvasRenderTargetSystem;
     exports.CanvasRenderer = CanvasRenderer;
     exports.CanvasRendererTextSystem = CanvasRendererTextSystem;
+    exports.CanvasSmoothGraphicsPipe = CanvasSmoothGraphicsPipe;
     exports.CanvasSource = CanvasSource;
     exports.CanvasStencilMaskPipe = CanvasStencilMaskPipe;
     exports.CanvasTextGenerator = CanvasTextGenerator;
@@ -63528,6 +67665,7 @@ ${parts.join("\n")}
     exports.DRAW_MODES = DRAW_MODES;
     exports.DXGI_FORMAT = DXGI_FORMAT;
     exports.DXGI_TO_TEXTURE_FORMAT = DXGI_TO_TEXTURE_FORMAT;
+    exports.DashLineShader = DashLineShader;
     exports.DefaultBatcher = DefaultBatcher;
     exports.DefaultShader = DefaultShader;
     exports.DisplacementFilter = DisplacementFilter;
@@ -63540,6 +67678,7 @@ ${parts.join("\n")}
     exports.ExtensionType = ExtensionType;
     exports.ExternalSource = ExternalSource;
     exports.ExtractSystem = ExtractSystem;
+    exports.FILL_EXPAND_BASES = FILL_EXPAND_BASES;
     exports.FOURCC_TO_TEXTURE_FORMAT = FOURCC_TO_TEXTURE_FORMAT;
     exports.FederatedContainer = FederatedContainer;
     exports.FederatedEvent = FederatedEvent;
@@ -63584,6 +67723,7 @@ ${parts.join("\n")}
     exports.GlRenderTargetAdaptor = GlRenderTargetAdaptor;
     exports.GlRenderTargetSystem = GlRenderTargetSystem;
     exports.GlShaderSystem = GlShaderSystem;
+    exports.GlSmoothGraphicsAdaptor = GlSmoothGraphicsAdaptor;
     exports.GlStateSystem = GlStateSystem;
     exports.GlStencilSystem = GlStencilSystem;
     exports.GlTexture = GlTexture;
@@ -63594,10 +67734,12 @@ ${parts.join("\n")}
     exports.GlobalUniformSystem = GlobalUniformSystem;
     exports.Gpu3dMipmapGenerator = Gpu3dMipmapGenerator;
     exports.GpuBatchAdaptor = GpuBatchAdaptor;
+    exports.GpuBindGroupEntry = GpuBindGroupEntry;
     exports.GpuBlendModesToPixi = GpuBlendModesToPixi;
     exports.GpuBufferData = GpuBufferData;
     exports.GpuBufferSystem = GpuBufferSystem;
     exports.GpuColorMaskSystem = GpuColorMaskSystem;
+    exports.GpuDepthCopy = GpuDepthCopy;
     exports.GpuDeviceSystem = GpuDeviceSystem;
     exports.GpuEncoderSystem = GpuEncoderSystem;
     exports.GpuGraphicsAdaptor = GpuGraphicsAdaptor;
@@ -63606,6 +67748,7 @@ ${parts.join("\n")}
     exports.GpuMeshAdapter = GpuMeshAdapter;
     exports.GpuMipmapGenerator = GpuMipmapGenerator;
     exports.GpuMsaaRestore = GpuMsaaRestore;
+    exports.GpuMsaaTexture = GpuMsaaTexture;
     exports.GpuParticleContainerAdaptor = GpuParticleContainerAdaptor;
     exports.GpuParticleContainerPipe = GpuParticleContainerPipe;
     exports.GpuProgram = GpuProgram;
@@ -63613,6 +67756,8 @@ ${parts.join("\n")}
     exports.GpuRenderTargetAdaptor = GpuRenderTargetAdaptor;
     exports.GpuRenderTargetSystem = GpuRenderTargetSystem;
     exports.GpuShaderSystem = GpuShaderSystem;
+    exports.GpuSmoothGraphicsAdaptor = GpuSmoothGraphicsAdaptor;
+    exports.GpuSmoothGraphicsContext = GpuSmoothGraphicsContext;
     exports.GpuStateSystem = GpuStateSystem;
     exports.GpuStencilModesToPixi = GpuStencilModesToPixi;
     exports.GpuStencilSystem = GpuStencilSystem;
@@ -63635,6 +67780,7 @@ ${parts.join("\n")}
     exports.IGLUniformData = IGLUniformData;
     exports.ImageSource = ImageSource;
     exports.InstructionSet = InstructionSet;
+    exports.JOINT_TYPE = JOINT_TYPE;
     exports.KTX = KTX;
     exports.Loader = Loader;
     exports.LoaderParserPriority = LoaderParserPriority;
@@ -63714,6 +67860,16 @@ ${parts.join("\n")}
     exports.ShapePath = ShapePath;
     exports.SharedRenderPipes = SharedRenderPipes;
     exports.SharedSystems = SharedSystems;
+    exports.SmoothBatchGeometry = SmoothBatchGeometry;
+    exports.SmoothBatcher = SmoothBatcher;
+    exports.SmoothBuildData = SmoothBuildData;
+    exports.SmoothGraphics = SmoothGraphics;
+    exports.SmoothGraphicsContextRenderData = SmoothGraphicsContextRenderData;
+    exports.SmoothGraphicsContextSystem = SmoothGraphicsContextSystem;
+    exports.SmoothGraphicsPipe = SmoothGraphicsPipe;
+    exports.SmoothSegmentPacker = SmoothSegmentPacker;
+    exports.SmoothShader = SmoothShader;
+    exports.SmoothTexturedBatcher = SmoothTexturedBatcher;
     exports.SplitBitmapText = SplitBitmapText;
     exports.SplitText = SplitText;
     exports.Sprite = Sprite;
@@ -63816,6 +67972,12 @@ ${parts.join("\n")}
     exports.buildSVGPath = buildSVGPath;
     exports.buildSVGStrokeAttributes = buildSVGStrokeAttributes;
     exports.buildSimpleUvs = buildSimpleUvs;
+    exports.buildSmoothCircleFill = buildSmoothCircleFill;
+    exports.buildSmoothCircleLine = buildSmoothCircleLine;
+    exports.buildSmoothCirclePath = buildSmoothCirclePath;
+    exports.buildSmoothContextData = buildSmoothContextData;
+    exports.buildSmoothFill = buildSmoothFill;
+    exports.buildSmoothLine = buildSmoothLine;
     exports.buildTriangle = buildTriangle;
     exports.buildUvs = buildUvs;
     exports.cacheAsTextureMixin = cacheAsTextureMixin;
@@ -63823,6 +67985,7 @@ ${parts.join("\n")}
     exports.calculatePathArea = calculatePathArea;
     exports.calculateProjection = calculateProjection;
     exports.canUseNewCanvasBlendModes = canUseNewCanvasBlendModes;
+    exports.canvasAllowedFormats = canvasAllowedFormats;
     exports.canvasTextSplit = canvasTextSplit;
     exports.canvasUtils = canvasUtils;
     exports.checkChildrenDidChange = checkChildrenDidChange;
@@ -63867,6 +68030,8 @@ ${parts.join("\n")}
     exports.createLevelBuffersFromKTX = createLevelBuffersFromKTX;
     exports.createStringVariations = createStringVariations;
     exports.createTexture = createTexture;
+    exports.createTextureOptionsFromBasis = createTextureOptionsFromBasis;
+    exports.createTextureOptionsFromKTX = createTextureOptionsFromKTX;
     exports.createUboElementsSTD40 = createUboElementsSTD40;
     exports.createUboElementsWGSL = createUboElementsWGSL;
     exports.createUboSyncFunctionSTD40 = createUboSyncFunctionSTD40;
@@ -63902,6 +68067,8 @@ ${parts.join("\n")}
     exports.extractAttributesFromGlProgram = extractAttributesFromGlProgram;
     exports.extractAttributesFromGpuProgram = extractAttributesFromGpuProgram;
     exports.extractFontFamilies = extractFontFamilies;
+    exports.extractFragmentOutputMaskFromGlProgram = extractFragmentOutputMaskFromGlProgram;
+    exports.extractFragmentOutputMaskFromGpuProgram = extractFragmentOutputMaskFromGpuProgram;
     exports.extractStructAndGroups = extractStructAndGroups;
     exports.extractSubpaths = extractSubpaths;
     exports.extractSvgUrlId = extractSvgUrlId;
@@ -63924,6 +68091,8 @@ ${parts.join("\n")}
     exports.generateParticleUpdateFunction = generateParticleUpdateFunction;
     exports.generateProgram = generateProgram;
     exports.generateShaderSyncCode = generateShaderSyncCode;
+    exports.generateSmoothGlSource = generateSmoothGlSource;
+    exports.generateSmoothWgslSource = generateSmoothWgslSource;
     exports.generateTextStyleKey = generateTextStyleKey;
     exports.generateTextureBatchBit = generateTextureBatchBit;
     exports.generateTextureBatchBitGl = generateTextureBatchBitGl;
@@ -63957,13 +68126,15 @@ ${parts.join("\n")}
     exports.getPo2TextureFromSource = getPo2TextureFromSource;
     exports.getResolutionOfUrl = getResolutionOfUrl;
     exports.getSVGUrl = getSVGUrl;
+    exports.getSmoothGlProgram = getSmoothGlProgram;
+    exports.getSmoothGpuProgram = getSmoothGpuProgram;
     exports.getSupportedCompressedTextureFormats = getSupportedCompressedTextureFormats;
     exports.getSupportedGPUCompressedTextureFormats = getSupportedGPUCompressedTextureFormats;
     exports.getSupportedGlCompressedTextureFormats = getSupportedGlCompressedTextureFormats;
     exports.getSupportedTextureFormats = getSupportedTextureFormats;
     exports.getTemporaryCanvasFromImage = getTemporaryCanvasFromImage;
     exports.getTestContext = getTestContext;
-    exports.getTexelRangeRects = getTexelRangeRects;
+    exports.getTexelRangeBoxes = getTexelRangeBoxes;
     exports.getTextureBatchBindGroup = getTextureBatchBindGroup;
     exports.getTextureDefaultMatrix = getTextureDefaultMatrix;
     exports.getTextureFormatFromKTXTexture = getTextureFormatFromKTXTexture;
@@ -64007,7 +68178,9 @@ ${parts.join("\n")}
     exports.isSingleItem = isSingleItem;
     exports.isWebGLSupported = isWebGLSupported;
     exports.isWebGPUSupported = isWebGPUSupported;
+    exports.isWebKit = isWebKit;
     exports.ktxTranscoderUrls = ktxTranscoderUrls;
+    exports.loadASTC = loadASTC;
     exports.loadBasis = loadBasis;
     exports.loadBasisOnWorker = loadBasisOnWorker;
     exports.loadBitmapFont = loadBitmapFont;
@@ -64064,6 +68237,7 @@ ${parts.join("\n")}
     exports.nonCompressedFormats = nonCompressedFormats;
     exports.normalizeExtensionPriority = normalizeExtensionPriority;
     exports.onRenderMixin = onRenderMixin;
+    exports.parseASTC = parseASTC;
     exports.parseDDS = parseDDS;
     exports.parseFunctionBody = parseFunctionBody;
     exports.parseKTX = parseKTX;
@@ -64104,6 +68278,7 @@ ${parts.join("\n")}
     exports.sortMixin = sortMixin;
     exports.spritesheetAsset = spritesheetAsset;
     exports.squaredDistanceToLineSegment = squaredDistanceToLineSegment;
+    exports.stripShaderComments = stripShaderComments;
     exports.stripVersion = stripVersion;
     exports.styleAttributes = styleAttributes;
     exports.testImageFormat = testImageFormat;

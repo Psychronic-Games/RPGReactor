@@ -214,7 +214,7 @@ test('a package without the Demo, and a Minimal one without NW.js: what the arch
         const result = await new Promise((resolve, reject) => {
             const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
                 appRoot: editorRoot, platforms: [], packageType: 'minimal', edition: 'normal',
-                nwVersion: '0.120.0', nwVersionPolicy: 'exact', editorNwVersion: '0.120.0', outputDir,
+                nwVersion: '0.122.0', nwVersionPolicy: 'exact', editorNwVersion: '0.122.0', outputDir,
                 unusedFiles: 'off', includeDemo: false, downloadNwOnLaunch: false,
             } });
             worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
@@ -257,7 +257,7 @@ test('the Web package plays the Demo and refuses to leave it out', async () => {
         const logs = [];
         const result = await new Promise((resolve, reject) => {
             const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
-                appRoot: editorRoot, platforms: [], packageType: 'web', edition: 'normal', nwVersion: '0.120.0', outputDir, includeDemo: false,
+                appRoot: editorRoot, platforms: [], packageType: 'web', edition: 'normal', nwVersion: '0.122.0', outputDir, includeDemo: false,
             } });
             worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
             worker.on('error', reject);
