@@ -8006,13 +8006,14 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 /* The list of pictures to look at names them whole: its label stands over it and it has the card's width. */
 .rr-image-layers-panel .rr-image-layer-look.lit-row { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
 
-/* The Add menu: what each choice makes, in a few words. */
-.rr-image-layer-menu { position: fixed; z-index: 10020; width: 292px; max-width: calc(100vw - 16px); padding: 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-panel); box-shadow: var(--shadow-popup); color: var(--color-text); }
-.rr-image-layer-menu-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--color-text); font: inherit; text-align: start; cursor: pointer; }
-.rr-image-layer-menu-row:hover, .rr-image-layer-menu-row:focus-visible, .rr-image-layer-menu-row.rr-menu-key-active { background: var(--color-bg-hover); outline: none; }
-.rr-image-layer-menu-label { font-size: 12px; font-weight: 600; }
-.rr-image-layer-menu-hint { font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
-.rr-image-layer-menu-note { margin-top: 4px; padding: 6px 8px 4px; border-top: 1px solid var(--color-border); font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
+/* The Add menu: each choice is a small card with the editor's accent-strip header so options stand apart cleanly. */
+.rr-image-layer-menu { position: fixed; z-index: 10020; display: flex; flex-direction: column; gap: 5px; width: 304px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-panel); box-shadow: var(--shadow-popup); color: var(--color-text); }
+.rr-image-layer-menu-row { display: flex; flex-direction: column; width: 100%; padding: 0; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-bg-surface); color: var(--color-text); font: inherit; text-align: start; cursor: pointer; overflow: hidden; transition: border-color var(--ease-base), background-color var(--ease-base); }
+.rr-image-layer-menu-row:hover, .rr-image-layer-menu-row:focus-visible, .rr-image-layer-menu-row.rr-menu-key-active { border-color: var(--color-accent-border-strong); background: var(--color-bg-hover); outline: none; }
+.rr-image-layer-menu-row:hover .rr-image-layer-menu-label, .rr-image-layer-menu-row:focus-visible .rr-image-layer-menu-label, .rr-image-layer-menu-row.rr-menu-key-active .rr-image-layer-menu-label { background: var(--color-accent-tint-15); border-inline-start-color: var(--color-accent-bright); color: var(--color-text-strong); }
+.rr-image-layer-menu-label { display: flex; align-items: center; padding: 4px 8px 4px 7px; background: var(--color-bg-toolbar); border-inline-start: 3px solid var(--color-accent); border-bottom: 1px solid var(--color-border); font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--color-text-strong); transition: background-color var(--ease-base), border-color var(--ease-base); }
+.rr-image-layer-menu-hint { display: block; padding: 5px 8px 6px 10px; font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
+.rr-image-layer-menu-note { margin-top: 2px; padding: 6px 4px 2px; border-top: 1px solid var(--color-border); font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
 /* The picture grid opened from this tool: wider tiles for pictures that are mostly wider than tall, and a name on up
    to three lines, so "Town_ground-1" and "Town_ground-2" can be told apart. */
 .rr-image-layer-grid .rr-material-options { grid-template-columns: repeat(4, 88px); }

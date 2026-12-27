@@ -2039,4 +2039,5 @@ test('high scroll speeds (1000+ px/s) work without clamping, inputs stay untrunc
     assert.deepEqual(animStates[animStates.length - 1], ['imageLayers', false]);
     const css = read('css/styles.css');
     assert.match(css, /\.rr-image-layer-axis > \.rr-number-stepper/);
+    assert.match(css, /\.rr-image-layer-menu-label \{[^}]*border-inline-start: 3px solid var\(--color-accent\)/);
 });
