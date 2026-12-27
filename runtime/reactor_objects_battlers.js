@@ -3810,6 +3810,24 @@ Game_Enemy.prototype.enemy = function() {
     return $dataEnemies[this._enemyId];
 };
 
+// Enemy Levels (Database > Reactor Features): formulas read b.level of an enemy
+// as they do of an actor. A plugin that gives enemies a level (VisuStella's Core
+// Engine, Enemy Levels) keeps its own. An enemy without one has none, as before.
+Game_Enemy.installLevel = function() {
+    if ("level" in Game_Enemy.prototype) return;
+    Object.defineProperty(Game_Enemy.prototype, "level", {
+        get() {
+            const enemy = this.enemy();
+            return enemy ? enemy.level : undefined;
+        },
+        // A plugin that sets a level on one enemy still can.
+        set(value) {
+            Object.defineProperty(this, "level", { value, writable: true, enumerable: true, configurable: true });
+        },
+        configurable: true
+    });
+};
+
 Game_Enemy.prototype.traitObjects = function() {
     const objects = Game_Battler.prototype.traitObjects.call(this).concat(this.enemy());
     // Asked on every trait read: with the feature off there is nothing to add.

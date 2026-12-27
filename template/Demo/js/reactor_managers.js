@@ -271,6 +271,7 @@ DataManager.isDatabaseLoaded = function() {
             return false;
         }
     }
+    this.bridgeEnemyLevels();
     return true;
 };
 
@@ -387,6 +388,28 @@ DataManager.bridgeStateDescriptions = function(states) {
         const block = "<Help Description>\n" + state.description + "\n</Help Description>";
         state.note = note ? note + "\n" + block : block;
     }
+};
+
+// Database > Reactor Features > Enemy Levels: an enemy's Level box (rrLevel).
+// VisuStella's plugins read an enemy's level from <Level: x> in the note, so
+// the loaded enemy carries its box as that tag. It goes in front, because the
+// first match is the one they take: a filled box wins over a level written in
+// the note, an empty one leaves the enemy as it was. This runs once per loaded
+// list, when System.json is in too and before any plugin reads the notes; the
+// file on disk is untouched.
+DataManager.bridgeEnemyLevels = function() {
+    const enemies = window.$dataEnemies;
+    if (this._leveledEnemies === enemies) return;
+    this._leveledEnemies = enemies;
+    if (typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("enemyLevels") || !Array.isArray(enemies)) return;
+    for (const enemy of enemies) {
+        const level = Math.floor(Number(enemy && enemy.rrLevel));
+        if (!(level > 0)) continue;
+        enemy.level = level;
+        enemy.note = "<Level: " + level + ">" + (enemy.note ? "\n" + enemy.note : "");
+        if (enemy.meta) enemy.meta.Level = " " + level;
+    }
+    Game_Enemy.installLevel();
 };
 
 DataManager.isMapObject = function(object) {
