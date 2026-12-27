@@ -5661,13 +5661,19 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
         black.children.length !== 1 || black.children[0] !== graphics) return false;
     const chain = ColorFilter._sceneChain || (ColorFilter._sceneChain = new Array(5));
     chain[0] = scene; chain[1] = ss; chain[2] = base; chain[3] = black; chain[4] = graphics;
+    // A battle camera (VisuMZ_3_ActSeqCamera) moves the spriteset to the middle
+    // of the screen and its base sprite back by as much: only where the backdrop
+    // ends up counts.
+    let offsetX = 0, offsetY = 0;
     for (let ci = 0; ci < 5; ci++) {
         const node = chain[ci];
         if (!node || !node.visible || !node.renderable || node.alpha !== 1 ||
             (node.tint !== undefined && node.tint !== 0xffffff) || node.mask || node.filterArea ||
-            node.x !== 0 || node.y !== 0 || node.rotation !== 0 || node.scale.x !== 1 || node.scale.y !== 1 ||
+            node.rotation !== 0 || node.scale.x !== 1 || node.scale.y !== 1 ||
             node.skew.x !== 0 || node.skew.y !== 0 || node.pivot.x !== 0 || node.pivot.y !== 0 ||
             (node.blendMode !== 'normal' && node.blendMode !== 'inherit')) return false;
+        offsetX += node.x;
+        offsetY += node.y;
         const filters = node.filters;
         if (filters && filters.length) {
             for (let fi = 0; fi < filters.length; fi++) {
@@ -5687,6 +5693,7 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
             }
         }
     }
+    if (offsetX !== 0 || offsetY !== 0) return false;
     const instructions = graphics.context?.instructions, fill = instructions?.[0];
     const path = fill?.data?.path?.instructions, rect = path?.[0], d = rect?.data, t = d?.[4];
     if (instructions?.length !== 1 || fill.action !== 'fill' || fill.data.style.alpha !== 1 ||

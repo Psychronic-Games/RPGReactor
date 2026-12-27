@@ -629,6 +629,7 @@ DataManager.saveGame = function(savefileId) {
     // reads `$dataMap.displayName` -- then threw inside the promise, which
     // left the file written but absent from the save list.
     const info = this.makeSavefileInfo();
+    this.leaveOutEventCopies(contents);
     return StorageManager.saveObject(saveName, contents).then(() => {
         this._globalInfo[savefileId] = info;
         // pass the array: MV plugin wrappers of saveGlobalInfo expect it. The save is done once the list is
@@ -638,6 +639,23 @@ DataManager.saveGame = function(savefileId) {
             .catch(error => console.warn("The save list could not be written.", error))
             .then(() => 0);
     });
+};
+
+/**
+ * VisuStella's Events and Movement Core keeps the list `$gameMap.events()` answers with on the map itself, and a save
+ * writes an object once for every place it is found in: each event of the map was collected, compressed and stored
+ * twice (997 KB of text for a map of 40 events, 530 KB without). The plugin throws the list away when a save is loaded
+ * and makes it again from the map's events whenever it is missing, so it is emptied, with the plugin's own method, as
+ * the save is collected. Called last, since a plugin's save info may ask for the events and fill it again.
+ *
+ * `DataManager.SAVE_EVENTS_ONCE = false` stores the copy as before.
+ */
+DataManager.SAVE_EVENTS_ONCE = true;
+
+DataManager.leaveOutEventCopies = function(contents) {
+    const map = contents && contents.map;
+    if (!this.SAVE_EVENTS_ONCE || !map || !Array.isArray(map._eventCache)) return;
+    if (typeof map.clearEventCache === "function") map.clearEventCache();
 };
 
 DataManager.loadGame = function(savefileId) {
@@ -4855,6 +4873,7 @@ SceneManager.update = function(deltaTime) {
             // frame slow enough to ask for two ticks paid for two full
             // scene renders, which made it slower, which kept it asking.
             this._finalUpdateOfFrame = i === n - 1;
+            this._updateOfFrame = i;
             this.updateMain();
         }
     } catch (e) {
@@ -4862,8 +4881,14 @@ SceneManager.update = function(deltaTime) {
         this.catchException(e);
     } finally {
         this._finalUpdateOfFrame = true;
+        this._updateOfFrame = 0;
     }
     return ran;
+};
+
+/** Whether an update has already run for the frame about to be drawn (a catch-up update). */
+SceneManager.isCatchUpUpdate = function() {
+    return this._updateOfFrame > 0;
 };
 
 /**
@@ -6178,12 +6203,35 @@ PluginManager.ownThree = {
     /** The address to load the plugin at `url` from: a wrapped copy, or null to load it as it is. */
     scriptUrl(url) {
         if (typeof XMLHttpRequest === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") return null;
-        const source = this.readSource(url);
+        const source = this.sourceNaming(url, "THREE");
         if (!source || !this.USES_THREE.test(source) || !this.LOADS_THREE.test(source)) return null;
         this.install();
         const named = new URL(url, document.baseURI).href;
         const text = "with (PluginManager.ownThree.scope()) {\n" + source + "\n}\n//# sourceURL=" + named + "\n";
         return URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+    },
+
+    /** False asks the browser for every plugin's source, as on the web. */
+    READ_FROM_DISK: true,
+
+    /**
+     * The source of the plugin at `url`, or null where it does not hold `word`.
+     *
+     * On the desktop the file is read through Node and searched as bytes: a blocking request for each plugin, only
+     * to find that it names no THREE, held up the start of a game with many plugins.
+     */
+    sourceNaming(url, word) {
+        if (this.READ_FROM_DISK && typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs()) {
+            try {
+                const path = require("path");
+                const file = path.join(path.dirname(process.mainModule.filename), decodeURIComponent(url));
+                const bytes = require("fs").readFileSync(file);
+                return bytes.includes(word) ? bytes.toString("utf8") : null;
+            } catch (error) {
+                // Not a plain file there: asked for as on the web.
+            }
+        }
+        return this.readSource(url);
     },
 
     readSource(url) {
