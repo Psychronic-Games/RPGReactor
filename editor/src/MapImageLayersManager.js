@@ -899,12 +899,17 @@ void main() {
             body.append(this._listRow(tt('Placement'), 'placement', placements, record.fit, (value) => this.commit({ fit: value })));
             body.append(this._hint(M.fitHint(record.fit)));
             if (has('position')) {
-                const posAxis = (axis, word, focus) => this._number(record.at[axis], { min: -9999, max: 9999, step: 1, label: `${tt('Position')}: ${word}`, width: 56, focus }, (n) => {
+                const axisBox = (symbol, input) => {
+                    const box = this._el('div', 'rr-image-layer-axis');
+                    box.append(this._unit(symbol), input);
+                    return box;
+                };
+                const posAxis = (axis, word, focus) => this._number(record.at[axis], { min: -9999, max: 9999, step: 1, label: `${tt('Position')}: ${word}`, width: 92, focus }, (n) => {
                     const at = R.normalize(this.session.layer(this.selectedId)).at.slice();
                     at[axis] = Math.round(n);
                     return { at };
                 });
-                body.append(this._row(tt('Position'), this._unit('X'), posAxis(0, 'X', 'at-x'), this._unit('Y'), posAxis(1, 'Y', 'at-y'), this._unit(tt('tiles'))));
+                body.append(this._row(tt('Position'), axisBox('X', posAxis(0, 'X', 'at-x')), axisBox('Y', posAxis(1, 'Y', 'at-y')), this._unit(tt('tiles'))));
                 body.lastChild.classList.add('rr-image-layer-scroll');
             }
             if (has('solid')) {
@@ -929,20 +934,26 @@ void main() {
             }
             if (has('drift')) {
                 // A layer scrolls only in a direction it repeats in: the other number has no field.
-                const speed = (axis, word, focus) => this._number(record.drift[axis], { min: -999, max: 999, label: `${tt('Scroll Speed')}: ${word}`, width: 52, focus }, (n) => {
+                const axisBox = (symbol, input) => {
+                    const box = this._el('div', 'rr-image-layer-axis');
+                    box.append(this._unit(symbol), input);
+                    return box;
+                };
+                const speed = (axis, word, focus) => this._number(record.drift[axis], { min: -99999, max: 99999, label: `${tt('Scroll Speed')}: ${word}`, width: 92, focus }, (n) => {
                     const drift = R.normalize(this.session.layer(this.selectedId)).drift.slice();
                     drift[axis] = n;
                     return { drift };
                 });
-                const across = record.repeat !== 'y' ? [this._unit('→'), speed(0, tt('Right'), 'drift-x')] : [];
-                const down = record.repeat !== 'x' ? [this._unit('↓'), speed(1, tt('Down'), 'drift-y')] : [];
+                const across = record.repeat !== 'y' ? [axisBox('→', speed(0, tt('Right'), 'drift-x'))] : [];
+                const down = record.repeat !== 'x' ? [axisBox('↓', speed(1, tt('Down'), 'drift-y'))] : [];
                 body.append(this._row(tt('Scroll Speed'), ...across, ...down, this._unit('px/s')));
                 body.lastChild.classList.add('rr-image-layer-scroll');
                 body.append(this._hint(M.scrollHint(record.repeat)));
+                body.lastChild.classList.add('rr-image-layer-hint-wide');
             }
             if (has('follow')) {
                 body.append(this._row(tt('Moves with the map'),
-                    this._number(Math.round(record.follow * 100), { min: 0, max: 400, step: 5, label: tt('Moves with the map'), width: 64, focus: 'follow' }, (n) => ({ follow: n / 100 })), this._unit('%')));
+                    this._number(Math.round(record.follow * 100), { min: 0, max: 400, step: 5, label: tt('Moves with the map'), width: 78, focus: 'follow' }, (n) => ({ follow: n / 100 })), this._unit('%')));
                 body.append(this._hint(tt('100 lies on the map, 0 stays on the screen, 50 looks far away.')));
             }
 
@@ -1175,7 +1186,7 @@ void main() {
             });
             if (fade) {
                 const fadeBox = this._el('div', 'rr-image-layer-fade-block');
-                fadeBox.append(this._row(tt('Fade'), this._number(record.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 64, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
+                fadeBox.append(this._row(tt('Fade'), this._number(record.fade, { min: 0, max: 60, step: 0.1, label: tt('Fade'), width: 78, focus: 'fade' }, (n) => ({ fade: Math.round(n * 100) / 100 })), this._unit(tt('seconds'))));
                 fadeBox.append(this._el('div', 'lit-note rr-image-layer-fade-note', tt('How long the layer takes to appear and to disappear.')));
                 body.append(fadeBox);
             }
@@ -2368,7 +2379,7 @@ void main() {
             if (this._screenFilterAnimates()) return true;
             const R = root.ReactorImageLayers, map = this.map();
             if (!R || !map || !Array.isArray(map.rrImageLayers)) return false;
-            const is3D = this.is3DMap(map);
+            const is3D = this.is3DView(map);
             return map.rrImageLayers.some(layer => {
                 if (!layer || !layer.name || this.session.isHidden(layer)) return false;
                 const record = R.normalize(layer);
@@ -2384,6 +2395,7 @@ void main() {
                 this._onPlaytestClock = () => this._syncClock();
                 root.addEventListener('rr-playtest-state', this._onPlaytestClock);
             }
+            this.tilemap()?.app?.setAnimating?.('imageLayers', wanted && !this._screen.length && !this._sf3d);
             if (wanted && this._frame === null) {
                 this._clockBase = performance.now() - this.clock * 1000;
                 this._frame = requestAnimationFrame(this._tick);

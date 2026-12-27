@@ -7919,7 +7919,12 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layers-panel .lit-row { grid-template-columns: 108px minmax(0, 1fr); }
 .rr-image-layers-panel .lit-row > span:first-child { white-space: normal; overflow: visible; overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; }
 .rr-image-layer-field { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.rr-image-layer-scroll .rr-image-layer-field { gap: 3px; }
+.rr-image-layers-panel .rr-image-layer-scroll.lit-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+.rr-image-layer-scroll .rr-image-layer-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rr-image-layer-axis { flex: 1 1 0; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.rr-image-layer-axis > .rr-number-stepper, .rr-image-layer-axis > .lit-input { flex: 1 1 auto; width: auto !important; min-width: 72px; }
+.rr-image-layers-panel .rr-image-layer-hint-wide.lit-row { grid-template-columns: minmax(0, 1fr); }
+.rr-image-layers-panel .rr-image-layer-hint-wide > span:first-child { display: none; }
 .rr-image-layer-field > .lit-select, .rr-image-layer-field > .lit-ambient-slider, .rr-image-layer-field > .rr-image-layer-picture { flex: 1 1 auto; min-width: 0; }
 /* A row with one list (Depth, Placement, Repeats, Blend Mode): the list stands beside its label while the entry it
    shows fits there, and goes under the label at the card's width when the entry is longer, as some languages'
@@ -7972,7 +7977,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-image-layer-condition.lit-row { grid-template-columns: minmax(0, 1fr); }
 .rr-image-layer-condition .rr-image-layer-toggle { flex: 1 1 auto; min-width: 0; font-size: 11px; font-weight: 500; line-height: 1.3; }
 .rr-image-layer-condition.is-under .rr-image-layer-field { padding-inline-start: 0; width: 100%; }
-.rr-image-layer-cond-compare .rr-image-layer-field { display: grid; grid-template-columns: minmax(0, 1fr) 86px; gap: 6px; align-items: center; }
+.rr-image-layer-cond-compare .rr-image-layer-field { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; align-items: center; }
 .rr-image-layer-cond-compare .lit-select, .rr-image-layer-cond-compare .rr-shim-trigger, .rr-image-layer-cond-compare .rr-number-stepper, .rr-image-layer-cond-compare .lit-input { width: 100% !important; min-width: 0; }
 .rr-image-layer-fade-block { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--color-border); }
 .rr-image-layer-fade-note.lit-note { padding: 0 2px; }

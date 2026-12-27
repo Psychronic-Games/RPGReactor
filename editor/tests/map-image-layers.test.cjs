@@ -1361,10 +1361,14 @@ test('a number field: one visit or one held arrow is one undo step, an emptied f
     assert.equal(stored().follow, 0.75);
     assert.equal(follow.value, '75');
     assert.equal(session.undoStack.length, 2);
-    // Past its limit: the limit, shown in the field.
+    // High scroll speeds (e.g. 1000, 5000) are accepted without truncating or clamping at 999; past the new limit clamps cleanly.
     const right = field('drift-x');
+    step(right, '1000');
+    assert.deepEqual([stored().drift[0], right.value], [1000, '1000']);
     step(right, '5000');
-    assert.deepEqual([stored().drift[0], right.value], [999, '999']);
+    assert.deepEqual([stored().drift[0], right.value], [5000, '5000']);
+    step(right, '200000');
+    assert.deepEqual([stored().drift[0], right.value], [99999, '99999']);
     right.fire('keyup', { key: 'Enter' });
     assert.equal(session._gesture, null, 'Enter closes the step');
     // Typed, then taken back by the field's own undo before leaving it: no step that undoes nothing stays.
@@ -1998,4 +2002,41 @@ test('audit regressions: Repeating updates PIXI 8 TextureStyle, Position offsets
     fixBtn.click();
     assert.deepEqual([map.rrImageLayers[0].layer, map.rrImageLayers[0].fit], ['over', 'fill']);
     manager.close();
+});
+
+test('high scroll speeds (1000+ px/s) work without clamping, inputs stay untruncated, and 2D animation wakes scheduler', async () => {
+    const map = { width: 20, height: 15, rrImageLayers: [{ name: 'Wind', layer: 'over', fit: 'repeat', drift: [1000, -2500] }] };
+    const { manager, tm, panel } = makeEditor(map, { files: ['Wind'] });
+    const animStates = [];
+    tm.app.setAnimating = (key, active) => animStates.push([key, active]);
+    await manager.open();
+
+    const dx = panel().querySelector('[data-focus="drift-x"]');
+    const dy = panel().querySelector('[data-focus="drift-y"]');
+    assert.equal(dx.value, '1000');
+    assert.equal(dy.value, '-2500');
+    assert.equal(dx.max, '99999');
+    assert.equal(dx.min, '-99999');
+    assert.ok(dx.parentNode.classList.contains('rr-image-layer-axis'), 'each scroll speed axis sits in its own full-flex cell');
+    assert.ok(animStates.some(([k, on]) => k === 'imageLayers' && on === true), '2D drift registers active animation with MapRenderScheduler');
+
+    // Verify _placeRepeat advances proportionally at 1000 px/s and -2500 px/s
+    const node = new global.PIXI.TilingSprite({ texture: { width: 1000, height: 1000 }, width: 960, height: 720 });
+    const record = R.normalize(map.rrImageLayers[0]);
+    manager.clock = 0;
+    manager._placeRepeat(tm, node, record, { width: 1000, height: 1000 }, { width: 960, height: 720 }, false);
+    const startX = node.tilePosition.x, startY = node.tilePosition.y;
+    manager.clock = 0.25;
+    manager._placeRepeat(tm, node, record, { width: 1000, height: 1000 }, { width: 960, height: 720 }, false);
+    // 1000 px/s * 0.25s = 250px right; -2500 px/s * 0.25s = -625px (up)
+    const diffX = ((node.tilePosition.x - startX) % 1000 + 1000) % 1000;
+    const diffY = ((node.tilePosition.y - startY) % 1000 + 1000) % 1000;
+    assert.equal(diffX, 250);
+    assert.equal(diffY, 375, '-625 mod 1000 = 375');
+
+    // Closing releases scheduler animation state cleanly
+    manager.close();
+    assert.deepEqual(animStates[animStates.length - 1], ['imageLayers', false]);
+    const css = read('css/styles.css');
+    assert.match(css, /\.rr-image-layer-axis > \.rr-number-stepper/);
 });
