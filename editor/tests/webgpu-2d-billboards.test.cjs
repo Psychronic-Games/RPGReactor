@@ -62,48 +62,65 @@ function makeFakeWgslRenderer(THREE) {
     };
 }
 
-test('Star Shift Rebellion Infernis Prime (Map596) builds billboard mountain groups with offsets and uvBounds', () => {
-    const projDir = path.join(repoRoot, 'template', 'Star Shift Rebellion (Experimental)', 'data');
-    const mapPath = path.join(projDir, 'Map596.json');
-    const tilesetsPath = path.join(projDir, 'Tilesets.json');
-    const classPath = path.join(projDir, 'Tilesets.r3d.json');
-    if (!fs.existsSync(mapPath) || !fs.existsSync(tilesetsPath) || !fs.existsSync(classPath)) {
-        return; // skip cleanly if optional template isn't checked out
-    }
+test('3D tile geometry builds billboard mountain groups with offsets and uvBounds for upright A2 and B tiles', () => {
     const { R } = loadWebGpuRuntime();
-    const mapData = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
-    const tilesets = JSON.parse(fs.readFileSync(tilesetsPath, 'utf8'));
-    const classData = JSON.parse(fs.readFileSync(classPath, 'utf8'));
+    const width = 6;
+    const height = 6;
+    const data = new Array(width * height * 6).fill(0);
+    const setCell = (x, y, z, tileId) => {
+        data[(z * height + y) * width + x] = tileId;
+    };
+    // Fill ground (z=0) with grass A2 autotile (2816), plus upright mountain A2 tiles (3008) on z=1 and upright B tiles (10) on z=2.
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            setCell(x, y, 0, 2816);
+        }
+    }
+    setCell(1, 2, 1, 3008);
+    setCell(2, 2, 1, 3008);
+    setCell(3, 2, 1, 3008);
+    setCell(2, 3, 2, 10);
+
+    const flags = new Array(8192).fill(0);
+    // Mark mountain autotile kind (3008) and B tile (10) impassable so uprightPredicate treats them as upright billboards.
+    flags[3008] = 0x0f;
+    flags[10] = 0x0f;
+
+    const mapData = { width, height, tilesetId: 1, data };
+    const tilesets = [null, { id: 1, name: 'World', tilesetNames: ['', 'World_A2', '', '', '', 'World_B', '', '', ''], flags }];
 
     const prevTilesets = global.$dataTilesets;
     try {
         global.$dataTilesets = tilesets;
-        R.setClassification(classData);
-        const tilesetId = mapData.tilesetId;
-        const tileset = tilesets[tilesetId];
-        assert.ok(tileset, 'Infernis Prime tileset 219 exists');
-        const flags = tileset.flags || [];
+        R.setClassification({
+            tilesets: {
+                1: {
+                    [R.classKey(3008)]: R.CLASS_FOLIAGE,
+                    [R.classKey(10)]: R.CLASS_UPRIGHT
+                }
+            }
+        });
         const built = R.Geometry.build(mapData, {
             tileSize: 48,
             elevationAt: (x, y) => R.elevationAt(mapData, x, y),
-            isUpright: R.uprightPredicate(tilesetId, flags),
-            isAuthored: tileId => R.isClassified(tilesetId, tileId),
-            isScenery: R.sceneryPredicate(tilesetId),
-            isFoliage: R.foliagePredicate(tilesetId),
-            isPanel: R.panelPredicate(tilesetId),
+            isUpright: R.uprightPredicate(1, flags),
+            isAuthored: tileId => R.isClassified(1, tileId),
+            isScenery: R.sceneryPredicate(1),
+            isFoliage: R.foliagePredicate(1),
+            isPanel: R.panelPredicate(1),
             isAbove: R.abovePredicate(flags),
-            standInFor: tileId => R.standInFor(tilesetId, tileId),
-            topFaceFor: tileId => R.topFaceFor(tilesetId, tileId),
-            sceneryHeightFor: tileId => R.sceneryHeightFor(tilesetId, tileId),
+            standInFor: tileId => R.standInFor(1, tileId),
+            topFaceFor: tileId => R.topFaceFor(1, tileId),
+            sceneryHeightFor: tileId => R.sceneryHeightFor(1, tileId),
             wallHeightAt: (x, y) => R.wallHeightAt(mapData, x, y),
-            roofStyleFor: tileId => R.roofStyleFor(tilesetId, tileId),
-            declaredAt: tileId => R.objectAt(tilesetId, tileId)
+            roofStyleFor: tileId => R.roofStyleFor(1, tileId),
+            declaredAt: tileId => R.objectAt(1, tileId)
         });
-        assert.ok(built && Array.isArray(built.groups) && built.groups.length > 0, 'Map596 builds tile groups');
+        assert.ok(built && Array.isArray(built.groups) && built.groups.length > 0, 'map builds tile groups');
         const bbGroups = built.groups.filter(g => g.billboard);
-        assert.ok(bbGroups.length >= 4, `Expected multiple billboard groups on Infernis Prime, got ${bbGroups.length}`);
-        const mountainGroup = bbGroups.find(g => g.setNumber === 1 && g.positions.length > 10000);
-        assert.ok(mountainGroup, 'Infernis_World_A2 (set 1) produces billboard mountain geometry');
+        assert.ok(bbGroups.length >= 2, `Expected multiple billboard groups (A2 + B), got ${bbGroups.length}`);
+        const mountainGroup = bbGroups.find(g => g.setNumber === 1 && g.positions.length > 0);
+        assert.ok(mountainGroup, 'A2 sheet (set 1) produces billboard mountain geometry');
         assert.ok(mountainGroup.offsets && mountainGroup.offsets.length === (mountainGroup.positions.length / 3) * 2,
             'billboard mountains supply per-vertex offset attribute');
         assert.ok(mountainGroup.bounds && mountainGroup.bounds.length === (mountainGroup.positions.length / 3) * 4,
