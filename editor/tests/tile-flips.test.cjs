@@ -568,6 +568,27 @@ test('autotile rotation/flip: runtime _addAutotile remaps quadrants and preserve
     assert.equal(editor.brushTurnProblem(), null);
     assert.equal(editor.transformBrush('rotateCW'), true);
     assert.equal(editor.preservesSelectedAutotileShapes(editor.tilesetPaletteViewer.selectedTiles, 'A'), true);
+
+    // Fresh palette autotile (e.g., tiny A2 mountain with no tileId) rotated and placed twice side-by-side
+    // stays a clean isolated rotated piece (shape 46) instead of auto-joining in unrotated coordinates and scrambling.
+    const mMap = makeMap(6, 6);
+    for (let i = 0; i < 36; i++) mMap.data[i] = 2816; // grass on layer 0
+    const mEd = new MapEditor({
+        TILE_SIZE: 48, TILE_WIDTH: 48, TILE_HEIGHT: 48, TILE_ID_A5: 1536, TILE_ID_A1: 2048,
+        currentMap: mMap, currentTileset: { flags: [] },
+        isA2DecorationKind: () => true, updateTiles() {}, requestRender() {}, isHigherTile: () => false
+    }, { currentLayer: 'A', selectedTiles: [{ x: 4, y: 2, layer: 'A2' }] });
+    mEd.updateTilePreview = () => {};
+    mEd.transformBrush('rotateCW');
+    mEd.beginEditState(); mEd.paintTile(2, 2); mEd.commitEditState();
+    mEd.lastPaintedTile = { x: -1, y: -1, quadrant: -1 };
+    mEd.beginEditState(); mEd.paintTile(3, 2); mEd.commitEditState();
+    assert.equal(mMap.data[36 + 2 * 6 + 2], 3776 + 46, 'first rotated tiny mountain keeps isolated shape 46');
+    assert.equal(mMap.data[36 + 2 * 6 + 3], 3776 + 46, 'second adjacent rotated tiny mountain also keeps isolated shape 46');
+    assert.equal(mMap.rrTileFlips['2,2,1'], TT.rotateCW(0));
+    assert.equal(mMap.rrTileFlips['3,2,1'], TT.rotateCW(0));
+    assert.equal(mEd.isolatedAutotileId(4352), 4352 + 15, 'A3 wall isolated shape is 15');
+    assert.equal(mEd.isolatedAutotileId(2048 + 5 * 48), 2048 + 5 * 48 + 3, 'A1 waterfall isolated shape is 3');
 });
 
 test('rectangle/circle drawPreviewTile applies active brush rotation/flip to preview sprites', () => {

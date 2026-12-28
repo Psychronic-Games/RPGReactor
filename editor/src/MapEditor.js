@@ -871,13 +871,31 @@ class MapEditor {
     }
 
     /**
-     * The id a Shift-paint stamps for a palette tile: the exact piece a pick
-     * remembered when it is of the same kind, else the kind's base shape.
+     * The standalone 1x1 shape of an autotile kind (matching its palette icon's self-contained piece):
+     * 15 for 16-shape walls (A3 / A4 wall rows), 3 for A1 waterfalls, 46 for 48-shape floor/mountain/roof bands.
+     */
+    isolatedAutotileId(baseTileId) {
+        if (!(baseTileId >= 2048 && baseTileId < 8192)) return baseTileId;
+        const base = 2048 + Math.floor((baseTileId - 2048) / 48) * 48;
+        if (this.isWallAutotile(base)) return base + 15;
+        if (base < 2816) {
+            const kind = Math.floor((base - 2048) / 48);
+            if (kind >= 4 && kind % 2 === 1) return base + 3;
+        }
+        return base + 46;
+    }
+
+    /**
+     * The id a Shift-paint or turned-autotile stamp lays for a palette tile: the exact piece a right-click
+     * pick remembered when it is of the same kind, else the isolated 1x1 piece when turned, else the base shape.
      */
     exactAutotileId(paletteTile, baseTileId) {
         const exact = paletteTile && paletteTile.tileId;
-        if (!Number.isInteger(exact) || exact < 2048 || exact >= 8192) return baseTileId;
-        return Math.floor((exact - 2048) / 48) === Math.floor((baseTileId - 2048) / 48) ? exact : baseTileId;
+        if (Number.isInteger(exact) && exact >= 2048 && exact < 8192
+            && Math.floor((exact - 2048) / 48) === Math.floor((baseTileId - 2048) / 48)) {
+            return exact;
+        }
+        return this.currentBrushFlip() ? this.isolatedAutotileId(baseTileId) : baseTileId;
     }
 
     paintMapStamp(x, y) {
@@ -2072,8 +2090,7 @@ class MapEditor {
         if (!Array.isArray(selectedTiles) || selectedTiles.length === 0) return false;
         const allAuto = selectedTiles.every(tile => ['A1', 'A2', 'A3', 'A4'].includes(tile.layer || currentLayer));
         if (!allAuto) return false;
-        if (this.preserveAutotileShape) return true;
-        return !!(this.currentBrushFlip() && selectedTiles.some(tile => Number.isInteger(tile.tileId) && tile.tileId >= 2048));
+        return !!(this.preserveAutotileShape || this.currentBrushFlip());
     }
 
     // Paint a single tile at position
@@ -2443,7 +2460,7 @@ class MapEditor {
         } else {
             // Use the tile's stored layer (important for merged 'A' layer which stores A1-A5)
             const tileLayer = paletteTile.layer || currentLayer;
-            const preserveAutotileShape = (this.preserveAutotileShape || (this.currentBrushFlip() && Number.isInteger(paletteTile.tileId) && paletteTile.tileId >= 2048)) &&
+            const preserveAutotileShape = !!(this.preserveAutotileShape || this.currentBrushFlip()) &&
                 ['A1', 'A2', 'A3', 'A4'].includes(tileLayer);
 
             // For autotiles, determine placement layer first
@@ -3514,7 +3531,7 @@ class MapEditor {
             // and the real map (isSameKindTile falls through to the map
             // for cells outside the pattern).
             const placeLayer = this.getAutotilePlacementLayer(baseTileId, mapX, mapY);
-            const keepExact = this.preserveAutotileShape || (flip && Number.isInteger(paletteTile.tileId) && paletteTile.tileId >= 2048);
+            const keepExact = !!(this.preserveAutotileShape || flip);
             const tileId = keepExact
                 ? this.exactAutotileId(paletteTile, baseTileId)
                 : this.calculateAutotileShape(baseTileId, mapX, mapY, previewPattern, placeLayer).tileId;
@@ -4038,7 +4055,7 @@ class MapEditor {
                     // produce — same target z-slot, same shape, neighbors
                     // from both the selection footprint and the real map.
                     const placeLayer = this.getAutotilePlacementLayer(baseTileId, px, py);
-                    const keepExact = (this.preserveAutotileShape || (hoverFlip && Number.isInteger(tile.tileId) && tile.tileId >= 2048)) &&
+                    const keepExact = !!(this.preserveAutotileShape || hoverFlip) &&
                         ['A1', 'A2', 'A3', 'A4'].includes(layerToUse);
                     const previewTileId = keepExact
                         ? this.exactAutotileId(tile, baseTileId)
@@ -5121,7 +5138,9 @@ class MapEditor {
             }
 
             // Check if it's an autotile in the valid range (A1-A4: 2048-8191)
+            // Turned autotiles are standalone rotated/flipped pieces and do not auto-join unrotated neighbors.
             if (tileId >= 2048 && tileId < 8192) {
+                if (this.isTurnedTileAt(x, y, layer)) continue;
                 // Determine which autotile layer this tile belongs to
                 let tileStart, tileKind;
                 if (tileId < 2816) {
