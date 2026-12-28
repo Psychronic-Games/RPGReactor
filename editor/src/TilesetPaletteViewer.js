@@ -558,10 +558,10 @@ class TilesetPaletteViewer {
         // ids of whichever layer each entry names. Carrying one across a switch
         // left the palette drawing no highlight — the new sheet has nothing
         // selected — while a click still painted the previous sheet's tiles.
-        if (layerName !== this.currentLayer) {
+        const layerChanged = layerName !== this.currentLayer;
+        if (layerChanged) {
             this.selectedTiles = [];
             this._selection = null;
-            this.renderSelectionInfo();
             // Drop any hover preview built from the old selection; without a
             // selection nothing rebuilds it until the pointer moves again.
             this.mapEditor?.hideTilePreview?.();
@@ -569,6 +569,7 @@ class TilesetPaletteViewer {
 
         if (this.mapEditor?.shadowPenMode) this.mapEditor.setShadowPenMode(false);
         this.currentLayer = layerName;
+        this.renderSelectionInfo();
         // M, T and P are tools, not paint layers: a return to painting goes
         // back to the last tile layer, and each claims the map for its own
         // tool. The pieces tab is P, never B: B is the tileset's own sheet,
