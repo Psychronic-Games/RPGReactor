@@ -3,10 +3,10 @@
  * extensionless, forward-slash relative-name convention.
  */
 (function(root) {
-    const compare = (a, b) => a.localeCompare(b, undefined, {
-        sensitivity: 'base',
-        numeric: true
-    }) || a.localeCompare(b, undefined, { sensitivity: 'variant', numeric: true });
+    // Made once: localeCompare with options makes them anew for every pair of names it compares.
+    const baseOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+    const variantOrder = new Intl.Collator(undefined, { sensitivity: 'variant', numeric: true });
+    const compare = (a, b) => baseOrder.compare(a, b) || variantOrder.compare(a, b);
 
     const normalizeExtensions = (extensions) => (extensions || [])
         .map(extension => String(extension).toLowerCase())
@@ -42,6 +42,8 @@
         const allowed = normalizeExtensions(extensions);
         const allowedSet = new Set(allowed);
         const files = [];
+        // The one name `find` is after, in lower case: only the folders on its way are read.
+        const wanted = options.wantedName ? options.wantedName.toLowerCase().split('/') : null;
 
         if (!fs.existsSync(rootDir)) return files;
 
@@ -53,15 +55,15 @@
                 return;
             }
 
-            entries.sort((a, b) => compare(a.name, b.name));
             for (const entry of entries) {
-                const nextParts = parts.concat(entry.name);
-                const absolutePath = path.join(directory, entry.name);
                 if (entry.isDirectory()) {
-                    if (options.recursive !== false) visit(absolutePath, nextParts);
+                    if (options.recursive === false) continue;
+                    if (wanted && (parts.length >= wanted.length - 1 || entry.name.toLowerCase() !== wanted[parts.length])) continue;
+                    visit(path.join(directory, entry.name), parts.concat(entry.name));
                     continue;
                 }
-                if (!entry.isFile()) continue;
+                if (!entry.isFile() || (wanted && parts.length !== wanted.length - 1)) continue;
+                const absolutePath = path.join(directory, entry.name);
 
                 const sourceExtension = path.extname(entry.name);
                 let extension = sourceExtension.toLowerCase();
@@ -148,11 +150,11 @@
                     };
                 }
             } catch (error) {
-                // Fall back to the recursive, case-insensitive index.
+                // Fall back to the case-insensitive look below.
             }
         }
 
-        const records = list(rootDir, extensions);
+        const records = list(rootDir, extensions, { wantedName: normalized });
         return records.find(record => record.name === normalized)
             || records.find(record => record.name.toLowerCase() === normalized.toLowerCase())
             || null;

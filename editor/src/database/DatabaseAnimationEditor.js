@@ -416,41 +416,68 @@ class DatabaseAnimationEditor {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const sameEffect = name => String(name || '').replace(/\\/g, '/').toLowerCase() === String(animation.effectName).replace(/\\/g, '/').toLowerCase();
         const all = (this.databaseManager.data?.animations || []).filter(a => a && a.effectName);
-        let effectNames = [];
-        try { effectNames = RRAssetFiles.listNames(effectsPath, ['.efkefc']); } catch (e) {}
-        // The other HDR effects animations play, for the shared-grade check: read once per panel.
-        let others = null;
-        const otherSidecars = () => {
-            if (others) return others;
-            others = [];
-            const seen = new Set();
-            for (const a of all) {
-                const key = String(a.effectName).replace(/\\/g, '/').toLowerCase();
-                if (sameEffect(a.effectName) || seen.has(key)) continue;
-                seen.add(key);
-                try {
-                    const other = RRAssetFiles.find(effectsPath, a.effectName, ['.efkefc'])?.absolutePath;
-                    if (!other) continue;
-                    const file = RR_hdrSidecarPath(other);
-                    const draft = this._hdrDrafts.get(file);
-                    const sidecar = draft?.working || (fs.existsSync(file) ? RRHdrSidecar.parse(fs.readFileSync(file, 'utf8')).sidecar : null);
-                    if (sidecar) others.push({ name: a.effectName, sidecar });
-                } catch (e) {}
-            }
-            return others;
+        // Every effect file's name, for the twin and companion fields: read when one of them is used. An
+        // effects folder of thousands of files held up each step through the animation list.
+        const effectNames = () => {
+            try { return RRAssetFiles.listNames(effectsPath, ['.efkefc']).filter(name => !sameEffect(name)); } catch (e) { return []; }
         };
+        // The other HDR effects animations play, for the shared-grade check.
+        const others = done => this._readHdrOthers(effectsPath, all.map(a => a.effectName).filter(name => !sameEffect(name)), done);
         host.style.display = 'flex';
         const panel = RRHdrSettingsPanel.mount(host, {
             drafts: this._hdrDrafts,
             sidecarPath,
             effectName: animation.effectName,
             animations: all.filter(a => sameEffect(a.effectName)),
-            effectNames: effectNames.filter(name => !sameEffect(name)),
-            others: otherSidecars,
+            effectNames,
+            others,
             onPreview,
             tt
         });
         this._registerDetailCleanup(() => panel.destroy());
+    }
+
+    /**
+     * The HDR settings of the effects in `names`, read a few at a time after the page is shown (a project
+     * can play hundreds) and handed to `done` as [{ name, sidecar }]. A file read before is read again
+     * only when it changed. Returns a function that stops the reading.
+     */
+    _readHdrOthers(effectsPath, names, done) {
+        const fs = require('fs');
+        const known = this._hdrSidecarsRead || (this._hdrSidecarsRead = new Map());
+        const distinct = [...new Map(names.map(name => [String(name).replace(/\\/g, '/').toLowerCase(), name])).values()];
+        const others = [];
+        let at = 0;
+        const readOne = name => {
+            const effect = RRAssetFiles.find(effectsPath, name, ['.efkefc'])?.absolutePath;
+            if (!effect) return null;
+            const file = RR_hdrSidecarPath(effect);
+            const draft = this._hdrDrafts.get(file);
+            if (draft?.working) return draft.working;
+            if (!fs.existsSync(file)) return null;
+            const stat = fs.statSync(file);
+            const stamp = `${stat.mtimeMs}:${stat.size}`;
+            let read = known.get(file);
+            if (!read || read.stamp !== stamp) {
+                read = { stamp, sidecar: RRHdrSidecar.parse(fs.readFileSync(file, 'utf8')).sidecar };
+                known.set(file, read);
+            }
+            return read.sidecar;
+        };
+        const step = () => {
+            const until = performance.now() + 6;
+            while (at < distinct.length && performance.now() < until) {
+                const name = distinct[at++];
+                try {
+                    const sidecar = readOne(name);
+                    if (sidecar) others.push({ name, sidecar });
+                } catch (e) { /* the page of that effect says what is wrong with its file */ }
+            }
+            if (at < distinct.length) timer = setTimeout(step, 0);
+            else done(others);
+        };
+        let timer = setTimeout(step, 150);
+        return () => clearTimeout(timer);
     }
 
     /** Whether HDR settings edited on this page are not yet written. */
@@ -485,6 +512,7 @@ class DatabaseAnimationEditor {
     /** The Database closed: edits not written are gone, and files are read afresh next time. */
     clearHdrDrafts() {
         this._hdrDrafts.clear();
+        this._hdrSidecarsRead?.clear();
     }
 
     /**

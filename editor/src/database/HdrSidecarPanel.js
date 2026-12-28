@@ -95,7 +95,8 @@
     /**
      * Show the HDR settings for one effect in `host`.
      * options: { drafts, sidecarPath, effectName, animations: [{ id, name }],
-     *   effectNames: [names under effects/], others: () => [{ name, sidecar }],
+     *   effectNames: () => [names under effects/], asked for when a name field is first used,
+     *   others: done => stop, calls done([{ name, sidecar }]) once the other effects' files are read,
      *   onPreview(sidecar, { reload }), tt }
      * Returns { refresh(), destroy() }.
      */
@@ -104,6 +105,7 @@
         const draft = draftFor(options.drafts, options.sidecarPath, options.effectName);
         const fileName = String(options.sidecarPath).split(/[\\/]/).pop();
         const listId = 'rr-hdr-effect-names';
+        let names = null, others = [];
 
         const usedBy = () => {
             const list = options.animations || [];
@@ -141,7 +143,7 @@
             if (s.gradeB !== undefined) keyed.push(tt('A second grade blends in ({keys}).').replace('{keys}', keysText(s.gradeKeys, tt)));
             return header + `
                 <div style="font-size:10px;color:var(--color-text-dim);">${esc(usedBy())}</div>
-                <datalist id="${listId}">${(options.effectNames || []).map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+                <datalist id="${listId}"></datalist>
                 <div>
                     <div style="${LABEL}" title="${esc(tt('Name the twin: the normally graded effect played where HDR cannot be drawn.'))}">${tt('Twin:')}</div>
                     <input type="text" data-hdr-field="fallback" list="${listId}" value="${esc(s.fallback ?? '')}" class="database-field-value" style="width:100%;">
@@ -207,6 +209,24 @@
             return !prior || prior.fallback !== now.fallback || prior.companion !== now.companion;
         };
 
+        /** Another effect with the same grade and other bloom settings. */
+        function showClash() {
+            const group = host.querySelector('[data-hdr-group]');
+            if (!group || !draft.working) return;
+            const clash = others.find(o => o.sidecar && o.sidecar.grade === draft.working.grade
+                && !model().sameBloom(o.sidecar, draft.working));
+            group.hidden = !clash;
+            group.textContent = clash ? tt('{effect} has the same grade with other bloom settings: where both play at once, the first to play sets the bloom for both.').replace('{effect}', clash.name) : '';
+        }
+
+        /** The effect names the twin and companion fields suggest. */
+        function fillNames() {
+            const listEl = host.querySelector(`#${listId}`);
+            if (!listEl || listEl.childElementCount) return;
+            if (!names) names = (options.effectNames ? options.effectNames() : []) || [];
+            listEl.innerHTML = names.map(n => `<option value="${esc(n)}"></option>`).join('');
+        }
+
         function show(status) {
             if (!draft.working) return;
             const problems = model().check(draft.working, options.effectName);
@@ -240,13 +260,7 @@
                 statusEl.textContent = status || (isDirty ? tt('Unsaved changes: Save writes the file; OK and Apply save them too.') : '');
                 statusEl.style.color = status && status.warning ? 'var(--color-warning)' : 'var(--color-text-muted)';
             }
-            const group = host.querySelector('[data-hdr-group]');
-            if (group) {
-                const clash = (options.others ? options.others() : []).find(o => o.sidecar && o.sidecar.grade === draft.working.grade
-                    && !model().sameBloom(o.sidecar, draft.working));
-                group.hidden = !clash;
-                group.textContent = clash ? tt('{effect} has the same grade with other bloom settings: where both play at once, the first to play sets the bloom for both.').replace('{effect}', clash.name) : '';
-            }
+            showClash();
             return problems;
         }
 
@@ -310,6 +324,7 @@
                 } else if (input.type === 'number') {
                     input.addEventListener('input', () => { setField(field, input.value); changed(); });
                 } else {
+                    input.addEventListener('focus', fillNames);
                     // Names reload the effect: wait until the name is typed.
                     input.addEventListener('change', () => { setField(field, input.value); changed(); });
                     input.addEventListener('input', () => { setField(field, input.value); show(); });
@@ -343,10 +358,11 @@
         render();
         // What the preview loaded from: a later name change reloads it.
         lastPreviewed = draft.working ? model().clone(draft.working) : null;
+        let stopOthers = draft.working && options.others ? options.others(found => { stopOthers = null; others = found || []; showClash(); }) : null;
         return {
             draft,
             refresh: () => render(),
-            destroy: () => { host.innerHTML = ''; }
+            destroy: () => { stopOthers?.(); stopOthers = null; host.innerHTML = ''; }
         };
     }
 
