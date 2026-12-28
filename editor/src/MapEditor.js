@@ -992,6 +992,11 @@ class MapEditor {
         row.dataset.snapApplicable = status.applicable ? 'true' : 'false';
         const effectiveActive = status.applicable ? this.snapMode : 'grid';
         row.dataset.snapMode = effectiveActive;
+        const bar = document.getElementById('rr-palette-controls-bar');
+        if (bar) {
+            bar.dataset.snapMode = show ? effectiveActive : 'grid';
+            bar.dataset.snapApplicable = show && status.applicable ? 'true' : 'false';
+        }
         const t = (key, fallback) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.t(key) : fallback;
         const reasonText = status.reasonKey ? t(status.reasonKey, '') : '';
         row.title = status.applicable

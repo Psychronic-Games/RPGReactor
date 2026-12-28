@@ -78,6 +78,12 @@ class TilesetPaletteViewer {
         info.innerHTML = chosen
             ? `<div>${tt('Selected: {width}x{height} tiles ({count} tiles) on layer {layer}').replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(chosen, key) ? String(chosen[key]) : token)}</div>`
             : `<div>${tt('No tiles selected')}</div>`;
+        const badge = document.getElementById('rr-palette-layer-badge');
+        if (badge) {
+            const activeLayer = chosen?.layer || this.currentLayer || 'A';
+            badge.textContent = activeLayer;
+            badge.dataset.layer = activeLayer;
+        }
         this.mapEditor?.syncSnapUI?.();
     }
 
@@ -119,8 +125,6 @@ class TilesetPaletteViewer {
     labelSnapControls() {
         if (typeof document === 'undefined') return;
         const t = (key, fallback) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.t(key) : fallback;
-        const label = document.querySelector('#rr-palette-snap-row .rr-palette-snap-label');
-        if (label) label.textContent = t('toolbar.snap.label', 'Snap');
         const group = document.querySelector('#rr-palette-snap-row .rr-palette-snap-group');
         if (group) group.setAttribute('aria-label', t('toolbar.title.snapMode', 'Tile Placement Snap'));
         const keys = { grid: ['toolbar.snap.grid', 'Grid'], half: ['toolbar.snap.half', '1/2'], quarter: ['toolbar.snap.quarter', '1/4'], pixel: ['toolbar.snap.pixel', '1 Pixel'] };
@@ -206,26 +210,28 @@ class TilesetPaletteViewer {
                 <div id="terrain-ui-container" style="flex: 1; display: none; min-height: 0;"></div>
                 <div id="pieces-ui-container" style="flex: 1; display: none; min-height: 0;"></div>
 
-                <!-- Selection Info -->
+                <!-- Selection Info & Unified Brush Controls -->
                 <div id="selection-info" style="padding: 8px; background-color: var(--color-bg-list-item); border-top: 1px solid var(--color-border); font-size: 10px; color: var(--color-text-muted); flex-shrink: 0;">
                     <div class="rr-selection-row">
                         <div id="selection-info-text"><div>${tt('No tiles selected')}</div></div>
-                        <div class="rr-brush-turns">${TilesetPaletteViewer.turnButtonsHtml()}</div>
                     </div>
-                    <div id="rr-palette-snap-row" class="rr-palette-snap-row" data-snap-applicable="true">
-                        <span class="rr-palette-snap-label" data-i18n="toolbar.snap.label">Snap</span>
-                        <div class="rr-palette-snap-group" role="radiogroup" aria-label="Tile Placement Snap" data-i18n-aria="toolbar.title.snapMode">
-                            <button type="button" class="rr-palette-snap-btn is-active" data-snap="grid" role="radio" aria-checked="true" data-i18n="toolbar.snap.grid">Grid</button>
-                            <button type="button" class="rr-palette-snap-btn" data-snap="half" role="radio" aria-checked="false" data-i18n="toolbar.snap.half">1/2</button>
-                            <button type="button" class="rr-palette-snap-btn" data-snap="quarter" role="radio" aria-checked="false" data-i18n="toolbar.snap.quarter">1/4</button>
-                            <button type="button" class="rr-palette-snap-btn" data-snap="pixel" role="radio" aria-checked="false" data-i18n="toolbar.snap.pixel">1 Pixel</button>
+                    <div id="rr-palette-controls-bar" class="rr-palette-controls-bar">
+                        <span id="rr-palette-layer-badge" class="rr-palette-layer-badge" data-layer="A">A</span>
+                        <div class="rr-brush-turns">${TilesetPaletteViewer.turnButtonsHtml()}</div>
+                        <div id="rr-palette-snap-row" class="rr-palette-snap-wrap" data-snap-applicable="true" data-snap-mode="grid">
+                            <div class="rr-palette-snap-group" role="radiogroup" aria-label="Tile Placement Snap" data-i18n-aria="toolbar.title.snapMode">
+                                <button type="button" class="rr-palette-snap-btn is-active" data-snap="grid" role="radio" aria-checked="true" data-i18n="toolbar.snap.grid">Grid</button>
+                                <button type="button" class="rr-palette-snap-btn" data-snap="half" role="radio" aria-checked="false" data-i18n="toolbar.snap.half">1/2</button>
+                                <button type="button" class="rr-palette-snap-btn" data-snap="quarter" role="radio" aria-checked="false" data-i18n="toolbar.snap.quarter">1/4</button>
+                                <button type="button" class="rr-palette-snap-btn" data-snap="pixel" role="radio" aria-checked="false" data-i18n="toolbar.snap.pixel">1 Pixel</button>
+                            </div>
+                            <select id="map-snap-mode" hidden aria-hidden="true" tabindex="-1">
+                                <option value="grid">Grid</option>
+                                <option value="half">1/2</option>
+                                <option value="quarter">1/4</option>
+                                <option value="pixel">1 Pixel</option>
+                            </select>
                         </div>
-                        <select id="map-snap-mode" hidden aria-hidden="true" tabindex="-1">
-                            <option value="grid">Grid</option>
-                            <option value="half">1/2</option>
-                            <option value="quarter">1/4</option>
-                            <option value="pixel">1 Pixel</option>
-                        </select>
                     </div>
                     <div id="rr-palette-snap-hint" class="rr-palette-snap-hint" style="display: none;"></div>
                 </div>
