@@ -3085,9 +3085,10 @@ class TilemapManager {
                         const sourceHeight = Number(mesh.texture?.source?.height || mesh.texture?.height);
                         for (const entry of mesh._rrA1Tiles) {
                             const rects = this.meshTileRects(entry.tileId, entry.x, entry.y);
+                            const flip = entry.flip || 0;
                             let offset = entry.uvOffset;
                             for (const rect of rects) {
-                                const values = this.rectUvs(rect, sourceWidth, sourceHeight);
+                                const values = this.rectUvs(rect, sourceWidth, sourceHeight, flip);
                                 uvs.set(values, offset);
                                 offset += values.length;
                             }
@@ -3104,15 +3105,15 @@ class TilemapManager {
         // Only iterate through known A1 tile positions instead of entire map
         if (this.a1TilePositions.length > 0) this.requestRender();
         for (const tileInfo of this.a1TilePositions) {
-            const {x, y, tileId, pixiLayer} = tileInfo;
+            const {x, y, tileId, pixiLayer, layerIndex} = tileInfo;
 
             // CRITICAL PERFORMANCE FIX: Update texture regions instead of destroying/recreating sprites
-            this.updateA1TileTextures(tileId, x, y, pixiLayer);
+            this.updateA1TileTextures(tileId, x, y, pixiLayer, layerIndex);
         }
     }
 
     // PERFORMANCE: Update A1 tile textures without recreating sprites
-    updateA1TileTextures(tileId, x, y, layer) {
+    updateA1TileTextures(tileId, x, y, layer, layerIndex = 0) {
         // Get the sprites for this tile (upper containers map to their
         // z-slot's name, so ☆-routed tiles resolve the same key)
         const layerName = (this._layerNameMap && this._layerNameMap.get(layer)) || 'unknown';
@@ -3123,7 +3124,7 @@ class TilemapManager {
         if (!sprites || sprites.length !== 4) {
             // Sprites don't exist or wrong count, fall back to full re-render
             this.clearTileSpritesAt(x, y, layer);
-            this.renderAutotile(tileId, x, y, layer);
+            this.renderAutotile(tileId, x, y, layer, this.tileFlipAt(x, y, layerIndex));
             return;
         }
 
@@ -3619,10 +3620,12 @@ class TilemapManager {
     }
 
     appendVirtualMeshTile(tileId, x, y, holder, flip = 0) {
-        if (flip && this.isAutotile(tileId)) flip = 0;
         const rects = this.meshTileRects(tileId, x, y);
+        const isAuto = flip && rects.length === 4 && typeof RRTileTransforms !== 'undefined' && this.isAutotile(tileId);
+        const w1 = this.TILE_WIDTH / 2, h1 = this.TILE_HEIGHT / 2;
         let a1Entry = null;
-        for (const rect of rects) {
+        for (let i = 0; i < rects.length; i++) {
+            const rect = rects[i];
             const texture = this.tilesetTextures[rect.setNumber];
             const sourceWidth = Number(texture?.source?.width || texture?.width);
             const sourceHeight = Number(texture?.source?.height || texture?.height);
@@ -3633,15 +3636,21 @@ class TilemapManager {
                 holder._rrMeshGroups.set(rect.setNumber, group);
             }
             if (this.isTileA1(tileId) && !a1Entry) {
-                a1Entry = { tileId, x, y, uvOffset: group.uvs.length };
+                a1Entry = { tileId, x, y, uvOffset: group.uvs.length, flip };
                 group.a1Tiles.push(a1Entry);
+            }
+            let dx = rect.dx, dy = rect.dy;
+            if (isAuto) {
+                const to = RRTileTransforms.placeCell(flip, i % 2, Math.floor(i / 2), 2, 2);
+                dx = x * this.TILE_WIDTH + to.x * w1;
+                dy = y * this.TILE_HEIGHT + to.y * h1;
             }
             const base = group.positions.length / 2;
             group.positions.push(
-                rect.dx, rect.dy,
-                rect.dx + rect.w, rect.dy,
-                rect.dx + rect.w, rect.dy + rect.h,
-                rect.dx, rect.dy + rect.h
+                dx, dy,
+                dx + rect.w, dy,
+                dx + rect.w, dy + rect.h,
+                dx, dy + rect.h
             );
             group.uvs.push(...this.rectUvs(rect, sourceWidth, sourceHeight, flip));
             group.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -3728,7 +3737,7 @@ class TilemapManager {
 
         // Route to appropriate rendering method
         if (this.isAutotile(tileId)) {
-            this.renderAutotile(tileId, x, y, layer);
+            this.renderAutotile(tileId, x, y, layer, flip);
         } else {
             this.renderNormalTile(tileId, x, y, layer, flip);
         }
@@ -3894,7 +3903,7 @@ class TilemapManager {
         }
     }
 
-    renderAutotile(tileId, x, y, layer) {
+    renderAutotile(tileId, x, y, layer, flip = 0) {
         const kind = this.getAutotileKind(tileId);
         const shape = this.getAutotileShape(tileId);
         const tx = kind % 8;
@@ -3996,13 +4005,17 @@ class TilemapManager {
         const spritesArray = [];
 
         // Render all 4 sub-tiles (24x24 each)
+        const turned = !!(flip && typeof RRTileTransforms !== 'undefined');
+        const turnInfo = turned ? RRTileTransforms.asMirrorAndTurns(flip) : null;
         for (let i = 0; i < 4; i++) {
             const qsx = table[i][0];
             const qsy = table[i][1];
             const sx1 = (bx * 2 + qsx) * w1;
             const sy1 = (by * 2 + qsy) * h1;
-            const dx1 = x * this.TILE_WIDTH + (i % 2) * w1;
-            const dy1 = y * this.TILE_HEIGHT + Math.floor(i / 2) * h1;
+            const qx = i % 2, qy = Math.floor(i / 2);
+            const dest = turned ? RRTileTransforms.placeCell(flip, qx, qy, 2, 2) : { x: qx, y: qy };
+            const dx1 = x * this.TILE_WIDTH + dest.x * w1;
+            const dy1 = y * this.TILE_HEIGHT + dest.y * h1;
 
             // PERFORMANCE: Cache autotile sub-textures
             // Exact texel frame: with nearest sampling + integer-pixel zoom
@@ -4026,6 +4039,13 @@ class TilemapManager {
             sprite.width = w1;
             sprite.height = h1;
             sprite.roundPixels = true;
+            if (turnInfo) {
+                sprite.anchor.set(0.5, 0.5);
+                sprite.x += w1 / 2;
+                sprite.y += h1 / 2;
+                if (turnInfo.mirror) sprite.scale.x = -sprite.scale.x;
+                sprite.rotation = turnInfo.quarters * Math.PI / 2;
+            }
 
             // PERFORMANCE: Disable interactivity for tiles
             sprite.eventMode = 'none';
@@ -4703,7 +4723,7 @@ class TilemapManager {
 
         // Check if this is an autotile that needs special rendering
         if (this.isAutotile(tileId)) {
-            this.drawAutotileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize);
+            this.drawAutotileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize, flip);
             return;
         }
 
@@ -4758,7 +4778,7 @@ class TilemapManager {
     /**
      * Draw an autotile (A1-A4) to canvas using the same logic as renderAutotile
      */
-    drawAutotileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize) {
+    drawAutotileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize, flip = 0) {
         const kind = this.getAutotileKind(tileId);
         const shape = this.getAutotileShape(tileId);
         const tx = kind % 8;
@@ -4835,6 +4855,15 @@ class TilemapManager {
         const h1 = tileSize / 2;
 
         // Render all 4 sub-tiles (24x24 each) - EXACT same logic as renderAutotile
+        const turned = !!(flip && typeof RRTileTransforms !== 'undefined');
+        if (turned) {
+            const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+            ctx.save();
+            ctx.translate(x * tileSize + tileSize / 2, y * tileSize + tileSize / 2);
+            ctx.rotate(quarters * Math.PI / 2);
+            if (mirror) ctx.scale(-1, 1);
+            ctx.translate(-(x * tileSize + tileSize / 2), -(y * tileSize + tileSize / 2));
+        }
         for (let i = 0; i < 4; i++) {
             const qsx = table[i][0];
             const qsy = table[i][1];
@@ -4849,5 +4878,6 @@ class TilemapManager {
                 // Failed to draw autotile sub-tile
             }
         }
+        if (turned) ctx.restore();
     }
 }

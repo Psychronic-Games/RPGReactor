@@ -739,7 +739,7 @@ Game_Map.installTurnedTileShim = function() {
             const turn = (Number(table[x + "," + y + "," + z]) || 0) & 7;
             if (!turn) continue;
             const tile = this.tileId(x, y, z);
-            if (!(tile > 0 && tile < Tilemap.TILE_ID_A1)) continue;
+            if (!(tile > 0)) continue;
             if (!flags) flags = this.tilesetFlags();
             const flag = flags[tile];
             if (typeof flag !== "number" || (flag & 15) === 0 || (flag & 15) === 15) continue;

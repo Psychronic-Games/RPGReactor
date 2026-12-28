@@ -2096,21 +2096,31 @@ Tilemap.prototype._addAutotile = function(layer, tileId, dx, dy) {
     const table = autotileTable[shape];
     const w1 = this.tileWidth / 2;
     const h1 = this.tileHeight / 2;
+    const flip = this._rrSpotFlip || 0;
     this._rrPaintAnim = anim;
     for (let i = 0; i < 4; i++) {
         const qsx = table[i][0];
         const qsy = table[i][1];
         const sx1 = (bx * 2 + qsx) * w1;
         const sy1 = (by * 2 + qsy) * h1;
-        const dx1 = dx + (i % 2) * w1;
-        const dy1 = dy + Math.floor(i / 2) * h1;
-        if (isTable && (qsy === 1 || qsy === 5)) {
+        let qx = i % 2;
+        let qy = Math.floor(i / 2);
+        if (flip) {
+            if (flip & 4) { const t = qx; qx = qy; qy = t; }
+            if (flip & 1) qx = 1 - qx;
+            if (flip & 2) qy = 1 - qy;
+        }
+        const dx1 = dx + qx * w1;
+        const dy1 = dy + qy * h1;
+        if (isTable && !flip && (qsy === 1 || qsy === 5)) {
             const qsx2 = qsy === 1 ? (4 - qsx) % 4 : qsx;
             const qsy2 = 3;
             const sx2 = (bx * 2 + qsx2) * w1;
             const sy2 = (by * 2 + qsy2) * h1;
             layer.addRect(setNumber, sx2, sy2, dx1, dy1, w1, h1);
             layer.addRect(setNumber, sx1, sy1, dx1, dy1 + h1 / 2, w1, h1 / 2);
+        } else if (flip) {
+            layer.addRect(setNumber, sx1, sy1, dx1, dy1, w1, h1, flip);
         } else {
             layer.addRect(setNumber, sx1, sy1, dx1, dy1, w1, h1);
         }

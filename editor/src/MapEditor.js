@@ -252,16 +252,20 @@ class MapEditor {
     }
 
     /**
-     * Why what is in hand cannot be turned, or null when it can: 'nothing' (no tile, or the eraser or shadow pen is
-     * out) or 'autotile' (one autotile, whose picture is its joins with the tiles around it).
+     * Why what is in hand cannot be turned, or null when it can: 'nothing' (no tile, or the eraser or shadow pen is out).
      */
     brushTurnProblem() {
         if (this.eraserMode || this.shadowPenMode) return 'nothing';
         if (this.mapStamp) return null;
         const palette = this.tilesetPaletteViewer;
         if (!this.brushSignature() || ['R', 'O', 'M', 'T', 'P', 'S'].includes(palette.currentLayer)) return 'nothing';
-        const tiles = palette.selectedTiles;
-        return tiles.length === 1 && ['A1', 'A2', 'A3', 'A4'].includes(tiles[0].layer || palette.currentLayer) ? 'autotile' : null;
+        return null;
+    }
+
+    /** Whether layer `z` of cell `(x, y)` currently carries a non-zero tile flip/rotation. */
+    isTurnedTileAt(x, y, z) {
+        const flips = this.tilemapManager?.currentMap?.rrTileFlips;
+        return !!(flips && typeof RRTileTransforms !== 'undefined' && RRTileTransforms.read(flips, x, y, z));
     }
 
     /**
@@ -286,7 +290,8 @@ class MapEditor {
             this.brushFlip = RRTileTransforms.apply(this.currentBrushFlip(), op);
             this._brushFlipFor = signature;
         }
-        // Redraw the hover preview where it stands.
+        // Redraw the hover preview (or active shape drag preview) where it stands.
+        this._lastShapePreview = null;
         const at = this.lastPreviewTile;
         if (at && at.x >= 0 && at.y >= 0) {
             this.lastPreviewTile = { x: -1, y: -1, quadrant: -1 };
@@ -321,19 +326,23 @@ class MapEditor {
         return { width, height, at: (x, y) => cells.get(x + ',' + y) };
     }
 
-    /** The ordinary tiles the palette brush holds, and its orientation: what a paint step lays down. */
+    /** The tiles the palette brush holds (ordinary ids and autotile kinds), and its orientation: what a paint step lays down. */
     flipBrush() {
         if (this.eraserMode || this.shadowPenMode || this.mapStamp) return null;
         const palette = this.tilesetPaletteViewer;
         const tiles = palette?.selectedTiles;
         if (!Array.isArray(tiles) || tiles.length === 0) return null;
         const ids = new Set();
+        const autotileKinds = new Set();
         for (const tile of tiles) {
             let id = 0;
             try { id = this.getBaseTileIdFromPalettePosition(tile.x, tile.y, tile.layer || palette.currentLayer); } catch (error) { id = 0; }
-            if (RRTileTransforms.canTransform(id)) ids.add(id);
+            if (RRTileTransforms.canTransform(id)) {
+                ids.add(id);
+                if (id >= 2048 && id < 8192) autotileKinds.add(Math.floor((id - 2048) / 48));
+            }
         }
-        return ids.size ? { ids, bits: this.currentBrushFlip() } : null;
+        return ids.size ? { ids, autotileKinds, bits: this.currentBrushFlip() } : null;
     }
 
     /**
@@ -377,17 +386,31 @@ class MapEditor {
             const now = [0, 1, 2, 3].map(z => data[z * plane + at] || 0);
             const wasBits = [0, 1, 2, 3].map(z => TT.read(beforeFlips, x, y, z));
             const cellBrush = painted.get(key) || null;
+            const matchesBrush = tileId => {
+                if (!cellBrush || !tileId) return false;
+                if (cellBrush.ids.has(tileId)) return true;
+                return tileId >= 2048 && tileId < 8192 && cellBrush.autotileKinds?.has(Math.floor((tileId - 2048) / 48));
+            };
             let brushLayer = -1;
             if (cellBrush) {
                 const pinned = Number.isInteger(this.layerMode) ? this.layerMode : -1;
-                if (pinned >= 0 && cellBrush.ids.has(now[pinned])) brushLayer = pinned;
-                else for (let z = 3; z >= 0; z--) if (cellBrush.ids.has(now[z])) { brushLayer = z; break; }
+                if (pinned >= 0 && matchesBrush(now[pinned])) brushLayer = pinned;
+                else {
+                    // Prefer the highest layer whose tile actually changed to a brush tile (handles sliding under ☆ overhangs).
+                    for (let z = 3; z >= 0; z--) if (now[z] !== was[z] && matchesBrush(now[z])) { brushLayer = z; break; }
+                    if (brushLayer < 0) for (let z = 3; z >= 0; z--) if (matchesBrush(now[z])) { brushLayer = z; break; }
+                }
             }
             const taken = [false, false, false, false];
             for (let z = 0; z < 4; z++) {
                 let bits = 0;
                 if (!TT.canTransform(now[z])) bits = 0;
                 else if (z === brushLayer) bits = cellBrush.bits;
+                else if (z >= 1 && z <= 2 && brushLayer === 3 && was[3] && was[z + 1] === now[z] && now[3] !== was[3] && !taken[z + 1] && (was[z] !== now[z] || wasBits[z + 1] !== wasBits[z])) {
+                    // Shifted down one layer by shiftLayersDown: carry the tile's orientation with it even when stacked over the same tile id.
+                    bits = wasBits[z + 1];
+                    taken[z + 1] = true;
+                }
                 else if (now[z] === was[z]) bits = wasBits[z];
                 else {
                     // The same tile, turned, on another layer of this cell before the stroke and not there now: it moved.
@@ -569,8 +592,9 @@ class MapEditor {
                     const index = layer * layerSize + y * map.width + x;
                     const tileId = map.data[index];
                     // A5 is not an autotile and B-G are pictures; only the
-                    // shape-bearing bands are rebuilt.
+                    // shape-bearing bands are rebuilt, and turned autotiles keep their exact turned piece.
                     if (!(tileId >= 2048 && tileId < 8192)) continue;
+                    if (this.isTurnedTileAt(x, y, layer)) continue;
                     const baseTileId = 2048 + Math.floor((tileId - 2048) / 48) * 48;
                     const result = this.calculateAutotileShape(baseTileId, x, y, null, layer);
                     if (result.tileId === tileId) continue;
@@ -1133,7 +1157,7 @@ class MapEditor {
                 if (placement) tiles = placement.tiles.map(t => ({ tileId: t.tileId, flip,
                     x: placement.x + t.offsetX * size, y: placement.y + t.offsetY * size }));
             }
-            at = tiles.map(t => `${t.tileId}:${t.x},${t.y}`).join(' ');
+            at = tiles.map(t => `${t.tileId}:${t.x},${t.y}:${t.flip || 0}`).join(' ');
         }
         if (last.subgrid === at && last.x === tileX && last.y === tileY) return;
         this.lastPreviewTile = { x: tileX, y: tileY, quadrant: -1, subgrid: at };
@@ -2045,8 +2069,11 @@ class MapEditor {
     }
 
     preservesSelectedAutotileShapes(selectedTiles, currentLayer = this.tilesetPaletteViewer?.currentLayer) {
-        return this.preserveAutotileShape && Array.isArray(selectedTiles) && selectedTiles.length > 0 &&
-            selectedTiles.every(tile => ['A1', 'A2', 'A3', 'A4'].includes(tile.layer || currentLayer));
+        if (!Array.isArray(selectedTiles) || selectedTiles.length === 0) return false;
+        const allAuto = selectedTiles.every(tile => ['A1', 'A2', 'A3', 'A4'].includes(tile.layer || currentLayer));
+        if (!allAuto) return false;
+        if (this.preserveAutotileShape) return true;
+        return !!(this.currentBrushFlip() && selectedTiles.some(tile => Number.isInteger(tile.tileId) && tile.tileId >= 2048));
     }
 
     // Paint a single tile at position
@@ -2324,7 +2351,7 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192) {
+                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
                         // This is an autotile, recalculate its shape
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
@@ -2360,7 +2387,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192) {
+                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -2416,7 +2443,7 @@ class MapEditor {
         } else {
             // Use the tile's stored layer (important for merged 'A' layer which stores A1-A5)
             const tileLayer = paletteTile.layer || currentLayer;
-            const preserveAutotileShape = this.preserveAutotileShape &&
+            const preserveAutotileShape = (this.preserveAutotileShape || (this.currentBrushFlip() && Number.isInteger(paletteTile.tileId) && paletteTile.tileId >= 2048)) &&
                 ['A1', 'A2', 'A3', 'A4'].includes(tileLayer);
 
             // For autotiles, determine placement layer first
@@ -2725,7 +2752,7 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192) {
+                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
                         // This is an autotile, recalculate its shape
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
@@ -2758,7 +2785,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192) {
+                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -2927,7 +2954,7 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192) {
+                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
                         // This is an autotile, recalculate its shape
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
@@ -2960,7 +2987,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192) {
+                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -3243,13 +3270,15 @@ class MapEditor {
             this._lastShapePreview.tool === this.currentTool &&
             this._lastShapePreview.sx === start.x && this._lastShapePreview.sy === start.y &&
             this._lastShapePreview.cx === current.x && this._lastShapePreview.cy === current.y &&
-            this._lastShapePreview.fromCenter === !!this.circleFromCenter) {
+            this._lastShapePreview.fromCenter === !!this.circleFromCenter &&
+            this._lastShapePreview.flip === this.currentBrushFlip()) {
             return;
         }
         this._lastShapePreview = {
             tool: this.currentTool,
             sx: start.x, sy: start.y, cx: current.x, cy: current.y,
-            fromCenter: !!this.circleFromCenter
+            fromCenter: !!this.circleFromCenter,
+            flip: this.currentBrushFlip()
         };
 
         // Clear previous preview
@@ -3473,6 +3502,8 @@ class MapEditor {
         this.previewGraphics.rect(mapX * tileWidth, mapY * tileHeight, tileWidth, tileHeight);
         this.previewGraphics.fill({ color: 0xffffff, alpha: 0.3 }); // White semi-transparent background
 
+        const flip = this.currentBrushFlip();
+
         // For autotiles with preview pattern, calculate proper shape based on neighbors in pattern
         if (previewPattern && ['A1', 'A2', 'A3', 'A4'].includes(tileLayer)) {
             // Get the base tile ID
@@ -3483,11 +3514,25 @@ class MapEditor {
             // and the real map (isSameKindTile falls through to the map
             // for cells outside the pattern).
             const placeLayer = this.getAutotilePlacementLayer(baseTileId, mapX, mapY);
-            const shapeResult = this.calculateAutotileShape(baseTileId, mapX, mapY, previewPattern, placeLayer);
-            const tileId = shapeResult.tileId;
+            const keepExact = this.preserveAutotileShape || (flip && Number.isInteger(paletteTile.tileId) && paletteTile.tileId >= 2048);
+            const tileId = keepExact
+                ? this.exactAutotileId(paletteTile, baseTileId)
+                : this.calculateAutotileShape(baseTileId, mapX, mapY, previewPattern, placeLayer).tileId;
 
-            // Render the autotile preview using the same 4-subtile approach as TilemapManager
-            this.renderAutotilePreview(tileId, mapX, mapY, tilesetTexture);
+            // Render the autotile preview using the same 4-subtile approach as TilemapManager, with active flip/rotation
+            if (flip && typeof RRTileTransforms !== 'undefined') {
+                const auto = new PIXI.Container();
+                auto.x = mapX * tileWidth + tileWidth / 2;
+                auto.y = mapY * tileHeight + tileHeight / 2;
+                auto.pivot.set(tileWidth / 2, tileHeight / 2);
+                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+                auto.scale.x = mirror ? -1 : 1;
+                auto.rotation = quarters * Math.PI / 2;
+                this.renderAutotilePreviewToContainer(tileId, auto, tilesetTexture);
+                this.previewLayer.addChild(auto);
+            } else {
+                this.renderAutotilePreview(tileId, mapX, mapY, tilesetTexture);
+            }
         } else {
             // Use getTileTextureFromPalette for A1 or non-autotiles or when no pattern provided
             const texture = this.getTileTextureFromPalette(paletteTile.x, paletteTile.y, tileLayer, tilesetTexture);
@@ -3497,6 +3542,14 @@ class MapEditor {
             sprite.x = mapX * tileWidth;
             sprite.y = mapY * tileHeight;
             sprite.alpha = 0.7; // Semi-transparent for preview
+            if (flip && typeof RRTileTransforms !== 'undefined') {
+                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+                sprite.anchor.set(0.5, 0.5);
+                sprite.x += tileWidth / 2;
+                sprite.y += tileHeight / 2;
+                if (mirror) sprite.scale.x = -sprite.scale.x;
+                sprite.rotation = quarters * Math.PI / 2;
+            }
 
             this.previewLayer.addChild(sprite);
         }
@@ -3938,14 +3991,17 @@ class MapEditor {
         const hoverFlip = this.currentBrushFlip();
 
         // Create preview for each selected tile
+        let maxOffsetX = 0, maxOffsetY = 0;
         for (const tile of selectedTiles) {
             const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
+            if (offsetX > maxOffsetX) maxOffsetX = offsetX;
+            if (offsetY > maxOffsetY) maxOffsetY = offsetY;
 
             const container = new PIXI.Container();
             container.x = (tileX + offsetX) * this.tilemapManager.TILE_WIDTH;
             container.y = (tileY + offsetY) * this.tilemapManager.TILE_HEIGHT;
-            // An ordinary tile shows as the brush will lay it: mirrored first, then turned, about its middle.
-            if (hoverFlip && !['A1', 'A2', 'A3', 'A4'].includes(tile.layer || this.tilesetPaletteViewer.currentLayer)) {
+            // Every tile (ordinary or autotile) previews as the brush will lay it: mirrored first, then turned, about its middle.
+            if (hoverFlip && typeof RRTileTransforms !== 'undefined') {
                 const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(hoverFlip);
                 const halfW = this.tilemapManager.TILE_WIDTH / 2, halfH = this.tilemapManager.TILE_HEIGHT / 2;
                 container.pivot.set(halfW, halfH);
@@ -3982,8 +4038,9 @@ class MapEditor {
                     // produce — same target z-slot, same shape, neighbors
                     // from both the selection footprint and the real map.
                     const placeLayer = this.getAutotilePlacementLayer(baseTileId, px, py);
-                    const previewTileId = this.preserveAutotileShape &&
-                        ['A1', 'A2', 'A3', 'A4'].includes(layerToUse)
+                    const keepExact = (this.preserveAutotileShape || (hoverFlip && Number.isInteger(tile.tileId) && tile.tileId >= 2048)) &&
+                        ['A1', 'A2', 'A3', 'A4'].includes(layerToUse);
+                    const previewTileId = keepExact
                         ? this.exactAutotileId(tile, baseTileId)
                         : this.calculateAutotileShape(baseTileId, px, py, hoverPattern, placeLayer).tileId;
                     const auto = new PIXI.Container();
@@ -4003,9 +4060,9 @@ class MapEditor {
             this.tilePreviewContainer.addChild(container);
         }
 
-        // Draw a single white border around the entire selection
-        const selectionWidth = (maxX - minX + 1) * this.tilemapManager.TILE_WIDTH;
-        const selectionHeight = (maxY - minY + 1) * this.tilemapManager.TILE_HEIGHT;
+        // Draw a single white border around the entire selection (using the rotated footprint dimensions)
+        const selectionWidth = (maxOffsetX + 1) * this.tilemapManager.TILE_WIDTH;
+        const selectionHeight = (maxOffsetY + 1) * this.tilemapManager.TILE_HEIGHT;
         const outlineGraphics = new PIXI.Graphics();
         outlineGraphics.rect(
             tileX * this.tilemapManager.TILE_WIDTH,
@@ -5278,8 +5335,8 @@ class MapEditor {
                 const index = layer * layerSize + neighbor.y * width + neighbor.x;
                 const tileId = data[index];
 
-                // If it's an autotile (A1-A4), recalculate its shape
-                if (tileId >= 2048 && tileId < 8192) {
+                // If it's an autotile (A1-A4), recalculate its shape (turned autotiles keep their exact turned shape)
+                if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(neighbor.x, neighbor.y, layer)) {
                     const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
 
                     // All A1 and A2 tiles autotile - no need to skip any

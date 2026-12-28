@@ -55,10 +55,10 @@
         return norm(bits);
     }
 
-    /** Whether a tile id can be shown turned: an ordinary tile, not an autotile and not empty. */
+    /** Whether a tile id can be shown turned: any visible tile (ordinary tiles and autotiles), not empty. */
     function canTransform(tileId) {
         const id = Number(tileId) || 0;
-        return id > 0 && id < TILE_ID_A1;
+        return id > 0;
     }
 
     /**
