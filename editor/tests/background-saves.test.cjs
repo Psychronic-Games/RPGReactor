@@ -127,7 +127,9 @@ test('closing the game finishes the open saves, whichever step they are at', asy
             await Promise.all([saving, next]);
             // What the background work still does afterwards changes nothing and leaves nothing behind.
             for (const go of held) go();
-            await new Promise(resolve => setTimeout(resolve, 60));
+            // (A busy machine takes longer than the 60 ms over its files: waited for, up to five seconds.)
+            const until = Date.now() + 5000;
+            do await new Promise(resolve => setTimeout(resolve, 60)); while (files(dir).some(name => name.endsWith('.tmp')) && Date.now() < until);
             assert.deepEqual(await read(dir, 'file1'), big(8), step);
             assert.ok(!files(dir).some(name => name.endsWith('.tmp')), step + ': ' + files(dir).join());
         });

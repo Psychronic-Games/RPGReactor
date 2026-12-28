@@ -544,5 +544,7 @@ test('the 3D canvas follows the game canvas when the window changes', () => {
     const resizeAt = three.indexOf('Reactor3D.Viewport.prototype.resize = function');
     const resize = three.slice(resizeAt, three.indexOf('\n};', resizeAt));
     assert.match(resize, /Graphics\.width/);
-    assert.match(resize, /Graphics\._centerElement\(this\._canvas\)/);
+    assert.match(resize, /Reactor3D\.centerCanvas\(this\._canvas\)/);
+    const centreAt = three.indexOf('Reactor3D.centerCanvas = function');
+    assert.match(three.slice(centreAt, three.indexOf('\n};', centreAt)), /Graphics\._centerElement\(canvas\)/);
 });
