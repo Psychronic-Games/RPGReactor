@@ -692,14 +692,14 @@
         const room=ss._reactorRoom;
         // `atRest`: in the room's resting picture (BattleRoomView.projectAtRest), the overview a cinematic battle comes back to.
         if(room&&sprite._reactorRoomPosition&&atRest&&room.projectAtRest&&room.cinematicEnabled?.()){
-            const at=sprite._reactorRoomPosition,record=sprite._reactorRoomKey?(room.models.get(sprite._reactorRoomKey)||room.billboards.get(sprite._reactorRoomKey)):null;
+            const at=P.standingInRoom(sprite),record=sprite._reactorRoomKey?(room.models.get(sprite._reactorRoomKey)||room.billboards.get(sprite._reactorRoomKey)):null;
             const tall=record&&room.focusSize?room.focusSize(record).height:2,foot=room.projectAtRest(at),top=room.projectAtRest({...at,z:(at.z||0)+tall});
             const toGlobal=p=>ss._reactorRoomSprite?.toGlobal?ss._reactorRoomSprite.toGlobal(new PIXI.Point(p.x,p.y)):{x:p.x,y:p.y};
             const f=toGlobal(foot),t=toGlobal(top);
             return {x:f.x,top:t.y,bottom:f.y};
         }
         if(room&&sprite._reactorRoomPosition){
-            const foot=room.project(sprite._reactorRoomPosition),bounds=sprite._reactorRoomKey?room.bounds(sprite._reactorRoomKey):null;
+            const foot=room.project(P.standingInRoom(sprite)),bounds=sprite._reactorRoomKey?room.bounds(sprite._reactorRoomKey):null;
             const toGlobal=p=>ss._reactorRoomSprite?.toGlobal?ss._reactorRoomSprite.toGlobal(new PIXI.Point(p.x,p.y)):{x:p.x,y:p.y};
             const f=toGlobal(foot),t=toGlobal({x:foot.x,y:bounds?bounds.y:foot.y-96});
             return {x:f.x,top:t.y,bottom:f.y};
@@ -834,9 +834,61 @@
             };
         }
     };
-    P.roomScreenPosition=function(sprite) {
-        const ss=BattleManager._spriteset,room=ss?._reactorRoom;if(!room||!sprite._reactorRoomPosition)return null;
-        const p=room.project(sprite._reactorRoomPosition);
+    /** Where a battler stands in the room now: its place, or where another battle engine has walked it to (`walkInRoom`). */
+    P.standingInRoom=sprite=>sprite?._reactorRoomWalk?.at||sprite?._reactorRoomPosition;
+    /**
+     * Whether a flat battler's own moves (Sprite_Battler.startMove, a jump, a float) are walked in the room. Reactor's
+     * sequences move battlers in the room themselves, so only where another battle engine runs the actions
+     * (`compatibility`), whose attackers struck from their places. `battlerMoves` true or false in the troop's room or in
+     * BattlePresentation.json says so outright.
+     */
+    P.walksInRoom=function(room){
+        const set=room.settings?.battlerMoves??P.settings?.battlerMoves;if(set!==undefined&&set!==null)return !!set;
+        return room._rrOtherEngine??=!!P.compatibility();
+    };
+    /** The room's floor `dx`, `dy` screen pixels from `from`, inside the map. Above the floor's far end, as far as the floor goes. */
+    P.floorBeside=function(sprite,room,from,dx,dy){
+        const ss=BattleManager._spriteset,holder=ss?._reactorRoomSprite,at=room.project(from);
+        const pixel=share=>{
+            if(!holder?.toGlobal||!holder.toLocal||!sprite.parent?.toLocal||!sprite.parent.toGlobal)return {x:at.x+dx*share,y:at.y+dy*share};
+            const p=sprite.parent.toLocal(holder.toGlobal(new PIXI.Point(at.x,at.y)));
+            return holder.toLocal(sprite.parent.toGlobal(new PIXI.Point(p.x+dx*share,p.y+dy*share)));
+        };
+        const inside=(value,size,home)=>Math.max(Math.min(0,home),Math.min(Math.max((size||1)-1,home),value));
+        for(let share=1;share>.05;share-=.1){
+            const p=pixel(share),floor=room.pick(p.x,p.y,from.z||0);
+            if(floor)return {x:inside(floor.x,room.map?.width,from.x),y:inside(floor.y,room.map?.height,from.y)};
+        }
+        return {x:from.x,y:from.y};
+    };
+    /**
+     * Walks a battler in the room as another battle engine moves its flat sprite. The end of a move is found on the
+     * floor once, as the move starts, and the battler goes there in step with the flat sprite, so a camera that moves
+     * on the way does not carry it along. A jump or a float lifts it.
+     */
+    P.walkInRoom=function(sprite,room){
+        const home=sprite._reactorRoomPosition,ox=sprite._offsetX||0,oy=sprite._offsetY||0;
+        const lift=sprite._battler?.isBattlerGrounded?.()?0:(sprite._jumpHeight||0)+(sprite._floatHeight||0);
+        let walk=sprite._reactorRoomWalk;
+        if(!home||!P.walksInRoom(room)||!ox&&!oy&&!lift&&!(sprite._movementDuration>0)){sprite._reactorRoomWalk=null;return home;}
+        walk||=sprite._reactorRoomWalk={fromX:0,fromY:0,toX:0,toY:0,ox:0,oy:0,x:0,y:0,startX:0,startY:0,endX:0,endY:0};
+        // Under way it goes to the move's end; at rest, or put somewhere by hand, that is where it stands.
+        const moving=sprite._movementDuration>0,toX=moving?sprite._targetOffsetX||0:ox,toY=moving?sprite._targetOffsetY||0:oy;
+        if(toX!==walk.toX||toY!==walk.toY){
+            const end=toX||toY?P.floorBeside(sprite,room,home,toX,toY):home;
+            Object.assign(walk,{fromX:walk.ox,fromY:walk.oy,toX,toY,startX:walk.x,startY:walk.y,endX:end.x-home.x,endY:end.y-home.y});
+        }
+        const wayX=walk.toX-walk.fromX,wayY=walk.toY-walk.fromY,length=wayX*wayX+wayY*wayY;
+        const share=moving&&length>0?((ox-walk.fromX)*wayX+(oy-walk.fromY)*wayY)/length:1;
+        walk.ox=ox;walk.oy=oy;
+        walk.x=walk.startX+(walk.endX-walk.startX)*share;walk.y=walk.startY+(walk.endY-walk.startY)*share;
+        const at=walk.at={...home,x:home.x+walk.x,y:home.y+walk.y};
+        if(lift){const tile=room.project(at).y-room.project({...at,z:(at.z||0)+1}).y;if(tile>1)at.z=(at.z||0)+lift/tile;}
+        return at;
+    };
+    P.roomScreenPosition=function(sprite,place=P.standingInRoom(sprite)) {
+        const ss=BattleManager._spriteset,room=ss?._reactorRoom;if(!room||!place)return null;
+        const p=room.project(place);
         if(ss._reactorRoomSprite?.toGlobal&&sprite.parent?.toLocal)return sprite.parent.toLocal(ss._reactorRoomSprite.toGlobal(new PIXI.Point(p.x,p.y)));
         return {x:p.x-(ss._battleField?.x||0),y:p.y-(ss._battleField?.y||0)};
     };
@@ -961,7 +1013,7 @@
     };
     P.publishRoomBounds=function(sprite,room,key){
         const bounds=room.bounds(key);if(!bounds)return;sprite._reactorRoomBounds=bounds;
-        const p=P.roomScreenPosition(sprite);if(p){sprite.x=p.x;sprite.y=p.y;sprite._homeX=p.x;sprite._homeY=p.y;}
+        const p=P.roomScreenPosition(sprite);if(p){const home=sprite._reactorRoomWalk?P.roomScreenPosition(sprite,sprite._reactorRoomPosition):p;sprite.x=p.x;sprite.y=p.y;sprite._homeX=home.x;sprite._homeY=home.y;}
         // Publish projected dimensions without changing the source frame used
         // to draw a sprite sheet into the room's billboard texture.
         for(const node of new Set([sprite,sprite._mainSprite].filter(Boolean))){
@@ -970,7 +1022,7 @@
                 Object.defineProperty(node,key,{configurable:true,get(){return this._reactorRoomBounds?.[key]??descriptor.get.call(this);},set(value){descriptor.set?.call(this,value);}});
             }
         }
-        if(sprite._stateIconSprite)sprite._stateIconSprite.y=bounds.y-room.project(sprite._reactorRoomPosition).y-20;
+        if(sprite._stateIconSprite)sprite._stateIconSprite.y=bounds.y-room.project(P.standingInRoom(sprite)).y-20;
     };
     P.isSequenceSpritePlaying=function(sprite,ss){
         if(!sprite||sprite.destroyed||sprite._rrAssetError)return false;
@@ -1104,7 +1156,7 @@
                 if((name==='victory'||name==='escape')&&sprite?._rrStateName===name)return result;
                 if(sprite)P.requestGraphicMotion(sprite,name);this._rrReaction=name;
                 // A model in a room takes the hit on the body: knocked back from the attacker, then springing forward.
-                if(name==='damage'&&sprite?._reactorRoomKey){const room=SceneManager._scene?._spriteset?._reactorRoom,attacker=SceneManager._scene?._spriteset?.findTargetSprite(BattleManager._subject);room?.startRecoil(sprite._reactorRoomKey,attacker?._reactorRoomPosition||null);}
+                if(name==='damage'&&sprite?._reactorRoomKey){const room=SceneManager._scene?._spriteset?._reactorRoom,attacker=SceneManager._scene?._spriteset?.findTargetSprite(BattleManager._subject);room?.startRecoil(sprite._reactorRoomKey,P.standingInRoom(attacker)||null);}
                 return result;};}
             const perform=Class.prototype.performAction;Class.prototype.performAction=function(action){const result=perform?.call(this,action),sprite=SceneManager._scene?._spriteset?.findTargetSprite(this);if(sprite)P.requestGraphicMotion(sprite,action.isAttack?.()?'attack':action.isGuard?.()?'guard':action.isItem?.()?'item':action.isMagical?.()?'cast':'skill');return result;};
         }
@@ -1571,7 +1623,7 @@
             const key=(actor?'actor:':'enemy:')+index;live.add(key);
             sprite._reactorRoomKey=key;
             if(!sprite._reactorRoomPosition)sprite._reactorRoomPosition={...B.position(room.settings,actor?'actors':'enemies',index),layer:actor?1:0};
-            const p=sprite._reactorRoomPosition;
+            const p=P.walkInRoom(sprite,room);
             const spec=actor?Reactor3D.actorSlotSpec(battler.actorId(),'battler'):Reactor3D.databaseModelSpec('enemies',battler.enemyId());
             const main=sprite._mainSprite||sprite;
             // One that dissolved as it fell (Ash, Ember, Wisp, Shatter) and is alive again is built anew: its model stayed hidden for the rest of the battle.
