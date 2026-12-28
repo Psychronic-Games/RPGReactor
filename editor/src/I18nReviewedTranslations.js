@@ -620,7 +620,7 @@ globalThis.RR_REVIEWED_TRANSLATIONS = {
       "Battle Status Window": "戰鬥狀態視窗",
       "Battler Motion Override": "戰鬥動作覆蓋設定",
       "Bind this interface as Battle in Use As. Battle Window nodes place the stock battle windows; the battle itself stays stock, so battle plugins keep working.": "在「用途」中將此介面設為戰鬥。戰鬥視窗節點會放置預設戰鬥視窗；戰鬥本身維持預設，戰鬥外掛照常運作。",
-      "Block one side: click near a cell's edge to block it, again to open it": "封住一邊：點選格子邊緣附近封住，再點一次打開",
+      "Block one side: click near a cell's edge to block it, again to open it": "封住一邊：點選格子邊緣附近封住，再點一次取消封住",
       "Classic Plugin Command (MV-style text command)": "經典外掛指令（MV 風格文字指令）",
       "Click a layer on the left to view": "點選左側的圖層即可查看",
       "Click a material, then click or drag pixels in the grid. The ASCII output updates live.": "點選材質，然後點選或拖曳格子中的像素。ASCII 輸出會即時更新。",
@@ -14925,7 +14925,7 @@ for(const [locale,text] of Object.entries({
  const keys=['Media Surfaces','Map Media Surface','Place Surface…','No map surfaces yet.','Images and videos that belong to this map. Save the map to keep your changes.','Click the map to place · Esc cancels','This Surface ID is already used on the map.','Ctrl + right-drag: look around. WASD: move. Q/E: down/up.'];
  const rows={
  ja:'メディアサーフェス|マップのメディアサーフェス|サーフェスを配置…|このマップにはまだサーフェスがありません。|このマップに属する画像と動画です。変更を残すにはマップを保存してください。|マップをクリックして配置 · Esc でキャンセル|このサーフェス ID はマップですでに使われています。|Ctrl＋右ドラッグ：見回す。WASD：移動。Q/E：下降／上昇。',
- 'zh-Hant':'媒體表面|地圖媒體表面|放置表面…|地圖尚無媒體表面。|屬於此地圖的圖片與影片。儲存地圖以保留變更。|點擊地圖放置 · Esc 取消|此表面 ID 已在地圖中使用。|Ctrl＋右鍵拖曳：環顧。WASD：移動。Q/E：下降／上升。',
+ 'zh-Hant':'媒體表面|地圖媒體表面|放置表面…|地圖尚無媒體表面。|屬於此地圖的圖片與影片。儲存地圖以保留變更。|點選地圖放置 · Esc 取消|此表面 ID 已在地圖中使用。|Ctrl＋右鍵拖曳：環顧。WASD：移動。Q/E：下降／上升。',
  'zh-Hans':'媒体表面|地图媒体表面|放置表面…|地图尚无媒体表面。|属于此地图的图片与视频。保存地图以保留更改。|点击地图放置 · Esc 取消|此表面 ID 已在地图中使用。|Ctrl＋右键拖动：环顾。WASD：移动。Q/E：下降／上升。',
  ko:'미디어 서피스|맵 미디어 서피스|표면 배치…|아직 맵 표면이 없습니다.|이 맵에 속하는 이미지와 동영상입니다. 변경 사항을 유지하려면 맵을 저장하세요.|맵을 클릭하여 배치 · Esc 취소|이 표면 ID는 맵에서 이미 사용 중입니다.|Ctrl + 오른쪽 드래그: 둘러보기. WASD: 이동. Q/E: 아래/위.',
  es:'Superficies multimedia|Superficie multimedia del mapa|Colocar superficie…|Aún no hay superficies en el mapa.|Imágenes y vídeos de este mapa. Guarda el mapa para conservar los cambios.|Haz clic en el mapa para colocar · Esc cancela|Este ID de superficie ya se usa en el mapa.|Ctrl + arrastrar con botón derecho: mirar. WASD: mover. Q/E: bajar/subir.',
