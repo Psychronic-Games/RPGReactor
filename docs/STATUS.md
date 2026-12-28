@@ -25,7 +25,7 @@ Each area keeps its latest check.
 - **User Interfaces in the game** (runtime 20261015.3): a copy of the tester's AbyssGazes with all 17 roles bound, on Linux and under Wine as Windows, 33 of 33 by real keys: every scene replacement used for its job (save, load, buy, rename, equip), the Classic HUD and Victory, the Tactical, Action and First Person HUDs, and custom interfaces in play (a map event's terminal with Text Input, a called interface, an overlay HUD on a switch). Editor: Angle drawn, picked and resized as in the game; the Use as notice binds by a real click. Not checked: touch on a phone, real Windows hardware.
 - **Editor map loading** (2026-10-23): North Haven rebuilds in 0.64 s, down from 1.42, on the i5 and RTX 3060; maps 1 and 5 not yet rechecked on the RTX after the driver fix. [Limits](PERFORMANCE.md).
 
-- **Forge:** humans have a new head (`CharacterHeadSwap.js`), visual acceptance open ([CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md)). Prop Builder adds Buildings & Structures and 18 Wasteland & Salvage props; Assembly Builder adds 177 parts, 16 templates, 10 RPG poses, 2D sprite sheets, and Steam Workshop **Assemblies**.
+- **Forge:** humans have a new head (`CharacterHeadSwap.js`), visual acceptance open ([CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md)). Character Builder horns/wings/tails grow organically with veined leather wings and thicker animal fur; Assembly Builder has 214 finely redrawn parts; MV/MZ Generator links RPG Maker packs in Forge.
 
 ## What is built
 

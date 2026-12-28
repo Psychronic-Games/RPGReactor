@@ -11,32 +11,31 @@ RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RP
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8.6](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.6). Read the [release notes](docs/posts/release-notes-0.99.8.6.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8.6](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.6). Read the [release notes](docs/posts/release-notes-0.99.8.7.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 **RPG Reactor is coming to Steam.** Its store page is live: [RPG Reactor on Steam](https://store.steampowered.com/app/4817110/RPG_Reactor/). If you would like to follow it there, a wishlist is the simplest way to help it reach more game makers.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/01-assembly-builder-3d.jpg" alt="2D/3D Assembly Builder — Modular 3D Kitbashing Studio"><br><sub>2D/3D Assembly Builder: kitbash custom 3D mechs, vehicles, creatures, buildings, furniture, and props from 214 parts, 16 starter templates, custom PBR textures, and hierarchical bone rigging.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/02-assembly-builder-sprites.jpg" alt="2D/3D Assembly Builder — Animated 2D Sprite Sheet Export"><br><sub>2D/3D Assembly Builder › Animated 2D Sprite Sheets: export any custom 3D assembly directly into 8-direction [8D], 4-direction, or side-view battler sprite sheets with an automatic 10-pose RPG animation suite.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.7/01-webgpu-ironwing-airfield.jpg" alt="WebGPU 3D Renderer &amp; Ironwing Airfield Living City"><br><sub>Native WebGPU 3D Renderer (Three.js r188 + TSL, automatic WebGL2 fallback) &amp; Ironwing Airfield Living City: fly stall-and-land aircraft in 10v10 dogfights and drive parked city cars with party passengers.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.7/02-screen-layers-filters.jpg" alt="Screen Layers, Stackable Screen Filters &amp; Interactive UI Layers"><br><sub>Screen Layers &amp; 18 Stackable Screen Filters: combine CRT TV, CCTV, VHS, Game Boy, PS1, Hologram, Night Vision, and more with Video Overlays and clickable User Interfaces using drag-and-drop and Switch/Variable conditions.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/04-prop-structures-salvage.jpg" alt="2D/3D Prop Builder — Futuristic Buildings, Structures &amp; Wasteland Salvage"><br><sub>2D/3D Prop Builder: new Buildings &amp; Structures family (10 futuristic skyscraper archetypes, domes, curved train tracks, pools, street props) alongside an 18-prop Wasteland &amp; Salvage overhaul.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/05-event-node-editor.jpg" alt="Visual Event Node Editor"><br><sub>Visual Event Node Editor: switch any event page between List View and a lossless interactive node graph with colored category cards, branch wires, Auto Layout, and empty-branch insertion.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.7/04-assembly-builder-214-parts.jpg" alt="2D/3D Assembly Builder — 214 Redesigned Parts"><br><sub>2D/3D Assembly Builder: 214 finely redrawn parts including new aircraft, tank, truck, car, and city kits with hierarchical bone rigging and one-click 3D GLB &amp; animated 2D sprite sheet export.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.7/03-subgrid-tile-rotation.jpg" alt="Sub-Grid Tile Placement, Unified Palette Footer &amp; Rotated Autotiles"><br><sub>Sub-Grid Tile Placement &amp; Rotated Autotiles: place tiles at Grid, 1/2, 1/4, or 1 Pixel precision from the unified Tileset Palette footer, with SVG Flip/Rotate controls and native rotated/flipped autotile clustering.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8.6
+## What's new in 0.99.8.7
 
-- **Forge › 2D/3D Assembly Builder (3D Models + Animated 2D Sprite Sheets):** build custom vehicles, mechs, creatures, buildings, furniture, and props from **177 modular mid-poly parts** across 13 categories and **16 starter templates**, with hierarchical parent/child bone rigging, custom PBR textures, `.glb` / Saved 3D Prop / Saved 3D Character import, Image → 3D Quick Sculpt, an automatic **10-clip RPG pose suite**, and one-click export to both rigged 3D `.glb` models and animated `8D` / `4D` / side-view 2D sprite sheets — plus sharing in the new **Assemblies** Steam Workshop category.
-- **Forge › 2D/3D Prop Builder — Buildings & Structures + Wasteland & Salvage:** 12 new futuristic city/infrastructure forms (10 skyscraper archetypes, domes, curved railway & maglev tracks with curve-following UVs, pools, water pipes, dumpsters, holo-billboards) and 18 upgraded post-apocalyptic & cyberpunk salvage props.
-- **Visual Event Node Editor (PR #145) & Target Flash on States / Enemy About-to-Act (PR #146):** lossless interactive node-graph view in **Event Editor › Contents**, plus persistent state flashes (`Frozen`, etc.) and pre-action enemy telegraph flashes.
-- **Tileset 3D Walls, Pitched Roofs & Per-Cell Map Wall Heights:** pair any wall and roof tile across A1–A5 and B–G, one-click **Auto-pair A3 / A4**, **Flat / Pitched** roofs, custom heights up to **512** tiles, and per-cell wall-height painting on the map.
-- **In-App Steam Workshop Browse, Audio Auditioning & Assemblies:** search, filter, subscribe, and audition **Music**, **Sound**, and **Voice** creations with **▶ Play / ■ Stop** inside the editor without leaving Forge.
-- **2D Map Workflow & Studio Upgrades (PR #147 & Polish):** `File › Recent Projects`, flip/rotate brush buttons (`X`, `Y`, `Z`, `Shift+Z`), accurate single-layer right-click picking & copy/paste/cut, Existing-Folder Picker, smooth cursor-anchored UI Layout zoom, upgraded Character Builder eyes/hair/skin + 6 new Everyday garments, and inline model download progress bars in Music Generator & Voiceover Studio.
-- **Buttery-Smooth 3D Roaming, Map Transitions & High-Speed Streaming:** eliminated mid-walk and cross-map micro-stutters, fixed ladder followers and prop collision, sped up large 3D map editor switching, cut high-speed 6-map Shuttle streaming hitches by over 60%, and fixed Web Editor 3D model loading.
+- **Native WebGPU 3D Renderer & Engine Upgrades (PR #165):** Three.js r188 **WebGPU + TSL ubershaders** now drive 3D maps, Battle Rooms, and the 3D Map Editor by default (with automatic WebGL2 fallback), alongside **PixiJS 8.24.0**, **NW.js 0.122.0** (Chromium 159), and **Effekseer 1.80.8**.
+- **Screen Layers & 18 Stackable Screen Filters (PR #166 + expansion):** stack **18 live-previewed Screen Filters**, **Video Overlays**, **Image Layers**, and clickable **User Interface** map layers with accent-strip cards, drag-and-drop reordering, searchable asset picking, and Switch/Variable conditions.
+- **Sub-Grid Tile Placement & Rotated Autotiles (PR #142 + polish):** place tiles at **Grid, 1/2, 1/4, or 1 Pixel** precision (`rrTileDecals`) from a single-row Tileset Palette footer with SVG Flip/Rotate buttons and native rotated/flipped A1–A4 autotile clustering.
+- **Forge › MV/MZ Generator (PR #143) & Alternate Mobile/Touch UI (PR #144):** link RPG Maker MV/MZ generator folders inside Forge to compose and export character/battler/face sheets, and edit or playtest with the Touch UI quick bar and virtual D-pad.
+- **Airplanes, Living City, Assembly Builder (214 Parts) & Character Builder Upgrades:** stall-and-land aircraft, 10v10 dogfights with wingmen, crash damage, driveable city cars, **214 finely redrawn Assembly Builder parts**, and seamless organic horns, veined leather wings, and thicker animal fur in Character Builder.
+- **Database › Reactor Features, Faster 2D/3D Play & Localization (PRs #152–#164):** opt-in **Enemy Levels**, **Enemies Think Ahead**, **Fit Animations to Target**, **Hit Animations**, **Hit Frames**, **Speak 3D Dialogue Subtitles**, faster 2D battles/saves/pictures, VisuStella Tactical compatibility, tank turret/aim fixes, and native translation reviews across 5+ languages.
 
-See the [0.99.8.6 notes](docs/posts/release-notes-0.99.8.6.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.7 notes](docs/posts/release-notes-0.99.8.7.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -55,8 +54,8 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.6.md): features and screenshots for 0.99.8.6.
-- [Previous release notes](docs/posts/release-notes-0.99.8.5.md): features and fixes in 0.99.8.5.
+- [Latest release notes](docs/posts/release-notes-0.99.8.7.md): features and screenshots for 0.99.8.7.
+- [Previous release notes](docs/posts/release-notes-0.99.8.6.md): features and fixes in 0.99.8.6.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
 - [Online worlds](docs/DESIGN-ONLINE.md): using Online Server today, measured capacity and the plan.
