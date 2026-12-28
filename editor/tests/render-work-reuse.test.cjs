@@ -14,8 +14,7 @@ test('unchanged skeletons retain the exact palette and texture upload version ac
   skeleton.update();assert.equal(skeleton.boneTexture.version,v);
   T.Skeleton.prototype.update.call(skeleton);assert.deepEqual(actual,skeleton.boneMatrices);
  }
- skeleton.boneInverses[1].elements[12]+=1;skeleton.update();const inverse=skeleton.boneMatrices.slice();T.Skeleton.prototype.update.call(skeleton);assert.deepEqual(inverse,skeleton.boneMatrices);
- skeleton.boneMatrices[0]=100;skeleton.update();assert.notEqual(skeleton.boneMatrices[0],100);
+ skeleton.boneInverses=skeleton.boneInverses.map(m=>m.clone());skeleton.boneInverses[1].elements[12]+=1;skeleton.update();const inverse=skeleton.boneMatrices.slice();T.Skeleton.prototype.update.call(skeleton);assert.deepEqual(inverse,skeleton.boneMatrices);
  const v=skeleton.boneTexture.version;skeleton.boneMatrices=skeleton.boneMatrices.slice();skeleton.update();assert.ok(skeleton.boneTexture.version>v);
  skeleton.boneTexture=new T.DataTexture();skeleton.update();assert.equal(skeleton.boneTexture.version,1);
  R.SkeletonUpdates.enabled=false;try{const v=skeleton.boneTexture.version;skeleton.update();skeleton.update();assert.equal(skeleton.boneTexture.version,v+2);}finally{R.SkeletonUpdates.enabled=true;}

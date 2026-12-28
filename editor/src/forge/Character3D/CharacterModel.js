@@ -1128,7 +1128,7 @@
         // Occlusion in the vertex colors: always in a file, in the view once the sliders rest (`shade`).
         // (`shade: false` leaves it out of a build made only to be measured: the shading changes colours, never a shape.)
         // What grows from a person (horns, wings, a tail) keeps only the triangles that show, saved.
-        if (o.quality === 'save' || o.quality == null) for (const p of parts) if (/^(Head |Head Left |Head Right )?(Horns|Horns and claws|Wings|Wing arms|Wing stalks|Tail|Claws|Growth roots|Secondary arm joints|Insect head)$/.test(p.name) && !p.source && !p.interpolation) root.RRCharacterGrowths.economise(p, 1.7, 0.0006);
+        if (o.quality === 'save' || o.quality == null) for (const p of parts) if (/^(Head |Head Left |Head Right )?(Horns|Horns and claws|Wings|Wing arms|Wing stalks|Tail|Claws|Growth roots|Secondary arm joints|Insect head)$/.test(p.name) && !(r.species === 'merfolk' && p.name === 'Tail') && !p.source && !p.interpolation) root.RRCharacterGrowths.economise(p, 1.7, 0.0006);
         if ((o.quality === 'save' && o.shade !== false) || o.shade) shade(parts, pack);
         const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null, ...(useQuickOutfit ? { quickOutfit: true } : {}) };
         // Expressions hook: a saved file carries the expressions and visemes as named morph targets.

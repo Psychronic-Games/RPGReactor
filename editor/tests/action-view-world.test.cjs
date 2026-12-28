@@ -214,7 +214,7 @@ test('the cutaway opens a corridor only where something built hides a player ins
     const { source3D } = require('./helpers/runtime-3d-source.cjs');
     const has = (pattern, why) => assert.ok(pattern.test(source3D()), why);
     // (A character's body, 1; a ridden vehicle, its rider's body while ridden, 2.)
-    has(/"if \(rrCutRadius > 0\.0 && rrCutBody < 0\.5 && vRRWorldPos\.y > rrCutFocus\.y - 1\.2\) \{"/, 'the sight-line fade asks the material whether it is a body: a follower behind the player is never cut part-way');
+    has(/"if \(rrCutRadius > 0\.0 && rrCutBody < 0\.5 && vRRWorldPos\.y > rrCutFocus\.y - 0\.85\) \{"/, 'the sight-line fade asks the material whether it is a body: a follower behind the player is never cut part-way');
     has(/"if \(rrCutBody < 0\.5 && vRRWorldPos\.y > rrFightStump\) discard;"/, 'the cut that takes scenery out of a Tactical battle\'s way passes a body by too: a bystander is no scenery');
     has(/shader\.uniforms\.rrCutBody = material\.userData\.rrCutBody \|\| \(material\.userData\.rrCutBody = \{ value: 0 \}\);/, 'every model material carries the mark, off until set');
     has(/uniform float rrCutBody;\\nuniform float rrCutBattle;/, 'and the shader is told whether a battle runs');
@@ -243,11 +243,9 @@ test('the cutaway opens a corridor only where something built hides a player ins
         assert.deepEqual([marked(player), marked(follower), marked(raider)], [1, 1, 1], 'in a battle the player, the followers and every character are bodies: never dithered');
         assert.equal(marked(tree), 0, 'scenery is not: a bough in the way still thins');
         assert.equal(shared.rrCutBattle.value, 1, 'and the shader is told the battle runs');
-        // The same line, carried on past the player: with the party marked the fade may reach up to their backs.
-        const e = shared.rrCutEye.value, f = shared.rrCutFocus.value, whole = Math.hypot(8.5 - e[0], 1.5 - e[1], 8.5 - e[2]);
-        assert.ok(Math.abs(Math.hypot(f[0] - e[0], f[1] - e[1], f[2] - e[2]) - (whole + R.CUTAWAY_PARTY_ROOM - R.CUTAWAY_BATTLE_ROOM)) < 1e-9, 'the fade stops ' + R.CUTAWAY_BATTLE_ROOM + ' short of the player in a battle');
-        assert.ok(Math.abs((f[0] - e[0]) * (1.5 - e[1]) - (f[1] - e[1]) * (8.5 - e[0])) < 1e-9 && Math.abs((f[2] - e[2]) * (1.5 - e[1]) - (f[1] - e[1]) * (8.5 - e[2])) < 1e-9, 'along the same line');
-        assert.match(source3D(), /rrAlong < rrSightLength - 3\.5\) \{"/, 'the shader\'s own room, which that number answers');
+        // The same line: in a battle the shader shortens the stop room to CUTAWAY_BATTLE_ROOM without shifting rrCutFocus.y into the floor.
+        assert.deepEqual(Array.from(shared.rrCutFocus.value), [8.5, 1.5, 8.5], 'the focus stays on the player in a battle');
+        assert.match(source3D(), /float rrStop = rrCutBattle > 0\.5 \? " \+ \(Reactor3D\.CUTAWAY_BATTLE_ROOM \|\| 0\.6\)\.toFixed\(1\) \+ " : " \+ \(Reactor3D\.CUTAWAY_PARTY_ROOM \|\| 3\.5\)\.toFixed\(1\)/, 'the shader chooses battle vs party stop room');
         // Through the eyes (the eye over the player's own chest) the line is left as it is: nothing thins round the eye.
         const head = new THREE.PerspectiveCamera(); head.position.set(8.6, 2.8, 8.4); head.updateMatrixWorld();
         scene.updateCutaway(head, walled, player);

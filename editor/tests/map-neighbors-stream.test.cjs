@@ -338,7 +338,7 @@ test('a world the map stops naming goes, with what stood beside it', () => {
     s.w.$gamePlayer._realX = 200; s.w.$gamePlayer._realY = 200;
     s.run(30);
     delete s.maps[3].reactor3d.surround.neighbors.east;
-    s.run(3);
+    s.run(20);
     assert.deepEqual(Object.keys(s.standing(s.live.scene)).sort(), ['1', '2']);
     assert.equal(s.scenes[4].destroyed && s.scenes[5].destroyed, true);
 });
@@ -475,6 +475,6 @@ test('a map left up or down through a level takes the worlds past its borders wi
     // Levels.adopt tells both: the map left, as it goes into its level group, and the map entered, as it comes out of its own.
     const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'runtime', 'reactor_3d_surround.js'), 'utf8');
     const adopt = source.slice(source.indexOf('L.adopt = function'), source.indexOf('L.sky = function'));
-    assert.match(adopt, /N\.reseat\(scene, ZERO\);\s*scene\._scene\.updateMatrixWorld\(true\);/);
-    assert.match(adopt, /N\.reseat\(old\.scene, at\);\s*group\.updateMatrixWorld\(true\);/);
+    assert.match(adopt, /scene\._scene\.updateWorldMatrix\(true, true, true\);[\s\S]{0,140}?N\.reseat\(scene, ZERO\);/);
+    assert.match(adopt, /group\.updateWorldMatrix\(true, true, true\);[\s\S]{0,140}?N\.reseat\(old\.scene, at\);/);
 });

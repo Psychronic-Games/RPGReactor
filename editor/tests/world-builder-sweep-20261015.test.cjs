@@ -10,7 +10,7 @@ const styles = fs.readFileSync(path.join(editorRoot, 'css', 'styles.css'), 'utf8
 
 test('both ways the 3D view is made give its input surface the style that selects no text', () => {
     const assignments = viewSource.match(/this\.inputSurface\.style\.cssText\s*=\s*[^;\n]+/g) || [];
-    assert.equal(assignments.length, 2, 'the own-canvas and shared-context paths each make one');
+    assert.equal(assignments.length, 3, 'the own-canvas, shared-context, and WebGPU paths each make one');
     for (const line of assignments) assert.match(line, /MapEditor3D\.INPUT_SURFACE_CSS/);
     const css = viewSource.match(/static INPUT_SURFACE_CSS = '([^']+)'/);
     assert.ok(css, 'the style is one constant');

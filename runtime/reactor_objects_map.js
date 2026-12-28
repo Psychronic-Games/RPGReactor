@@ -3540,8 +3540,8 @@ Game_Player.prototype.updateOpeningGun = function() {
     // so stationary ticks never allocate leader.equips() or run note regexes unless a fire key was actually pressed.
     if (!G._bound) {
         G._bound = true;
-        for (const code in G.KEYS) if (Input.keyMapper[code] === undefined) Input.keyMapper[code] = G.KEYS[code];
-        for (const button in G.BUTTONS) if (Input.gamepadMapper[button] === undefined) Input.gamepadMapper[button] = G.BUTTONS[button];
+        if (Input.keyMapper) for (const code in G.KEYS) if (Input.keyMapper[code] === undefined) Input.keyMapper[code] = G.KEYS[code];
+        if (Input.gamepadMapper) for (const button in G.BUTTONS) if (Input.gamepadMapper[button] === undefined) Input.gamepadMapper[button] = G.BUTTONS[button];
     }
     const fireA = Input.isTriggered("rrGunA");
     const fireB = !fireA && Input.isTriggered("rrGunB");

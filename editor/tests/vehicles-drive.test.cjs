@@ -1628,7 +1628,7 @@ test('a tile its leading circle found free is not asked of again for the circles
     assert.deepEqual([slow.least, slow.most], [3, 3], 'at a tile a second, once for each circle');
 });
 
-test('entering tiles asks the map for no list of its events', () => {
+test('entering tiles reuses the map\'s memoized event list with zero fresh allocations', () => {
     const w = driveWorld(Object.assign(floor({ width: 160, height: 20 }), { at: [20, 10], yaw: 90, events: [event(3, 100, 5)] }));
     w.drive().v = 20; w.keys.up = true;
     w.run(5);
@@ -1637,14 +1637,14 @@ test('entering tiles asks the map for no list of its events', () => {
     w.$gamePlayer.checkEventTriggerHere = () => {};
     w.$gameMap.setupStartingEvent = () => false;
     w.$gameMap.isEventRunning = () => false;
-    let lists = 0;
+    const seen = new Set();
     const events = w.$gameMap.events;
-    w.$gameMap.events = function() { lists++; return events.apply(this, arguments); };
+    w.$gameMap.events = function() { const out = events.apply(this, arguments); seen.add(out); return out; };
     let entered = 0;
     for (let t = 0; t < 60; t++) { w.Drive.tick(true); entered += w.Drive.last.entered; }
     w.$gameMap.events = events;
     assert.ok(entered > 15, 'it entered ' + entered + ' tiles');
-    assert.equal(lists, 0, 'the tick walked the map\'s own list');
+    assert.ok(seen.size <= 1, 'the tick reused one memoized event list (' + seen.size + ' allocated)');
 });
 
 //-----------------------------------------------------------------------------

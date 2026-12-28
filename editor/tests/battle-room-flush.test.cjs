@@ -16,7 +16,7 @@ test('the battle room is drawn once for the frame shown, not once per update, an
     // A refresh with no update never poses the room again (`render`): it draws the same update's picture (`renderBetween`).
     assert.match(presentation, /P\.flushRoom=function\(ss\)\{\n\s+const room=ss\._reactorRoom;if\(!room\|\|room\.disposed\|\|!ss\._reactorRoomSprite\)return;\n[^\n]+\n\s+if\(!ss\._reactorRoomDirty\)\{if\(room\.renderBetween\?\.\(\)\)P\.showRoomPass\(ss\._reactorRoomSprite,room\);return;\}\n\s+ss\._reactorRoomDirty=false;\n\s+room\.render\(\);/);
     const between = room.slice(room.indexOf('renderBetween(){'), room.indexOf('pacedNow(){'));
-    assert.match(between, /if\(!this\.drawsBetween\(\)\)return false;this\.drawPaced\(\);return true;/);
+    assert.match(between, /if\(!this\.drawsBetween\(\)\)return false;[\s\S]{0,220}?this\.drawPaced\(\);\s*return true;/);
     assert.doesNotMatch(room.slice(room.indexOf('drawPaced(){'), room.indexOf('drawsBetween(){')), /this\.frame\+\+|this\.render\(\)|prepareWorldFrame/, 'a draw between updates advances nothing');
     assert.match(presentation, /Graphics\._reactorBeforeRender\.add\(\(\)=>\{const ss=[^\n]+if\(ss&&ss\._reactorRoom\)P\.flushRoom\(ss\);\}\);/);
     assert.doesNotMatch(presentation.slice(presentation.indexOf('P.updateRoom=function'), presentation.indexOf('P.flushRoom=function')), /room\.render\(\)/, 'no render in the update itself');
@@ -26,16 +26,16 @@ test('the battle room is drawn once for the frame shown, not once per update, an
 test('on the shared context the room draws into a target PIXI samples: no readback, no upload', () => {
     const presentation = read('runtime/reactor_battle_presentation.js'), room = read('runtime/reactor_battle_room.js');
     // The map's viewport lends its renderer when it shares PIXI's context; `battleRoomShared = false` keeps the copy.
-    assert.match(room, /const viewport = R\.battleRoomShared !== false && R\.sharedContextAvailable\?\.\(\) \? R\.acquireViewport\?\.\(\) : null;/);
+    assert.match(room, /const canShare = R\.battleRoomShared !== false && \(R\.sharedContextAvailable\?\.\(\) \|\| R\.isWebGPU\?\.\(\)\);\s*const viewport = canShare \? R\.acquireViewport\?\.\(\) : null;/);
     assert.match(room, /if \(this\.view\) this\.renderer = this\.view\.renderer\(\);/);
     // The room is the view's guest: its picture goes through the map's own passes (the view's scale, the sharpening
     // enlargement, the colour draw), into a pass of the view's whose GL texture a PIXI source adopts, flipped.
     const r3d = read('runtime/reactor_3d.js');
-    assert.match(r3d, /Reactor3D\.Viewport\.prototype\.renderGuest = function\(scene, camera\) \{\n\s+if \(!this\._shared \|\| !scene \|\| !camera\) return false;[\s\S]*?this\.resize\(\);\n\s+return this\.render\(Reactor3D\.GUEST_SLOT, scene, camera\);/);
+    assert.match(r3d, /Reactor3D\.Viewport\.prototype\.renderGuest = function\(scene, camera\) \{[\s\S]{0,420}?if \(!this\._shared \|\| !scene \|\| !camera\) return false;[\s\S]*?this\.resize\(\);\n\s+return this\.render\(Reactor3D\.GUEST_SLOT, scene, camera\);/);
     assert.match(room, /const view=this\.view,sprite=view\.passSprite\(root\.Reactor3D\.GUEST_SLOT\);/);
     assert.match(r3d, /Reactor3D\.adoptGlTexture\(this\._pixi, source, handle\);\n\s+const texture = new PIXI\.Texture\(flip \? \{ source, rotate: PIXI\.groupD8\.MIRROR_VERTICAL/);
     // Its shadow rows and reflections with three's state forgotten first and PIXI's handed back after, effect passes too.
-    assert.match(room, /this\.renderer\.resetState\(\);\n[\s\S]{0,600}?this\.capturePace\(\);\n\s+try\{R\.prepareWorldFrame\([^\n]+\}\n\s+finally\{this\.renderer\.setRenderTarget\(null\);this\.view\._resetPixi\(\);(?:cuts\(\);)?\}\n\s+this\.drawPaced\(\);/);
+    assert.match(room, /this\.renderer\.resetState\(\);\r?\n[\s\S]{0,600}?this\.capturePace\(\);[\s\S]{0,400}?try\{[\s\S]{0,900}?\}\s*finally\{this\.renderer\.setRenderTarget\(null\);this\.view\._resetPixi\(\);(?:cuts\(\);)?\}/);
     assert.match(room, /try\{this\.view\.renderGuest\(this\.scene,this\.camera\);\}finally\{(?:cuts\(\);)?if\(blended\)this\.restorePace\(\);\}/, 'what a draw between updates moved is put back');
     // Lit from its own uniforms: the map's light split, which reads the map's, leaves the room's scene alone.
     assert.match(room, /this\.scene\.userData\.rrOwnLights = true;/);

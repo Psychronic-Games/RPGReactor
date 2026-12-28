@@ -417,7 +417,7 @@ test('recipe models build and parse for every shape option', () => {
                 ...(style ? { style } : {}),
             });
             const models = r.buildModels(params, RR_EfkModel);
-            assert.ok(models.length > 0, `${r.id}/${shape}: no models`);
+            if (!r.composer) assert.ok(models.length > 0, `${r.id}/${shape}: no models`);
             for (const m of models) {
                 assert.ok(/^Model\/rr_[A-Za-z0-9_-]+\.efkmodel$/.test(m.path), `${r.id}/${shape}: bad path ${m.path}`);
                 RR_EfkModel.parseEfkmodel(RR_EfkModel.writeEfkmodel(m.mesh));   // must not throw

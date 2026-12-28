@@ -100,7 +100,7 @@ test('a shared pass is never copied, uploaded, or destroyed by the spriteset', (
     const create = sprites.slice(sprites.indexOf('Spriteset_Map.prototype.createReactor3DSprite'), sprites.indexOf('Spriteset_Map.prototype.destroyReactor3DSprite'));
     assert.match(create, /if \(shared\) \{\s*\/\/[^\n]*\n\s*const sprite = viewport\.passSprite \? viewport\.passSprite\(slot\) : new PIXI\.Sprite\(viewport\.passTexture\(slot\)\);/);
     assert.match(create, /return \{ sprite, texture, shared: true, generation: viewport\.generation\(\) \};/);
-    assert.match(sprites, /if \(!pass \|\| pass\.shared\) return;\s*\/\/ Copied off the three canvas/);
+    assert.match(sprites, /if \(!pass \|\| pass\.shared \|\| pass\.directWebGPU\) return;\s*\/\/ Copied off the three canvas/);
     assert.match(sprites, /if \(!pass\.shared\) pass\.texture\.destroy\(false\);/);
     assert.match(sprites, /this\._reactor3dBelow\.generation !== state\.viewport\.generation\(\)\) \{\s*this\.createReactor3DSprite\(state\.viewport, state\.scene\);/, 'a resize rebuilds the sprites off the new targets');
     for (const slot of ['below', 'above', 'lights']) {

@@ -396,7 +396,7 @@ test('one switch: nothing is built, loaded or listened to while Passage is off, 
     assert.match(view, /setPassageVisible\(on\) \{\s*this\.passageVisible = !!on;\s*this\.drawPassage\(\);\s*\}/);
     assert.match(view, /refreshPassage\(\) \{\s*this\.requestRender\(\);\s*if \(this\.passageVisible\) this\.drawPassage\(\);\s*\}/);
     assert.match(view, /drawPassage\(\) \{\s*globalThis\.RRMapEdgeLabels\?\.passage\.sync\(this\);\s*\}/, 'the view hands over to the passage picture and holds none of its own');
-    assert.match(view, /if \(globalThis\.RRMapEdgeLabels\?\.on\) globalThis\.RRMapEdgeLabels\.hover\(this, event\.clientX, event\.clientY, tile\);/, 'one test of a flag on a pointer move while off');
+    assert.match(view, /if \(globalThis\.RRMapEdgeLabels\?\.on\) globalThis\.RRMapEdgeLabels\.hover\(this, (?:event\.clientX, event\.clientY|pending\.x, pending\.y), tile\);/, 'one test of a flag on a pointer move while off');
     // Off: no state on the editor, no flag, nothing asked of the map.
     let asked = 0;
     const editor = { passageVisible: false, enabled: true, mapScene: {}, currentMap() { asked++; return null; }, requestRender() {} };

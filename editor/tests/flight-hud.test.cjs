@@ -18,6 +18,7 @@ function fakeContext() {
     const gradient = { addColorStop() {} };
     return new Proxy({ calls }, {
         get(target, key) {
+            if (typeof key === 'symbol') return target[key];
             if (key in target) return target[key];
             if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => gradient;
             if (key === 'fillText') return (text, x, y) => calls.fillText.push([String(text), Math.round(x), Math.round(y)]);
@@ -415,7 +416,8 @@ test('the Flight HUD is up while the player flies freely, in place of the Action
     sandbox.$gameFight._air = { craft: 1 };
     assert.equal(UI.flightNow(), world.ride, 'a battle in the air keeps it');
     sandbox.$gameFight = null;
-    // Flying stops: the HUD goes, and the sights come back.
+    // Flying/driving stops: the HUD goes, and the sights come back.
+    sandbox.$gamePlayer._rrFree = 0;
     sandbox.$gamePlayer._rrDrive.fly = 0;
     UI.updateFlightScene(scene);
     assert.equal(scene._reactorFlightHud, null);

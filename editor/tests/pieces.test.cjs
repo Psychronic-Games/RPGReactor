@@ -658,7 +658,7 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     assert.match(runtime, /if \(!this\._cutLook\) this\.setCutLook\(true\);/, 'the see-through pass stays live, so nothing a corridor takes is ever simply missing');
     assert.match(runtime, /if \(rrGhost > 0\.5\) \{ if \(!rrInWay\) discard; \} else if \(rrInWay\) discard;/, 'the solid pass leaves it out and the ghost pass draws only it');
     assert.match(source3D(), /transparent: true, opacity: Reactor3D\.GHOST_OPACITY, depthWrite: false/, 'the ghost pass is translucent');
-    assert.match(runtime, /material\.__reactorPieces \? "\\t\\tif \(false\) \{"/, 'pieces never dither');
+    assert.match(runtime, /material\.__reactorPieces \? "\\tif \(false\) \{"/, 'pieces never dither');
     { const run = R.pieceShapes('stair', { kind: 'stair', z: 3 }); assert.equal(run.length, 5); assert.deepEqual(run[4].box, [0, -3, 0, 1, 0, 1], 'a stair above the ground stands on a solid down to it'); assert.equal(R.pieceShapes('stair', { kind: 'stair', z: 0 }).length, 4); }
     { const map = mapWith([{ id: 1, kind: 'wall', x: 4, y: 4, z: 0, rot: 0, material: '', group: 3 }, { id: 2, kind: 'floor', x: 4, y: 4, z: 5, rot: 0, material: '', group: 3 }]); const cover = R.pieceCoverAt(map, 4.5, 4.5, 0); assert.ok(cover.x0 === 4 - R.CUTAWAY_MARGIN && cover.x1 === 5 + R.CUTAWAY_MARGIN, 'the cut box reaches a hair past this building, without opening neighboring houses'); }
     assert.match(runtime, /this\.updateCutCaps\(mapData, shared\.rrCutTop\.value, cutState === "none" \? null : shared\.rrCutBox\.value\);/, 'the cut lays caps over the walls it passes through');
@@ -689,8 +689,8 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     assert.equal(tris(R.piecesOf(overWall).filter(q => q.kind === 'floor'), overWall), 10, 'a slab resting on a wall has no underside to show');
     assert.match(runtime, /!\(material\.__reactorPieces \|\| material\.__reactorModel\)/, 'placed models thin in the sight line too');
     assert.match(runtime, /material\.__reactorPieces \? "if \(vRRWorldPos\.y > rrCutTop/, 'but only pieces lose their storey');
-    assert.match(runtime, /rrAlong < rrSightLength - 3\.5\) \{"/, 'a model stops thinning well before the party, so the party never dissolves');
-    assert.match(runtime, /vRRWorldPos\.y > rrCutFocus\.y - 1\.2/, 'floors under the player are never thinned');
+    assert.match(runtime, /rrAlong < rrSightLength - rrStop && vRRWorldPos\.y >= rrLineY - 0\.6\) \{"/, 'a model stops thinning well before the party, so the party never dissolves');
+    assert.match(runtime, /vRRWorldPos\.y > rrCutFocus\.y - 0\.85/, 'floors under the player are never thinned');
     assert.match(read('runtime/reactor_sprites.js'), /state\.scene\.updateCutaway\(state\.viewport\.camera \? state\.viewport\.camera\(\) : null, \$dataMap, \$gamePlayer, this\.reactor3DCompany\(\)\);/);
     const house = mapWith([
         { id: 1, kind: 'floor', x: 2, y: 2, z: 0, rot: 0, material: 'Wood' },

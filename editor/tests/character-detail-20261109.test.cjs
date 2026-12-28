@@ -29,9 +29,9 @@ test('a built character\'s parts of 10,000 triangles and up take levels, their p
     // An outfit of 15,000 triangles (a layered part, with its rows) and an actor of 15,600.
     assert.equal(D.eligible(part(45000, true)), true);
     assert.equal(D.eligible(part(46890, false)), true);
-    // Small trims stay whole.
-    assert.equal(D.eligible(part(15000, true)), false);
-    assert.equal(D.eligible(part(15000, false)), false);
+    // Small trims (< 3,000 triangles / 9,000 indices) stay whole.
+    assert.equal(D.eligible(part(6000, true)), false);
+    assert.equal(D.eligible(part(6000, false)), false);
     assert.equal(D.detailAttribute('rrLayer', true), true);
     // A hair card's direction is carried on a skinned body (2026-12-06), as other vertex data is; not on a rigid model.
     assert.equal(D.detailAttribute('rrHairDir', true), true);
@@ -55,7 +55,7 @@ test('a built character\'s body with face shapes and its cut-out hair take level
     hair.material.alphaTest = 0.5;
     assert.equal(D.eligible(hair), true, 'cut-out hair cards on a body');
     const leaves = part(45000, false); leaves.material.alphaTest = 0.5;
-    assert.equal(D.eligible(leaves), false, 'other cut-out meshes stay whole');
+    assert.equal(D.eligible(leaves), true, 'cut-out meshes take seam-preserving levels when CUTOUT_LEVELS is on');
     hair.material.transparent = true;
     assert.equal(D.eligible(hair), false, 'the soft, blended pass stays whole');
     D.SHAPED_LEVELS = false; D.CUTOUT_LEVELS = false;

@@ -57,7 +57,7 @@ test('the dome follows the camera, drifts, and both frame loops tick it; a paral
     // Fog is thickest at the horizon and thins overhead, where the path through the air is shorter.
     assert.match(runtime, /map: texture, side: THREE\.BackSide, depthWrite: false, depthTest: true/);
     assert.match(runtime, / \* mix\(1\.0, 0\.2, smoothstep\(0\.0, 1\.0, normalize\(rrSkyRay\)\.y\)\);/);
-    assert.match(runtime, /mesh\.position\.copy\(camera\.position\);[\s\S]{0,600}if \(mesh\.matrixAutoUpdate === false\) mesh\.updateMatrix\(\);/, 'the frozen sky still follows the camera');
+    assert.match(runtime, /mesh\.position\.copy\(camera\.position\);[\s\S]{0,600}mesh\.updateMatrix\(\);/, 'the frozen sky still follows the camera');
     // Behaviourally: a frozen sky mesh's world matrix follows the camera.
     global.self = global; global.window = global;
     require(path.resolve(__dirname, '..', '..', 'runtime/libs/three.js'));

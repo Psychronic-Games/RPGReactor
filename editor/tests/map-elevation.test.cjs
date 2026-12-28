@@ -460,7 +460,7 @@ test('the 3D ground is drawn into the PIXI scene, not behind it', () => {
     // draw-then-upload ordering is the invariant either way.
     const belowDraw = body.indexOf('modelsInWorld ? "world" : (split ? "below" : "all")');
     const belowUp = body.indexOf('updateReactor3DTexture(this._reactor3dBelow');
-    const aboveDraw = body.indexOf('renderPass(state.scene, modelsInWorld ? "overlay" : "above", "above")');
+    const aboveDraw = body.indexOf('renderPass(state.scene, "above"');
     const aboveUp = body.indexOf('updateReactor3DTexture(this._reactor3dAbove');
     assert.ok(belowDraw >= 0 && belowUp > belowDraw, 'the ground is drawn then taken');
     assert.ok(aboveDraw > belowUp, 'and only then is the canvas reused');

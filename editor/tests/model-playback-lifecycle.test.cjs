@@ -124,10 +124,11 @@ test('flat spotlight texture narrows to its source and all light bodies stay tra
     global.document = { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: image => { pixels = image.data; } }) }) };
     t.after(() => { delete global.document; delete R._flatConeLightCanvas; });
     const canvas = R.flatConeLightCanvas(); assert.equal(R.flatConeLightCanvas(), canvas, 'generated only once');
-    const alpha = (x, y) => pixels[(y * 512 + x) * 4 + 3];
-    assert.ok(alpha(256, 470) > 150, 'the source has a bright core');
-    assert.equal(alpha(100, 470), 0, 'the old rectangular texture leaked outside the cone');
-    assert.ok(alpha(256, 128) < alpha(256, 384), 'the beam fades with distance');
+    const size = canvas.width || 128;
+    const alpha = (x, y) => pixels[(y * size + x) * 4 + 3];
+    assert.ok(alpha(Math.round(size * 0.5), Math.round(size * 470 / 512)) > 150, 'the source has a bright core');
+    assert.equal(alpha(Math.round(size * 100 / 512), Math.round(size * 470 / 512)), 0, 'the old rectangular texture leaked outside the cone');
+    assert.ok(alpha(Math.round(size * 0.5), Math.round(size * 128 / 512)) < alpha(Math.round(size * 0.5), Math.round(size * 384 / 512)), 'the beam fades with distance');
     for (const type of [R.LIGHT_POINT, R.LIGHT_SPOT, R.LIGHT_BEAM]) {
         assert.ok(R.flatLightOpacity({ type, intensity: 1.25 }) < 1);
         assert.ok(R.flatLightOpacity({ type, intensity: 4 }) < 1);

@@ -317,7 +317,7 @@ test('a model that leaves its scene without being released lets its meshes go', 
     settle(v);
     assert.equal(merged(v).length, 2);
     v.group.remove(v.object);
-    S.update({ _modelInstances: new Map() });
+    for (let i = 0; i < 16; i++) S.update({ _modelInstances: new Map() });
     assert.equal(merged(v).length, 0);
     assert.equal(S._records.size, 0);
 });

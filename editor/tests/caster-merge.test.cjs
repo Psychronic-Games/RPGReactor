@@ -283,7 +283,7 @@ test("a skeleton is checked once in a still stretch (the shadow rows' faces), an
     skeleton.update();
     assert.equal(skeleton.boneMatrices[12], 2, 'outside it, the change is seen');
     const lighting = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
-    assert.match(lighting, /bones\.still\(\(\) => this\._flushRows\(\)\)/, 'the shadow rows run in one');
+    assert.match(lighting, /const rows = \(\) => \{[\s\S]{0,200}?this\._flushRows\(\)[\s\S]{0,60}?\};\s*return bones && bones\.still \? bones\.still\(rows\) : rows\(\);/, 'the shadow rows run in one');
 });
 
 test('rigid stand-ins carried into a new scene re-parent without rebuilding, and oversized rigid groups draw themselves', () => {

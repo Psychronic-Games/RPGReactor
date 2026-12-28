@@ -940,7 +940,13 @@
                 if(from.facing!==undefined||home.facing!==undefined)result[key].facing=from.facing??home.facing;
                 if(step.face==='home')result[key].facing=home.facing??B.facingToward(home,target);
                 else if(step.face==='target')result[key].facing=B.facingToward(result[key],target);
-                else if(step.face==='movement'&&Math.hypot(goal.x-from.x,goal.y-from.y)>1e-6)result[key].facing=B.facingToward(from,goal);
+                else if(step.face==='movement'&&Math.hypot(goal.x-from.x,goal.y-from.y)>1e-6){
+                    // When an approach/target strike steps slightly backward to give large models body room,
+                    // keep facing the target instead of spinning 180 degrees away before attacking!
+                    const approachBack = (step.anchor==='approach'||step.anchor==='target') && target
+                        && ((goal.x-from.x)*(target.x-from.x)+(goal.y-from.y)*(target.y-from.y) < 0);
+                    result[key].facing = approachBack ? B.facingToward(result[key], target) : B.facingToward(from, goal);
+                }
                 if(key==='target'&&result.target0)result.target0={...result.target};
                 if(key==='target0'&&result.target)result.target={...result.target0};
             }

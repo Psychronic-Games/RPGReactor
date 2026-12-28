@@ -82,9 +82,9 @@ test('a hidden or closed window runs its shared update once in fifteen, plugin w
     hidden.hide();
     const closed = w.make('Window_Base', 'closed');
     closed._openness = 0;
-    w.run([hidden, closed], 15);
+    w.run([hidden, closed], 30);
     const first = [hidden.counts.base, closed.counts.base];
-    w.run([hidden, closed], 150);
+    w.run([hidden, closed], 300);
     assert.equal(hidden.counts.base - first[0], 10);
     assert.equal(closed.counts.base - first[1], 10);
     assert.equal(hidden.counts.plugin, hidden.counts.base, 'the plugin wrap rests with it');
@@ -102,7 +102,7 @@ test('a scene\'s windows do not all come due in the same update', () => {
         w.run(list, 1);
         most = Math.max(most, list.filter((x, k) => x.counts.base !== before[k]).length);
     }
-    assert.equal(most, 2, '28 windows over 14 updates');
+    assert.equal(most, 1, '28 windows staggered over 30 updates');
 });
 
 test('opening, showing, activating, closing and scrolling all wake a window at once', () => {

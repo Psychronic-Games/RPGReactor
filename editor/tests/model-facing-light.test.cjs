@@ -46,7 +46,11 @@ test('a model material sets its facing before its light; tiles and pieces do not
     assert.doesNotMatch(tile.fragmentShader, /rrFace = rrFL/);
     assert.doesNotMatch(tile.vertexShader, /vRRWorldNormal/);
     assert.doesNotMatch(tile.fragmentShader, /#define RR_VERTEX_FACE/);
-    assert.match(shader.fragmentShader, /#define RR_VERTEX_FACE/);
+    const prevSkipVF = Reactor3D.SKIP_UNUSED_VERTEX_FACE;
+    try {
+        Reactor3D.SKIP_UNUSED_VERTEX_FACE = false;
+        assert.match(compile(model).fragmentShader, /#define RR_VERTEX_FACE/);
+    } finally { Reactor3D.SKIP_UNUSED_VERTEX_FACE = prevSkipVF; }
     assert.equal(Reactor3D.facesLight({ __reactorModel: true, __reactorSelfLit: true }), false, 'a glow is not lit at all');
     // Its program is keyed apart, and the quarter-size light pass (which cannot see its normals) leaves it.
     const lit = Reactor3D.litMaterial({ __reactorModel: true, userData: {} });
@@ -76,7 +80,12 @@ test('on the weak tier models keep quarter-size lighting and local lights shape 
     // The share as the shader has it: all sun at its facing term, all sky at the face's tilt.
     const glsl = Reactor3D.lightGlsl(false);
     assert.match(glsl, /float w = k \/ max\(k \+ a, 1e-4\);/, 'all packed lights contribute alongside ambient');
-    const shader = compile({ __reactorModel: true, userData: {} });
+    const prevSkipVF = Reactor3D.SKIP_UNUSED_VERTEX_FACE;
+    let shader;
+    try {
+        Reactor3D.SKIP_UNUSED_VERTEX_FACE = false;
+        shader = compile({ __reactorModel: true, userData: {} });
+    } finally { Reactor3D.SKIP_UNUSED_VERTEX_FACE = prevSkipVF; }
     assert.match(shader.vertexShader, /fall \*= smoothstep/);
     assert.match(shader.vertexShader, /sum\.xyz \+= toward/);
     assert.match(shader.vertexShader, /vRRFaceLight = rrVertexFaceLight\(vRRWorldPos\);/);

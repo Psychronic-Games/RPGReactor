@@ -1377,18 +1377,22 @@
         }
         for(const spec of prioritySpecs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
         if(!priorityOnly&&deferredSpecs.length){
-            if(P._deferredPreloadTimer){clearTimeout(P._deferredPreloadTimer);P._deferredPreloadTimer=null;}
-            let di=0;
-            const loadNextDeferred=()=>{
-                P._deferredPreloadTimer=null;
-                if(typeof SceneManager==='undefined'||!(SceneManager._scene instanceof Scene_Battle))return;
-                if(di>=deferredSpecs.length)return;
-                const spec=deferredSpecs[di++];
-                Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn).finally(()=>{
-                    if(di<deferredSpecs.length)P._deferredPreloadTimer=setTimeout(loadNextDeferred,500);
-                });
-            };
-            P._deferredPreloadTimer=setTimeout(loadNextDeferred,4000);
+            if(typeof setTimeout==='function'&&typeof SceneManager!=='undefined'){
+                if(P._deferredPreloadTimer){clearTimeout(P._deferredPreloadTimer);P._deferredPreloadTimer=null;}
+                let di=0;
+                const loadNextDeferred=()=>{
+                    P._deferredPreloadTimer=null;
+                    if(!(SceneManager._scene instanceof Scene_Battle))return;
+                    if(di>=deferredSpecs.length)return;
+                    const spec=deferredSpecs[di++];
+                    Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn).finally(()=>{
+                        if(di<deferredSpecs.length)P._deferredPreloadTimer=setTimeout(loadNextDeferred,500);
+                    });
+                };
+                P._deferredPreloadTimer=setTimeout(loadNextDeferred,4000);
+            }else{
+                for(const spec of deferredSpecs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
+            }
         }
     };
     /**
@@ -1506,7 +1510,7 @@
         if(!old||config?.type!=='room'||!(config.mapId>0))return;
         // Weapons carried belong to the old room: updateCarried shows them in the new one.
         P.dropCarried(ss);
-        if(root.Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();root.Reactor3D.ShaderWarmup.unseenUntil=Math.max(root.Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
+        if(typeof root!=='undefined'&&root.Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();root.Reactor3D.ShaderWarmup.unseenUntil=Math.max(root.Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
         scene._reactorRoomToken={};const token=scene._reactorRoomToken;
         old.dispose();ss._reactorRoom=null;
         const sprite=ss._reactorRoomSprite;sprite?.removeFromParent();sprite?._rrPass?.destroy();sprite?.destroy();ss._reactorRoomSprite=null;

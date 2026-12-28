@@ -54,7 +54,7 @@ test('its sprite updates every few updates; switched off, every one', () => {
 
 test('the sync leaves such a body out between its beats, and the sprite throttle asks the tiers', () => {
     const models = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
-    assert.match(models, /crowd\.off && crowd\.holder\.object && this\._modelInstances\.get\(crowd\.key\) === crowd\.holder\s*&& crowd\.page === character\._pageIndex && \(\(tick \+ crowd\.seed\) % offEvery\) !== 0\) \{ live\.add\(crowd\.key\);/);
+    assert.match(models, /crowd\.off && crowd\.holder\.object && !crowd\.holder\._rrRemoved\s*&& crowd\.holder\.scene === this && this\._modelInstances\.get\(crowd\.key\) === crowd\.holder\s*&& crowd\.page === character\._pageIndex && \(\(tick \+ crowd\.seed\) % offEvery\) !== 0/);
     assert.match(models, /if \(offEvery > 1 && character\) crowdTiers\.note\(character, key, holder\);/);
     const sprites = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8');
     assert.match(sprites, /Reactor3D\.CrowdTiers\.spriteEvery\(this\._character\)/);

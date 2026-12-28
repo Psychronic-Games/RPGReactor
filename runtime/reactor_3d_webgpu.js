@@ -8047,8 +8047,4 @@
     };
 
     R.WebGPU = WGPU;
-
-    if (typeof module !== "undefined" && module.exports) {
-        module.exports = WGPU;
-    }
 })(typeof globalThis !== "undefined" ? globalThis : this);

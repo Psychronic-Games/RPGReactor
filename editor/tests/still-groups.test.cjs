@@ -32,10 +32,10 @@ test('a still group\'s pieces are worked out once, and again only when one says 
     const { scene, still, walker } = world();
     assert.ok(countWalk(scene) >= 50, 'the first walk places every piece');
     assert.deepEqual(still[7].matrixWorld.elements.slice(12, 15), [7, 0, 1]);
-    assert.equal(countWalk(scene), 2, 'then only what moves by itself (the walker), and the held group asking where it hangs');
+    assert.equal(countWalk(scene), 1, 'then only what moves by itself (the walker); the unchanged held group skips multiplying');
     // A door swings: its leaf says so (updateMatrix), and it alone is worked out.
     still[3].rotation.y = 1; still[3].updateMatrix();
-    assert.equal(countWalk(scene), 3);
+    assert.equal(countWalk(scene), 2);
     assert.ok(Math.abs(still[3].matrixWorld.elements[0] - Math.cos(1)) < 1e-6);
     // Something moving under the root by itself still moves.
     walker.position.x = 5;
@@ -69,7 +69,7 @@ test('the kill switch walks them all, as before; the map scene, its pieces, plan
     R.StillGroup.enabled = false;
     try { assert.ok(countWalk(scene) >= 50); } finally { R.StillGroup.enabled = true; }
     assert.match(read('reactor_3d.js'), /this\._scene = new THREE\.Scene\(\);\n[^\n]*\n\s*Reactor3D\.StillGroup\.hold\(this\._scene\);/);
-    assert.match(read('reactor_3d_world.js'), /this\._piecesGroup\.name = "pieces";\n\s*Reactor3D\.StillGroup\.hold\(this\._piecesGroup\);/);
+    assert.match(read('reactor_3d_world.js'), /this\._piecesGroup\.name = "pieces";\n\s*Reactor3D\.StillGroup\.hold(?:Static)?\(this\._piecesGroup\);/);
     assert.match(read('reactor_3d_foliage.js'), /this\._foliageGroup\.name = "foliage";\n\s*R\.StillGroup\.hold\(this\._foliageGroup\);/);
     assert.match(read('reactor_3d_doors.js'), /group\.name = "doors";\n\s*R\.StillGroup\.hold\(group\);/);
 });

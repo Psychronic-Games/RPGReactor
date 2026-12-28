@@ -149,18 +149,22 @@ test('the haze leaves the pass for a smaller target and tests the pass\'s depth 
     group.add(cone, core);
     const target = { depthTexture: new THREE.DepthTexture(4, 4) };
     const camera = new THREE.PerspectiveCamera();
-    const list = HH.take(scene, target, camera);
-    assert.deepEqual(list, [cone]);
-    assert.equal(cone.visible, false, 'out of the pass');
-    assert.equal(core.visible, true, 'the bright core stays sharp');
-    HH.restore(list);
-    assert.equal(cone.visible, true);
-    assert.match(cone.material.fragmentShader, /if \(rrHazeDepthOn != 0 && 1\.0 \/ gl_FragCoord\.w > dot\(texture2D\(rrHazeDepth/, 'its distance against the pass\'s');
-    assert.match(HL.program({}).material.fragmentShader, /-\(rrLightView \* vec4\(p, 1\.0\)\)\.z\);/, 'which the light pass keeps in its alpha');
-    assert.equal(Reactor3D.beamBodyMaterial().userData.rrHaze, true);
-    for (const name of ['rrHazeDepth', 'rrHazeDepthScale', 'rrHazeDepthPick', 'rrHazeDepthOn']) assert.equal(cone.material.uniforms[name], HH.uniforms()[name], 'shares ' + name);
-    assert.equal(HH.take(scene, {}, camera), null, 'no readable depth: drawn with the pass');
-    assert.equal(HH.take(scene, target, new THREE.OrthographicCamera()), null, 'its distance test needs a perspective camera');
+    const savedWeakOnly = HH.WEAK_ONLY;
+    HH.WEAK_ONLY = false;
+    try {
+        const list = HH.take(scene, target, camera);
+        assert.deepEqual(list, [cone]);
+        assert.equal(cone.visible, false, 'out of the pass');
+        assert.equal(core.visible, true, 'the bright core stays sharp');
+        HH.restore(list);
+        assert.equal(cone.visible, true);
+        assert.match(cone.material.fragmentShader, /if \(rrHazeDepthOn != 0 && 1\.0 \/ gl_FragCoord\.w > dot\(texture2D\(rrHazeDepth/, 'its distance against the pass\'s');
+        assert.match(HL.program({}).material.fragmentShader, /-\(rrLightView \* vec4\(p, 1\.0\)\)\.z\);/, 'which the light pass keeps in its alpha');
+        assert.equal(Reactor3D.beamBodyMaterial().userData.rrHaze, true);
+        for (const name of ['rrHazeDepth', 'rrHazeDepthScale', 'rrHazeDepthPick', 'rrHazeDepthOn']) assert.equal(cone.material.uniforms[name], HH.uniforms()[name], 'shares ' + name);
+        assert.equal(HH.take(scene, {}, camera), null, 'no readable depth: drawn with the pass');
+        assert.equal(HH.take(scene, target, new THREE.OrthographicCamera()), null, 'its distance test needs a perspective camera');
+    } finally { HH.WEAK_ONLY = savedWeakOnly; }
 });
 
 test('characters cast their outline: counted at their coarsest level and admitted before props', () => {
@@ -220,7 +224,7 @@ test('a pass drawn below full size is enlarged by a sharpening filter into a ful
         assert.match(SU.quad().material.fragmentShader, /uniform sampler2D source;/);
     }
     SU.mode = 'cas';
-    assert.match(SU.quad().material.fragmentShader, /clamp\(c\.rgb \+ \(c\.rgb \* 4\.0 - n - s - e - w\) \* 0\.5 \* sharpness, lo, hi\)/, 'sharpened within its neighbours\' range');
+    assert.match(SU.quad().material.fragmentShader, /clamp\(c\.rgb \+ \(c\.rgb \* 4\.0 - n - s - e - w\) \* \(0\.5 \* sharpness\), lo, hi\)/, 'sharpened within its neighbours\' range');
     assert.equal(Reactor3D.renderScale, 0.75, 'three quarters by default, the owner\'s choice');
     SU.mode = 'crisp';
     assert.match(SU.quad().material.fragmentShader, /\* \(1\.0 \+ sharpness\);/, 'crisp: sharpness hardens the edge blend');
@@ -310,7 +314,7 @@ test('an upscaled pass is enlarged as PIXI composites it: the same filter on the
         // The filter as three drew it, in PIXI's names: same arithmetic, tinted as the sprite was.
         const program = mesh.shader.glProgram;
         assert.match(program.fragment, /^#version 300 es\n/);
-        assert.match(program.fragment, /finalColor = \(vec4\(clamp\(c\.rgb \+ \(c\.rgb \* 4\.0 - n - s - e - w\) \* 0\.5 \* sharpness, lo, hi\), c\.a\)\) \* uColor;/);
+        assert.match(program.fragment, /finalColor = \(vec4\(clamp\(c\.rgb \+ \(c\.rgb \* 4\.0 - n - s - e - w\) \* \(0\.5 \* sharpness\), lo, hi\), c\.a\)\) \* uColor;/);
         assert.doesNotMatch(program.fragment, /gl_FragColor|texture2D|varying/);
         assert.equal(program.preferredFragmentPrecision, 'highp', 'at three\'s precision');
         assert.match(program.vertex, /uProjectionMatrix \* uWorldTransformMatrix \* uTransformMatrix/);

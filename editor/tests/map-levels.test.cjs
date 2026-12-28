@@ -113,7 +113,7 @@ test('a crossing waits where it is for the map there to stand built, held still,
     // No fall gathers speed past a falling body's own: 55 m/s, a tile being 0.6 m.
     assert.ok(Math.abs(ctx.ReactorPhysics.TERMINAL_FALL - 55 / 0.6 / 60) < 1e-9);
     const physics = fs.readFileSync(path.join(root, 'runtime/reactor_physics.js'), 'utf8');
-    assert.match(physics, /vz = Math\.max\(-this\.TERMINAL_FALL, vz - this\.gravityPerFrame\(settings\)\);/);
+    assert.match(physics, /vz = Math\.max\(-\(chute \|\| this\.TERMINAL_FALL\), vz - this\.gravityPerFrame\(settings\)\);/);
 });
 
 test('an event\'s transfer, a forced route, a battle on the map or a map with no such map keeps the player here', () => {
@@ -132,7 +132,7 @@ test('an event\'s transfer, a forced route, a battle on the map or a map with no
     assert.equal(p.leaveByLevel(), false);
     const source = fs.readFileSync(path.join(root, 'runtime/reactor_objects_map.js'), 'utf8');
     // (Not while a transfer is under way already: an opening's crossing, checked first, has the step.)
-    assert.match(source, /if \(\(sceneActive \|\| this\.crossesWhileFading\(\)\) && !this\.isTransferring\(\) && !this\._openingPending\) this\.leaveByLevel\(\);/, 'asked each update the player is played, and while the screen fades in');
+    assert.match(source, /const canCross = sceneActive \|\| this\.crossesWhileFading\(\);[\s\S]{0,300}?if \(canCross && !this\.isTransferring\(\) && !this\._openingPending\) this\.leaveByLevel\(\);/, 'asked each update the player is played, and while the screen fades in');
 });
 
 function edges() {

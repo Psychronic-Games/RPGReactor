@@ -74,7 +74,7 @@ class TilesetPaletteViewer {
         if (!info) return;
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const chosen = this._selection;
-        info.classList.toggle('has-selection', !!chosen);
+        info.classList?.toggle('has-selection', !!chosen);
         info.innerHTML = chosen
             ? `<div>${tt('Selected: {width}x{height} tiles ({count} tiles) on layer {layer}').replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(chosen, key) ? String(chosen[key]) : token)}</div>`
             : `<div>${tt('No tiles selected')}</div>`;
@@ -558,8 +558,7 @@ class TilesetPaletteViewer {
         // ids of whichever layer each entry names. Carrying one across a switch
         // left the palette drawing no highlight — the new sheet has nothing
         // selected — while a click still painted the previous sheet's tiles.
-        const layerChanged = layerName !== this.currentLayer;
-        if (layerChanged) {
+        if (layerName !== this.currentLayer) {
             this.selectedTiles = [];
             this._selection = null;
             // Drop any hover preview built from the old selection; without a

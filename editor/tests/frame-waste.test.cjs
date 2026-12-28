@@ -264,6 +264,6 @@ test('a door asks how far each character stands without making anything', () => 
     const body = doors.slice(doors.indexOf('const reachOf = (door, character) => {'), doors.indexOf('/** Whether a character faces toward a door\'s middle. */'));
     assert.ok(body.length > 100);
     assert.doesNotMatch(body, /R\.doorAxes\(|R\.doorPoint\(|return \{/, 'no axes record, no point array, no answer object per door and character');
-    assert.match(body, /reach\.off = [^\n]+\n\s*reach\.away = Math\.abs\(away\);\n\s*return reach;/);
+    assert.match(body, /reach\.off = [^\n]+\n\s*reach\.away = Math\.abs\(away\);\n\s*(?:reach\.signed = away;\n\s*)?return reach;/);
     assert.match(doors, /const r = reachOf\(door, c\), off = r\.off, away = r\.away;/, 'the shared answer is read at once');
 });

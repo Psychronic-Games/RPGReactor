@@ -55,7 +55,7 @@ test('the counter draws the mode line under the FPS label', () => {
 test('the mode, the graphics device and the backend are a row each, so the box stays narrow (runtime 20261115.1)', () => {
     // One line "WebGL · Intel Iris Xe Graphics Direct3D11on12 v" made the box as wide as all of it (owner, 2026-11-15).
     assert.ok(coreSource.includes('white-space:pre-line;'), 'the mode element breaks at its line ends');
-    assert.match(coreSource, /if \(device\) mode \+= "\\n" \+ device;\s*const backend = device \? Graphics\.graphicsBackendName\(\) : "";\s*if \(backend\) mode \+= "\\n" \+ backend;/);
+    assert.match(coreSource, /if \(device\) mode \+= "\\n" \+ device;\s*const backend = isWebGPU \? Graphics\.webgpuBackendName\(\) : \(device \? Graphics\.graphicsBackendName\(\) : ""\);\s*if \(backend\) mode \+= "\\n" \+ backend;/);
     const at = coreSource.indexOf('Graphics.graphicsDeviceName = function(renderer)');
     const end = coreSource.indexOf('Graphics.rendererModeName = function(renderer)');
     const G = {};

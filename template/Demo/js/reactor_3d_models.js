@@ -11696,7 +11696,13 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
                     binding.angles[i] = at;
                     for (let e = 0; e < binding.meshes.length; e++) {
                         const entry = binding.meshes[e], shapes = entry.mesh && entry.mesh.morphTargetInfluences;
-                        if (shapes && shapes.length && entry.parts.length && entry.parts.some(part => part.name === rule.part)) shapes[0] = at;
+                        if (shapes && shapes.length && entry.parts.length) {
+                            let matched = false;
+                            for (let p = 0; p < entry.parts.length; p++) {
+                                if (entry.parts[p].name === rule.part) { matched = true; break; }
+                            }
+                            if (matched) shapes[0] = at;
+                        }
                     }
                     continue;
                 }

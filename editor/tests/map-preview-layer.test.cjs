@@ -55,7 +55,7 @@ test('the preview no longer allocates a Graphics per tile', () => {
     // path; the assertion is scoped to the preview layer.
     assert.doesNotMatch(source, /this\.previewLayer\.addChild\(borderGraphics\)/);
     const addChildren = source.match(/this\.previewLayer\.addChild\(/g) || [];
-    assert.equal(addChildren.length, 3,
+    assert.equal(addChildren.length, 4,
         'only previewGraphics and the two tile-sprite paths parent to the preview layer');
 });
 

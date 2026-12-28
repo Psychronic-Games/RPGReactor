@@ -78,6 +78,8 @@ test('every reader of a draw shares one gather: a scene drawn once, and both hal
     W.gather = function() { counted.n++; return gather.apply(this, arguments); };
     const renderer = { render() {}, getRenderTarget: () => null, domElement: { height: 1080 }, autoClear: true, extensions: { has: () => false } };
     const camera = new THREE.PerspectiveCamera();
+    const prevLazy = W.LAZY_HOLD;
+    W.LAZY_HOLD = false;
     try {
         Reactor3D.renderScene(renderer, scene, camera);
         assert.equal(counted.n, 1, 'one gather for the warm-up, the palettes, the levels and the depth-first draw');
@@ -94,7 +96,7 @@ test('every reader of a draw shares one gather: a scene drawn once, and both hal
             HL.restore(split);
         } finally { W.release(held); }
         assert.equal(counted.n, 1);
-    } finally { W.gather = gather; }
+    } finally { W.LAZY_HOLD = prevLazy; W.gather = gather; }
 }));
 
 test('each half hides what has no part in it as the largest whole subtrees, and shows them again', () => withVolume(() => {

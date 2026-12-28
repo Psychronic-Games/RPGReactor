@@ -393,14 +393,14 @@ test('a light with nothing in reach takes no row; rows wait their turn and keep 
     const render = three.slice(three.indexOf('    render(renderer, scene, mapData, options) {'), three.indexOf('\n    _publish(uniforms) {'));
     assert.match(render, /if \(this\._castersWithin\(candidate, candidate\.far\)\) wanted\.push\(candidate\);/, 'only lights with a caster in reach compete for a row');
     assert.match(render, /const assigned = this\.assign\(wanted, tiles\.length,/);
-    assert.match(render, /\.slice\(0, rush \? tiles\.length : quality\.staticPerFrame \|\| 1\);/, 'a few static rows a frame, all of them when a cut changed');
-    assert.match(render, /\.slice\(0, rush \? dynTiles\.length : quality\.dynamicPerFrame \|\| 1\);/, 'a few dynamic rows a frame, all of them when a cut changed');
+    assert.match(render, /const maxStatic = rush \? tiles\.length : quality\.staticPerFrame \|\| 1;/, 'a few static rows a frame, all of them when a cut changed');
+    assert.match(render, /const maxDyn = rush \? dynTiles\.length : quality\.dynamicPerFrame \|\| 1;/, 'a few dynamic rows a frame, all of them when a cut changed');
     assert.match(render, /\.sort\(\(a, b\) => \(a\.valid - b\.valid\) \|\| \(a\.gap - b\.gap\)\)/, 'rows with nothing to show yet first, then the nearest');
     assert.match(render, /\.sort\(\(a, b\) => \(a\.valid - b\.valid\) \|\| \(a\.stamp - b\.stamp\)\)/, 'dynamic rows the longest unrefreshed first');
     assert.match(render, /if \(tile\.id !== candidate\.id \|\| fresh\) \{[\s\S]*?tile\.valid = false;\s*tile\.dirty = true;/, "another light's rendering is not read as this one's");
     assert.match(render, /tile\.want = \{ origin, far, key: keyFor\(origin, far\) \};\s*tile\.dirty = true;/, 'a drifted light asks for a new rendering and keeps reading the old one');
     assert.match(render, /if \(staticChange\.all \|\| this\._touches\(staticChange\.points, tile\.origin, tile\.far\)\) tile\.dirty = true;/, 'a prop change dirties only the rows it stands in');
-    assert.match(render, /t\.dirty && \(rush \|\| !t\.valid \|\| this\._frame - t\.stamp >= interval\)/, 'a row that shows something is redrawn no more often than the interval, unless a cut changed');
+    assert.match(render, /if \(rush \|\| !t\.valid \|\| this\._frame - t\.stamp >= interval\) staticJobs\.push\(t\);/, 'a row that shows something is redrawn no more often than the interval, unless a cut changed');
     assert.equal(Reactor3D.SHADOW_STATIC_INTERVAL, 10);
     // A rendered-to request is adopted only once its rendering exists.
     const flush = three.slice(three.indexOf('    _flush() {'), three.indexOf('\n    unbindFrom('));
@@ -473,7 +473,7 @@ test('the dynamic budget is measured from the player, and a party of two reduced
         delete global.Graphics;
         result = shadows._budgetDynamic(focus);
         assert.equal(result.casters, 2, 'the full tier fits both reduced characters');
-        assert.equal(Reactor3D.SHADOW_QUALITY.weak.dynamicTriangles, 200000, 'a reduced character casts on the weak tier too');
+        assert.equal(Reactor3D.SHADOW_QUALITY.weak.dynamicTriangles, 140000, 'a reduced character casts on the weak tier too');
         assert.equal(Reactor3D.SHADOW_QUALITY.weak.dynamicInterval, 2, 'at half rate');
         assert.ok(shadows._casting.has(follower) && shadows._casting.has(player));
         shadows._quality = saved;
@@ -491,7 +491,7 @@ test('both viewports render the maps once a frame before the first pass, and the
     assert.match(three, /Reactor3D\.Shadows\.markCaster\(object, Reactor3D\.modelCasterMoves\(character, current\.rules\)\);/);
     // The depth passes run from the sentinel's hook, inside the pass.
     assert.match(three, /mesh\.onBeforeRender = \(\) => this\._flush\(\);/);
-    assert.match(three, /this\._pending = \{ renderer, scene, statics: staticJobs, dynamics: dynJobs, sun: sunJobs \};/);
+    assert.match(three, /this\._pending = \{ renderer, scene, statics: staticJobs\.slice\(\), dynamics: dynJobs\.slice\(\), sun: sunJobs \};/);
     // Shadows come on before the pass, with the atlas made and bound, never inside it (runtime 20261115.1): switched
     // on at the first rows' draw, every lit material was marked changed in the middle of a draw and three built each
     // one's shadow program on the spot, one frame of 12 to 22 s on a machine that builds programs slowly.
@@ -503,7 +503,7 @@ test('both viewports render the maps once a frame before the first pass, and the
     assert.match(three, /prime\(renderer, scene, mapData\) \{[\s\S]{0,700}?if \(!\(this\.keepPrograms !== false \? Reactor3D\.shadowsBuilt\(mapData\) : Reactor3D\.shadowsWanted\(mapData\)\)\) return false;[\s\S]{0,500}?this\._ensureAtlas\(renderer\);\n\s*this\.activate\(scene \|\| null\);/);
     assert.match(read('runtime/reactor_sprites.js'), /const viewport = Reactor3D\.acquireViewport\(\);\n\s*if \(!viewport\) return;[^\n]*\n[\s\S]{0,400}?Reactor3D\.Shadows\.prime\(viewport\._renderer, null, \$dataMap\);/);
     assert.match(three, /material\.__rrUrgent = true;\n\s*const mesh = new THREE\.Mesh\(geometry, material\);\n\s*mesh\.name = "shadow-sentinel";/);
-    assert.match(three, /if \(!material\.__rrUrgent && \(this\._startedThisFrame >= this\.COMPILES_PER_FRAME \|\| this\.readsOwed\(\)\)\) return false;/);
+    assert.match(three, /if \(!this\.canStart\(renderer, \{ priority: "main", urgent: !!material\.__rrUrgent, serial: this\._serialActive, now \}\)\) \{/);
     assert.match(three, /const object = new THREE\.Mesh\(geometry, material\);\n\s*group\.add\(object\);\n[\s\S]{0,300}?Reactor3D\.Shadows\.markCaster\(object, true\);/);
     assert.match(three, /if \(level !== current\) this\._lodSwaps\+\+;/);
     // (`Viewport.prototype.destroy`, which let the shadows go with its renderer, had no caller and was removed on 2026-11-12.)
@@ -532,7 +532,7 @@ test('both viewports render the maps once a frame before the first pass, and the
     const editor = read('editor/src/MapEditor3D.js');
     // The world matrices once, then the shadow rows and the volume, before any pass.
     assert.match(editor, /lightingManager\?\.feed3D\?\.\(now\);\n\s*const scene = this\.mapScene\.scene\(\);\n[\s\S]{0,400}?scene\.updateMatrixWorld\(\);\n\s*const matrixAuto = scene\.matrixWorldAutoUpdate;\n\s*scene\.matrixWorldAutoUpdate = false;\n[\s\S]{0,300}?try \{\n\s*this\.renderFrame\(scene\);/);
-    assert.match(editor, /renderFrame\(scene\) \{\n[\s\S]{0,800}?this\.mapScene\.renderShadows\?\.\(this\.renderer, this\.currentMap\(\)\);\n[\s\S]{0,350}?Reactor3D\.LightVolume\.frame\(this\.renderer, this\.mapScene, this\.currentMap\(\)\);/);
+    assert.match(editor, /renderFrame\(scene\) \{\r?\n[\s\S]{0,1200}?this\.mapScene\.renderShadows\?\.\(this\.renderer, this\.currentMap\(\)\);\r?\n[\s\S]{0,350}?Reactor3D\.LightVolume\.frame\(this\.renderer, this\.mapScene, this\.currentMap\(\)\);/);
     assert.match(editor, /if \(sprite && Reactor3D\.Shadows\) Reactor3D\.Shadows\.markCaster\(mesh, false\);/);
     // Marked once the animation is prepared (a rig can replace the meshes),
     // and a model that moves by its rules alone is a moving caster too.

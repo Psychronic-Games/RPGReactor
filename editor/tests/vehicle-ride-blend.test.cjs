@@ -27,5 +27,5 @@ test('the ride\'s pass turns the blending between updates on, whatever the parke
     assert.match(ride[1], /holder\.poseHeld = false;/, 'and its pose is not a held one');
     assert.match(ride[1], /return true;/);
     // What reads the flag: a model whose blendPose is false is left out of the frames between updates.
-    assert.match(read('reactor_core.js'), /if \(holder\.blendPose === false \|\| holder\.matricesHeld\) continue;/);
+    assert.match(read('reactor_core.js'), /if \(holder\.blendPose === false \|\| holder\.matricesHeld \|\| root\.__rrCullHide\) continue;/);
 });

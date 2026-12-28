@@ -1258,7 +1258,7 @@
                 else state.idle = 0;
             } else if (piece.opens === "action" && state.open) {
                 // An action door left open shuts itself once nobody is near, after a while.
-                if (!inside && !near && !holdOpen) { if (++state.idle > 240) setOpen(door, state, false); } else state.idle = 0;
+                if (!inside && !near) { if (++state.idle > 240) setOpen(door, state, false); } else state.idle = 0;
             }
             // Walking into a locked door rattles it.
             if (player && !player.isMoving() && atDoorLevel(door, player) && R.doorLocked(piece, state) && typeof Input !== "undefined" && Input.dir4 === player.direction()) {

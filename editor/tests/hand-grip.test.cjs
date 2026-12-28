@@ -255,8 +255,8 @@ test('a hand closes on what it holds, lets go a moment after, and its wrist turn
         const solved = Array.from(grip.solved);
         // Held the same way: not solved again (the answer is the same object, untouched).
         grip.solved[0] = 123; G.hold(hand, thing); assert.equal(grip.solved[0], 123); grip.solved.set(solved);
-        // Moved in the hand: solved again.
-        thing.position.x += 0.01; thing.updateMatrixWorld(true); G.hold(hand, thing);
+        // Moved in the hand (after the 120 ms jitter-throttle window): solved again.
+        clock += 150; thing.position.x += 0.01; thing.updateMatrixWorld(true); G.hold(hand, thing);
         assert.notEqual(Array.from(grip.solved).join(), solved.join());
         // A frame at a time it eases; left alone it opens and the hand is forgotten.
         clock += 16; G.hold(hand, thing); G.update();
@@ -566,7 +566,8 @@ test('a grip held before is the solve found then (Reactor3D.GripMemo): the same 
         assert.notEqual(M.key(grip.layout, false, e.map((v, i) => (i === 12 ? v + 1e-3 : v))), key, 'a thing moved in the hand is another hold');
         assert.notEqual(M.key(grip.layout, false, e.map((v, i) => (i === 0 ? v * 0.99 : v))), key, 'turned in the hand: another hold');
         assert.notEqual(M.key(grip.layout, true, e), key, 'a trigger finger is another hold');
-        // A thing moved in the hand is solved again, not answered from the memo.
+        // A thing moved in the hand (after the 120 ms jitter-throttle window) is solved again, not answered from the memo.
+        if (grip.solvedAt) grip.solvedAt -= 200;
         thing.position.x += 0.01; thing.updateMatrixWorld(true);
         G.hold(hand, thing);
         assert.ok(solves > before);

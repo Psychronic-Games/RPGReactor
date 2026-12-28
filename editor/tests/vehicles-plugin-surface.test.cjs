@@ -139,13 +139,13 @@ test('the save holds no class of the file and no character: ids and plain data',
     for (const key of ['_rrVehicle', '_rrHome', '_rrYaw', '_rrBoarded', '_rrFree', '_rrPose']) assert.ok(Object.keys(e).includes(key), key);
     const table = ['_rrBoarded', '_rrFree', '_rrHome', '_rrLean', '_rrPose', '_rrSink', '_rrSpeed', '_rrSteer', '_rrVehicle', '_rrYaw',
         // The convoy: a follower's own ride, and its vehicle's place on the leader's trail.
-        '_rrConvoy', '_rrOnTrail', '_rrPitch', '_rrTravel', '_rrLeave', '_rrAppear',
+        '_rrConvoy', '_rrConvoyAir', '_rrWaits', '_rrOnTrail', '_rrPitch', '_rrTravel', '_rrLeave', '_rrAppear',
         // A follower riding in a passenger seat: its seat's number (reactor_vehicles.js, seatPassengers).
         '_rrPassenger',
         // Not saved: the label's sprite, on the map's scene (Scene_Map.createDisplayObjects), freed with it, and what
         // that sprite last drew (the key and the word), kept on the sprite.
         '_rrVehicleLabel', '_rrKey', '_rrWord',
-        '_rrRide', '_rrDrive', '_rrMount', '_rrWas', '_rrSeated', '_rrVehicles', '_rrVehicleType', '_rrVehicleIdentity', '_rrIdentity', '_rrAuthored', '_rrAway', '_rrVehicleTransfer', '_rrVehicleSubject'];
+        '_rrRide', '_rrDrive', '_rrMount', '_rrWas', '_rrSeated', '_rrVehicles', '_rrVehicleType', '_rrVehicleIdentity', '_rrIdentity', '_rrAuthored', '_rrAway', '_rrVehicleTransfer', '_rrVehicleSubject', '_rrWrecked'];
     const written = new Set(Array.from(code.matchAll(/\._(rr[A-Za-z]+)\s*=(?!=)/g), m => '_' + m[1]));
     for (const key of written) assert.ok(table.includes(key), key + ' is in the saved table');
 });

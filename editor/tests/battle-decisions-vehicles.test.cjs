@@ -206,7 +206,7 @@ test('Turn circle, Coast, Lean and Jump are greyed for a vehicle that flies free
     const greyed = record => {
         const { container } = ui(record);
         const rows = container.querySelectorAll('.vehicle-handling-input');
-        assert.equal(rows.length, 8, 'all eight fields are there');
+        assert.equal(rows.length, 10, 'all ten fields are there');
         const note = container.querySelector('.vehicle-handling-note');
         return { keys: container.querySelectorAll('.vehicle-field-unused').map(label => label.querySelector('input').dataset.handling).sort(),
             locked: rows.filter(input => input.disabled).length, note: note.hidden ? '' : note.textContent };

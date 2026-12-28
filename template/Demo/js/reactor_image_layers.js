@@ -840,6 +840,7 @@
         set.screens++;
         if (typeof PIXI === "undefined" || !PIXI.Container) return;
         const container = new PIXI.Container();
+        container.__rrUpdatesChildren = true;
         container.z = depth({ layer: "over" }, layer.storedIndex);
         container.zIndex = layer.storedIndex;
         container.visible = false;
@@ -1301,6 +1302,7 @@
         const ensurePostHost = () => {
             if (!spriteset._rrPostFilterHost && typeof PIXI !== "undefined" && PIXI.Container) {
                 const host = new PIXI.Container();
+                host.__rrUpdatesChildren = true;
                 host.sortableChildren = true;
                 const idx = spriteset.getChildIndex(base);
                 spriteset.addChildAt(host, idx >= 0 ? idx + 1 : spriteset.children.length);

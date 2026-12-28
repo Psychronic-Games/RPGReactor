@@ -863,7 +863,7 @@ test('overlay records attach to Scene_Map, remain nonfocusable, and update from 
     assert.match(runtime, /record\.mode === "overlay"/);
     assert.match(runtime, /const shown = !this\._standDown && ReactorUI\.evaluateCondition\(this\._interface\.visible, scene\)/);
     assert.match(runtime, /focusInitial\(\) \{\}/);
-    assert.match(runtime, /canFocus\(\) \{ return false; \}/);
+    assert.match(runtime, /canFocus\(window\) \{ return this\._interactive \? Scene_ReactorUI\.prototype\.canFocus\.call\(this, window\) : false; \}/);
     assert.doesNotMatch(runtime, /Scene_Map\.prototype\.start = function/);
 });
 
@@ -907,7 +907,7 @@ test('changing a node parent or anchor keeps it where it is on the canvas', () =
     assert.match(source, /if \(reparent \|\| reanchor\) this\.syncPositionFields\(node\);/);
     // The preview draws with the project's own font and MZ's line metrics: the font is loaded into the window the
     // preview draws in (the Database window), not the editor's (owner, 2026-12-06: the preview drew in Verdana).
-    assert.match(source, /const doc = \(this\.canvas && this\.canvas\.ownerDocument\) \|\| document;/);
+    assert.match(source, /const doc = (?:\(this\.ctx && this\.ctx\.canvas && this\.ctx\.canvas\.ownerDocument\) \|\| )?\(this\.canvas && this\.canvas\.ownerDocument\) \|\| document;/);
     assert.match(source, /doc\.fonts\.add\(loaded\);/);
     assert.match(source, /baseline = Math\.round\(y \+ line\.height \/ 2 \+ run\.size \* 0\.35\)/);
     const runtime = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_ui.js'), 'utf8');
@@ -1207,11 +1207,12 @@ test('System 1 and System 2 offer no interface pickers, and their pages leave th
     assert.deepEqual(page.querySelectorAll('select').map(select => select.className), [
         'database-field-value sys2-magic-skill', 'database-field-value sys2-magic-skill',
         'database-field-value sys2-advanced-field', 'database-field-value sys2-advanced-field',
-        'database-field-value sys2-advanced-field', 'database-field-value sys2-advanced-field'
+        'database-field-value sys2-advanced-field', 'database-field-value sys2-advanced-field',
+        'database-field-value sys2-advanced-field'
     ],
-        'the only lists left are the casting skill types and Advanced Settings (graphics backend, animation frame rate, main/number fonts)');
+        'the only lists left are the casting skill types and Advanced Settings (graphics backend, 3D renderer, animation frame rate, main/number fonts)');
     assert.deepEqual(page.querySelectorAll('select.sys2-advanced-field').map(select => select.dataset.advancedField),
-        ['mainFontFilename', 'numberFontFilename', 'animationFps', 'graphicsBackend']);
+        ['mainFontFilename', 'numberFontFilename', 'animationFps', 'graphicsBackend', 'renderer3d']);
     untouched();
     // Every control of the page is changed in turn: none reaches a binding.
     for (const box of page.querySelectorAll('input')) {

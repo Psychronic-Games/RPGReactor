@@ -266,18 +266,18 @@ test('the Build bar lists the open project\'s materials, read again when the bar
     let project = { path: '/first' };
     const builder = new context.PieceBuilderManager({ getCurrentProject: () => project, getTilemapManager: () => ({ currentMap: null }) });
     const names = () => Array.from(builder.materials(), entry => entry.name);
-    assert.deepEqual(names(), ['Stone', 'Wood']);
+    assert.deepEqual(names(), ['Stone', 'Wood', 'Invisible']);
     assert.equal(builder.materials(), builder.materials(), 'kept between reads');
 
     // A picture added to the folder shows the next time the bar comes up (no panel of the builder's own is on the page).
     folders['/first/img/materials'].push('Moss');
     assert.equal(builder.panel, null);
     builder.activate();
-    assert.deepEqual(names(), ['Stone', 'Wood', 'Moss']);
+    assert.deepEqual(names(), ['Stone', 'Wood', 'Moss', 'Invisible']);
 
     // Another project: its own materials, with nothing asked of the builder first.
     project = { path: '/second' };
-    assert.deepEqual(names(), ['Hull']);
+    assert.deepEqual(names(), ['Hull', 'Invisible']);
     assert.match(String(builder.materials()[0].url).replace(/\\/g, '/'), /^\/second\/img\/materials\/Hull/);
 });
 

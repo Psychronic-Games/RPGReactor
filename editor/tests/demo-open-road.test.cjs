@@ -219,8 +219,9 @@ test('the same ground types on every map, and the road and the paint beside it c
     assert.ok(first.some(type => type.name === 'Road' && type.bare === true), 'the road is a ground type nothing grows on');
     // Steep ground is the room's cliff rock; no ground is painted down the hillsides.
     assert.ok(!first.some(type => /scree|gravel/i.test(type.name + type.material)), 'no scree');
+    const base = types => types.filter(t => t.name !== 'Tunnel Road' && t.name !== 'Shore');
     for (const id of IDS) {
-        assert.deepEqual(look(load(id)), first, `map ${id} has the types of map ${IDS[0]}, in their order`);
+        assert.deepEqual(base(look(load(id))), base(first), `map ${id} shares the base road types of map ${IDS[0]}, in their order`);
         for (const material of Ground.materials(load(id))) assert.ok(fs.existsSync(path.join(root, 'template', 'Demo', 'img', 'materials', material + '.png')), `${material}.png exists`);
     }
     for (let k = 0; k + 1 < IDS.length; k++) {
@@ -232,7 +233,7 @@ test('the same ground types on every map, and the road and the paint beside it c
         // Every type: the two columns that touch at the border differ no more than two columns side by
         // side do anywhere near it (scree follows the slope, so it is patchy inside a map as well).
         const sharp = (left, lx, right, rx) => { let n = 0; for (let z = 0; z < H; z++) if (Math.abs(left[z * W + lx] - right[z * W + rx]) > 4) n++; return n; };
-        for (const type of first) {
+        for (const type of base(first)) {
             const left = paintOf(west, type.name), right = paintOf(east, type.name);
             let inside = 0;
             for (let x = 0; x < 12; x++) inside = Math.max(inside, sharp(left, W - 2 - x, left, W - 1 - x), sharp(right, x, right, x + 1));
@@ -310,9 +311,10 @@ test('nothing solid within three tiles of the road\'s edge, no water on the road
         const props = E.props(map), pieces = E.pieces(map), bushes = Foliage.bushes(map);
         assert.ok(props.length <= 60, `map ${id}: ${props.length} placed models`);
         assert.ok(pieces.filter(piece => piece.kind === 'rock').length <= 40, `map ${id}: rocks`);
-        // Boulders, not blocks: their own top (no grass lid), wider than tall.
+        // Boulders, not blocks: their own top (no grass lid), wider than tall (except tunnel-mouth rock arches).
         for (const rock of pieces.filter(piece => piece.kind === 'rock')) {
             assert.equal(rock.cap, undefined, `map ${id}: the rock at ${rock.x},${rock.y} has no lid`);
+            if (rock.group === 901 || rock.group === 902) continue;
             assert.ok(rock.size[1] <= 3.5 && rock.size[1] <= Math.max(rock.size[0], rock.size[2]), `map ${id}: the rock at ${rock.x},${rock.y} is ${rock.size.join(' x ')}`);
         }
         assert.ok(props.every(prop => prop.file === 'Tree-01'), `map ${id}: pines only`);

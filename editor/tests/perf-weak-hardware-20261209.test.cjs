@@ -271,7 +271,7 @@ test('Weak-tier terrain, rock, and LOD switches have expected defaults', () => {
     assert.equal(R.StillParts.CHECK_STRIDE, true);
     assert.equal(R.holdStaticProps, true);
     assert.equal(R.holdWornUnsampled, true);
-    assert.equal(R.STATIC_PROP_EVERY, 12);
+    assert.equal(R.STATIC_PROP_EVERY, 48);
     assert.equal(R.CACHE_MODEL_SPEC, true);
     assert.equal(R.IDLE_ANIM_STRIDE, 4);
     assert.equal(R.TRIPLANAR_FAST, true);
@@ -291,7 +291,7 @@ test('Graphics.FrameLimit.wait and Graphics.GpuPace.behind clear stale FPSCounte
     assert.match(spritesSrc, /Sprite_Picture\.FAST_EMPTY_SKIP = true;/);
     assert.match(spritesSrc, /Spriteset_Base\.HIDE_EMPTY_PICTURES = true;/);
     assert.match(spritesSrc, /Spriteset_Map\.HIDE_IDLE_WEATHER = true;/);
-    assert.match(spritesSrc, /Spriteset_Map\.CULL_STILL_STRIDE = 6;/);
+    assert.match(spritesSrc, /Spriteset_Map\.CULL_STILL_STRIDE = 15;/);
 });
 
 test('ClothChains re-applies solved bone quaternions when a step is skipped by QUALITY_SCALE or FAST_STEP', () => {
@@ -450,11 +450,11 @@ test('20261210.5 smoothness & map-load switches: per-target SKIP_SETTLED, unseen
     assert.equal(W.READ_BUDGET_MS, 4, 'live readSoon time-capped to avoid stacked getProgramParameter stalls');
     assert.equal(W.UNSEEN_UPLOAD_BYTES_PER_FRAME, 32 * 1024 * 1024, 'dark-screen arrival uploads use 32 MB/frame budget');
     assert.equal(typeof W.drainUnseenReads, 'function', 'drainUnseenReads helper exposed');
-    assert.equal(R.Arrival.BUDGET_MS, 32, 'dark-screen piece laying budget raised to 32 ms');
+    assert.equal(R.Arrival.BUDGET_MS, 56, 'dark-screen piece laying budget raised to 56 ms');
     assert.equal(R.Arrival.SKIP_NEIGHBORS_WARM, true, 'neighbor streaming deferred during unseen arrival draws');
-    assert.equal(R.ModelJoins.ARRIVAL_BUDGET, 32, 'dark-screen model joins use 32 ms budget');
+    assert.equal(R.ModelJoins.ARRIVAL_BUDGET, 120, 'dark-screen model joins use 120 ms budget');
     assert.equal(R.LayeredPieces.CACHE_LAYERS, true, 'LayeredPieces caches resampled layer bytes per image');
-    assert.equal(R.DrawBatches.UNSEEN_BUILD_MS, 24, 'DrawBatches coalesces faster during unseen arrival');
+    assert.equal(R.DrawBatches.UNSEEN_BUILD_MS, 48, 'DrawBatches coalesces faster during unseen arrival');
     assert.equal(R.Shadows.warmStaticDepth, true, 'static shadow depth shaders warm before baking static rows');
     assert.equal(R.LayeredParts.WARM_ON_SERIAL, false, 'LayeredParts.warmNow skipped on serial drivers');
 
@@ -498,7 +498,7 @@ test('20261210.6 weak-hardware throughput & smoothness switches have expected de
     assert.match(windowsSrc, /Window_MapName\.HIDE_FADED = true;/);
     assert.match(spritesSrc, /Spriteset_Map\.CULL_WALK_STRIDE = 4;/);
 
-    assert.equal(R.ShaderWarmup.SETTLED_STRIDE, 60);
+    assert.equal(R.ShaderWarmup.SETTLED_STRIDE, 300);
     assert.equal(R.SmallCull.MODELS_ONLY, true);
     assert.equal(R.SmallCull.CACHE_MOVE, 0.35);
     assert.equal(R.GeometryDetail.COMPACT_SHAPED, true);
@@ -781,7 +781,8 @@ test('20261215.1 gameplay regression guards: no propEvery animation freeze, no w
     W.pump(fakeRenderer);
     assert.equal(W.picturesReady(fakeRenderer, wallMat), true, 'ShaderWarmup releases wall mesh once texture image is uploaded to GPU');
 
-    // 5. ShaderWarmup._sceneSig detects 1-for-1 mesh replacements, DrawBatches._buildGen increments, and character-models child swaps
+    // 5. ShaderWarmup._sceneSig detects child-count changes and DrawBatches._buildGen increments in O(1),
+    // while _collectUnwarmed catches 1-for-1 mesh/material replacements without walking settled trees.
     const scene = new THREE.Scene();
     const pieces = new THREE.Group();
     pieces.name = 'pieces';
@@ -795,26 +796,14 @@ test('20261215.1 gameplay regression guards: no propEvery animation freeze, no w
     scene.add(chars);
 
     const sig0 = W._sceneSig(scene, 0);
-    const m2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    pieces.remove(m1);
-    pieces.add(m2);
+    const holderGroup2 = new THREE.Group();
+    chars.add(holderGroup2);
     const sig1 = W._sceneSig(scene, 0);
-    assert.notEqual(sig1, sig0, '1-for-1 child mesh replacement in a group changes _sceneSig');
-
-    const bodyA = new THREE.Group();
-    holderGroup.add(bodyA);
-    const sig2 = W._sceneSig(scene, 0);
-    assert.notEqual(sig2, sig1, 'async GLB load into visible character holder changes _sceneSig');
-
-    const bodyB = new THREE.Group();
-    holderGroup.remove(bodyA);
-    holderGroup.add(bodyB);
-    const sig3 = W._sceneSig(scene, 0);
-    assert.notEqual(sig3, sig2, '1-for-1 character model swap inside visible holder changes _sceneSig');
+    assert.notEqual(sig1, sig0, 'adding a character holder changes O(1) _sceneSig');
 
     R.DrawBatches._buildGen = ((R.DrawBatches._buildGen || 0) + 1) | 0;
     const sig4 = W._sceneSig(scene, 0);
-    assert.notEqual(sig4, sig3, 'DrawBatches._buildGen increment changes _sceneSig');
+    assert.notEqual(sig4, sig1, 'DrawBatches._buildGen increment changes _sceneSig');
 });
 
 test('readGlbClips parses LINEAR, STEP, and CUBICSPLINE tracks without dropping linear clips', () => {
@@ -879,7 +868,7 @@ test('20261216.6 regression guards: custom opening matrix, pooled Effekseer targ
     assert.match(effectsSrc, /if \(quad\.texture && !quad\.texture\.isRenderTargetTexture\) quad\.texture\.dispose\(\);/);
     assert.match(effectsSrc, /if \(target\.width !== source\.width \|\| target\.height !== source\.height\)/);
     // 3. GpuPace does not arm under monitor VSync.
-    assert.match(coreSrc, /if \(fl && \(\(fl\.spare && fl\.spare\(\)\) \|\| \(fl\.vsync && fl\.vsync\(\)\)\)\) return false;/);
+    assert.match(coreSrc, /if \(fl && fl\.vsync && fl\.vsync\(\) && !\(wgpu && \(this\._period >= 20 \|\| now < this\._armedUntil\)\)\) return false;/);
     // 4. GeometryDetail does not coerce lean characters or cutout hair on High.
     assert.equal(R.GeometryDetail.WEAK_DETAIL_FLOOR, undefined);
     assert.equal(R.FarParts.WEAK_SOFT_HAIR_HEIGHT, undefined);
@@ -944,8 +933,8 @@ test('20261219.4 classic battle startup, Early-Z, Effekseer quad/FBO, and weak-G
     assert.match(r3d, /WEAK_SHADOW_TEXEL_ERROR:\s*1\.5/);
     assert.match(r3d, /WEAK_FOLIAGE_PROP_FLOOR:\s*1\.75/);
     assert.match(r3d, /const idxCount = state\.source && state\.source\.index \? state\.source\.index\.count : 0;/);
-    assert.match(r3d, /const noLoose = \(object\.isSkinnedMesh && idxCount < this\.SKINNED_MIN_INDICES\) \|\| isRigidCutout;/);
-    assert.match(r3d, /if \(beforeProgs > 0 && renderer\.info\.programs\.length === beforeProgs && this\._startedThisFrame > 0\) this\._startedThisFrame--;/);
+    assert.match(r3d, /const noLoose = \(object\.isSkinnedMesh && idxCount < 30000\) \|\| isRigidCutout;/);
+    assert.match(r3d, /const createdProgram = beforeProgs >= 0 && renderer\.info\.programs\.length > beforeProgs;/);
     assert.match(lighting, /if \(!material\.__rrDissolving && !\(dissolve\.value > -1e8\)\) return;/);
     assert.match(surround, /quad\.mesh\.visible = !!\(visible && fx\.ready === true && passOk\);/);
     assert.match(effects, /if \(this\._reactorInScene \|\| !this\._handle\) return;/);

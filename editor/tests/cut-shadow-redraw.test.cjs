@@ -81,8 +81,8 @@ test('cutChanged marks every static map stale and asks for one rush; render take
     // render() reads the rush once, hands it to the sun's plan, and lets the rows past their pacing and per-frame caps.
     assert.match(lighting, /const rush = !!this\._rush;\n\s*this\._rush = false;/);
     assert.match(lighting, /this\._planSun\(sun, focus, scene, staticChange, dynamicChange, quality, rush\)/);
-    assert.match(lighting, /t\.dirty && \(rush \|\| !t\.valid \|\| this\._frame - t\.stamp >= interval\)\)[\s\S]{0,120}\.slice\(0, rush \? tiles\.length : quality\.staticPerFrame \|\| 1\)/);
-    assert.match(lighting, /\.slice\(0, rush \? dynTiles\.length : quality\.dynamicPerFrame \|\| 1\)/);
+    assert.match(lighting, /if \(rush \|\| !t\.valid \|\| this\._frame - t\.stamp >= interval\) staticJobs\.push\(t\);[\s\S]{0,220}?const maxStatic = rush \? tiles\.length : quality\.staticPerFrame \|\| 1;/);
+    assert.match(lighting, /const maxDyn = rush \? dynTiles\.length : quality\.dynamicPerFrame \|\| 1;/);
 });
 
 test('a cut that changes in one place redraws only the rows and lights that reach it', () => {

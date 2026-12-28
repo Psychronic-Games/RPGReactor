@@ -99,7 +99,7 @@ test('a picture element is decoded in the image worker from its own bytes, and h
         R.ImageWorker.bitmap = () => { throw new Error('not asked'); };
         try { assert.deepEqual(await L.decode(picture), { here: true }); } finally { L.DECODE_FAR = true; }
     } finally { global.createImageBitmap = had; R.ImageWorker.bitmap = worker; }
-    assert.match(read('reactor_3d_models.js'), /\? image : this\.decode\(image\)\)\)\);/);
+    assert.match(read('reactor_3d_models.js'), /\? image : this\.decode\(image(?:, resizeSmall)?\)\)\)\);/);
 });
 
 test('a material let go loses its warm marks with its program, so it waits for the next one', () => {

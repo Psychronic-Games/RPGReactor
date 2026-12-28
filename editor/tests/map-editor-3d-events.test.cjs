@@ -154,7 +154,7 @@ test('the outline is thrown away with the scene', () => {
 test('a hover costs one raycast, not three', () => {
     // Every pointer move over the canvas runs this, and a raycast against the
     // ground meshes is not free.
-    assert.match(source, /const tile = this\.tileAt\(event\.clientX, event\.clientY\);\n\s*this\.updateHover\(event\.clientX, event\.clientY, tile\)/);
+    assert.match(source, /const tile = this\.tileAt\(pending\.x, pending\.y\);\n\s*this\.updateHover\(pending\.x, pending\.y, tile\)/);
     assert.match(methodBody('updateHover'),
         /updateHover\(clientX, clientY, tile = this\.tileAt\(clientX, clientY\)\)/,
         'and it still works when called without one');
@@ -435,7 +435,7 @@ test('flying moves; the mouse still turns', () => {
     assert.doesNotMatch(source, /lookAround/);
     assert.doesNotMatch(source, /_lookDelta/);
     // A bare pointer move goes back to being a hover, flying or not.
-    assert.match(source, /if \(!this\.pointer\) \{\s*\n\s*\/\/ One raycast answers both questions\./);
+    assert.match(source, /if \(!this\.pointer\) \{\s*\n\s*\/\/ Coalesce high-rate mouse hover moves to at most one 3D raycast per animation frame\./);
     assert.match(methodBody('orbit'), /this\.view\.yaw -= dx \* 0\.4/, 'and a drag still turns');
 });
 

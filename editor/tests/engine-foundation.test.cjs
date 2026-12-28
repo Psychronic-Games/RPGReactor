@@ -36,7 +36,8 @@ test("Source invariant: every gameplay shader compile in runtime/reactor_3d*.js 
             if (!/\bcompileGuarded\s*\(|\brenderer\.compile(?:Async)?\s*\(/.test(line)) continue;
             // Inspect surrounding context (-24..+6 lines) for an explicit ShaderWarmup gate or documented exempt context
             const ctx = lines.slice(Math.max(0, i - 24), Math.min(lines.length, i + 6)).join("\n");
-            const isWarmupInternal = file === "reactor_3d.js" && /\bcompileGuarded\s*\(renderer,\s*object,\s*camera,\s*scene\)\s*\{|start\s*\(renderer,\s*material/.test(ctx);
+            const isWarmupInternal = (file === "reactor_3d.js" && /\bcompileGuarded\s*\(renderer,\s*object,\s*camera,\s*scene\)\s*\{|start\s*\(renderer,\s*material/.test(ctx))
+                || (file === "reactor_3d_webgpu.js" && /\b(?:wavePs|this\._inFlight|this\._compilingPipes|this\._rt1x1|WGPU\.Shadows\._target)\b/.test(ctx));
             const isGated = /\bcanStart\s*\(|\bShaderWarmup\.track\s*\(|\bW\.track\s*\(|ShaderWarmup\.supported\(renderer\)\)\s*return\b/.test(ctx);
             const isExemptInitOrBake = /\b(?:colourScene|bake\.compiling|editor|preview|standIn)\b/i.test(ctx)
                 && !/\bpassHide\b|\bGeometryDetail\b/.test(ctx);

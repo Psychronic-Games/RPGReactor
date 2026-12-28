@@ -78,7 +78,7 @@ test('a room draws with its own map\'s level cuts and puts the shared ones back'
     // A closed room keeps its own rock.
     fn.call({ map: { id: 4 } });
     assert.deepEqual([...L.cut.rrLvlRock.value], [-0.5, 3]);
-    assert.equal((src.match(/this\.ownLevelCuts\((?:true)?\)/g) || []).length, 3);
+    assert.equal((src.match(/this\.ownLevelCuts\((?:true)?\)/g) || []).length, 4);
 });
 
 test('updateRoomEvents tolerates 3D event models whose GLB object is still loading (null record.object)', () => {

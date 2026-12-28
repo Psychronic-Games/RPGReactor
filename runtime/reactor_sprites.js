@@ -4552,7 +4552,7 @@ Sprite_Battleback.prototype.isBattleRoom = function() {
 };
 
 Sprite_Battleback.prototype.battleback1Name = function() {
-    if (this.isBattleRoom()) {
+    if (this.isBattleRoom && this.isBattleRoom()) {
         return "";
     } else if (BattleManager.isBattleTest()) {
         return $dataSystem.battleback1Name;
@@ -4566,7 +4566,7 @@ Sprite_Battleback.prototype.battleback1Name = function() {
 };
 
 Sprite_Battleback.prototype.battleback2Name = function() {
-    if (this.isBattleRoom()) {
+    if (this.isBattleRoom && this.isBattleRoom()) {
         return "";
     } else if (BattleManager.isBattleTest()) {
         return $dataSystem.battleback2Name;

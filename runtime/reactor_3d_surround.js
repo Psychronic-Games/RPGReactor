@@ -2450,7 +2450,7 @@
         const aheadReach = player._reactorRiding ? Math.round(N.AHEAD * 1.5) : N.AHEAD;
         if (least > (N._ahead === ahead ? aheadReach + N.AHEAD_KEEP : aheadReach)) ahead = "";
         N._ahead = ahead;
-        let level = [{ scene, map, body: null, side: "" }], count = 0;
+        let level = [{ scene, map, body: null, side: "" }], count = 0, anyPending = false;
         for (let depth = 1; depth <= N.DEPTH + 1 && level.length; depth++) {
             // One further out than `DEPTH`: only past the side the party nears.
             if (depth > N.DEPTH) { const beyond = level.filter(host => !!ahead && host.side === ahead); for (const host of level) if (beyond.indexOf(host) < 0) N.strip(host.scene); level = beyond; if (!level.length) break; }
@@ -2486,11 +2486,11 @@
             for (const want of wanted) {
                 if (count >= N.MAX || standing.has(want.entry.map)) continue;
                 const record = N.request(want.entry.map);
-                if (record.state !== "ready" || !N.measured(record)) continue;
+                if (record.state !== "ready" || !N.measured(record)) { anyPending = true; continue; }
                 const sheets = tilesetBitmaps(record.map);
-                if (sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
-                if (!N._dark && N.mainBusy(scene)) continue;
-                if (!N.spend(frame)) continue;
+                if (sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) { anyPending = true; continue; }
+                if (!N._dark && N.mainBusy(scene)) { anyPending = true; continue; }
+                if (!N.spend(frame)) { anyPending = true; continue; }
                 if (N.addBody(want.host.scene, want.host.map, want.side, want.entry, record, sheets.length ? sheets : bitmaps, null, want.host.body)) { standing.add(want.entry.map); count++; }
             }
             level = next;
@@ -2509,7 +2509,7 @@
                 if (sub) for (const s2 in sub) if (sub[s2] && (sub[s2].stage || sub[s2].settle > 0)) { anyStaging = true; break; }
             }
         }
-        if (!anyStaging && !N._dark && !(scene._pendingUnrelays && scene._pendingUnrelays.length) && N._builtAt !== frame && N._strippedAt !== frame) {
+        if (!anyStaging && !anyPending && !N._dark && !(scene._pendingUnrelays && scene._pendingUnrelays.length) && N._builtAt !== frame && N._strippedAt !== frame) {
             N._settledFrame = frame;
             N._settledScene = scene;
             N._settledMap = map;

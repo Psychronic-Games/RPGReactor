@@ -42,7 +42,7 @@ test('a built character\'s pictures are decoded in the GLB worker, not on the ma
 test('a reflection waits for a mesh\'s pictures as the view does, and the check reaches pictures handed over in userData', () => {
     const core = read('reactor_3d.js');
     const passHide = core.slice(core.indexOf('    passHide(renderer, scene, camera, kind) {'), core.indexOf('\n    }\n};', core.indexOf('    passHide(renderer, scene, camera, kind) {')));
-    assert.match(passHide, /!this\.picturesReady\(renderer, material\)\) ready = false;[\s\S]{0,120}?if \(entry && entry\.version === material\.version/, 'checked before a ready program moves on');
+    assert.match(passHide, /!this\.picturesReady\(renderer, material\)\) ready = false;[\s\S]{0,160}?if \(entry && \(entry\.ctxGen \|\| 0\) === this\._contextGen && entry\.version === material\.version/, 'checked before a ready program moves on');
     const pictures = core.slice(core.indexOf('    picturesReady(renderer, material) {'), core.indexOf('    compileGuarded('));
     assert.match(pictures, /const data = material\.userData;/);
     assert.match(pictures, /value\.value\.isTexture/, 'a uniform\'s { value } as well as a texture');
@@ -51,6 +51,6 @@ test('a reflection waits for a mesh\'s pictures as the view does, and the check 
 
 test('a merged array\'s mip levels are made after its last layer, not after every one', () => {
     const models = read('reactor_3d_models.js');
-    assert.match(models, /array\.generateMipmaps = mips && \(layer === 0 \|\| layer === depth - 1\);/);
-    assert.match(models, /if \(!this\.moreThisFrame\(slice\)\) \{ await this\.nextFrame\(\); slice = performance\.now\(\); \}\s*\}\s*array\.generateMipmaps = mips;/);
+    assert.match(models, /if \(layer === depth - 1\) \{\s*if \(array\.generateMipmaps\) gl\.generateMipmap\(gl\.TEXTURE_2D_ARRAY\);/);
+    assert.match(models, /if \(renderer && renderer\.isWebGPURenderer\)/);
 });

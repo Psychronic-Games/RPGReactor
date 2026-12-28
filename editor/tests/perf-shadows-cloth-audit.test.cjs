@@ -139,10 +139,10 @@ test("universal performance switches and parked vehicle checks are active", () =
         assert.equal(Reactor3D.Reflections.WEAK_STATIC_CAPTURE, true);
         assert.equal(Reactor3D.Reflections.UPDATES_PER_FACE, 2);
         assert.equal(Reactor3D.GeometryDetail.MIN_DETAIL_EVERY, 3);
-        assert.equal(Reactor3D.GeometryDetail.FULL_DENSE_FLOOR, 1.25);
+        assert.equal(Reactor3D.GeometryDetail.FULL_DENSE_FLOOR, 2.5);
         assert.equal(Reactor3D.UNIVERSAL_IDLE_STRIDE, true);
         assert.equal(Reactor3D.StillParts.MOVING_CHECK_EVERY, 4);
-        assert.equal(Reactor3D.StillParts.STILL_EVERY, 16);
+        assert.equal(Reactor3D.StillParts.STILL_EVERY, 32);
         // Full tier keeps lightGrid whenever lightVolume is active (LightVolume.glsl & MODEL_SPECULAR_GLSL depend on LightGrid)
         Reactor3D.isWeakGpu = () => false;
         Reactor3D._mapShaderMeta = null;
@@ -778,7 +778,7 @@ test("Wave 20 architectural pre-warming, SolidField binary/session cache, and de
     assert.match(lightSrc, /state\.lastSpillCount !== count/, "LightGrid skips redundant spill() when no lights changed");
 
     const mapSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_objects_map.js"), "utf8");
-    assert.match(mapSrc, /memo\.frame === frame/, "Game_Map.events() memoizes per frame with zero multi-frame staleness");
+    assert.match(mapSrc, /\(frame - memo\.frame\) < 16/, "Game_Map.events() memoizes across unchanged frames with a 16-frame stride");
     assert.match(mapSrc, /if \(!fireA && !fireB\) return;/, "Game_Player.updateOpeningGun checks triggers before allocating equips()");
 
     const modelsSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_3d_models.js"), "utf8");
@@ -834,10 +834,10 @@ test("Wave 22 universal fixes: roof cutaway guard, warmup quiet-wait & upload pi
     assert.match(r3dSrc, /QUIET_WAIT_MS: 400,/, "ShaderWarmup.QUIET_WAIT_MS prevents 8.5s deadlocks on already-linked meshes");
     assert.match(r3dSrc, /PRIORITY_QUIET_WAIT_MS: 150,/, "Priority/weapon/party programs drain even faster when another shader compiles");
     assert.match(r3dSrc, /UNSEEN_START_BUDGET_MS: (16|20|32),/, "Unseen arrival warming caps per-frame compile start time to avoid >1s main-thread freezes");
-    assert.match(r3dSrc, /MIN_SHARE: 0\.0012,/, "FrustumCullHolders culls sub-pixel distant small props");
+    assert.match(r3dSrc, /MIN_SHARE: 0\.0006,/, "FrustumCullHolders culls sub-pixel distant small props");
 
     const modelsSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_3d_models.js"), "utf8");
-    assert.match(modelsSrc, /UNSEEN_BUDGET: 120000,/, "StillCrowd caps unseen vertex copies per tick instead of Infinity");
+    assert.match(modelsSrc, /UNSEEN_BUDGET: (?:24000|120000),/, "StillCrowd caps unseen vertex copies per tick instead of Infinity");
 
     const battleSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_battle_room.js"), "utf8");
     assert.match(battleSrc, /object\.__rrPriority = true;/, "BattleRoomView marks battlers and held weapons as priority warmup meshes");
@@ -853,8 +853,8 @@ test("Wave 23 universal pass: large-map active foliage sifting, SolidField op-co
     assert.match(vehSrc, /BUDGET: 1\.2,/, "SolidField flying budget stays tight during transitions");
 
     const surSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_3d_surround.js"), "utf8");
-    assert.match(surSrc, /BUDGET_MS: 2\.5,/, "Neighbors staging budget is tightened to 2.5 ms for smoother border crossings");
-    assert.match(surSrc, /body\._propScan \+ 24/, "Neighbors.settle slices prop Game_Event construction to 24 per frame");
+    assert.match(surSrc, /BUDGET_MS: 1\.5,/, "Neighbors staging budget is tightened to 1.5 ms for smoother border crossings");
+    assert.match(surSrc, /const maxMake = N\._dark \? 1e9 : 16;/, "Neighbors.settle slices prop Game_Event construction to 16 per frame");
     assert.match(surSrc, /N\._builtAt = Math\.max\(N\._builtAt \|\| 0, adoptFrame \+ 4\);/, "Neighbors.adopt enforces 4-frame post-crossing quiet period");
 
     const r3dSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_3d.js"), "utf8");
@@ -894,7 +894,7 @@ test("Wave 24 universal stability: NW.js native F4 fullscreen, WebGL context-los
     // Source checks for Battle Room battleback suppression (no Grassland.png 404s)
     const spritesSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_sprites.js"), "utf8");
     assert.match(spritesSrc, /Sprite_Battleback\.prototype\.isBattleRoom = function\(\)/, "Sprite_Battleback exposes isBattleRoom check");
-    assert.match(spritesSrc, /if \(this\.isBattleRoom\(\)\) \{\s*return "";/, "Sprite_Battleback returns empty battleback names for Battle Room troops");
+    assert.match(spritesSrc, /if \(this\.isBattleRoom && this\.isBattleRoom\(\)\) \{\s*return "";/, "Sprite_Battleback returns empty battleback names for Battle Room troops");
     const mvSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_mv_compat.js"), "utf8");
     assert.match(mvSrc, /Sprite_Battleback\.prototype\.isBattleRoom\(\)/, "MV battleback shim respects Battle Room suppression");
     const bpSrc = fs.readFileSync(path.join(repoRoot, "runtime/reactor_battle_presentation.js"), "utf8");

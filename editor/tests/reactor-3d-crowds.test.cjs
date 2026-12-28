@@ -146,7 +146,7 @@ test('a body small on screen or out of view keeps the update\'s pose between upd
     assert.equal(player.blendPose, true, 'the player\'s own body always is');
     const core = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_core.js'), 'utf8');
     const capture = core.slice(core.indexOf('    capturePoses() {'), core.indexOf('    readPose(node, into, k) {'));
-    assert.match(capture, /if \(holder\.blendPose === false \|\| holder\.matricesHeld\) continue;/, 'left out of the blend, and out of its bone walks');
+    assert.match(capture, /if \(holder\.blendPose === false \|\| holder\.matricesHeld \|\| root\.__rrCullHide\) continue;/, 'left out of the blend, and out of its bone walks');
 });
 
 test('a body behind the eye that shows in a mirror keeps walking there; out of every mirror its pose is held', () => {

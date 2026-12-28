@@ -919,7 +919,7 @@ class MapEditor {
             && Math.floor((exact - 2048) / 48) === Math.floor((baseTileId - 2048) / 48)) {
             return exact;
         }
-        return this.currentBrushFlip() ? this.isolatedAutotileId(baseTileId) : baseTileId;
+        return (this.currentBrushFlip && this.currentBrushFlip()) ? this.isolatedAutotileId(baseTileId) : baseTileId;
     }
 
     paintMapStamp(x, y) {
@@ -4904,7 +4904,7 @@ class MapEditor {
     calculateWallAutotileShape(baseTileId, x, y, previewPattern = null, explicitFlip = undefined) {
         if (!this.tilemapManager.currentMap) return { tileId: baseTileId, shape: 0 };
 
-        const flip = explicitFlip !== undefined ? explicitFlip : this.effectiveAutotileFlipAt(x, y, baseTileId, null, previewPattern);
+        const flip = explicitFlip !== undefined ? explicitFlip : (this.effectiveAutotileFlipAt ? this.effectiveAutotileFlipAt(x, y, baseTileId, null, previewPattern) : 0);
         const neighbor = (dx, dy, allowRoof = false) => {
             let sdx = dx, sdy = dy;
             if (flip) {
@@ -5193,7 +5193,7 @@ class MapEditor {
             // Check if it's an autotile in the valid range (A1-A4: 2048-8191)
             // Autotiles cluster with neighbors that share the same orientation (unrotated with unrotated, turned with same turn).
             if (tileId >= 2048 && tileId < 8192) {
-                if (this.effectiveTileFlip(x, y, layer) !== expectedFlip) continue;
+                if ((this.effectiveTileFlip ? this.effectiveTileFlip(x, y, layer) : 0) !== expectedFlip) continue;
                 // Determine which autotile layer this tile belongs to
                 let tileStart, tileKind;
                 if (tileId < 2816) {

@@ -29,7 +29,7 @@ function play(hz, { seconds = 4, speed = 0.0625, pacing = true, late = null, map
     const shown = [];
     const camera = { position: vector(0, 10, 10), quaternion: quaternion(), fov: 45, updateProjectionMatrix() {}, updateMatrixWorld() {} };
     const player = { _realX: 0, _realY: 5, _jumpCount: 0, _reactorAir: 0 };
-    const bone = { position: vector(0, 1, 0), quaternion: quaternion(), scale: vector(1, 1, 1), matrixAutoUpdate: true };
+    const bone = { isBone: true, position: vector(0, 1, 0), quaternion: quaternion(), scale: vector(1, 1, 1), matrixAutoUpdate: true };
     const model = { position: vector(0.5, 0, 5.5), matrixAutoUpdate: !initiallyFrozen, traverse(fn) { fn(this); fn(bone); } };
     const scene = { _modelInstances: new Map([['p', { character: player, object: model }]]) };
     const state = map3d ? { viewport: { camera: () => camera }, scene } : null;

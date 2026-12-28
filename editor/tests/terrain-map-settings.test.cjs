@@ -283,7 +283,7 @@ test('OK in Map Properties leaves the room, the sky, the steep ground and the la
     pc.tilemapManager = { currentMap: map, saveMapSidecar: () => { written++; return true; } };
     // The form has no field for either.
     const room = pc.readMap3DForm();
-    assert.deepEqual(Object.keys(room).sort(), ['ceiling', 'floor', 'height', 'sky', 'skyScrollX', 'skyScrollY', 'walls']);
+    assert.deepEqual(Object.keys(room).sort(), ['ceiling', 'floor', 'height', 'shape', 'sky', 'skyScrollX', 'skyScrollY', 'walls']);
     const before = JSON.stringify(map.reactor3d);
     assert.equal(pc.saveMap3DSettings({ id: 7, width: 6, height: 5 }, room, true), false, 'nothing changed: nothing to write');
     assert.equal(JSON.stringify(map.reactor3d), before);

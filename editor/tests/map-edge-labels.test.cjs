@@ -88,7 +88,7 @@ test('the words belong to Passage: no tick of their own, one test of a flag on a
     assert.match(html, /id="map-passage" type="checkbox"/);
     assert.match(html, /<script src="src\/utils\/MapEdges\.js"><\/script>\s*<script src="src\/utils\/MapEdgeLabels\.js"><\/script>/);
     const view = read('editor/src/MapEditor3D.js');
-    assert.match(view, /if \(globalThis\.RRMapEdgeLabels\?\.on\) globalThis\.RRMapEdgeLabels\.hover\(this, event\.clientX, event\.clientY, tile\);/, 'one test of a flag while off');
+    assert.match(view, /if \(globalThis\.RRMapEdgeLabels\?\.on\) globalThis\.RRMapEdgeLabels\.hover\(this, (?:event\.clientX, event\.clientY|pending\.x, pending\.y), tile\);/, 'one test of a flag while off');
     const source = read('editor/src/utils/MapEdgeLabels.js');
     assert.match(source, /if \(key !== state\.hoverKey\) \{/, 'written again only when the place or what it says changes');
     assert.doesNotMatch(source, /rr\.edgesView|map-edges-view/, 'nothing of the old tick is left in use');

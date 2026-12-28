@@ -1915,6 +1915,14 @@
                     follower._rrPose = event._rrPose;
                     continue;
                 }
+                if (leadAir <= 1.2 && Math.abs(speed) < 0.5 && event._rrWaits) {
+                    follower._realX = event._realX; follower._realY = event._realY;
+                    follower._x = event._x; follower._y = event._y;
+                    follower._reactorGround = event._reactorGround; follower._reactorAlt = event._reactorAlt;
+                    follower._reactorAir = event._reactorAir || 0; follower._reactorVz = 0;
+                    follower._reactorRiding = true;
+                    continue;
+                }
                 const pair = (i >> 1) + 1, side = (i & 1) === 0 ? -1 : 1;
                 const eType = V.type(event._rrVehicle), span = dimsOf(eType).length;
                 const backOff = span * 0.9 + pair * Math.max(8, span * 0.65);

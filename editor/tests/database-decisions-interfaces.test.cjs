@@ -360,7 +360,7 @@ test('23: the note is on every presentation but a full-screen scene, which is wh
     assert.equal(Editor.takesNoInput('scene'), false);
     // Why: each of them is built by createOverlay, whose windows can never take focus, and only a focused window is clicked or keyed.
     const source = read('..', 'runtime', 'reactor_ui.js');
-    assert.match(source, /canFocus\(\) \{ return false; \},\n\s*setFocus\(\) \{\},/);
+    assert.match(source, /canFocus\(window\) \{ return this\._interactive \? Scene_ReactorUI\.prototype\.canFocus\.call\(this, window\) : false; \},/);
     assert.equal((source.match(/(?:this|ReactorUI)\.createOverlay\(scene, /g) || []).length, 5, 'the Battle, Tactical, Action and First Person, Flight and Victory HUDs');
     assert.match(source, /if \(!this\.canFocus\(window\) \|\| !window\.containsPoint\(TouchInput\.x, TouchInput\.y\)\) continue;/);
     const page = read('src', 'database', 'DatabaseUserInterfaceEditor.js');

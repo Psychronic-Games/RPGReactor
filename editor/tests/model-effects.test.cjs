@@ -157,7 +157,7 @@ test('effects play on their own by state, and scale proportionally or per axis',
     assert.deepEqual(stopped, ['a']);
 
     const runtime = source3D();
-    assert.match(runtime, /Reactor3D\.updateTriggeredEffects\(holder, character, \{/);
+    assert.match(runtime, /Reactor3D\.updateTriggeredEffects\(holder, character, (?:fxState|\{)/);
     assert.match(runtime, /this\._handle\.setScale\(uniform \* axes\[0\], uniform \* axes\[1\], uniform \* axes\[2\]\);/);
     assert.match(read('runtime/reactor_main.js'), /runtime revision: \d{8}\.\d+/);
     const db3d = read('editor/src/database/Database3DEditor.js');
@@ -288,7 +288,7 @@ test('anchored Effekseer effects go into the 3D scene at the anchor, in world un
     assert.equal(+play.rotation[1].toFixed(4), +(Math.PI / 2).toFixed(4));
     const source = source3D();
     assert.match(source, /Graphics\.effekseer[\s\S]*efx\.drawHandle\(handle\)/, 'drawn with the overlay context: Effekseer cannot draw on the scene\'s WebGL 2 one, and a second context fights the first');
-    assert.match(source, /ctx\.drawImage\(overlay, drawX, overlay\.height - drawY - drawH, drawW, drawH, 0, 0, drawW, drawH\)/, 'the effect\'s own box is copied out of the overlay canvas');
+    assert.match(source, /ctx\.drawImage\(overlay, drawX, overlay\.height - drawY - drawH, drawW, drawH, 0, (?:dstY|0), drawW, drawH\)/, 'the effect\'s own box is copied out of the overlay canvas');
     assert.match(source, /gl\.scissor\(drawX, drawY, drawW, drawH\)/, 'and only that box is drawn');
     assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8'), /if \(this\._reactorInScene\) return;/, 'the hidden sprite leaves the handle alone');
     assert.match(source, /standQuad\(mesh, world, camera\) \{[\s\S]*mesh\.lookAt\(target\)/, 'a big vertical plane standing on the anchor, facing the camera');
@@ -401,7 +401,7 @@ test('an in-scene effect is drawn as its own screen box at full resolution, smal
     assert.match(editor, /if \(play\.quad && play\.layer && play\.layer\.active\) return true;/, 'and a playing effect keeps the view rendering at full rate');
     // three allocates a canvas texture immutably at its first size: a resized source must get a new GL texture.
     assert.match(editor, /if \(play\.texWidth !== source\.width \|\| play\.texHeight !== source\.height\) \{[\s\S]*?play\.quad\.texture\.dispose\(\);/, 'the editor lets go of the texture when its canvas changes size');
-    assert.match(runtime, /scratch\.height = drawH;[\s\S]*?play\.quad\.texture\.dispose\(\);\s*\}/, 'so does the game when the box changes size');
+    assert.match(runtime, /scratch\.height = (?:Math\.max\(scratch\.height, needH\)|drawH);[\s\S]{0,400}?play\.quad\.texture\.dispose\(\);/, 'so does the game when the box changes size');
 });
 
 test('a map with models is drawn under one depth buffer, in the editor and the game', () => {

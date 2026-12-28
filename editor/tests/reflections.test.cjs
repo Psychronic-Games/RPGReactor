@@ -493,7 +493,7 @@ test('a new map lets the mirror pictures go; a battle preview hands the map its 
     assert.equal(M.active, false);
     assert.equal(M.uniforms().rrMirrorOn0.value, 0);
     const battle = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_room.js'), 'utf8');
-    assert.match(battle, /this\.hostReflections = !!R\.Reflections\?\.wanted;\s*try \{\s*this\.world = new R\.MapScene/, 'read before the room\'s MapScene switches them off');
+    assert.match(battle, /this\.hostReflections = !!R\.Reflections\?\.wanted;[\s\S]{0,1400}?try \{\s*this\.world = new R\.MapScene/, 'read before the room\'s MapScene switches them off');
     assert.match(battle, /if\(this\.hostReflections&&root\.Reactor3D\?\.Reflections\)root\.Reactor3D\.Reflections\.wanted=true;/, 'and put back when the room goes');
     const core = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
     assert.match(core, /if \(!this\._mirrorList\.list\.length\) return \[\];/, 'a map without mirrors skips the frustum every frame');

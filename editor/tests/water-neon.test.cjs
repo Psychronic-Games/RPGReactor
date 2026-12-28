@@ -71,8 +71,8 @@ function noteRenderer() {
 }
 
 test('nothing glows, nothing is drawn or kept: the halo is fed by shining sheets alone and goes with the last of them', () => {
-    const H = R.Halo, saved = { targets: H._targets, idle: H._idle, enabled: H.enabled };
-    H._targets = null; H._idle = 0; H.enabled = true;
+    const H = R.Halo, saved = { targets: H._targets, idle: H._idle, enabled: H.enabled, weakOnly: R.HalfHaze.WEAK_ONLY };
+    H._targets = null; H._idle = 0; H.enabled = true; R.HalfHaze.WEAK_ONLY = false;
     try {
         const scene = sceneWith([pond(), pond({ x0: 22, x1: 30, glow: 0.1 })]);
         const bodies = scene._scene.userData.rrLightBodies, feeders = bodies.userData.rrHalo;

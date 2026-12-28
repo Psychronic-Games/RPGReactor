@@ -27,11 +27,13 @@ test('an instance the camera cannot see is hidden for the draw and shown after; 
     const { scene, place, camera } = world();
     const ahead = place(0, -10), behind = place(0, 20), edge = place(12.5, -10), rigid = place(0, 20, false);
     const hidden = Reactor3D.InstanceCull.hide(scene, camera);
-    assert.deepEqual(hidden, [behind]);
+    assert.deepEqual(hidden, [behind, rigid]);
     assert.equal(behind.visible, false);
-    assert.ok(ahead.visible && edge.visible && rigid.visible, 'the sphere reaches 1.5 spans and a tile past the frustum edge');
+    assert.equal(rigid.visible, false);
+    assert.ok(ahead.visible && edge.visible, 'the sphere reaches 1.5 spans and a tile past the frustum edge');
     Reactor3D.InstanceCull.show(hidden);
     assert.equal(behind.visible, true);
+    assert.equal(rigid.visible, true);
 });
 
 /** A figure of bones: a hip at its feet's place, a head 1.6 up, a hand 0.5 to its side; `held`: a rigid box that far along x from the hand. */
@@ -107,5 +109,5 @@ test('a ragdoll, a hidden instance and the kill switch are left alone', () => {
 test('renderScene and every shadow face draw through the cull and always show again', () => {
     const fs = require('node:fs');
     const three = fs.readFileSync(path.join(root, 'runtime', 'reactor_3d.js'), 'utf8');
-    assert.match(three, /Reactor3D\.renderScene = function\(renderer, scene, camera\) \{[\s\S]{0,800}InstanceCull\.hide\(scene, camera\)[\s\S]{0,400}if \(hidden\) this\.InstanceCull\.show\(hidden\);/);
+    assert.match(three, /Reactor3D\.renderScene = function\(renderer, scene, camera\) \{[\s\S]{0,1200}InstanceCull\.hide\(scene, camera\)[\s\S]{0,1200}if \(hidden\) this\.InstanceCull\.show\(hidden\);/);
 });

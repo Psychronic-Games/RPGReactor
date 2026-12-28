@@ -114,9 +114,9 @@ test('the 3D Models page bounds what it loads and gives its renderers back', () 
 
 test('the 3D map view frees its models\' graphics before its renderer goes', () => {
     const source = read('src/MapEditor3D.js');
-    const teardown = source.slice(source.indexOf('    teardown() {'), source.indexOf('    teardown() {') + 2600);
-    assert.ok(teardown.indexOf('this.releaseGraphics(renderer)') < teardown.indexOf('renderer.dispose()'));
-    assert.match(teardown, /if \(release && this\._ownCanvas\) release\.dropRenderer\(renderer\);/);
+    const teardown = source.slice(source.indexOf('    teardown() {'), source.indexOf('    teardown() {') + 4000);
+    assert.ok(teardown.indexOf('this.releaseGraphics(renderer)') < teardown.indexOf('renderer.dispose'));
+    assert.match(teardown, /if \(release && this\._ownCanvas && !wasWebGPU\) release\.dropRenderer\(renderer\);/);
     assert.equal((source.match(/this\.disposeModelCopy\(/g) || []).length, 5);
     assert.match(read('src/database/DatabaseStructureEditor.js'), /RRModelRelease\.dropRenderer\(preview\.renderer\)/);
     assert.match(read('index.html'), /src\/utils\/ModelRelease\.js[\s\S]*src\/utils\/EventPreviewModels\.js/);

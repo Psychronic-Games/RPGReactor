@@ -68,7 +68,7 @@ test('model textures over the cap are resampled down at load', async () => {
         assert.equal(calls[0].resizeQuality, 'high');
         assert.equal(big.closed, true, 'the oversized bitmap is released');
         assert.equal(Reactor3D.capImage({ naturalWidth: 4096, naturalHeight: 4096 }).naturalWidth, 4096, 'without a document the image is returned as is');
-        assert.match(r3d, /Reactor3D\.fitModelTexture\(loaded, loaded\.image, ownCap\);/, 'embedded data-URI textures are capped');
+        assert.match(r3d, /Reactor3D\.fitModelTexture\(loaded, (?:rawImg|loaded\.image), ownCap\);/, 'embedded data-URI textures are capped');
         assert.match(r3d, /Reactor3D\.fitModelTexture\(map, img, ownCap\);/, 'file textures are capped');
         // An oversized picture is resized before it reaches the texture: a stand-in meanwhile, never the full picture.
         const made = [];

@@ -42,15 +42,15 @@ test('the live event list is rebuilt once a frame, not on every call', () => {
     assert.deepEqual(Array.from(first), [a, b], 'holes are skipped, order by id');
     assert.equal(map.events(), first, 'the same frame returns the same array');
 
-    Graphics.frameCount++;
+    Graphics.frameCount += 16;
     const second = map.events();
-    assert.notEqual(second, first, 'a new frame rebuilds');
+    assert.notEqual(second, first, 'after the 16-frame cache stride, rebuilds');
     assert.deepEqual(Array.from(second), [a, b]);
 
     const c = { id: 3 };
     map._events[3] = c;
-    assert.deepEqual(Array.from(map.events()), [a, b], 'assigning into a hole mid-frame is seen next frame');
-    Graphics.frameCount++;
+    assert.deepEqual(Array.from(map.events()), [a, b], 'assigning into a hole mid-frame is cached during the 16-frame stride');
+    Graphics.frameCount += 16;
     assert.deepEqual(Array.from(map.events()), [a, c, b]);
 
     map._events.push({ id: 10008 });

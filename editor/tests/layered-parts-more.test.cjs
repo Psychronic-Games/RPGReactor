@@ -124,8 +124,8 @@ test('the body joins the face\'s group, drawn first as it was, its own places, c
     const merged = meshes(root).filter(m => m.material.userData.rrLayers);
     const face = merged.find(m => m.userData.rrLayeredParts.includes('Body')), cloth = merged.find(m => m !== face);
     assert.deepEqual(face.userData.rrLayeredParts, ['Body', 'Eyes'], 'the body first: what lies on its skin still draws after it');
-    assert.equal(face.renderOrder, 0, 'where the body drew');
-    assert.equal(cloth.renderOrder, 1, 'the garments after the body, as before');
+    assert.equal(face.renderOrder, -3.5, 'where the body drew');
+    assert.equal(cloth.renderOrder, -3.2, 'the garments after the body, as before');
     assert.deepEqual(meshes(root).filter(m => !m.material.userData.rrLayers).map(m => m.parent.name), ['Hair'], 'hair stays: worn pieces hide it by name');
     assertSlice(face, parts[0], 0, 'body', 0);
     assertSlice(face, parts[1], counts[0], 'eyes', 1);
@@ -172,7 +172,7 @@ test('BODY off: the body stays apart, the face\'s parts merge as before', async 
     const list = meshes(root);
     assert.equal(list[0].parent.name, 'Body');
     assert.deepEqual(list[1].userData.rrLayeredParts, ['Eyes', 'Teeth']);
-    assert.equal(list[1].renderOrder, 1);
+    assert.equal(list[1].renderOrder, -3.2);
 });
 
 test('a garment whose glow has a picture joins its group; the glow picture is a layer of the picture\'s array', async t => {
@@ -289,7 +289,7 @@ test('a worn prop\'s rigid pieces that draw alike become one mesh in the first p
     assert.deepEqual(mesh.userData.rrLayeredParts, ['Accessories', 'Grapple spike'], 'named as the file names them');
     assert.equal(mesh.isSkinnedMesh, undefined);
     assert.equal(mesh.geometry.attributes.skinIndex, undefined);
-    assert.equal(mesh.renderOrder, 0, 'the order the pieces drew at');
+    assert.equal(mesh.renderOrder, -4, 'the order the pieces drew at');
     assert.deepEqual(parts, [pieces[0], pieces[2]]);
     root.add(mesh);
     const n0 = pieces[0].geometry.attributes.position.count, n2 = pieces[2].geometry.attributes.position.count;

@@ -125,5 +125,5 @@ test('a picked piece is remembered for Shift-painting, as RPG Maker copies the c
     assert.equal(editor.selectPickedTile(1, 0), false, 'an empty cell is no pick');
     assert.match(source, /if \(preserveAutotileShape\) \{\s*\/\/ A picked piece is stamped as it was, corner and all\.\s*data\[targetLayerIndex\] = this\.exactAutotileId\(paletteTile, baseTileId\);/, 'the pencil stamps it');
     assert.match(source, /data\[targetLayerIndex\] = preserveSelectedAutotileShapes \? this\.exactAutotileId\(tile, baseTileId\) : baseTileId;/, 'so does the rectangle');
-    assert.match(source, /\? this\.exactAutotileId\(tile, baseTileId\)\s*: this\.calculateAutotileShape\(baseTileId, px, py, hoverPattern, placeLayer\)\.tileId;/, 'and the preview shows it');
+    assert.match(source, /\? this\.exactAutotileId\(tile, baseTileId\)\s*: this\.calculateAutotileShape\(baseTileId, px, py, hoverPattern, placeLayer(?:, (?:brushFlip|hoverFlip))?\)\.tileId;/, 'and the preview shows it');
 });

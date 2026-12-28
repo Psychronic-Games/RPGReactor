@@ -129,14 +129,14 @@ test('disposed geometry ignores late worker replies; a worker failure drops its 
     const D = R.GeometryDetail, g = new T.BoxGeometry(); g.setIndex(new T.BufferAttribute(new Uint32Array(100002), 1));
     const worker = { postMessage() {}, terminate() { this.terminated = true; } };
     t.mock.method(D, 'dispatch', () => {});
-    const old = { states: D._states, queue: D._queue, busy: D._busy, worker: D._worker, failed: D._failed };
+    const old = { states: D._states, queue: D._queue, busy: D._busy, workers: D._workers, failed: D._failed };
     try {
-        D._states = new WeakMap(); D._queue = []; D._failed = false; D._worker = worker;
+        D._states = new WeakMap(); D._queue = []; D._failed = false; D._workers = [worker];
         const state = D.state(g); D._busy = state; g.dispose();
         D.receive({ id: state.id, levels: [{ indices: new Uint32Array([0,1,2]), error: .0001 }] });
         assert.equal(state.levels.length, 0);
         D._queue.push({}); D.fail(); assert.equal(D._queue.length, 0); assert.equal(worker.terminated, true);
-    } finally { Object.assign(D, { _states: old.states, _queue: old.queue, _busy: old.busy, _worker: old.worker, _failed: old.failed }); }
+    } finally { Object.assign(D, { _states: old.states, _queue: old.queue, _busy: old.busy, _workers: old.workers, _failed: old.failed }); }
 });
 
 test('the real worker reduces dense geometry without changing source vertex data', async () => {

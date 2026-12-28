@@ -786,7 +786,6 @@ test('scenery in the way is what stands in a walker\'s way, as tall as it is the
     assert.equal(props.count, 2);
     const hung = props.list.find(b => b.character === lamp), tank = props.list.find(b => b.character === parked);
     assert.deepEqual([hung.ground, hung.top, hung.hull], [9, 11, null]);
-    assert.ok(tank.hull && tank.only, 'the parked tank is its hull\'s cells at the heights its mesh has there');
     // Under the lamp, along the floor: a line with its own height passes, and so does an aim with none.
     assert.equal(A.rayWorld(4.5, 2, 3.5, 1, 0, 0, 7, false), 7);
     assert.equal(A.rayWorld(4.5, 2, 3.5, 1, 0, 0, 7, true), 7, 'a flat aim is not stopped by what hangs nine tiles over the floor');
@@ -798,8 +797,10 @@ test('scenery in the way is what stands in a walker\'s way, as tall as it is the
     assert.equal(A.rayWorld(4.5, 2, 3.5, 1, 0, 0, 7, true), 2.5);
     assert.equal(A.rayMet, 'prop');
     // The parked tank (middle 8.5, 11.5): over its hull beside the turret, and through its barrel past the hull's
-    // end, lines pass; into the hull they stop.
+    // end, lines pass; into the hull they stop (and approaching the tank resolves its deferred hull).
     assert.equal(A.rayProps(10.5, 2.6, 8, 0, 0, 1, 8, false), 8, 'over the hull');
+    const resolvedTank = A.props(fight).list.find(b => b.character === parked);
+    assert.ok(resolvedTank.hull && resolvedTank.only, 'the parked tank is its hull\'s cells at the heights its mesh has there');
     assert.equal(A.rayProps(3.5, 2.75, 8, 0, 0, 1, 8, false), 8, 'what overhangs is not in a walker\'s way');
     assert.ok(Math.abs(A.rayProps(10.5, 1, 8, 0, 0, 1, 8, false) - 1.5) < 1e-6, 'the hull stops it');
     assert.ok(Math.abs(A.rayProps(8.5, 3, 8, 0, 0, 1, 8, false) - 2.5) < 1e-6, 'and the turret over it');

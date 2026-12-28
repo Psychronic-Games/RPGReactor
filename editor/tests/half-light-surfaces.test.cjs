@@ -69,10 +69,14 @@ test('a beam stays in the pass at full size; cones and balls of haze go to the s
     const cone = new THREE.Mesh(new THREE.BufferGeometry(), Reactor3D.lightBodyMaterial());
     const beam = new THREE.Mesh(new THREE.BufferGeometry(), Reactor3D.beamBodyMaterial());
     group.add(cone, beam);
-    const list = HH.take(scene, { depthTexture: new THREE.DepthTexture(4, 4) }, new THREE.PerspectiveCamera());
-    assert.deepEqual(list, [cone]);
-    assert.equal(beam.visible, true);
-    HH.restore(list);
+    const savedWeakOnly = HH.WEAK_ONLY;
+    HH.WEAK_ONLY = false;
+    try {
+        const list = HH.take(scene, { depthTexture: new THREE.DepthTexture(4, 4) }, new THREE.PerspectiveCamera());
+        assert.deepEqual(list, [cone]);
+        assert.equal(beam.visible, true);
+        HH.restore(list);
+    } finally { HH.WEAK_ONLY = savedWeakOnly; }
 });
 
 test('the small light is filtered up from the samples on the pixel\'s own surface, edges lit at full size', () => {

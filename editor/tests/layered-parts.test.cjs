@@ -85,7 +85,7 @@ test('parts that draw alike become one mesh, in the file\'s order, and the parts
     assert.equal(merged.material.side, THREE.DoubleSide, 'both sides when any part is; the single-sided one discards its back');
     assert.equal(merged.material.userData.rrLayers.sided, true);
     assert.equal(merged.material.userData.rrLayers.cut, true);
-    assert.equal(merged.renderOrder, 1, 'after the parts that stay apart: a tight garment lies on the body\'s skin');
+    assert.equal(merged.renderOrder, -3.2, 'after the body (-3.5) and before the world: a tight garment lies on the body\'s skin');
 });
 
 test('each vertex carries its part\'s row, color and skin; one picture is one layer however many textures show it', async t => {

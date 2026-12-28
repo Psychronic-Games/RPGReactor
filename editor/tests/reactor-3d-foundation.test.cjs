@@ -296,7 +296,8 @@ test('the 3D subsystem is the core and the extensions the core names', () => {
     // 75 since 2026-12-23: reactor_enemy_foresight.js (enemies that try out the next turns) is its own concern.
     // 76 since 2026-12-23: reactor_hit_animations.js (animations by the result of a hit) is its own concern.
     // 77 since 2026-12-23: reactor_hit_frames.js (the frames of an animation a hit lands on) is its own concern.
-    assert.ok(roots.length <= 77, `runtime js/ root has grown to ${roots.length} files`);
+    // 78 since 2026-12-26: reactor_3d_webgpu.js (WebGPU NodeMaterial and renderer parity extension) is its own concern.
+    assert.ok(roots.length <= 78, `runtime js/ root has grown to ${roots.length} files`);
 });
 
 test('the game boots every extension straight after the core, before anything reads them', () => {

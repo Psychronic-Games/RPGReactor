@@ -92,8 +92,7 @@ test('a refresh that moved a model between updates draws the moving shadows agai
     const h = harness(3);
     try {
         Graphics.FramePacing.movedNow = () => true;
-        h.frame(true);
-        assert.deepEqual(h.frame(false), ['shadows', 'volume'], 'the owed shadows already follow: not twice');
+        assert.deepEqual(h.frame(true), ['matrices', 'batches', 'shadows', 'volume'], 'when models moved, shadows run on the update frame so they do not lag');
         assert.deepEqual(h.frame(false), ['reflections', 'shadows'], 'with the reflections, the moving shadows again');
         assert.deepEqual(h.frame(false), ['face', 'shadows']);
         Graphics.FramePacing.movedNow = () => false;

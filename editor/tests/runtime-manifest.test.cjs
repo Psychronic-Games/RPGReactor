@@ -113,8 +113,10 @@ test('the vehicle files boot where each must: the 3D pair with the 3D runtime, t
 test('the seven vehicle files load cleanly where the tests load them: the 3D pair by the core\'s own list, the five game files in boot order', () => {
     // The 3D runtime in Node: one require of the core brings every extension it names, the two vehicle files among them.
     const Reactor3D = require(path.join(runtimeRoot, 'reactor_3d.js'));
-    assert.deepEqual(Reactor3D.EXTENSIONS.slice(-2).map(extension => [extension.file, extension.namespace]),
-        [['reactor_3d_vehicles.js', 'Vehicles'], ['reactor_3d_rider.js', 'Rider']]);
+    const extNames = Reactor3D.EXTENSIONS.map(extension => [extension.file, extension.namespace]);
+    assert.ok(extNames.some(([f, n]) => f === 'reactor_3d_vehicles.js' && n === 'Vehicles'));
+    assert.ok(extNames.some(([f, n]) => f === 'reactor_3d_rider.js' && n === 'Rider'));
+    assert.ok(extNames.some(([f, n]) => f === 'reactor_3d_webgpu.js' && n === 'WebGPU'));
     assert.ok(Reactor3D.Vehicles && Reactor3D.Rider, 'each has set its namespace');
     assert.equal(Reactor3D.extensionsLoaded(), true);
 

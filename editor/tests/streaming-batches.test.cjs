@@ -14,7 +14,10 @@ function fixture(context) {
     const material = new THREE.MeshBasicMaterial();
     const template = new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3);
     const sources = [];
+    const prevRegion = batches.REGION_FOLIAGE;
+    batches.REGION_FOLIAGE = 64;
     context.after(() => {
+        batches.REGION_FOLIAGE = prevRegion;
         batches.release(owner, true);
         material.dispose();
         for (const mesh of sources) mesh.geometry.dispose();
