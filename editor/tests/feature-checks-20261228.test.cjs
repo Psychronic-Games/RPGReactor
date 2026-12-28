@@ -437,3 +437,40 @@ test('a project set to WebGL2 goes on finding the graphics backend its machine r
     assert.equal(looks({}, ['--rr-renderer=webgl']), true, 'the choice as the editor passes it');
     assert.equal(looks({ reactorRenderer3d: 'webgl' }, ['--rr-renderer=webgpu']), false, 'one asked for at the command line is it');
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// The frame pacing and the renderer it watches
+// ---------------------------------------------------------------------------------------------------------------
+
+test('a flat game is paced by the frames PIXI draws, not by the idle WebGPU device the title screen made ready', async () => {
+    const core = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_core.js'), 'utf8');
+    const source = core.slice(core.indexOf('Graphics.GpuPace = {'), core.indexOf('\nGraphics._onTick = function'));
+    let fences = 0, asked = 0, clock = 5000;
+    // PIXI's card never reaches a marker: it is behind. The WebGPU queue is empty: always done.
+    const gl = { SYNC_GPU_COMMANDS_COMPLETE: 1, SYNC_STATUS: 2, SIGNALED: 3, fenceSync: () => ({ id: ++fences }), flush() {}, getSyncParameter: () => 4, deleteSync() {}, isContextLost: () => false };
+    const WebGPU = { _preinit: { device: { queue: { onSubmittedWorkDone: () => { asked++; return Promise.resolve(); } } } }, _deviceLost: false, _drawnAt: -Infinity };
+    const Pace = new Function('Graphics', 'Reactor3D', 'performance', source + '\nreturn Graphics.GpuPace;')(
+        { _app: { renderer: { gl } } }, { isWebGPU: () => true, WebGPU }, { now: () => clock });
+    const tick = async () => { clock += 16; const held = Pace.behind(clock); if (!held) Pace.mark(); await Promise.resolve(); return held; };
+    await tick(); await tick();
+    assert.equal(fences, 2, 'the WebGL frames are marked');
+    assert.equal(asked, 0, 'the idle device is not asked');
+    assert.equal(await tick(), true, 'two frames owed: the tick waits for the card');
+
+    WebGPU._drawnAt = clock;
+    await tick();
+    assert.equal(asked, 1, 'a 3D world is drawn: its own queue is watched');
+    WebGPU._drawnAt = Pace._begunAt + 1;
+    clock += 5 * Pace.WGPU_DRAWN_MS;
+    assert.ok(Pace.wgpuDevice(), 'also after a frame that took seconds, on a slow machine');
+    Pace.begun(clock);
+    assert.equal(Pace.wgpuDevice(), null, 'and no longer once a menu or a flat map has taken its place');
+});
+
+test('a WebGPU viewport says when it draws, and a portrait does not', () => {
+    const view = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
+    const render = view.slice(view.indexOf('Reactor3D.Viewport.prototype.render = function'), view.indexOf('Reactor3D.Viewport.prototype.renderGuest = function'));
+    assert.match(render, /if \(this\._webgpu\) \{[\s\S]*?prepareFrame[^\n]*return;\n\s*Reactor3D\.WebGPU\._drawnAt = performance\.now\(\);/);
+    const gpu = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_webgpu.js'), 'utf8');
+    assert.equal(gpu.match(/_drawnAt/g).length, 1, 'set by the viewport alone');
+});

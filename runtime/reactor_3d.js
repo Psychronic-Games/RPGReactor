@@ -6384,6 +6384,7 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
     if (!scene || !camera) return;
     if (this._webgpu) {
         if (!Reactor3D.WebGPU || !Reactor3D.WebGPU.prepareFrame(this._renderer, scene, camera)) return;
+        Reactor3D.WebGPU._drawnAt = performance.now();
         this._renderCount = (this._renderCount || 0) + 1;
         this._trackFrame();
         const bundles = Reactor3D.WebGPU.Bundles;

@@ -2684,10 +2684,18 @@ Graphics.GpuPace = {
         const governor = typeof Graphics !== "undefined" ? Graphics.FrameGovernor : null;
         try { return !governor || typeof governor.judged !== "function" || governor.judged() !== false; } catch (error) { return true; }
     },
-    /** Active WebGPU GPUDevice when the 3D viewport runs on WebGPU; null under WebGL2. */
+    /** A 3D world drawn in the last frame, or within this time, is what the card works on; else it is PIXI's own frames. */
+    WGPU_DRAWN_MS: 1000,
+    /**
+     * Active WebGPU GPUDevice while the 3D viewport draws on it; null under WebGL2, and where nothing is drawn in 3D
+     * (a flat map, a Classic battle, a menu). The title screen makes the device ready in every project
+     * (Reactor3D.ShaderPrewarm); an idle one has always finished, so its queue said nothing of the frames PIXI draws
+     * on WebGL and a flat game was never held back for a card that is behind.
+     */
     wgpuDevice() {
         const R = typeof Reactor3D !== "undefined" ? Reactor3D : null;
         const dev = R && R.isWebGPU && R.isWebGPU() && R.WebGPU && R.WebGPU._preinit && !R.WebGPU._deviceLost
+            && (R.WebGPU._drawnAt >= this._begunAt || performance.now() - R.WebGPU._drawnAt < this.WGPU_DRAWN_MS)
             ? R.WebGPU._preinit.device : null;
         if (!dev || !dev.queue || typeof dev.queue.onSubmittedWorkDone !== "function") return null;
         if (dev !== this._wgpuDev) { this._wgpuDev = dev; this._wgpuPending = 0; this._since = 0; }

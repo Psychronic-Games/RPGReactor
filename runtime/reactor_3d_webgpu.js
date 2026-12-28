@@ -508,6 +508,8 @@
         // Direct Compositing State (Zero-Copy #reactor3dCanvas Behind PixiJS)
         //---------------------------------------------------------------------
         _directOwner: null,
+        /** When a viewport last drew its world on WebGPU, by performance.now() (Graphics.GpuPace.wgpuDevice). */
+        _drawnAt: -Infinity,
 
         setDirectComposite(viewport, active, owner) {
             if (active) {
