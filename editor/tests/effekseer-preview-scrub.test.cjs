@@ -48,13 +48,17 @@ test('every seeded play starts after a fixed-seed primer pass of a fixed length,
     assert.ok(body.indexOf('runPass(lengthFrames)') >= 0, 'startHandle primes the pool');
     assert.ok(body.indexOf('runPass(lengthFrames)') < body.indexOf('effekseerContext.play(effect)'), 'before playing');
     assert.match(body, /handle\.setRandomSeed\(playSeed\)/);
-    assert.match(fn('runPass'), /pass\.setRandomSeed\(PRIMER_SEED\)/);
+    assert.match(fn('beginPass'), /pass\.setRandomSeed\(PRIMER_SEED\)/);
     // Only the length probe has a time budget: a primer cut short by time would leave a different pool.
-    assert.match(playback, /const runPass = \(ticks, budget = Infinity\) => \{/);
-    assert.match(fn('measureLength'), /const ticked = runPass\(1800, 250\)/);
+    assert.match(playback, /const runPass = ticks => \{\s*const pass = beginPass\(\);/);
+    assert.doesNotMatch(fn('runPass'), /performance\.now/);
+    assert.match(fn('goOnMeasuring'), /Math\.min\(slice, 250 - now\.spent\)[\s\S]*now\.ticked < 1800/);
     assert.match(fn('play'), /playSeed = newSeed\(\);\s*const params = startHandle\(\);/);
     // Once loaded, the length shows and the scrubber spans it before anything plays.
-    assert.match(playback, /measureLength\(\); updateCounter\(\); syncControls\(\);/);
+    assert.match(playback, /if \(effekseerContext\) measureLength\(true\);/);
+    assert.match(fn('goOnMeasuring'), /lengthStale = false;\s*updateCounter\(\);\s*syncControls\(\);/);
+    // A play or a scrub before it is known has the rest measured at once.
+    for (const name of ['play', 'seekTo', 'startHandle']) assert.match(fn(name), /finishMeasuring\(\);/);
 });
 
 test('a seek pauses, replays only to go back, goes on past the primer length while the effect lives, and only a single step is heard', () => {

@@ -102,3 +102,58 @@ test('showing an HDR animation reads no other folder, and the other effects a li
         assert.equal(told, false);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+/** The preview's length measuring, on an effect that lives `life` ticks of `cost` ms. */
+function measuringPreview(life, cost) {
+    const code = fs.readFileSync(src('database/DatabaseAnimationEditor.js'), 'utf8');
+    const part = code.slice(code.indexOf('        const PRIMER_SEED = 1;'), code.indexOf('        // A new handle of this play, its seed fixed'))
+        + code.slice(code.indexOf('        // `sliced`: a few milliseconds at a time'), code.indexOf('        const updateCounter = () => {'));
+    let clock = 0;
+    const timers = [], log = { updates: 0, stopped: 0, shown: 0 };
+    const pass = { left: 0, get exists() { return this.left > 0; }, stop() { this.left = 0; log.stopped++; }, setRandomSeed() {} };
+    const effekseerContext = { play() { pass.left = life; return pass; }, update() { log.updates++; clock += cost; if (pass.left) pass.left--; } };
+    const api = new Function('effekseerContext', 'effect', 'applyHandleParams', 'performance', 'setTimeout', 'clearTimeout', 'updateCounter', 'syncControls',
+        `let handle = null, lengthFrames = 0, lengthOpen = false, lengthStale = true;\n${part}
+        return { measureLength, finishMeasuring, dropMeasuring, get state() { return { lengthFrames, lengthOpen, lengthStale, measuring: !!measuring }; } };`)(
+        effekseerContext, { isLoaded: true }, () => {}, { now: () => clock }, run => timers.push(run) && run, run => { const i = timers.indexOf(run); if (i >= 0) timers.splice(i, 1); },
+        () => { log.shown++; }, () => {});
+    return { api, log, timers, now: () => clock };
+}
+
+test('the length of an effect is measured in short slices, and at once where a play needs it', () => {
+    const whole = measuringPreview(300, 0.5);
+    whole.api.measureLength();
+    assert.deepEqual(whole.api.state, { lengthFrames: 300, lengthOpen: false, lengthStale: false, measuring: false });
+
+    const sliced = measuringPreview(300, 0.5);
+    sliced.api.measureLength(true);
+    let slices = 1, longest = sliced.now();
+    while (sliced.timers.length) { const from = sliced.now(); sliced.timers.shift()(); longest = Math.max(longest, sliced.now() - from); slices++; }
+    assert.deepEqual(sliced.api.state, whole.api.state);
+    assert.ok(slices > 10 && longest <= 7, `${slices} slices, the longest ${longest} ms`);
+    assert.equal(sliced.log.shown, 1);
+    assert.equal(sliced.log.updates, whole.log.updates);
+
+    const asked = measuringPreview(300, 0.5);
+    asked.api.measureLength(true);
+    asked.api.finishMeasuring();
+    assert.deepEqual(asked.api.state, whole.api.state);
+    assert.equal(asked.timers.length, 0);
+
+    // Left behind: the pass is stopped and nothing goes on.
+    const left = measuringPreview(300, 0.5);
+    left.api.measureLength(true);
+    left.api.dropMeasuring();
+    assert.equal(left.timers.length, 0);
+    assert.equal(left.log.stopped, 1);
+    assert.equal(left.api.state.lengthStale, true);
+
+    // An effect without an end: open, after 250 ms of work or 1800 ticks.
+    for (const cost of [0.5, 0.01]) {
+        const endless = measuringPreview(1e9, cost);
+        endless.api.measureLength(true);
+        while (endless.timers.length) endless.timers.shift()();
+        assert.equal(endless.api.state.lengthOpen, true);
+        assert.equal(endless.api.state.lengthFrames, cost === 0.5 ? 500 : 1800);
+    }
+});

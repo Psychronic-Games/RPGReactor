@@ -225,6 +225,9 @@ class DatabaseAnimationEditor {
         return Number.isFinite(value) ? value : fallback;
     }
 
+    /** How long (ms) an Effekseer animation stays shown before its effect is loaded; 0 loads it with the page. */
+    static EFFECT_LOAD_DELAY = 80;
+
     static isSpriteAnimation(animation) {
         return !!animation && Array.isArray(animation.frames);
     }
@@ -4699,6 +4702,7 @@ class DatabaseAnimationEditor {
         let playAfterLoad = false;
         // Set when it reloads a paused effect: shown paused at that frame once it loads.
         let seekAfterLoad = null;
+        let loadTimer = null;
         let gl = null;
         let animationFrameId = null;
         let startTime = 0;
@@ -4759,6 +4763,7 @@ class DatabaseAnimationEditor {
 
         // Load Effekseer effect
         const loadEffect = () => {
+            clearTimeout(loadTimer);
             // A new animation has no effect file yet: nothing to preview.
             if (!animation.effectName) return;
 
@@ -4780,7 +4785,7 @@ class DatabaseAnimationEditor {
                 playBtn.style.opacity = '1';
                 // onLoad can fire inside the load call, before `effect` is set.
                 lengthStale = true;
-                setTimeout(() => { if (effekseerContext) { measureLength(); updateCounter(); syncControls(); } }, 0);
+                setTimeout(() => { if (effekseerContext) measureLength(true); }, 0);
                 if (playAfterLoad) { playAfterLoad = false; setTimeout(() => { if (effekseerContext) play(); }, 0); }
                 if (seekAfterLoad) {
                     const { frame, seed } = seekAfterLoad;
@@ -5096,27 +5101,32 @@ class DatabaseAnimationEditor {
         // not do it). Every seeded play starts after one, which costs about
         // as much as ticking the effect through once, undrawn.
         const PRIMER_SEED = 1;
-        // budget (ms): the length probe only. The primer must tick the same
-        // count every time, or the pool it leaves differs.
-        const runPass = (ticks, budget = Infinity) => {
+        const beginPass = () => {
             const pass = effekseerContext.play(effect);
-            if (!pass) return 0;
+            if (!pass) return null;
             if (pass.setRandomSeed) pass.setRandomSeed(PRIMER_SEED);
             applyHandleParams(pass);
-            const started = performance.now();
-            let ticked = 0;
-            while (pass.exists && ticked < ticks && performance.now() - started < budget) {
-                effekseerContext.update();
-                ticked++;
-            }
+            return pass;
+        };
+        // Whether the pass was still running.
+        const endPass = pass => {
             const open = pass.exists;
             if (open) pass.stop();
             effekseerContext.update();
-            return open ? -ticked : ticked;
+            return open;
+        };
+        // The primer must tick the same count every time, or the pool it
+        // leaves differs.
+        const runPass = ticks => {
+            const pass = beginPass();
+            if (!pass) return;
+            for (let ticked = 0; pass.exists && ticked < ticks; ticked++) effekseerContext.update();
+            endPass(pass);
         };
 
         // A new handle of this play, its seed fixed before its first tick.
         const startHandle = () => {
+            finishMeasuring();
             effekseerContext._makeContextCurrent?.();
             if (handle) { handle.stop(); handle = null; }
             effekseerContext.update();
@@ -5139,13 +5149,56 @@ class DatabaseAnimationEditor {
         // The primer pass, run until the effect ends: one still running at
         // 1800 ticks or 250 ms is open (a "+" after its length).
         // Only while no handle plays: context.update() moves every handle on.
-        const measureLength = () => {
+        // `sliced`: a few milliseconds at a time, so that a step through the
+        // animation list is not held up by it.
+        const measureLength = (sliced = false) => {
+            dropMeasuring();
             if (!effekseerContext || !effect || !effect.isLoaded || handle) return;
             effekseerContext._makeContextCurrent?.();
-            const ticked = runPass(1800, 250);
-            lengthOpen = ticked < 0;
-            lengthFrames = Math.abs(ticked);
+            measuring = { pass: beginPass(), ticked: 0, spent: 0, timer: null };
+            goOnMeasuring(sliced ? 6 : Infinity);
+        };
+        // The pass measureLength runs, while it runs.
+        let measuring = null;
+        const goOnMeasuring = slice => {
+            const now = measuring;
+            const started = performance.now();
+            const budget = Math.min(slice, 250 - now.spent);
+            const running = () => !!now.pass && now.pass.exists && now.ticked < 1800;
+            while (running() && performance.now() - started < budget) {
+                effekseerContext.update();
+                now.ticked++;
+            }
+            now.spent += performance.now() - started;
+            if (running() && now.spent < 250) {
+                now.timer = setTimeout(() => {
+                    if (measuring !== now) return;
+                    effekseerContext._makeContextCurrent?.();
+                    goOnMeasuring(6);
+                }, 0);
+                return;
+            }
+            measuring = null;
+            lengthOpen = !!now.pass && endPass(now.pass);
+            lengthFrames = now.ticked;
             lengthStale = false;
+            updateCounter();
+            syncControls();
+        };
+        // A play or a scrub needs the length: the rest at once.
+        const finishMeasuring = () => {
+            if (!measuring) return;
+            clearTimeout(measuring.timer);
+            effekseerContext._makeContextCurrent?.();
+            goOnMeasuring(Infinity);
+        };
+        const dropMeasuring = () => {
+            if (!measuring) return;
+            const { pass, timer } = measuring;
+            clearTimeout(timer);
+            measuring = null;
+            effekseerContext._makeContextCurrent?.();
+            if (pass) endPass(pass);
         };
 
         const updateCounter = () => {
@@ -5218,6 +5271,7 @@ class DatabaseAnimationEditor {
         // sounds unheard and its flashes run, so the picture matches playback.
         const seekTo = (target, replay = false) => {
             if (!effekseerContext || !gl || !effect || !effect.isLoaded) return;
+            finishMeasuring();
             // One frame past the shown one while the effect still runs (or may):
             // the measured length is only the primer's.
             const onward = !!(handle && handle.exists) || lengthOpen || lengthStale;
@@ -5285,6 +5339,7 @@ class DatabaseAnimationEditor {
             }
             if (isPlaying) return;
 
+            finishMeasuring();
             isPlaying = true;
             isPaused = false;
             startTime = Date.now();
@@ -5339,7 +5394,8 @@ class DatabaseAnimationEditor {
             redrawPreviewBackground();
 
             // A speed edit made while playing is measured now nothing plays.
-            if (lengthStale) measureLength();
+            if (measuring) dropMeasuring();
+            else if (lengthStale) measureLength();
 
             currentFrame = 0;
             updateCounter();
@@ -5356,7 +5412,9 @@ class DatabaseAnimationEditor {
             // just because their canvas left the DOM. The next Effekseer
             // animation takes the same pair (_parkEffekseerStage).
             this._registerDetailCleanup(() => {
+                clearTimeout(loadTimer);
                 effekseerContext?._makeContextCurrent?.();
+                try { dropMeasuring(); } catch (e) {}
                 try { if (handle) handle.stop(); } catch (e) {}
                 if (animationFrameId) {
                     cancelAnimationFrame(animationFrameId);
@@ -5378,7 +5436,10 @@ class DatabaseAnimationEditor {
                     gl = null;
                 }
             });
-            loadEffect();
+            // The page first: an effect with its textures, models and materials
+            // takes 100 to 600 ms to load, and one stepped past in the list
+            // needs none of it.
+            loadTimer = setTimeout(loadEffect, DatabaseAnimationEditor.EFFECT_LOAD_DELAY);
         } else {
             // Display error on canvas
             gl = canvas.getContext('2d');
