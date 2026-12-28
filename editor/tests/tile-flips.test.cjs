@@ -546,31 +546,33 @@ test('autotile rotation/flip: runtime _addAutotile remaps quadrants and preserve
     // Quadrant 0 (0,0) -> (24,0), Quadrant 1 (24,0) -> (24,24), Quadrant 2 (0,24) -> (0,0), Quadrant 3 (24,24) -> (0,24)
     assert.deepEqual(rects.map(r => [r[3], r[4], r[7]]), [[24, 0, 5], [24, 24, 5], [0, 0, 5], [0, 24, 5]]);
 
-    // MapEditor: reshapeStampedAutotiles must NOT overwrite turned autotile wall pieces when pasting a rotated stamp
-    const map = makeMap(4, 4);
+    // MapEditor: pasting a rotated 2x1 autotile wall mapStamp clusters both rotated wall cells cleanly
+    const map = makeMap(5, 5);
     const { editor } = makeEditor(map);
-    const wallTileId = 4352 + 12; // specific wall edge shape
-    const stamp = { width: 1, height: 1, data: [wallTileId, 0, 0, 0, 0, 0], flips: { '0,0,0': TT.rotateCW(0) } };
-    editor.mapStamp = stamp;
-    let reshapedCalls = 0;
-    editor.calculateAutotileShape = () => { reshapedCalls++; return { tileId: 4352 }; };
+    const wBase = 4352;
+    // Two connected horizontal walls (left cap 11 = open R, right cap 14 = open L) rotated 90 deg CW -> 1x2 vertical wall
+    const horizWall = { width: 2, height: 1, data: [wBase + 11, wBase + 14, ...new Array(10).fill(0)], flips: null };
+    const rotWall = TT.transformStamp(horizWall, 'rotateCW');
+    assert.equal(rotWall.width, 1);
+    assert.equal(rotWall.height, 2);
+    assert.deepEqual(rotWall.flips, { '0,0,0': TT.rotateCW(0), '0,1,0': TT.rotateCW(0) });
+    editor.mapStamp = rotWall;
     editor.beginEditState();
-    editor.paintMapStamp(1, 1);
+    editor.paintMapStamp(2, 1);
     editor.commitEditState();
-    assert.equal(map.data[1 * 4 + 1], wallTileId, 'turned autotile wall keeps its exact turned shape');
-    assert.equal(map.rrTileFlips['1,1,0'], TT.rotateCW(0), 'turned autotile wall keeps its rotation');
-    assert.equal(reshapedCalls, 0, 'turned autotiles are not reshaped by neighbors');
+    assert.equal(map.data[1 * 5 + 2], wBase + 11, 'top cell of rotated vertical wall keeps its rotated cap shape');
+    assert.equal(map.data[2 * 5 + 2], wBase + 14, 'bottom cell of rotated vertical wall keeps its rotated cap shape');
+    assert.equal(map.rrTileFlips['2,1,0'], TT.rotateCW(0));
+    assert.equal(map.rrTileFlips['2,2,0'], TT.rotateCW(0));
 
     // MapEditor: brushTurnProblem allows single autotiles
     editor.mapStamp = null;
     editor.tilesetPaletteViewer.currentLayer = 'A';
-    editor.tilesetPaletteViewer.selectedTiles = [{ x: 0, y: 0, layer: 'A3', tileId: wallTileId }];
+    editor.tilesetPaletteViewer.selectedTiles = [{ x: 0, y: 0, layer: 'A3', tileId: wBase + 12 }];
     assert.equal(editor.brushTurnProblem(), null);
     assert.equal(editor.transformBrush('rotateCW'), true);
-    assert.equal(editor.preservesSelectedAutotileShapes(editor.tilesetPaletteViewer.selectedTiles, 'A'), true);
 
-    // Fresh palette autotile (e.g., tiny A2 mountain with no tileId) rotated and placed twice side-by-side
-    // stays a clean isolated rotated piece (shape 46) instead of auto-joining in unrotated coordinates and scrambling.
+    // Fresh palette autotile (A2 mountain) rotated 90 deg CW clusters just like normal orientation, rotated!
     const mMap = makeMap(6, 6);
     for (let i = 0; i < 36; i++) mMap.data[i] = 2816; // grass on layer 0
     const mEd = new MapEditor({
@@ -579,16 +581,28 @@ test('autotile rotation/flip: runtime _addAutotile remaps quadrants and preserve
         isA2DecorationKind: () => true, updateTiles() {}, requestRender() {}, isHigherTile: () => false
     }, { currentLayer: 'A', selectedTiles: [{ x: 4, y: 2, layer: 'A2' }] });
     mEd.updateTilePreview = () => {};
-    mEd.transformBrush('rotateCW');
-    mEd.beginEditState(); mEd.paintTile(2, 2); mEd.commitEditState();
+    mEd.transformBrush('rotateCW'); // flip = 5 (90 deg CW)
+    // Paint a 2x2 rotated mountain cluster at (2,2)..(3,3) one click at a time:
+    for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]]) {
+        mEd.lastPaintedTile = { x: -1, y: -1, quadrant: -1 };
+        mEd.beginEditState(); mEd.paintTile(x, y); mEd.commitEditState();
+    }
+    const shapeAt = (x, y) => (mMap.data[36 + y * 6 + x] - 2048) % 48;
+    // Under 90 deg CW: screen TL=(2,2) gets source BL corner (40), TR=(3,2) gets source TL (34),
+    // screen BL=(2,3) gets source BR corner (38), BR=(3,3) gets source TR (36)!
+    assert.equal(shapeAt(2, 2), 40, 'rotated 2x2 cluster screen top-left uses source BL outer corner');
+    assert.equal(shapeAt(3, 2), 34, 'rotated 2x2 cluster screen top-right uses source TL outer corner');
+    assert.equal(shapeAt(2, 3), 38, 'rotated 2x2 cluster screen bottom-left uses source BR outer corner');
+    assert.equal(shapeAt(3, 3), 36, 'rotated 2x2 cluster screen bottom-right uses source TR outer corner');
+    for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]]) {
+        assert.equal(mMap.rrTileFlips[`${x},${y},1`], TT.rotateCW(0));
+    }
+    // Painting an unrotated mountain next to the rotated cluster at (4,2) stays isolated (46) rather than opening a broken seam
+    mEd.brushFlip = 0;
     mEd.lastPaintedTile = { x: -1, y: -1, quadrant: -1 };
-    mEd.beginEditState(); mEd.paintTile(3, 2); mEd.commitEditState();
-    assert.equal(mMap.data[36 + 2 * 6 + 2], 3776 + 46, 'first rotated tiny mountain keeps isolated shape 46');
-    assert.equal(mMap.data[36 + 2 * 6 + 3], 3776 + 46, 'second adjacent rotated tiny mountain also keeps isolated shape 46');
-    assert.equal(mMap.rrTileFlips['2,2,1'], TT.rotateCW(0));
-    assert.equal(mMap.rrTileFlips['3,2,1'], TT.rotateCW(0));
-    assert.equal(mEd.isolatedAutotileId(4352), 4352 + 15, 'A3 wall isolated shape is 15');
-    assert.equal(mEd.isolatedAutotileId(2048 + 5 * 48), 2048 + 5 * 48 + 3, 'A1 waterfall isolated shape is 3');
+    mEd.beginEditState(); mEd.paintTile(4, 2); mEd.commitEditState();
+    assert.equal(shapeAt(4, 2), 46, 'unrotated neighbor stays isolated from rotated cluster');
+    assert.equal(shapeAt(3, 2), 34, 'rotated cluster keeps its corner intact');
 });
 
 test('rectangle/circle drawPreviewTile applies active brush rotation/flip to preview sprites', () => {

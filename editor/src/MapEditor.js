@@ -268,6 +268,31 @@ class MapEditor {
         return !!(flips && typeof RRTileTransforms !== 'undefined' && RRTileTransforms.read(flips, x, y, z));
     }
 
+    /** Effective flip orientation of `(x, y, z)`: the incoming stroke's flip while painting, else `map.rrTileFlips`. */
+    effectiveTileFlip(x, y, z) {
+        const pending = this._pendingFlipCells;
+        if (pending && pending.cells.has(`${x},${y}`)) return pending.flip;
+        const flips = this.tilemapManager?.currentMap?.rrTileFlips;
+        return flips && typeof RRTileTransforms !== 'undefined' ? RRTileTransforms.read(flips, x, y, z) : 0;
+    }
+
+    /** Resolve the orientation of an autotile cell when the caller didn't specify a z-layer (e.g. wall autotiles). */
+    effectiveAutotileFlipAt(x, y, baseTileId, layer = null, previewPattern = null) {
+        if (previewPattern && previewPattern.has(`${x},${y}`)) return this.currentBrushFlip();
+        const pending = this._pendingFlipCells;
+        if (pending && pending.cells.has(`${x},${y}`)) return pending.flip;
+        if (Number.isInteger(layer) && layer >= 0 && layer < 4) return this.effectiveTileFlip(x, y, layer);
+        const map = this.tilemapManager?.currentMap;
+        if (map && Array.isArray(map.data) && x >= 0 && x < map.width && y >= 0 && y < map.height) {
+            const plane = map.width * map.height;
+            for (let z = 3; z >= 0; z--) {
+                const tileId = map.data[z * plane + y * map.width + x];
+                if (this.sameAutotileKind(tileId, baseTileId)) return this.effectiveTileFlip(x, y, z);
+            }
+        }
+        return 0;
+    }
+
     /**
      * Mirror or turn what is in hand (X, Y, Z and Shift+Z): 'flipH', 'flipV', 'rotateCW', 'rotateCCW'.
      * A copied area turns as one picture. A palette pick turns tile by tile, and a block of them is
@@ -411,7 +436,7 @@ class MapEditor {
                     bits = wasBits[z + 1];
                     taken[z + 1] = true;
                 }
-                else if (now[z] === was[z]) bits = wasBits[z];
+                else if (now[z] === was[z] || (now[z] >= 2048 && was[z] >= 2048 && this.sameAutotileKind(now[z], was[z]))) bits = wasBits[z];
                 else {
                     // The same tile, turned, on another layer of this cell before the stroke and not there now: it moved.
                     for (let from = 0; from < 4; from++) {
@@ -592,9 +617,8 @@ class MapEditor {
                     const index = layer * layerSize + y * map.width + x;
                     const tileId = map.data[index];
                     // A5 is not an autotile and B-G are pictures; only the
-                    // shape-bearing bands are rebuilt, and turned autotiles keep their exact turned piece.
+                    // shape-bearing bands are rebuilt (orientation-aware for turned autotiles).
                     if (!(tileId >= 2048 && tileId < 8192)) continue;
-                    if (this.isTurnedTileAt(x, y, layer)) continue;
                     const baseTileId = 2048 + Math.floor((tileId - 2048) / 48) * 48;
                     const result = this.calculateAutotileShape(baseTileId, x, y, null, layer);
                     if (result.tileId === tileId) continue;
@@ -2087,10 +2111,8 @@ class MapEditor {
     }
 
     preservesSelectedAutotileShapes(selectedTiles, currentLayer = this.tilesetPaletteViewer?.currentLayer) {
-        if (!Array.isArray(selectedTiles) || selectedTiles.length === 0) return false;
-        const allAuto = selectedTiles.every(tile => ['A1', 'A2', 'A3', 'A4'].includes(tile.layer || currentLayer));
-        if (!allAuto) return false;
-        return !!(this.preserveAutotileShape || this.currentBrushFlip());
+        return this.preserveAutotileShape && Array.isArray(selectedTiles) && selectedTiles.length > 0 &&
+            selectedTiles.every(tile => ['A1', 'A2', 'A3', 'A4'].includes(tile.layer || currentLayer));
     }
 
     // Paint a single tile at position
@@ -2368,8 +2390,8 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
-                        // This is an autotile, recalculate its shape
+                    if (tileId >= 2048 && tileId < 8192) {
+                        // This is an autotile, recalculate its shape (orientation-aware for turned autotiles)
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
                         if (result.tileId !== tileId) {
@@ -2404,7 +2426,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
+                                    if (tileId >= 2048 && tileId < 8192) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -2460,7 +2482,7 @@ class MapEditor {
         } else {
             // Use the tile's stored layer (important for merged 'A' layer which stores A1-A5)
             const tileLayer = paletteTile.layer || currentLayer;
-            const preserveAutotileShape = !!(this.preserveAutotileShape || this.currentBrushFlip()) &&
+            const preserveAutotileShape = this.preserveAutotileShape &&
                 ['A1', 'A2', 'A3', 'A4'].includes(tileLayer);
 
             // For autotiles, determine placement layer first
@@ -2769,8 +2791,8 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
-                        // This is an autotile, recalculate its shape
+                    if (tileId >= 2048 && tileId < 8192) {
+                        // This is an autotile, recalculate its shape (orientation-aware for turned autotiles)
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
                         if (result.tileId !== tileId) {
@@ -2802,7 +2824,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
+                                    if (tileId >= 2048 && tileId < 8192) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -2971,8 +2993,8 @@ class MapEditor {
                 for (let layer = 0; layer <= 3; layer++) {
                     const index = layer * layerSize + targetY * width + targetX;
                     const tileId = data[index];
-                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(targetX, targetY, layer)) {
-                        // This is an autotile, recalculate its shape
+                    if (tileId >= 2048 && tileId < 8192) {
+                        // This is an autotile, recalculate its shape (orientation-aware for turned autotiles)
                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                         const result = this.calculateAutotileShape(baseTileId, targetX, targetY, null, layer);
                         if (result.tileId !== tileId) {
@@ -3004,7 +3026,7 @@ class MapEditor {
                                 for (let layer = 0; layer <= 3; layer++) {
                                     const index = layer * layerSize + ny * width + nx;
                                     const tileId = data[index];
-                                    if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(nx, ny, layer)) {
+                                    if (tileId >= 2048 && tileId < 8192) {
                                         const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
                                         const result = this.calculateAutotileShape(baseTileId, nx, ny, null, layer);
                                         if (result.tileId !== tileId) {
@@ -3235,6 +3257,17 @@ class MapEditor {
         // during the flood pass each cell's shape was computed while its
         // yet-unfilled neighbors still held the old tile, so interiors come
         // out as isolated/edge variants until every cell is in place.
+        const prevPending = this._pendingFlipCells;
+        const fillFlip = this.currentBrushFlip();
+        if (fillFlip && reshapeSeeds.size > 0) {
+            const fillCells = new Set();
+            for (const seed of reshapeSeeds) {
+                const lastComma = seed.lastIndexOf(',');
+                fillCells.add(seed.slice(0, lastComma));
+            }
+            this._pendingFlipCells = { cells: fillCells, flip: fillFlip };
+        }
+        try {
         const reshaped = new Set();
         for (const seed of reshapeSeeds) {
             const [seedX, seedY, layer] = seed.split(',').map(Number);
@@ -3258,6 +3291,9 @@ class MapEditor {
                     }
                 }
             }
+        }
+        } finally {
+            this._pendingFlipCells = prevPending;
         }
 
         // Walls filled in — or filled over — cast on the cell east of them.
@@ -3531,10 +3567,9 @@ class MapEditor {
             // and the real map (isSameKindTile falls through to the map
             // for cells outside the pattern).
             const placeLayer = this.getAutotilePlacementLayer(baseTileId, mapX, mapY);
-            const keepExact = !!(this.preserveAutotileShape || flip);
-            const tileId = keepExact
+            const tileId = this.preserveAutotileShape
                 ? this.exactAutotileId(paletteTile, baseTileId)
-                : this.calculateAutotileShape(baseTileId, mapX, mapY, previewPattern, placeLayer).tileId;
+                : this.calculateAutotileShape(baseTileId, mapX, mapY, previewPattern, placeLayer, flip).tileId;
 
             // Render the autotile preview using the same 4-subtile approach as TilemapManager, with active flip/rotation
             if (flip && typeof RRTileTransforms !== 'undefined') {
@@ -4055,11 +4090,10 @@ class MapEditor {
                     // produce — same target z-slot, same shape, neighbors
                     // from both the selection footprint and the real map.
                     const placeLayer = this.getAutotilePlacementLayer(baseTileId, px, py);
-                    const keepExact = !!(this.preserveAutotileShape || hoverFlip) &&
-                        ['A1', 'A2', 'A3', 'A4'].includes(layerToUse);
-                    const previewTileId = keepExact
+                    const previewTileId = this.preserveAutotileShape &&
+                        ['A1', 'A2', 'A3', 'A4'].includes(layerToUse)
                         ? this.exactAutotileId(tile, baseTileId)
-                        : this.calculateAutotileShape(baseTileId, px, py, hoverPattern, placeLayer).tileId;
+                        : this.calculateAutotileShape(baseTileId, px, py, hoverPattern, placeLayer, hoverFlip).tileId;
                     const auto = new PIXI.Container();
                     auto.alpha = 0.7;
                     this.renderAutotilePreviewToContainer(previewTileId, auto, tilesetTexture);
@@ -4867,17 +4901,26 @@ class MapEditor {
         return false;
     }
 
-    calculateWallAutotileShape(baseTileId, x, y, previewPattern = null) {
+    calculateWallAutotileShape(baseTileId, x, y, previewPattern = null, explicitFlip = undefined) {
         if (!this.tilemapManager.currentMap) return { tileId: baseTileId, shape: 0 };
 
-        const { width, height } = this.tilemapManager.currentMap;
+        const flip = explicitFlip !== undefined ? explicitFlip : this.effectiveAutotileFlipAt(x, y, baseTileId, null, previewPattern);
+        const neighbor = (dx, dy, allowRoof = false) => {
+            let sdx = dx, sdy = dy;
+            if (flip) {
+                if (flip & 4) { const t = sdx; sdx = sdy; sdy = t; }
+                if (flip & 1) sdx = -sdx;
+                if (flip & 2) sdy = -sdy;
+            }
+            return this.isSameKindTile(baseTileId, x + sdx, y + sdy, previewPattern, null, allowRoof, flip);
+        };
 
-        // Check 4 cardinal neighbors. Horizontal checks allow the A4
+        // Check 4 cardinal neighbors in the tile's own orientation. Horizontal checks allow the A4
         // wall-beside-roof connection; vertical ones keep the eave edge.
-        const top = this.isSameKindTile(baseTileId, x, y - 1, previewPattern);
-        const right = this.isSameKindTile(baseTileId, x + 1, y, previewPattern, null, true);
-        const bottom = this.isSameKindTile(baseTileId, x, y + 1, previewPattern);
-        const left = this.isSameKindTile(baseTileId, x - 1, y, previewPattern, null, true);
+        const top = neighbor(0, -1, false);
+        const right = neighbor(1, 0, true);
+        const bottom = neighbor(0, 1, false);
+        const left = neighbor(-1, 0, true);
 
         // RPG Maker MZ wall tile shape calculation
         // Based on actual data from Map001.json:
@@ -4894,8 +4937,8 @@ class MapEditor {
         return { tileId: baseTileId + shape, shape: shape };
     }
 
-    // Calculate autotile shape based on surrounding tiles (RPG Maker MZ algorithm)
-    calculateAutotileShape(baseTileId, x, y, previewPattern = null, currentLayer = null) {
+    // Calculate autotile shape based on surrounding tiles (RPG Maker MZ algorithm, orientation-aware for turned autotiles)
+    calculateAutotileShape(baseTileId, x, y, previewPattern = null, currentLayer = null, explicitFlip = undefined) {
         if (!this.tilemapManager.currentMap) return { tileId: baseTileId, shape: 0 };
 
         // Validate baseTileId is an autotile
@@ -4903,13 +4946,15 @@ class MapEditor {
             return { tileId: baseTileId, shape: 0 };
         }
 
+        const flip = explicitFlip !== undefined ? explicitFlip : this.effectiveAutotileFlipAt(x, y, baseTileId, currentLayer, previewPattern);
+
         // A3 and A4 walls use a simpler 16-shape system (no diagonals)
         // A4 roofs use the 48-shape system
         const isA3 = baseTileId >= 4352 && baseTileId < 5888;
         const isA4 = baseTileId >= 5888 && baseTileId < 8192;
 
         if (isA3) {
-            return this.calculateWallAutotileShape(baseTileId, x, y, previewPattern);
+            return this.calculateWallAutotileShape(baseTileId, x, y, previewPattern, flip);
         }
 
         if (isA4) {
@@ -4920,13 +4965,21 @@ class MapEditor {
             const isA4Wall = colInA4 % 2 === 1; // Odd rows are walls
 
             if (isA4Wall) {
-                return this.calculateWallAutotileShape(baseTileId, x, y, previewPattern);
+                return this.calculateWallAutotileShape(baseTileId, x, y, previewPattern, flip);
             }
             // A4 roofs continue to floor autotile calculation below with special handling
         }
 
-        const { width, height, data } = this.tilemapManager.currentMap;
-        const layerSize = width * height;
+        // Map source-tile neighbor direction (dx, dy) into map-screen direction under T = V . H . D
+        const neighbor = (dx, dy) => {
+            let sdx = dx, sdy = dy;
+            if (flip) {
+                if (flip & 4) { const t = sdx; sdx = sdy; sdy = t; }
+                if (flip & 1) sdx = -sdx;
+                if (flip & 2) sdy = -sdy;
+            }
+            return this.isSameKindTile(baseTileId, x + sdx, y + sdy, previewPattern, currentLayer, false, flip);
+        };
 
         // Get the autotile kind from the base tile ID
         const kind = Math.floor((baseTileId - 2048) / 48);
@@ -4938,8 +4991,8 @@ class MapEditor {
 
         // Waterfalls have special shape calculation: only 4 shapes based on left/right
         if (isWaterfall) {
-            const left = this.isSameKindTile(baseTileId, x - 1, y, previewPattern, currentLayer);
-            const right = this.isSameKindTile(baseTileId, x + 1, y, previewPattern, currentLayer);
+            const left = neighbor(-1, 0);
+            const right = neighbor(1, 0);
             // Shape = bitmask of OPEN sides: +1 left edge, +2 right edge
             // (corpus-verified: MZ stores 1 when only the right neighbor
             // exists, 2 when only the left — the old mapping was inverted)
@@ -4947,11 +5000,11 @@ class MapEditor {
             return { tileId: baseTileId + shape, shape: shape };
         }
 
-        // Check neighbors for shape calculation (only check the SAME layer)
-        const top = this.isSameKindTile(baseTileId, x, y - 1, previewPattern, currentLayer);
-        const right = this.isSameKindTile(baseTileId, x + 1, y, previewPattern, currentLayer);
-        const bottom = this.isSameKindTile(baseTileId, x, y + 1, previewPattern, currentLayer);
-        const left = this.isSameKindTile(baseTileId, x - 1, y, previewPattern, currentLayer);
+        // Check neighbors for shape calculation (only check the SAME layer, in this tile's orientation)
+        const top = neighbor(0, -1);
+        const right = neighbor(1, 0);
+        const bottom = neighbor(0, 1);
+        const left = neighbor(-1, 0);
 
         // Create a simple bit pattern for the 4 cardinal directions
         let pattern = 0;
@@ -4965,10 +5018,10 @@ class MapEditor {
 
         if (pattern === 0b1111) {
             // All 4 cardinal sides have neighbors - check diagonals for inner corners
-            const topLeft = this.isSameKindTile(baseTileId, x - 1, y - 1, previewPattern, currentLayer);
-            const topRight = this.isSameKindTile(baseTileId, x + 1, y - 1, previewPattern, currentLayer);
-            const bottomLeft = this.isSameKindTile(baseTileId, x - 1, y + 1, previewPattern, currentLayer);
-            const bottomRight = this.isSameKindTile(baseTileId, x + 1, y + 1, previewPattern, currentLayer);
+            const topLeft = neighbor(-1, -1);
+            const topRight = neighbor(1, -1);
+            const bottomLeft = neighbor(-1, 1);
+            const bottomRight = neighbor(1, 1);
 
             // Shape is a bitmask of missing diagonals
             shape = 0;
@@ -5005,29 +5058,29 @@ class MapEditor {
             // For 3-neighbor edges, check diagonals for inner corners
             if (pattern === 0b1110) {
                 // Top edge (has R+B+L, missing T)
-                const bottomLeft = this.isSameKindTile(baseTileId, x - 1, y + 1, previewPattern, currentLayer);
-                const bottomRight = this.isSameKindTile(baseTileId, x + 1, y + 1, previewPattern, currentLayer);
+                const bottomLeft = neighbor(-1, 1);
+                const bottomRight = neighbor(1, 1);
                 shape = 20;
                 if (!bottomRight) shape += 1;  // Missing bottom-right diagonal → +1
                 if (!bottomLeft) shape += 2;   // Missing bottom-left diagonal → +2
             } else if (pattern === 0b0111) {
                 // Left edge (has T+R+B, missing L)
-                const topRight = this.isSameKindTile(baseTileId, x + 1, y - 1, previewPattern, currentLayer);
-                const bottomRight = this.isSameKindTile(baseTileId, x + 1, y + 1, previewPattern, currentLayer);
+                const topRight = neighbor(1, -1);
+                const bottomRight = neighbor(1, 1);
                 shape = 16;
                 if (!topRight) shape += 1;     // Missing top-right diagonal → +1
                 if (!bottomRight) shape += 2;  // Missing bottom-right diagonal → +2
             } else if (pattern === 0b1101) {
                 // Right edge (has T+B+L, missing R)
-                const topLeft = this.isSameKindTile(baseTileId, x - 1, y - 1, previewPattern, currentLayer);
-                const bottomLeft = this.isSameKindTile(baseTileId, x - 1, y + 1, previewPattern, currentLayer);
+                const topLeft = neighbor(-1, -1);
+                const bottomLeft = neighbor(-1, 1);
                 shape = 24;
                 if (!bottomLeft) shape += 1;   // Missing bottom-left diagonal → +1
                 if (!topLeft) shape += 2;      // Missing top-left diagonal → +2
             } else if (pattern === 0b1011) {
                 // Bottom edge (has T+R+L, missing B)
-                const topLeft = this.isSameKindTile(baseTileId, x - 1, y - 1, previewPattern, currentLayer);
-                const topRight = this.isSameKindTile(baseTileId, x + 1, y - 1, previewPattern, currentLayer);
+                const topLeft = neighbor(-1, -1);
+                const topRight = neighbor(1, -1);
                 shape = 28;
                 if (!topLeft) shape += 1;      // Missing top-left diagonal
                 if (!topRight) shape += 2;     // Missing top-right diagonal
@@ -5035,19 +5088,19 @@ class MapEditor {
             // For 2-neighbor corners, check diagonal to determine inner vs outer corner
             else if (pattern === 0b0110) {
                 // Has right + bottom (top-left corner)
-                const diagonal = this.isSameKindTile(baseTileId, x + 1, y + 1, previewPattern, currentLayer);
+                const diagonal = neighbor(1, 1);
                 shape = diagonal ? 34 : 35;  // Outer : Inner (inner when diagonal missing)
             } else if (pattern === 0b1100) {
                 // Has bottom + left (top-right corner)
-                const diagonal = this.isSameKindTile(baseTileId, x - 1, y + 1, previewPattern, currentLayer);
+                const diagonal = neighbor(-1, 1);
                 shape = diagonal ? 36 : 37;  // Outer : Inner
             } else if (pattern === 0b0011) {
                 // Has top + right (bottom-left corner)
-                const diagonal = this.isSameKindTile(baseTileId, x + 1, y - 1, previewPattern, currentLayer);
+                const diagonal = neighbor(1, -1);
                 shape = diagonal ? 40 : 41;  // Outer : Inner
             } else if (pattern === 0b1001) {
                 // Has top + left (bottom-right corner)
-                const diagonal = this.isSameKindTile(baseTileId, x - 1, y - 1, previewPattern, currentLayer);
+                const diagonal = neighbor(-1, -1);
                 shape = diagonal ? 38 : 39;  // Outer : Inner
             } else {
                 shape = shapeMap[pattern];
@@ -5059,7 +5112,7 @@ class MapEditor {
 
     // Check if a tile at position (x,y) is the same autotile kind as baseTileId
     // checkLayer: if provided, only check this specific layer (0-3). If null, check the specific layer being edited.
-    isSameKindTile(baseTileId, x, y, previewPattern = null, checkLayer = null, allowRoofMatch = false) {
+    isSameKindTile(baseTileId, x, y, previewPattern = null, checkLayer = null, allowRoofMatch = false, expectedFlip = 0) {
         if (!this.tilemapManager.currentMap) return false;
 
         const { width, height, data } = this.tilemapManager.currentMap;
@@ -5067,12 +5120,12 @@ class MapEditor {
         // DEBUG: Check if position is in bounds
         const inBounds = x >= 0 && x < width && y >= 0 && y < height;
 
-        // Cells covered by the preview pattern count as same-kind; cells
+        // Cells covered by the preview pattern count as same-kind when matching the preview's own orientation; cells
         // OUTSIDE it fall through to the real-map check below so previews
         // connect to existing tiles exactly like the actual placement will
         // (pattern-only checks made every 1x1 preview look "isolated").
         if (previewPattern && previewPattern.has(`${x},${y}`)) {
-            return true;
+            return expectedFlip === this.currentBrushFlip();
         }
 
         // Off the map edge, floors and walls part company.
@@ -5138,9 +5191,9 @@ class MapEditor {
             }
 
             // Check if it's an autotile in the valid range (A1-A4: 2048-8191)
-            // Turned autotiles are standalone rotated/flipped pieces and do not auto-join unrotated neighbors.
+            // Autotiles cluster with neighbors that share the same orientation (unrotated with unrotated, turned with same turn).
             if (tileId >= 2048 && tileId < 8192) {
-                if (this.isTurnedTileAt(x, y, layer)) continue;
+                if (this.effectiveTileFlip(x, y, layer) !== expectedFlip) continue;
                 // Determine which autotile layer this tile belongs to
                 let tileStart, tileKind;
                 if (tileId < 2816) {
@@ -5354,8 +5407,8 @@ class MapEditor {
                 const index = layer * layerSize + neighbor.y * width + neighbor.x;
                 const tileId = data[index];
 
-                // If it's an autotile (A1-A4), recalculate its shape (turned autotiles keep their exact turned shape)
-                if (tileId >= 2048 && tileId < 8192 && !this.isTurnedTileAt(neighbor.x, neighbor.y, layer)) {
+                // If it's an autotile (A1-A4), recalculate its shape (orientation-aware for turned autotiles)
+                if (tileId >= 2048 && tileId < 8192) {
                     const baseTileId = Math.floor((tileId - 2048) / 48) * 48 + 2048;
 
                     // All A1 and A2 tiles autotile - no need to skip any
@@ -5473,9 +5526,14 @@ class MapEditor {
             if (ownState) this.activeEditState = { beforeData: map.data.slice(), beforeFlips: map.rrTileFlips ? Object.assign({}, map.rrTileFlips) : null, flipOnly: true };
             const stepBefore = name === 'fillArea' && brush ? map.data.slice() : null;
             let footprint = brush ? footprints[name](this, args) : null;
+            const prevPending = this._pendingFlipCells;
+            if (brush && brush.bits && Array.isArray(footprint) && footprint.length > 0) {
+                this._pendingFlipCells = { cells: new Set(footprint), flip: brush.bits };
+            }
             try {
                 return original.apply(this, args);
             } finally {
+                this._pendingFlipCells = prevPending;
                 const now = this.tilemapManager?.currentMap;
                 if (now === map && this.activeEditState) {
                     if (stepBefore && stepBefore.length === map.data.length) {
