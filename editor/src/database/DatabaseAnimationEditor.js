@@ -4645,8 +4645,10 @@ class DatabaseAnimationEditor {
         // Layered canvas approach: background Canvas2D underneath, WebGL on top
         const parent = canvasContainer.parentNode;
 
-        // Create wrapper div
-        const wrapper = document.createElement('div');
+        // Create wrapper div, in the page it goes to: a Database window of its own
+        // has another than `document`, and a kept canvas is only used in its own.
+        const page = parent.ownerDocument || document;
+        const wrapper = page.createElement('div');
         wrapper.style.cssText = 'position:relative;height:100%;width:auto;max-width:100%;aspect-ratio:16 / 9;';
 
         // Background canvas (Canvas2D) for battlebacks + target
@@ -4659,7 +4661,7 @@ class DatabaseAnimationEditor {
 
         // WebGL canvas on top (transparent so background shows through): the
         // last Effekseer animation's, with its context, where it still stands.
-        const kept = this._takeEffekseerStage(document);
+        const kept = this._takeEffekseerStage(page);
         const canvas = kept?.canvas || document.createElement('canvas');
         canvas.id = 'effekseer-preview-canvas';
         // Also clears what a kept canvas last showed.
