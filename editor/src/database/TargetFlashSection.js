@@ -10,7 +10,8 @@ class TargetFlashSection {
      * host: where it goes. timing: { color(): [r, g, b, a], setColor(color),
      * duration(): frames, setDuration(frames), target(): the preview's battler
      * ({ image, sourceX, sourceY, sourceWidth, sourceHeight }) or null,
-     * frameScale: game frames in one of the timing's frames }. For a flash
+     * frameScale: game frames in one of the timing's frames, hidden: true to
+     * draw nothing until setVisible(true) }. For a flash
      * outside an animation (TargetFlashDialog) also { prefix: of the controls'
      * ids, single: nothing can flash there already, lasting: it has no end }.
      */
@@ -21,6 +22,7 @@ class TargetFlashSection {
         this.element = this.document.createElement('div');
         this.element.id = this._id('timing-target-flash');
         this.element.className = 'rr-target-flash';
+        if (timing.hidden) this.element.style.display = 'none';
         host.append(this.element);
         this._build();
         this.set(null);

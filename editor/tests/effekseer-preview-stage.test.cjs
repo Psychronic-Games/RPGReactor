@@ -73,3 +73,27 @@ test('a lost context, a canvas of another window and the switch off all mean new
     assert.deepEqual(log, ['free off', 'hdr off', 'lose off']);
     assert.equal(editor._takeEffekseerStage(page), null);
 });
+
+test('the preview is built in the page it is shown in, so a Database window of its own keeps the contexts too', () => {
+    const setup = source.slice(source.indexOf('    setupEffekseerAnimationPlayback(animation'), source.indexOf('let effekseerContext = null;'));
+    const own = { name: 'the Database window' }, main = { name: 'the editor window' }, made = [];
+    const element = (page, tag) => ({ tag, ownerDocument: page, style: {}, children: [], getContext: () => null,
+        appendChild(child) { child.ownerDocument = this.ownerDocument; this.children.push(child); } });
+    for (const page of [own, main]) page.createElement = tag => { const e = element(page, tag); made.push([page, tag]); return e; };
+    const { Editor, editor, stage, log } = world();
+    const kept = stage('kept');
+    // As a canvas shown in the other window is: taken over by its page.
+    kept.canvas = element(own, 'canvas');
+    editor._parkEffekseerStage(kept);
+    const parent = { ownerDocument: own, replaceChild(next) { this.shown = next; } };
+    const fields = { 'animation-preview-canvas': { ...element(own, 'canvas'), parentNode: parent }, 'animation-play-btn': {}, 'animation-stop-btn': {} };
+    main.getElementById = id => fields[id] || null;
+    Object.assign(editor, { projectManager: { getCurrentProject: () => ({}) }, _wireEffekseerFields() {}, _resetPreviewFlash() {} });
+    const run = new Function('document', 'window', 'effekseer', 'console', 'DatabaseAnimationEditor',
+        `return { ${setup} } }.setupEffekseerAnimationPlayback`)(main, { _effekseerReady: true }, {}, { debug() {}, error() {} }, Editor);
+    run.call(editor, {}, 0);
+    assert.equal(parent.shown.ownerDocument, own);
+    assert.equal(parent.shown.children[1], kept.canvas, 'the kept canvas, not a new one');
+    assert.deepEqual(log, ['stop kept', 'hdr kept'], 'and nothing of it was freed');
+    assert.deepEqual(made.filter(([page]) => page === own).map(([, tag]) => tag), ['div']);
+});

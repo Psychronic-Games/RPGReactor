@@ -225,6 +225,9 @@ class DatabaseAnimationEditor {
         return Number.isFinite(value) ? value : fallback;
     }
 
+    /** How long (ms) an Effekseer animation stays shown before its effect is loaded; 0 loads it with the page. */
+    static EFFECT_LOAD_DELAY = 80;
+
     static isSpriteAnimation(animation) {
         return !!animation && Array.isArray(animation.frames);
     }
@@ -416,41 +419,68 @@ class DatabaseAnimationEditor {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const sameEffect = name => String(name || '').replace(/\\/g, '/').toLowerCase() === String(animation.effectName).replace(/\\/g, '/').toLowerCase();
         const all = (this.databaseManager.data?.animations || []).filter(a => a && a.effectName);
-        let effectNames = [];
-        try { effectNames = RRAssetFiles.listNames(effectsPath, ['.efkefc']); } catch (e) {}
-        // The other HDR effects animations play, for the shared-grade check: read once per panel.
-        let others = null;
-        const otherSidecars = () => {
-            if (others) return others;
-            others = [];
-            const seen = new Set();
-            for (const a of all) {
-                const key = String(a.effectName).replace(/\\/g, '/').toLowerCase();
-                if (sameEffect(a.effectName) || seen.has(key)) continue;
-                seen.add(key);
-                try {
-                    const other = RRAssetFiles.find(effectsPath, a.effectName, ['.efkefc'])?.absolutePath;
-                    if (!other) continue;
-                    const file = RR_hdrSidecarPath(other);
-                    const draft = this._hdrDrafts.get(file);
-                    const sidecar = draft?.working || (fs.existsSync(file) ? RRHdrSidecar.parse(fs.readFileSync(file, 'utf8')).sidecar : null);
-                    if (sidecar) others.push({ name: a.effectName, sidecar });
-                } catch (e) {}
-            }
-            return others;
+        // Every effect file's name, for the twin and companion fields: read when one of them is used. An
+        // effects folder of thousands of files held up each step through the animation list.
+        const effectNames = () => {
+            try { return RRAssetFiles.listNames(effectsPath, ['.efkefc']).filter(name => !sameEffect(name)); } catch (e) { return []; }
         };
+        // The other HDR effects animations play, for the shared-grade check.
+        const others = done => this._readHdrOthers(effectsPath, all.map(a => a.effectName).filter(name => !sameEffect(name)), done);
         host.style.display = 'flex';
         const panel = RRHdrSettingsPanel.mount(host, {
             drafts: this._hdrDrafts,
             sidecarPath,
             effectName: animation.effectName,
             animations: all.filter(a => sameEffect(a.effectName)),
-            effectNames: effectNames.filter(name => !sameEffect(name)),
-            others: otherSidecars,
+            effectNames,
+            others,
             onPreview,
             tt
         });
         this._registerDetailCleanup(() => panel.destroy());
+    }
+
+    /**
+     * The HDR settings of the effects in `names`, read a few at a time after the page is shown (a project
+     * can play hundreds) and handed to `done` as [{ name, sidecar }]. A file read before is read again
+     * only when it changed. Returns a function that stops the reading.
+     */
+    _readHdrOthers(effectsPath, names, done) {
+        const fs = require('fs');
+        const known = this._hdrSidecarsRead || (this._hdrSidecarsRead = new Map());
+        const distinct = [...new Map(names.map(name => [String(name).replace(/\\/g, '/').toLowerCase(), name])).values()];
+        const others = [];
+        let at = 0;
+        const readOne = name => {
+            const effect = RRAssetFiles.find(effectsPath, name, ['.efkefc'])?.absolutePath;
+            if (!effect) return null;
+            const file = RR_hdrSidecarPath(effect);
+            const draft = this._hdrDrafts.get(file);
+            if (draft?.working) return draft.working;
+            if (!fs.existsSync(file)) return null;
+            const stat = fs.statSync(file);
+            const stamp = `${stat.mtimeMs}:${stat.size}`;
+            let read = known.get(file);
+            if (!read || read.stamp !== stamp) {
+                read = { stamp, sidecar: RRHdrSidecar.parse(fs.readFileSync(file, 'utf8')).sidecar };
+                known.set(file, read);
+            }
+            return read.sidecar;
+        };
+        const step = () => {
+            const until = performance.now() + 6;
+            while (at < distinct.length && performance.now() < until) {
+                const name = distinct[at++];
+                try {
+                    const sidecar = readOne(name);
+                    if (sidecar) others.push({ name, sidecar });
+                } catch (e) { /* the page of that effect says what is wrong with its file */ }
+            }
+            if (at < distinct.length) timer = setTimeout(step, 0);
+            else done(others);
+        };
+        let timer = setTimeout(step, 150);
+        return () => clearTimeout(timer);
     }
 
     /** Whether HDR settings edited on this page are not yet written. */
@@ -485,6 +515,7 @@ class DatabaseAnimationEditor {
     /** The Database closed: edits not written are gone, and files are read afresh next time. */
     clearHdrDrafts() {
         this._hdrDrafts.clear();
+        this._hdrSidecarsRead?.clear();
     }
 
     /**
@@ -2465,9 +2496,10 @@ class DatabaseAnimationEditor {
             duration: () => DatabaseAnimationEditor.readNumericInput('timing-duration', 8),
             setDuration: frames => { durationInput.value = frames; },
             target: () => this._previewTargetRect({ width: 0, height: 0 }),
-            frameScale: isSpriteAnimation ? 4 : 1
+            frameScale: isSpriteAnimation ? 4 : 1,
+            // Drawn when a flash on the target is chosen, not for every animation shown.
+            hidden: true
         });
-        flashSection.setVisible(false);
         container.querySelectorAll('input[name="flash-type"]').forEach(radio => {
             radio.addEventListener('change', () => { if (radio.checked) flashSection.setVisible(radio.value === '1'); });
         });
@@ -4613,8 +4645,10 @@ class DatabaseAnimationEditor {
         // Layered canvas approach: background Canvas2D underneath, WebGL on top
         const parent = canvasContainer.parentNode;
 
-        // Create wrapper div
-        const wrapper = document.createElement('div');
+        // Create wrapper div, in the page it goes to: a Database window of its own
+        // has another than `document`, and a kept canvas is only used in its own.
+        const page = parent.ownerDocument || document;
+        const wrapper = page.createElement('div');
         wrapper.style.cssText = 'position:relative;height:100%;width:auto;max-width:100%;aspect-ratio:16 / 9;';
 
         // Background canvas (Canvas2D) for battlebacks + target
@@ -4627,7 +4661,7 @@ class DatabaseAnimationEditor {
 
         // WebGL canvas on top (transparent so background shows through): the
         // last Effekseer animation's, with its context, where it still stands.
-        const kept = this._takeEffekseerStage(document);
+        const kept = this._takeEffekseerStage(page);
         const canvas = kept?.canvas || document.createElement('canvas');
         canvas.id = 'effekseer-preview-canvas';
         // Also clears what a kept canvas last showed.
@@ -4671,6 +4705,7 @@ class DatabaseAnimationEditor {
         let playAfterLoad = false;
         // Set when it reloads a paused effect: shown paused at that frame once it loads.
         let seekAfterLoad = null;
+        let loadTimer = null;
         let gl = null;
         let animationFrameId = null;
         let startTime = 0;
@@ -4731,6 +4766,7 @@ class DatabaseAnimationEditor {
 
         // Load Effekseer effect
         const loadEffect = () => {
+            clearTimeout(loadTimer);
             // A new animation has no effect file yet: nothing to preview.
             if (!animation.effectName) return;
 
@@ -4752,7 +4788,7 @@ class DatabaseAnimationEditor {
                 playBtn.style.opacity = '1';
                 // onLoad can fire inside the load call, before `effect` is set.
                 lengthStale = true;
-                setTimeout(() => { if (effekseerContext) { measureLength(); updateCounter(); syncControls(); } }, 0);
+                setTimeout(() => { if (effekseerContext) measureLength(true); }, 0);
                 if (playAfterLoad) { playAfterLoad = false; setTimeout(() => { if (effekseerContext) play(); }, 0); }
                 if (seekAfterLoad) {
                     const { frame, seed } = seekAfterLoad;
@@ -5068,27 +5104,32 @@ class DatabaseAnimationEditor {
         // not do it). Every seeded play starts after one, which costs about
         // as much as ticking the effect through once, undrawn.
         const PRIMER_SEED = 1;
-        // budget (ms): the length probe only. The primer must tick the same
-        // count every time, or the pool it leaves differs.
-        const runPass = (ticks, budget = Infinity) => {
+        const beginPass = () => {
             const pass = effekseerContext.play(effect);
-            if (!pass) return 0;
+            if (!pass) return null;
             if (pass.setRandomSeed) pass.setRandomSeed(PRIMER_SEED);
             applyHandleParams(pass);
-            const started = performance.now();
-            let ticked = 0;
-            while (pass.exists && ticked < ticks && performance.now() - started < budget) {
-                effekseerContext.update();
-                ticked++;
-            }
+            return pass;
+        };
+        // Whether the pass was still running.
+        const endPass = pass => {
             const open = pass.exists;
             if (open) pass.stop();
             effekseerContext.update();
-            return open ? -ticked : ticked;
+            return open;
+        };
+        // The primer must tick the same count every time, or the pool it
+        // leaves differs.
+        const runPass = ticks => {
+            const pass = beginPass();
+            if (!pass) return;
+            for (let ticked = 0; pass.exists && ticked < ticks; ticked++) effekseerContext.update();
+            endPass(pass);
         };
 
         // A new handle of this play, its seed fixed before its first tick.
         const startHandle = () => {
+            finishMeasuring();
             effekseerContext._makeContextCurrent?.();
             if (handle) { handle.stop(); handle = null; }
             effekseerContext.update();
@@ -5111,13 +5152,56 @@ class DatabaseAnimationEditor {
         // The primer pass, run until the effect ends: one still running at
         // 1800 ticks or 250 ms is open (a "+" after its length).
         // Only while no handle plays: context.update() moves every handle on.
-        const measureLength = () => {
+        // `sliced`: a few milliseconds at a time, so that a step through the
+        // animation list is not held up by it.
+        const measureLength = (sliced = false) => {
+            dropMeasuring();
             if (!effekseerContext || !effect || !effect.isLoaded || handle) return;
             effekseerContext._makeContextCurrent?.();
-            const ticked = runPass(1800, 250);
-            lengthOpen = ticked < 0;
-            lengthFrames = Math.abs(ticked);
+            measuring = { pass: beginPass(), ticked: 0, spent: 0, timer: null };
+            goOnMeasuring(sliced ? 6 : Infinity);
+        };
+        // The pass measureLength runs, while it runs.
+        let measuring = null;
+        const goOnMeasuring = slice => {
+            const now = measuring;
+            const started = performance.now();
+            const budget = Math.min(slice, 250 - now.spent);
+            const running = () => !!now.pass && now.pass.exists && now.ticked < 1800;
+            while (running() && performance.now() - started < budget) {
+                effekseerContext.update();
+                now.ticked++;
+            }
+            now.spent += performance.now() - started;
+            if (running() && now.spent < 250) {
+                now.timer = setTimeout(() => {
+                    if (measuring !== now) return;
+                    effekseerContext._makeContextCurrent?.();
+                    goOnMeasuring(6);
+                }, 0);
+                return;
+            }
+            measuring = null;
+            lengthOpen = !!now.pass && endPass(now.pass);
+            lengthFrames = now.ticked;
             lengthStale = false;
+            updateCounter();
+            syncControls();
+        };
+        // A play or a scrub needs the length: the rest at once.
+        const finishMeasuring = () => {
+            if (!measuring) return;
+            clearTimeout(measuring.timer);
+            effekseerContext._makeContextCurrent?.();
+            goOnMeasuring(Infinity);
+        };
+        const dropMeasuring = () => {
+            if (!measuring) return;
+            const { pass, timer } = measuring;
+            clearTimeout(timer);
+            measuring = null;
+            effekseerContext._makeContextCurrent?.();
+            if (pass) endPass(pass);
         };
 
         const updateCounter = () => {
@@ -5190,6 +5274,7 @@ class DatabaseAnimationEditor {
         // sounds unheard and its flashes run, so the picture matches playback.
         const seekTo = (target, replay = false) => {
             if (!effekseerContext || !gl || !effect || !effect.isLoaded) return;
+            finishMeasuring();
             // One frame past the shown one while the effect still runs (or may):
             // the measured length is only the primer's.
             const onward = !!(handle && handle.exists) || lengthOpen || lengthStale;
@@ -5257,6 +5342,7 @@ class DatabaseAnimationEditor {
             }
             if (isPlaying) return;
 
+            finishMeasuring();
             isPlaying = true;
             isPaused = false;
             startTime = Date.now();
@@ -5311,7 +5397,8 @@ class DatabaseAnimationEditor {
             redrawPreviewBackground();
 
             // A speed edit made while playing is measured now nothing plays.
-            if (lengthStale) measureLength();
+            if (measuring) dropMeasuring();
+            else if (lengthStale) measureLength();
 
             currentFrame = 0;
             updateCounter();
@@ -5328,7 +5415,9 @@ class DatabaseAnimationEditor {
             // just because their canvas left the DOM. The next Effekseer
             // animation takes the same pair (_parkEffekseerStage).
             this._registerDetailCleanup(() => {
+                clearTimeout(loadTimer);
                 effekseerContext?._makeContextCurrent?.();
+                try { dropMeasuring(); } catch (e) {}
                 try { if (handle) handle.stop(); } catch (e) {}
                 if (animationFrameId) {
                     cancelAnimationFrame(animationFrameId);
@@ -5350,7 +5439,10 @@ class DatabaseAnimationEditor {
                     gl = null;
                 }
             });
-            loadEffect();
+            // The page first: an effect with its textures, models and materials
+            // takes 100 to 600 ms to load, and one stepped past in the list
+            // needs none of it.
+            loadTimer = setTimeout(loadEffect, DatabaseAnimationEditor.EFFECT_LOAD_DELAY);
         } else {
             // Display error on canvas
             gl = canvas.getContext('2d');
