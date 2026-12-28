@@ -87,10 +87,11 @@ class TilesetPaletteViewer {
      */
     static get TURNS() {
         const turn = '<path d="M12.6 5.4A5.4 5.4 0 1 0 13.4 9.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.6 1.9v4.4H9.2z" fill="currentColor"/>';
-        const flip = '<path d="M8 1.5v13" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.6"/><path d="M6.2 4v8L1.2 12z" fill="currentColor"/><path d="M9.8 4v8l5 0z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>';
+        const flipH = '<path d="M8 1.6v2.3M8 6.85v2.3M8 12.1v2.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" opacity="0.75"/><path d="M1.8 3.2L6.3 8l-4.5 4.8z" fill="currentColor" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/><path d="M14.2 3.2L9.7 8l4.5 4.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>';
+        const flipV = '<path d="M1.6 8h2.3M6.85 8h2.3M12.1 8h2.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" opacity="0.75"/><path d="M3.2 1.8L8 6.3l4.8-4.5z" fill="currentColor" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/><path d="M3.2 14.2L8 9.7l4.8 4.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>';
         return [
-            { op: 'flipH', label: 'Flip Horizontally', art: flip },
-            { op: 'flipV', label: 'Flip Vertically', art: `<g transform="rotate(90 8 8)">${flip}</g>` },
+            { op: 'flipH', label: 'Flip Horizontally', art: flipH },
+            { op: 'flipV', label: 'Flip Vertically', art: flipV },
             { op: 'rotateCCW', label: 'Rotate Counterclockwise', art: `<g transform="matrix(-1 0 0 1 16 0)">${turn}</g>` },
             { op: 'rotateCW', label: 'Rotate Clockwise', art: turn }
         ];
@@ -98,7 +99,7 @@ class TilesetPaletteViewer {
 
     static turnButtonsHtml() {
         return TilesetPaletteViewer.TURNS.map(({ op, art }) =>
-            `<button type="button" class="rr-brush-turn" data-turn="${op}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">${art}</svg></button>`).join('');
+            `<button type="button" class="rr-brush-turn" data-turn="${op}"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">${art}</svg></button>`).join('');
     }
 
     /** Their tooltips, in the editor's language, each ending with its key. */
