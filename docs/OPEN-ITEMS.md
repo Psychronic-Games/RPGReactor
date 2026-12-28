@@ -57,6 +57,12 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 4. **Battle start** (was 23): Classic battles now warm party and troop skills, action sequences, animations, pictures and 3D Battle Room projectile models two per frame on `Scene_Battle.start`/`update` (`ReactorFight.Stage.warmBattle`, runtime 20261217.3, verified live in NW.js on both 2D Classic and 3D Battle Room alongside Effekseer preloading from PR 120). Left: re-measure the first two seconds on weak GPUs to confirm whether any 0.4–0.8 s stop remains.
 5. **The party's seven models are 3.0 million triangles,** drawn every frame; stops of 30-59 ms while the camera turns at 600 fps in the Reactor room (was 24 (i), (l)).
 6. **Very large pictures on the card** (runtime 20261210.2): only the squares of a picture over the texture limit that are near the screen are on the graphics card (79 to 91 MB of a 6500 x 17000 parallax at a dash, against 442). The tuned version is measured on the Iris Xe under OpenGL only: measure it under Direct3D 11 (`scratchpad/bigpar-laptop/README.md`), then remove its five switches.
+7. **WebGPU renderer follow-ups** (code read 2026-12-27, 0.99.8.7), in order:
+   - Device loss (driver reset, sometimes sleep): `WGPU._deviceLost` is set and `prepareFrame` stops drawing, in the game and the 3D Map Editor; nothing found that rebuilds the device or falls back to WebGL2.
+   - Iris Xe: WebGPU mode no longer picks OpenGL for a playtest, that laptop's best measured path. Compare WebGPU with WebGL2 there, then choose the weak-GPU default.
+   - The owner found WebGPU faster on every system tested, with some bugs and quirks to fix later (2026-12-27). No numbers against WebGL2 are written down (the 30-45% slower figure is the old prototype).
+   - `webgpu-renderer.test.cjs` mostly matches source text; a rendered-frame check would catch what it cannot.
+   - Linux: the Demo runs on WebGPU on the RTX 5070 desktop (forest, arena and airfield maps looked at 2026-12-28; no battle played). `nwjs-linux` there reports Chromium 157, not the 159 of NW.js 0.122.
 
 ## F. Elsewhere or parked
 

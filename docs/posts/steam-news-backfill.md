@@ -846,3 +846,42 @@ Full notes: [url=https://rpgreactor.org/docs/release-notes/0-99-8-6]release note
 
 [b]Wishlist and follow RPG Reactor on Steam[/b] to hear about every update, and Steam will let you know the day it launches.
 ```
+
+---
+
+## 19. RPG Reactor Updated to 0.99.8.7
+- Date: 2026-12-27 · Type: Regular Update · Cover: 04-assembly-builder-214-parts.jpg · Status: published 2026-12-27 18:30 PT, https://store.steampowered.com/news/app/4817110/view/268690734545112019
+- Subtitle: A faster WebGPU 3D renderer, stackable screen filters, planes to fly and 214 Assembly Builder parts
+- Summary: A modern, faster WebGPU renderer, 18 screen filters you can stack, pixel-precise tiles, aircraft and dogfights, and a touch-friendly editor.
+
+```
+RPG Reactor comes to Steam on January 21, 2027!
+
+[img]01-webgpu-ironwing-airfield.jpg[/img]
+[b]A modern, faster 3D renderer, and a city to try it in.[/b] 3D maps, battle rooms and the 3D map editor now run on WebGPU, for higher performance and more room for characters, effects and action on screen. 2D games run faster in this update too. Where WebGPU isn't available, RPG Reactor switches to WebGL2 by itself. See it in the Demo's new Ironwing Airfield: fly planes that need takeoff speed, stall, roll and loop, eject by parachute, and fight a 10 v 10 dogfight with wingmen at your side. Back on the ground, drive any parked car in the city with your party along for the ride.
+
+[img]02-screen-layers-filters.jpg[/img]
+[b]Give your game a look with 18 screen filters.[/b] CRT TV, VHS tape, Game Boy, PS1, Hologram, Thermal, Night vision, Underwater, Horror and more. Stack them in the new Screen Layers panel with images, video overlays and clickable interfaces, drag them into order, turn them on with switches or variables, and see it all live in the editor.
+
+[img]03-subgrid-tile-rotation.jpg[/img]
+[b]Put tiles exactly where you want them.[/b] Place tiles on the full grid, at 1/2 or 1/4 of a tile, or to the single pixel. You can also flip and rotate autotiles now, and they still join up with their neighbors.
+
+[img]04-assembly-builder-214-parts.jpg[/img]
+[b]214 parts in the Assembly Builder.[/b] Every older part has been redrawn in finer detail, and there are new aircraft, tank, truck, car and city parts to kitbash with. Your saved designs pick up the new detail automatically.
+
+[img]05-character-builder-creatures.jpg[/img]
+[b]Better creatures in the Character Builder.[/b] Horns, wings and tails now grow naturally out of the body, demons and dragons get veined leather wings, and beastfolk and animals have thicker fur.
+
+[img]08-mobile-touch-ui.jpg[/img]
+[b]Make games on a touchscreen.[/b] Turn on the new Touch UI for a quick bar, slide-over panels and pinch zoom in the editor, plus an on-screen D-pad and action buttons in your game.
+
+[b]Smarter, livelier battles.[/b] New options you can turn on per project: Enemy Levels, enemies that think up to three turns ahead, hit animations for normal, critical, drained, absorbed and blocked hits, and animations that fit the size of their target.
+
+Also new: Forge > MV/MZ Generator, which links your generator folders to make faces, walking sheets and battlers right in the editor; crash damage for vehicles; subtitles for 3D dialogue; saving in the background; faster battles; and native-speaker reviews of the Traditional Chinese, Russian, Korean, Thai and Indonesian translations.
+
+Thanks to our contributors jeltedeproft, Xehanort88, puranjanhz32-hue, angting-ai, johnprox, ReuHomi, Thakonkert and Rifkiend.
+
+Full notes: [url=https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.7]GitHub[/url]
+
+[b]Wishlist and follow RPG Reactor on Steam[/b] to hear about every update, and Steam will let you know the day it launches.
+```
