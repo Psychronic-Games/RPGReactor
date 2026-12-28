@@ -1423,6 +1423,9 @@
         .database-list .database-list-item {
             padding-inline: 10px;
             border-radius: 3px;
+            /* Rows out of sight are not laid out or painted: a list can have thousands. */
+            content-visibility: auto;
+            contain-intrinsic-block-size: auto 16px;
         }
 
         .database-list-item:hover {

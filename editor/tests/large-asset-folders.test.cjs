@@ -157,3 +157,16 @@ test('the length of an effect is measured in short slices, and at once where a p
         assert.equal(endless.api.state.lengthFrames, cost === 0.5 ? 500 : 1800);
     }
 });
+
+test('a flash section that starts hidden draws its pictures when it is shown', () => {
+    const Section = require(src('database/TargetFlashSection.js'));
+    const drawn = [];
+    const section = Object.create(Section.prototype);
+    Object.assign(section, { element: { style: { display: 'none' } }, _captions: { *[Symbol.iterator]() { drawn.push(1); throw new Error('drawing'); } } });
+    section._refresh();
+    assert.equal(drawn.length, 0);
+    assert.throws(() => section.setVisible(true), /drawing/);
+    const code = fs.readFileSync(src('database/TargetFlashSection.js'), 'utf8');
+    assert.match(code, /if \(timing\.hidden\) this\.element\.style\.display = 'none';[\s\S]{0,80}this\._build\(\);\s*this\.set\(null\);/);
+    assert.match(fs.readFileSync(src('database/DatabaseAnimationEditor.js'), 'utf8'), /new TargetFlashSection\([\s\S]{0,900}hidden: true\s*\}\);/);
+});

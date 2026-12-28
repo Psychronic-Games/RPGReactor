@@ -2496,9 +2496,10 @@ class DatabaseAnimationEditor {
             duration: () => DatabaseAnimationEditor.readNumericInput('timing-duration', 8),
             setDuration: frames => { durationInput.value = frames; },
             target: () => this._previewTargetRect({ width: 0, height: 0 }),
-            frameScale: isSpriteAnimation ? 4 : 1
+            frameScale: isSpriteAnimation ? 4 : 1,
+            // Drawn when a flash on the target is chosen, not for every animation shown.
+            hidden: true
         });
-        flashSection.setVisible(false);
         container.querySelectorAll('input[name="flash-type"]').forEach(radio => {
             radio.addEventListener('change', () => { if (radio.checked) flashSection.setVisible(radio.value === '1'); });
         });
