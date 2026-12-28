@@ -519,6 +519,27 @@ function normalizeArchiveEntries(root, when = new Date('2000-01-01T00:00:00.000Z
     visit(root);
 }
 
+/** Chromium locale packs needed for RPG Reactor's 18 supported editor languages (drops 40+ unused locales and .pak.info). */
+const KEEP_NW_LOCALE_PAKS = new Set([
+    'en-US.pak', 'en-GB.pak', 'ar.pak', 'de.pak', 'el.pak', 'es.pak', 'es-419.pak',
+    'fr.pak', 'id.pak', 'it.pak', 'ja.pak', 'ko.pak', 'pl.pak', 'pt-BR.pak',
+    'pt-PT.pak', 'ru.pak', 'th.pak', 'tr.pak', 'vi.pak', 'zh-CN.pak', 'zh-TW.pak',
+]);
+
+function pruneUnusedNwLocales(appDir) {
+    const localesDir = path.join(appDir, 'locales');
+    if (!fs.existsSync(localesDir)) return;
+    let removed = 0;
+    for (const entry of fs.readdirSync(localesDir, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        if (!KEEP_NW_LOCALE_PAKS.has(entry.name)) {
+            fs.rmSync(path.join(localesDir, entry.name), { force: true });
+            removed++;
+        }
+    }
+    if (removed > 0) logDim(`  Pruned ${removed} unused Chromium locale files from locales/.`);
+}
+
 function createArchive(archiveName, sourceDir, innerDirName, preserveSymlinks) {
     const outPath = path.join(outputDir, archiveName);
     logInfo(phrase('Creating archive: {file}', { file: archiveName }));
@@ -537,7 +558,7 @@ function createArchive(archiveName, sourceDir, innerDirName, preserveSymlinks) {
             env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
         });
     } else {
-        const flags = preserveSymlinks ? '-qryX' : '-qrX';
+        const flags = preserveSymlinks ? '-9qryX' : '-9qrX';
         execFileSync('zip', [flags, outPath, innerDirName], {
             cwd: sourceDir, env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
         });
@@ -581,7 +602,7 @@ function createNwPackage(sourceDir, destPath) {
             env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
         });
     } else {
-        execFileSync('zip', ['-qrX', destPath, '.'], {
+        execFileSync('zip', ['-9qrX', destPath, '.'], {
             cwd: sourceDir, env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
         });
     }
@@ -1380,6 +1401,8 @@ function buildWeb(stageRoot, stagingDir) {
             fs.copyFileSync(src, path.join(stageRoot, file));
         }
     }
+    // Storefront promo image is never loaded by the desktop or web editor UI.
+    fs.rmSync(path.join(stageRoot, 'images', 'rpg-reactor-itch.png'), { force: true });
 
     // NW.js derives the Chromium user-data directory from the manifest's
     // `name`, and Chromium migrates a profile forward ONLY: one run of a
@@ -1562,6 +1585,7 @@ function buildWeb(stageRoot, stagingDir) {
                     // macOS app payload is copied into the branded .app bundle
                     // during finalization below.
                 } else if (plat === 'win' || plat === 'linux') {
+                    pruneUnusedNwLocales(appDir);
                     // Keep nw.exe/nw clean for playtest. The editor payload is
                     // appended to the branded executable instead of placed in
                     // package.nw, because package.nw contaminates sibling NW
