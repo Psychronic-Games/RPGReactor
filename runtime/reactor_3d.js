@@ -60,6 +60,8 @@ Reactor3D.touchMaterial = function(material) {
     if (Array.isArray(material)) { for (const each of material) Reactor3D.touchMaterial(each); return material; }
     const data = material.userData || (material.userData = {});
     data.rrStamp = (data.rrStamp || 0) + 1;
+    // The WebGPU shaders read copies of its values (WebGPU.Materials.syncTouched).
+    if (Reactor3D.WebGPU && Reactor3D.isWebGPU && Reactor3D.isWebGPU()) Reactor3D.WebGPU.Materials._touched.add(material);
     return material;
 };
 /** The editor supplies same-origin URLs for its externally loaded runtime. */
@@ -6030,7 +6032,9 @@ Reactor3D.Viewport.prototype._pixiTexture = function(key, make, flip) {
 Reactor3D.Viewport.prototype.passSprite = function(slot) {
     if (this._webgpu) {
         if (Reactor3D.WebGPU) Reactor3D.WebGPU.setDirectComposite(this, true);
-        return new PIXI.Sprite(PIXI.Texture.EMPTY);
+        // Shows nothing while the canvas lies behind the stage; the world's picture when it must be in it (WebGPU.Stage).
+        this._guestInStage = false;
+        return this._guestSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     }
     const shown = this._shownWith || (this._shownWith = Object.create(null));
     // Only where a screen pixel is a pixel of the full-size target (an enlarged canvas enlarges that target in turn).
@@ -6424,8 +6428,10 @@ Reactor3D.Viewport.prototype.renderGuest = function(scene, camera) {
     if (this._webgpu) {
         if (!scene || !camera) return false;
         this.resize();
-        if (Reactor3D.WebGPU) Reactor3D.WebGPU.ensureDirectComposite(this, Reactor3D.GUEST_SLOT);
+        if (Reactor3D.WebGPU && !this._guestInStage) Reactor3D.WebGPU.ensureDirectComposite(this, Reactor3D.GUEST_SLOT);
         this.render(Reactor3D.GUEST_SLOT, scene, camera);
+        this._guestLast = { scene, camera };
+        if (this._guestInStage) this._copyGuest();
         return true;
     }
     if (!this._shared || !scene || !camera) return false;
@@ -6439,6 +6445,9 @@ Reactor3D.Viewport.prototype.releaseSlot = function(slot) {
     if (this._webgpu) {
         if (slot === Reactor3D.GUEST_SLOT && Reactor3D.WebGPU) {
             Reactor3D.WebGPU.setDirectComposite(this, false, Reactor3D.GUEST_SLOT);
+            this._dropGuestCopy();
+            this._guestSprite = this._guestLast = null;
+            this._guestInStage = false;
         }
         return;
     }
@@ -11637,7 +11646,8 @@ Reactor3D.groundSlopeMaterial = function(material, tilesW, tilesH, cliff, slope,
  */
 Reactor3D.MapScene.prototype.setRoomCliff = function(cliff, load) {
     const floor = (this._meshes || []).find(mesh => mesh && mesh.userData && mesh.userData.roomPiece === "floor");
-    const own = floor && floor.material && floor.material.__reactorGroundSlope;
+    const laid = floor && floor.material && (floor.material.__rrSrcMat || floor.material);
+    const own = laid && laid.__reactorGroundSlope;
     if (!own || !cliff) return false;
     const name = typeof cliff.name === "string" ? cliff.name.trim() : Reactor3D.GROUND_CLIFF;
     const slope = Reactor3D.clampCliffSlope(cliff.slope);

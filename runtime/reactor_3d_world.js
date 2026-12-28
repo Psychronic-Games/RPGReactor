@@ -4165,7 +4165,7 @@ Reactor3D.LayeredPieces = {
     eligible(mesh, mapScene) {
         if (!this.supported() || !mesh || !mesh.userData) return false;
         if (!mesh.userData.pieces || mesh.userData.rrFoliageChunk || mesh.userData.rrBushChunk !== undefined) return false;
-        const m = mesh.material;
+        const m = this.own(mesh.material);
         if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorPieces || m.transparent || m.__reactorSelfLit) return false;
         if (m.color && (m.color.r !== 1 || m.color.g !== 1 || m.color.b !== 1)) return false;
         if (Reactor3D.shineOf && Reactor3D.shineOf(m)) return false;
@@ -4178,8 +4178,24 @@ Reactor3D.LayeredPieces = {
         return true;
     },
 
+    /**
+     * The material a piece was laid with. WebGPU puts its own in its place once the chunk was drawn, and that one
+     * doesn't say how a rock is laid: a rock batched after it lost its own way of laying its picture (it was
+     * stretched over the slopes), and its batch was made twice. Batches are told apart by what was laid.
+     */
+    own(material) { return (material && material.__rrSrcMat) || material; },
+
+    /**
+     * A material's picture as its file has it. While it goes up to the GPU the texture holds a decoded copy that is
+     * flipped already: packed from that one, the picture stood on its head in its layer, on a slow load and not on a fast one.
+     */
+    picture(map) {
+        const W = Reactor3D.ShaderWarmup;
+        return map ? (W && typeof W.sourceImage === "function" ? W.sourceImage(map) : map.image) : null;
+    },
+
     modeOf(mesh) {
-        const m = mesh.material;
+        const m = this.own(mesh.material);
         if (m.__reactorTriplanar) return 2;
         if (m.side === THREE.DoubleSide) return m.__reactorRock ? 3 : 1;
         return 0;
@@ -4220,6 +4236,7 @@ Reactor3D.LayeredPieces = {
 
     register(mapScene, material) {
         const lp = this.stateOf(mapScene);
+        material = this.own(material);
         let idx = lp.byMat.get(material);
         if (idx !== undefined) return idx;
         if (lp.list.length >= this.MAX_LAYERS) return -1;
@@ -4339,7 +4356,7 @@ self.onmessage = async (ev) => {
         const maxLive = limit <= 4 ? 1 : Infinity;
         let ctx = null, worked = 0;
         for (let i = 0; i < lp.list.length; i++) {
-            const img = lp.list[i].map && lp.list[i].map.image;
+            const img = this.picture(lp.list[i].map);
             if (!img || typeof img !== "object") continue;
             const cached = this._layerCache.get(img);
             if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) continue;
@@ -4422,7 +4439,7 @@ self.onmessage = async (ev) => {
             const data = new Uint8Array(layerBytes * count);
             let ctx = null;
             for (let i = 0; i < count; i++) {
-                const img = lp.list[i].map && lp.list[i].map.image;
+                const img = this.picture(lp.list[i].map);
                 const cached = this.CACHE_LAYERS && img && typeof img === "object" ? this._layerCache.get(img) : null;
                 if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) {
                     data.set(cached.bytes, i * layerBytes);
@@ -4692,6 +4709,9 @@ Reactor3D.DrawBatches = {
         this._scenes.add(mapScene);
     },
 
+    /** The material a chunk was laid with (see LayeredPieces.own). */
+    own(material) { return (material && material.__rrSrcMat) || material; },
+
     /** Whether a chunk mesh can be drawn with others of its kind. */
     eligible(mesh) {
         if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh) return false;
@@ -4717,7 +4737,7 @@ Reactor3D.DrawBatches = {
     /** True for transparent glass/window piece chunks (untextured or same-map) that can merge into ONE RGBA vertex-colored super-batch per region. */
     isColorGlass(mesh) {
         if (!mesh || !mesh.userData || !mesh.userData.pieces) return false;
-        const m = mesh.material, g = mesh.geometry;
+        const m = this.own(mesh.material), g = mesh.geometry;
         if (!m || !g || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial)) return false;
         if (!m.transparent || m.depthWrite || m.vertexColors || m.blending !== THREE.NormalBlending) return false;
         if (m.map && (!m.__reactorPieces || m.map.isVideoTexture || m.map.isDataArrayTexture || m.map.isCubeTexture)) return false;
@@ -4763,17 +4783,18 @@ Reactor3D.DrawBatches = {
         if (geometry.isInstancedBufferGeometry && geometry.index) layout += "|index#" + this.idOf(geometry.index);
         const hook = mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ? this.idOf(mesh.onBeforeRender) : 0;
         const LP = Reactor3D.LayeredPieces;
+        const material = this.own(mesh.material);
         const layered = !!(LP && LP.eligible(mesh, mapScene));
         const colorGlass = !layered && this.isColorGlass(mesh);
-        const glass = !layered && mesh.material && mesh.material.transparent && mesh.userData && mesh.userData.pieces && LP && LP.GLASS_REGION > 0;
+        const glass = !layered && material && material.transparent && mesh.userData && mesh.userData.pieces && LP && LP.GLASS_REGION > 0;
         // Cap instanced foliage batch regions at 48x48 so distance-rank instanceCount thinning stays sharp!
         const isFoliageInst = !!(mesh.userData && mesh.userData.rrFoliageChunk);
         const useRegion = isFoliageInst ? (this.REGION_FOLIAGE || 48) : (layered && LP.REGION > 0 ? LP.REGION : glass ? LP.GLASS_REGION : region);
         const matKey = layered
             ? ("LP:" + LP.modeOf(mesh))
             : colorGlass
-                ? ("GLASS:" + (mesh.material.map ? mesh.material.map.id : 0) + ":" + (mesh.material.side | 0) + ":" + (mesh.material.__reactorLit ? 1 : 0) + ":" + (mesh.material.__reactorPieces ? 1 : 0))
-                : mesh.material.id;
+                ? ("GLASS:" + (material.map ? material.map.id : 0) + ":" + (material.side | 0) + ":" + (material.__reactorLit ? 1 : 0) + ":" + (material.__reactorPieces ? 1 : 0))
+                : material.id;
         return mesh.parent.id + "/" + Math.floor(cell.x / useRegion) + "," + Math.floor(cell.y / useRegion) + "/" + matKey + "/" + mesh.renderOrder
             + "/" + mesh.layers.mask + "/" + (mesh.castShadow ? 1 : 0) + (mesh.receiveShadow ? 1 : 0) + "/" + mesh.frustumCulled + "/" + hook + "/" + layout;
     },
@@ -4916,13 +4937,13 @@ Reactor3D.DrawBatches = {
             const hiddenGroup = batch.parent && batch.parent._rrBatchedChunks;
             let kept = 0;
             for (let i = 0; i < members.length; i++) {
-                const m = members[i];
+                const m = members[i], own = this.own(m.material);
                 const inParent = m.parent === batch.parent || (hiddenGroup && m.parent === hiddenGroup);
                 const matOk = batch.layered
-                    ? (m.userData.rrBatchedMat === m.material && lpOn && LP.eligible(m, mapScene))
+                    ? (m.userData.rrBatchedMat === own && lpOn && LP.eligible(m, mapScene))
                     : batch.colorGlass
-                        ? (m.userData.rrBatchedMat === m.material && this.isColorGlass(m))
-                        : (m.material === batch.material && !(lpOn && LP.eligible(m, mapScene)));
+                        ? (m.userData.rrBatchedMat === own && this.isColorGlass(m))
+                        : (own === batch.material && !(lpOn && LP.eligible(m, mapScene)));
                 if (inParent && matOk && m.userData.rrBatchedIn === batch) { members[kept++] = m; continue; }
                 this.leave(m, batch);
                 batch.dirty = true;
@@ -4943,10 +4964,10 @@ Reactor3D.DrawBatches = {
                 const colorGlass = !layered && this.isColorGlass(m);
                 const key = this.keyOf(m, mapScene);
                 let batch = state.batches.get(key);
-                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: m.material, layered, colorGlass, mode: layered ? LP.modeOf(m) : -1, members: [], mesh: null, dirty: true });
+                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: this.own(m.material), layered, colorGlass, mode: layered ? LP.modeOf(m) : -1, members: [], mesh: null, dirty: true });
                 batch.members.push(m);
                 m.userData.rrBatchedIn = batch;
-                m.userData.rrBatchedMat = m.material;
+                m.userData.rrBatchedMat = this.own(m.material);
                 batch.dirty = true;
                 batch.job = null;
             }
@@ -5111,7 +5132,7 @@ Reactor3D.DrawBatches = {
             if (ok) material = LP.materialFor(mapScene, batch.mode);
             else layerIds = null;
         } else if (batch.colorGlass) {
-            material = this.colorGlassMaterialFor(first.material);
+            material = this.colorGlassMaterialFor(this.own(first.material));
         }
         const geometry = made || (first.geometry.isInstancedBufferGeometry ? this.mergeInstanced(members) : this.merge(members, layerIds, !!batch.colorGlass));
         if (this.FREE_ARRAYS) {

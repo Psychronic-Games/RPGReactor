@@ -6232,8 +6232,10 @@
             _contexts: new Map(),
             _interactive: interactive,
             _mapLayer: mapLayer,
-            _dismissed: false,
-            _visibilityAlpha: initialShown && ReactorUI.evaluateCondition(record.visible, scene) ? 1 : 0,
+            // A screen layer closed by its own Close button stays closed while the player stays on the map
+            // (the layer remembers it over the menu and battles), until its conditions stop holding once.
+            _dismissed: !!options.dismissed,
+            _visibilityAlpha: initialShown && !options.dismissed && ReactorUI.evaluateCondition(record.visible, scene) ? 1 : 0,
             addWindow(window) {
                 if (options.container && options.container.addChild) options.container.addChild(window);
                 else if (options.addWindow) options.addWindow(window);
@@ -6272,6 +6274,11 @@
                     }
                 } catch (e) { console.error("ReactorUI: map UI pushScene failed", e); }
             },
+            setDismissed(dismissed) {
+                if (this._dismissed === dismissed) return;
+                this._dismissed = dismissed;
+                if (options.onDismissed) options.onDismissed(dismissed);
+            },
             close() {},
             closeAll() {},
             beginCloseTransition(cb) { if (typeof cb === "function") cb(); },
@@ -6282,7 +6289,7 @@
             runAction(action) {
                 if (!action) return;
                 if (action.type === "close" || action.type === "closeAll") {
-                    this._dismissed = true;
+                    this.setDismissed(true);
                     return;
                 }
                 if (action.type === "commonEvent") {
@@ -6336,6 +6343,9 @@
             // `_standDown`: its owner has it leave for now (a battle HUD while the battle's results are shown).
             const shown = !this._standDown && ReactorUI.evaluateCondition(this._interface.visible, scene)
                 && !this._dismissed && (!options.externalCondition || !!options.externalCondition());
+            // Closed by its button and no longer asked for: the next time its conditions hold, it opens again.
+            if (this._dismissed && !(ReactorUI.evaluateCondition(this._interface.visible, scene)
+                && (!options.externalCondition || !!options.externalCondition()))) this.setDismissed(false);
             // Hidden as a whole and staying so (a HUD behind a switch, a battle HUD standing down): its
             // windows were hidden on the frame it faded out, and they do no work until it shows again.
             if (!shown && this._hiddenWhole && this._visibilityAlpha <= 0) return;

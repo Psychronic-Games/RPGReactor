@@ -454,7 +454,11 @@
         // fog goes on from where it was, and how many times the view has gone
         // round a looping map, so a layer that follows the map at another rate
         // does not jump at the seam.
-        played: { mapId: 0, frames: 0, lapsX: 0, lapsY: 0 }
+        played: { mapId: 0, frames: 0, lapsX: 0, lapsY: 0 },
+        // What its screen layers keep in the same way, by place in the stored
+        // list: the interfaces the player closed, and where each video was. A
+        // visit ends when a map is set up or another game is loaded.
+        visit: { map: null, closed: new Set(), videos: new Map() }
     };
 
     function loadBitmap(name) {
@@ -650,6 +654,11 @@
         return "movies/" + clean.split("/").map(encodeURIComponent).join("/");
     }
 
+    /** The player has come to a map: every closed interface may open again, and every video starts at its beginning. */
+    function newVisit() {
+        state.visit = { map: typeof $gameMap !== "undefined" ? $gameMap : null, closed: new Set(), videos: new Map() };
+    }
+
     function createSet(spriteset) {
         const stored = $dataMap && Array.isArray($dataMap.rrImageLayers) ? $dataMap.rrImageLayers : [];
         const entries = [];
@@ -675,6 +684,7 @@
             played.lapsX = 0;
             played.lapsY = 0;
         }
+        if (state.visit.map !== $gameMap) newVisit();
         const tileWidth = $gameMap.tileWidth(), tileHeight = $gameMap.tileHeight();
         const columns = $gameMap.width(), rows = $gameMap.height();
         const loopX = $gameMap.isLoopHorizontal(), loopY = $gameMap.isLoopVertical();
@@ -689,6 +699,7 @@
             started: false,
             held: false,
             waited: 0,
+            visit: state.visit,
             tileWidth, tileHeight, columns, rows, loopX, loopY,
             // One lap of a looping map in pixels, how far past the screen's
             // edge a picture drawn lap by lap reaches (a shake moves the map
@@ -726,6 +737,8 @@
                 videoTexture: null, // PIXI.Texture for "video"
                 videoLastTime: -1,
                 videoPlaying: false,
+                videoEnded: false,  // it had played to its end before the map was built again
+                videoRefused: false, // the browser would not start it yet
                 uiContainer: null,  // PIXI.Container for "ui"
                 uiOverlay: null,    // ReactorUI overlay instance for "ui"
                 drawn: false,       // this view of the map (2D or 3D) draws it
@@ -775,6 +788,12 @@
         video.preload = "auto";
         video.src = url;
         layer.video = video;
+        // Back from the menu or a battle, it goes on from where it was, as drifting fog does.
+        const kept = set.visit.videos.get(layer.storedIndex);
+        if (kept && kept.movie === spec.movie) {
+            layer.videoEnded = kept.ended;
+            try { video.currentTime = kept.time; } catch (_) {}
+        }
         let texture = null;
         if (PIXI.VideoSource) {
             const source = new PIXI.VideoSource({ resource: video, width: 1, height: 1, autoLoad: false, autoPlay: false, updateFPS: 0 });
@@ -792,6 +811,27 @@
         sprite.visible = false;
         set.tilemap.addChild(sprite);
         layer.sprite = sprite;
+    }
+
+    /** Remember where a video is, for when this map is built again (after the menu, after a battle). */
+    function keepVideoPlace(set, layer) {
+        const video = layer.video;
+        if (!video) return;
+        const time = Number(video.currentTime) || 0;
+        if (time > 0) set.visit.videos.set(layer.storedIndex, { movie: layer.spec.movie, time, ended: !!video.ended || layer.videoEnded });
+        else set.visit.videos.delete(layer.storedIndex);
+    }
+
+    function playVideo(layer) {
+        layer.videoRefused = false;
+        const refused = error => {
+            // A page may not start a film with sound before the player has touched it: it is asked again later.
+            if (error && error.name === "NotAllowedError" && layer.videoPlaying) layer.videoRefused = true;
+        };
+        try {
+            const p = layer.video.play();
+            if (p && p.catch) p.catch(refused);
+        } catch (error) { refused(error); }
     }
 
     function destroyVideoLayer(layer) {
@@ -858,6 +898,11 @@
             mapLayer: true,
             interactive: layer.spec.interactive,
             container: layer.uiContainer,
+            dismissed: set.visit.closed.has(layer.storedIndex),
+            onDismissed: closed => {
+                if (closed) set.visit.closed.add(layer.storedIndex);
+                else set.visit.closed.delete(layer.storedIndex);
+            },
             externalCondition: () => layer.wanted,
             externalOpacity: () => (layer.spec.opacity / 255) * ease(layer.level)
         });
@@ -942,12 +987,12 @@
             if (layer.video) {
                 if (layer.live && !layer.videoPlaying) {
                     layer.videoPlaying = true;
-                    try {
-                        const p = layer.video.play();
-                        if (p && p.catch) p.catch(() => {});
-                    } catch (_) {}
+                    // One that had already ended stays on its last picture: to play it would start it over.
+                    if (layer.videoEnded) layer.videoEnded = false;
+                    else playVideo(layer);
                 } else if (!layer.live && layer.videoPlaying) {
                     layer.videoPlaying = false;
+                    layer.videoRefused = false;
                     try { layer.video.pause(); } catch (_) {}
                 }
             }
@@ -1100,10 +1145,13 @@
                 layer.level = 0;
                 continue;
             }
-            if (!layer.kind) buildSprites(set, layer);
             layer.wanted = shown(spec,
                 spec.switch ? $gameSwitches.value(spec.switch) : true,
                 spec.when ? $gameVariables.value(spec.when.variable) : 0);
+            // An interface no longer asked for opens again the next time it is, however the player closed it.
+            if (!layer.wanted && layer.uiOverlay && layer.uiOverlay.setDismissed) layer.uiOverlay.setDismissed(false);
+            // Built knowing whether it is wanted: an interface asks at once.
+            if (!layer.kind) buildSprites(set, layer);
             // A map opens with its layers as their conditions have them: nothing fades in from a load.
             if (!set.started) layer.level = layer.wanted ? 1 : 0;
             const live = layer.wanted || layer.level > 0;
@@ -1229,6 +1277,7 @@
             }
             if (layer.paint !== layer.level) paint(layer);
             if (layer.layerType === "video") {
+                if (layer.videoRefused && layer.video && played.frames % 30 === 0) playVideo(layer);
                 if (layer.video && layer.videoSource && layer.video.readyState >= 2) {
                     const t = layer.video.currentTime;
                     if (t !== layer.videoLastTime) {
@@ -1442,7 +1491,10 @@
             for (let i = 0; i < set.layers.length; i++) {
                 const layer = set.layers[i];
                 expect(layer, null);
-                if (layer.layerType === "video") destroyVideoLayer(layer);
+                if (layer.layerType === "video") {
+                    keepVideoPlace(set, layer);
+                    destroyVideoLayer(layer);
+                }
                 else if (layer.layerType === "ui") destroyUILayer(layer);
             }
         }
@@ -1550,6 +1602,15 @@
                 return baseSweepStalledLoads.apply(this, arguments);
             };
             Bitmap._sweepStalledLoads.__rrImageLayers = true;
+        }
+
+        if (typeof Game_Map !== "undefined" && Game_Map.prototype.setup && !Game_Map.prototype.setup.__rrImageLayers) {
+            const baseSetup = Game_Map.prototype.setup;
+            Game_Map.prototype.setup = function() {
+                newVisit();
+                return baseSetup.apply(this, arguments);
+            };
+            Game_Map.prototype.setup.__rrImageLayers = true;
         }
 
         if (typeof Game_Map !== "undefined" && Game_Map.prototype.requestRefresh && !Game_Map.prototype.requestRefresh.__rrImageLayers) {

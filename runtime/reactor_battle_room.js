@@ -238,7 +238,12 @@
                     R.cutawayMarkMaterials(object);
                     if (typeof object.traverse === 'function') object.traverse(n => {
                         const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : null;
-                        if (mats) for (const m of mats) if (m) m.__rrPriority = true;
+                        if (mats) for (const m of mats) if (m) {
+                            m.__rrPriority = true;
+                            // On WebGPU a fighter is drawn from the start by the shader that can dissolve it, so its fall
+                            // waits for none.
+                            if (R.isWebGPU?.() && !m.userData?.rrDissolve) (m.userData = m.userData || {}).rrDissolve = { value: -1e9 };
+                        }
                     });
                 }
                 const hostGroup = this.world?.modelsGroup ? this.world.modelsGroup() : this.scene;

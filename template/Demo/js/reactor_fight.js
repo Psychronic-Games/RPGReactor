@@ -2611,6 +2611,9 @@
         const character = this.character(unit);
         const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
         if (character && scene && scene._spriteset && scene._spriteset.rrFightPopup) scene._spriteset.rrFightPopup(character, battler);
+        // The map shows its own number. One that a note's code asked for as on the battle screen would wait on the
+        // battler, and break the next Classic battle as its pictures are made (BattleManager.dropWaitingNumbers).
+        if (battler && battler.clearDamagePopup) battler.clearDamagePopup();
     };
 
     //-------------------------------------------------------------------------
@@ -3379,11 +3382,33 @@
 
     // Followers walk on their own during a fight instead of trailing the leader, and on the walk back after it
     // each makes for its own place: a step taken with every step of the leader's would never close the gap.
-    const updateFollowersMove = Game_Followers.prototype.updateMove;
-    Game_Followers.prototype.updateMove = function() {
-        if (this._rrRegroup || (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere())) return;
-        updateFollowersMove.call(this);
+    // A plugin that replaces the trailing outright (DotMoveSystem) takes this rule out with it, and the units of a
+    // battle crept after the leader, off the cells they were ordered to. So `F.installFollowers` puts the rule over
+    // the final method once every plugin is loaded (reactor_main.js).
+    F.installFollowers = function() {
+        const updateFollowersMove = Game_Followers.prototype.updateMove;
+        if (updateFollowersMove.rrFight) return;
+        const wrapped = function() {
+            if (this._rrRegroup || (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere())) return;
+            return updateFollowersMove.apply(this, arguments);
+        };
+        wrapped.rrFight = true;
+        Game_Followers.prototype.updateMove = wrapped;
+        // The walk back to the leader after a battle, taken once a frame even where a plugin keeps the method under its own.
+        const updateFollowers = Game_Followers.prototype.update;
+        Game_Followers.prototype.update = function() {
+            const walked = regrouping;
+            regrouping = true;
+            try {
+                if (this._rrRegroup && !walked) F.updateRegroup(this);
+                return updateFollowers.apply(this, arguments);
+            } finally {
+                regrouping = walked;
+            }
+        };
     };
+    let regrouping = false;
+    F.installFollowers();
     // Nor do they jump to the leader when it hops a ledge or climbs: each is a unit on its own cell.
     const jumpAllFollowers = Game_Followers.prototype.jumpAll;
     Game_Followers.prototype.jumpAll = function() {
@@ -3418,12 +3443,6 @@
     Game_Followers.prototype.gather = function() {
         if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere()) return;
         gatherFollowers.call(this);
-    };
-    // The walk back to the leader after a battle.
-    const updateFollowers = Game_Followers.prototype.update;
-    Game_Followers.prototype.update = function() {
-        if (this._rrRegroup) F.updateRegroup(this);
-        updateFollowers.call(this);
     };
     // In a battle a follower is a unit of its own: it keeps its own dimness (a fallen one stays dim, and a
     // fallen leader does not dim the rest) where a follower on the map takes the leader's. One put beside the

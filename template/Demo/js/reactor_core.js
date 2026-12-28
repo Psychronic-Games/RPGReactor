@@ -1303,6 +1303,38 @@ Graphics._frameChanged = function(updates) {
     return !now || last.stage !== this._app.stage || now.groups !== last.groups || now.pending !== last.pending;
 };
 
+/**
+ * Whether the stage, drawn now, would give the picture it gave last: nothing queued since (`_frameChanged`), and
+ * nothing in it that only settles what it shows while it is drawn: a tiling sprite whose origin moved, a window's
+ * pulsing cursor, a filter that moves by itself, a plugin's own drawing.
+ */
+Graphics._stageStill = function() {
+    if (this._frameChanged(0)) return false;
+    const root = this._app.stage.renderGroup;
+    return !!root && !this._drawsAnew(root);
+};
+
+Graphics._drawsAnew = function(group) {
+    const drawn = group._onRenderContainers;
+    if (drawn) for (let i = 0; i < drawn.length; i++) {
+        const item = drawn[i];
+        if (item.globalDisplayStatus < 7) continue;
+        if (typeof TilingSprite !== "undefined" && item instanceof TilingSprite) {
+            if (item.tilePosition.x !== Math.round(-item.origin.x) || item.tilePosition.y !== Math.round(-item.origin.y)) return true;
+        } else if (typeof Window !== "undefined" && item._windowskin !== undefined && item instanceof Window) {
+            if (item.active && item._cursorRect && item._cursorRect.width > 0 && item.openness > 0) return true;
+        } else if (!(typeof Tilemap !== "undefined" && item instanceof Tilemap) && !item._rrBigWatch) return true;
+    }
+    const steps = group.instructionSet && group.instructionSet.instructions, count = steps ? group.instructionSet.instructionSize : 0;
+    for (let i = 0; i < count; i++) {
+        const filters = steps[i].renderPipeId === "filter" && steps[i].filterEffect && steps[i].filterEffect.filters;
+        if (filters) for (const filter of filters) if (!(filter instanceof ColorFilter) && filter.enabled !== false) return true;
+    }
+    const children = group.renderGroupChildren;
+    if (children) for (let i = 0; i < children.length; i++) if (this._drawsAnew(children[i])) return true;
+    return false;
+};
+
 /** What the composite just drawn left behind, for the next refresh to compare with. */
 Graphics._noteComposite = function() {
     const last = this._lastComposite || (this._lastComposite = { textures: 0, stage: null, groups: 0, pending: 0 });
@@ -2899,7 +2931,9 @@ Graphics._onTick = function(deltaTime) {
                         const sp = cs[ci];
                         if (sp && sp.visible && !sp._rrDrawnByModel) { any2d = true; break; }
                     }
-                    if (!any2d) skipIdle2DPixi = true;
+                    // And only when the stage would draw the same picture again: fog drifts, a video plays, and a
+                    // plugin's display moves while the map and its characters stand still.
+                    if (!any2d && this._stageStill() && Reactor3D.WebGPU.Stage.still()) skipIdle2DPixi = true;
                 }
             }
             const skipUnchangedPixi = isDirectWgpu && !fightActive && (

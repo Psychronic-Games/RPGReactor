@@ -226,8 +226,12 @@ Game_Map.prototype.events = function() {
     if (!events) return [];
     const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : -1;
     const memo = reactorEventLists.get(events);
-    // Reuse cached compact list across frames while length is unchanged (refreshed every 16 frames or on refreshEventList)
-    if (memo && memo.length === events.length && (frame < 0 || (frame - memo.frame) < 16 && frame >= memo.frame)) return memo.list;
+    // A map with props (hundreds of slots among thousands of holes) keeps its list for 16 frames, or until
+    // refreshEventList; an ordinary map's is made again every frame, so an event a plugin puts in another's
+    // place, or takes out, is seen at once.
+    const kept = memo && memo.length === events.length && (frame < 0
+        || (events.length > 512 ? (frame - memo.frame) < 16 && frame >= memo.frame : frame === memo.frame));
+    if (kept) return memo.list;
     const list = [];
     if (events.length > 512) {
         // Sparse: visit the slots that exist, in index order, not the holes.
@@ -937,47 +941,76 @@ Game_Map.prototype.doScroll = function(direction, distance) {
 Game_Map.PROP_REST = 60;
 /** Also rest completely stationary, non-animating, non-autorun/parallel ordinary map events between staggered PROP_REST beats. */
 Game_Map.STILL_EVENT_REST = true;
+
+/** The steps of an event's update. One changed by a plugin has work of its own to do in every update. */
+Game_Map.eventUpdateSteps = function() {
+    return [
+        Game_Event.prototype.update, Game_Event.prototype.updateStop, Game_Event.prototype.updateSelfMovement,
+        Game_Event.prototype.updateParallel, Game_Event.prototype.checkEventTriggerAuto,
+        Game_Character.prototype.update, Game_Character.prototype.updateStop,
+        Game_CharacterBase.prototype.update, Game_CharacterBase.prototype.updateStop, Game_CharacterBase.prototype.updateAnimation,
+        Game_CharacterBase.prototype.updateAnimationCount, Game_CharacterBase.prototype.updatePattern
+    ];
+};
+
+/** Keeps the engine's own steps, for eventUpdatesAreStock: called before the first plugin loads (PluginManager.setup). */
+Game_Map.keepStockEventUpdates = function() {
+    this._stockEventUpdates = this.eventUpdateSteps();
+};
+
+/**
+ * Whether no plugin changed how events update. Plugins hang all sorts on it for events that stand still: an idle
+ * animation, a sound louder as the player comes near, a guard that looks out for the player. Rested, those ran once a second.
+ */
+Game_Map.eventUpdatesAreStock = function() {
+    const stock = this._stockEventUpdates;
+    if (!stock) return true;
+    const steps = this.eventUpdateSteps();
+    for (let i = 0; i < steps.length; i++) if (steps[i] !== stock[i]) return false;
+    return true;
+};
+
 Game_Map.prototype.propRests = function(event, tick) {
     return (tick + event._eventId) % Game_Map.PROP_REST !== 0 && !event._starting && !event._interpreter && !event._moveRouteForcing
         && event._moveType === 0 && event._trigger !== 3 && event._trigger !== 4 && !event._reactorVz && !(event._reactorAir > 0) && !(event._jumpCount > 0)
         && event._x === event._rrRestX && event._y === event._rrRestY;
 };
+/** A parked vehicle: nobody aboard, no pilot, not sinking, staged or wrecked. */
+Game_Map.prototype.parkedVehicleRests = function(event) {
+    return !event._rrBoarded && !(event._rrPilot && event._rrPilot.mode > 0) && event._rrFree !== 2 && event._rrSink === undefined && !event._rrStage && !event._rrWreck;
+};
+
+/** An ordinary event with nothing to do: it stands on its tile in its standing pose, and neither its page nor its body moves it. */
+Game_Map.prototype.stillEventRests = function(event) {
+    return !event._rrPilot && event._moveType === 0 && !event._stepAnime && !event._rrSpin && event._trigger !== 3 && event._trigger !== 4
+        && !event._balloonId && !event._animationId && !event._reactorRagdoll && !event._reactorKnockedOut && !event._reactorClimb && !event._reactorMantle && !event._reactorGrapple
+        && event._x === event._realX && event._y === event._realY && event.isOriginalPattern();
+};
+
 Game_Map.prototype.updateEvents = function() {
     const commonFirst = $dataSystem && $dataSystem.rrLegacyEventOrder;
     if (commonFirst) for (const commonEvent of this._commonEvents) commonEvent.update();
-    const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0, rests = Game_Map.PROP_REST > 1;
+    const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0, propsRest = Game_Map.PROP_REST > 1;
+    const rests = propsRest && Game_Map.eventUpdatesAreStock();
     const restStill = rests && Game_Map.STILL_EVENT_REST !== false;
     // Update all authored map events (NPCs, vehicles, triggers, switches)
     const authored = this._authoredEventsList();
     for (let i = 0, n = authored.length; i < n; i++) {
         const event = authored[i];
-        if (rests && event._rrRestFast
-            && !event._starting && !event._interpreter && !event._moveRouteForcing
-            && !event._balloonId && !event._animationId && !event._rrBoarded
-            && event._x === event._rrRestX && event._y === event._rrRestY) {
-            if ((tick + event._eventId) % Game_Map.PROP_REST !== 0) continue;
-            event.update();
-            restingProp(event);
-            continue;
-        }
-        if (rests && ((event._rrVehicle > 0 && !event._rrBoarded && !(event._rrPilot && event._rrPilot.mode > 0) && event._rrFree !== 2 && event._rrSink === undefined && !event._rrStage && !event._rrWreck)
-            || (restStill && !event._rrVehicle && !event._rrPilot && event._moveType === 0 && !event._stepAnime && event._trigger !== 3 && event._trigger !== 4
-                && !event._balloonId && !event._animationId && !event._reactorRagdoll && !event._reactorKnockedOut && !event._reactorClimb && !event._reactorMantle && !event._reactorGrapple
-                && event._x === event._realX && event._y === event._realY))) {
-            event._rrRestFast = true;
+        // Asked afresh in every update: a page that turns, a pilot who boards or a walk that ends counts at once.
+        if (rests && (event._rrVehicle > 0 ? this.parkedVehicleRests(event) : restStill && this.stillEventRests(event))) {
             if (this.propRests(event, tick)) continue;
             event.update();
             restingProp(event);
             continue;
         }
-        event._rrRestFast = false;
         event.update();
     }
     // Synthetic 3D prop events (trees, rocks, parked buildings; id >= PROP_EVENT_BASE): visit only the
     // staggered 1/PROP_REST slice per tick instead of scanning hundreds of static props every frame!
     const props = this._propEventsList();
     if (props.length) {
-        if (rests) {
+        if (propsRest) {
             const step = Game_Map.PROP_REST;
             for (let i = tick % step, n = props.length; i < n; i += step) {
                 const event = props[i];

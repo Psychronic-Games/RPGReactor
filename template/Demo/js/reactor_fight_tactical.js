@@ -2954,6 +2954,14 @@
             return true;
         };
 
+        // One a plugin lets stand between cells (DotMoveSystem) and nobody placed starts on its own cell.
+        const settle = () => {
+            for (const { character } of members) {
+                if (character.isMoving() || character.isJumping() || (character._realX === character.x && character._realY === character.y)) continue;
+                Game_CharacterBase.prototype.locate.call(character, character.x, character.y);
+            }
+        };
+
         const taken = [];
         if (mode === "custom" && Array.isArray(spots) && spots.length) {
             // No two units start on one tile. Chosen tiles are given out first, each to the first member who asks; a member
@@ -2984,6 +2992,7 @@
                 }
                 taken.push(character);
             }
+            settle();
             return;
         }
 
@@ -3030,6 +3039,7 @@
                 }
                 taken.push(character);
             }
+            settle();
             return;
         }
 
@@ -3044,6 +3054,7 @@
             }
             taken.push(character);
         }
+        settle();
     };
 
     const startFight = Game_Fight.prototype.start;
