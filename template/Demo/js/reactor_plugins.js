@@ -626,7 +626,7 @@ var $plugins =
     },
     {
         "name": "PSYCHRONIC_MegaSkillTreesMZ",
-        "status": true,
+        "status": false,
         "description": "v1.0 - Complete Skill Tree System with Visual Builder",
         "parameters": {
             "builderMode": "false",
