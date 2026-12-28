@@ -140,7 +140,7 @@ test('the Forge lists the Workshop page, and the desktop packages carry steamwor
     const html = read('index.html');
     for (const file of ['src/steam/SteamBridge.js', 'src/steam/SteamAchievements.js', 'src/steam/WorkshopItems.js', 'src/forge/Workshop/WorkshopTool.js']) assert.ok(html.includes(`<script src="${file}"></script>`), file);
     assert.equal(JSON.parse(read('package.json')).dependencies['steamworks.js'], '0.4.0', 'an exact version');
-    assert.match(read('build-scripts/dist-editor-worker.js'), /copyDirRecursive\(steamworksPath, path\.join\(stageRoot, 'node_modules', 'steamworks\.js'\)\)/);
+    assert.match(read('build-scripts/dist-editor-worker.js'), /copyDirRecursive\(steamworksPath, path\.join\(stageRoot, 'node_modules', 'steamworks\.js'\)(?:, [a-zA-Z0-9_]+)?\)/);
     assert.match(read('build-scripts/dist-editor-worker.js'), /copyFileSync\(path\.join\(__dirname, 'steamworks-nw', 'steamworksjs\.win32-x64-msvc\.node'\),\s*path\.join\(stageRoot, 'node_modules', 'steamworks\.js', 'dist', 'win64', 'steamworksjs\.win32-x64-msvc\.node'\)\)/,
         'the editor package carries the Windows addon that loads in NW.js');
     const bridge = read('src/steam/SteamBridge.js');

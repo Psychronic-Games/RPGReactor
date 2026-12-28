@@ -153,7 +153,18 @@ function isTransientTemplateEntry(relPath, entry) {
     if (normalized === 'save' || normalized.startsWith('save/')) return true;
     if (normalized === 'reactor-builder' || normalized.startsWith('reactor-builder/')) return true;
     if (normalized === 'forge/voiceover_studio/revoice' || normalized.startsWith('forge/voiceover_studio/revoice/')) return true;
+    if (normalized === 'forge/voiceover_studio/recordings' || normalized.startsWith('forge/voiceover_studio/recordings/')) return true;
+    if (/^forge\/voiceover_studio\/take-[^/]+\.(?:wav|ogg|mp3|flac)$/i.test(normalized)) return true;
+    if (normalized === 'forge/music_generator/takes' || normalized.startsWith('forge/music_generator/takes/')) return true;
+    if (normalized === 'forge/music_generator/audio' || normalized.startsWith('forge/music_generator/audio/')) return true;
     if (/^data\/Test_.*\.json$/.test(normalized)) return true;
+    return false;
+}
+
+/** Non-runtime demo/example/site/test directories inside staged node_modules packages. */
+function isNonRuntimeNodeModuleEntry(relPath, entry) {
+    const normalized = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (/^(?:demo|demos|example|examples|site|test|tests|__tests__|docs)(?:\/|$)/i.test(normalized)) return true;
     return false;
 }
 
@@ -1344,6 +1355,9 @@ function buildWeb(stageRoot, stagingDir) {
         fs.rmSync(path.join(stageRoot, dir, 'save'), { recursive: true, force: true });
         fs.rmSync(path.join(stageRoot, dir, 'reactor-builder'), { recursive: true, force: true });
         fs.rmSync(path.join(stageRoot, dir, 'forge', 'voiceover_studio', 'revoice'), { recursive: true, force: true });
+        fs.rmSync(path.join(stageRoot, dir, 'forge', 'voiceover_studio', 'recordings'), { recursive: true, force: true });
+        fs.rmSync(path.join(stageRoot, dir, 'forge', 'music_generator', 'takes'), { recursive: true, force: true });
+        fs.rmSync(path.join(stageRoot, dir, 'forge', 'music_generator', 'audio'), { recursive: true, force: true });
         const stagedDataDir = path.join(stageRoot, dir, 'data');
         if (fs.existsSync(stagedDataDir)) {
             for (const name of fs.readdirSync(stagedDataDir)) {
@@ -1428,17 +1442,17 @@ function buildWeb(stageRoot, stagingDir) {
     fs.mkdirSync(path.join(stageRoot, 'libs'), { recursive: true });
     fs.copyFileSync(path.join(gifJsPath, 'dist', 'gif.js'), path.join(stageRoot, 'libs', 'gif.js'));
     fs.copyFileSync(path.join(gifJsPath, 'dist', 'gif.worker.js'), path.join(stageRoot, 'libs', 'gif.worker.js'));
-    copyDirRecursive(gifJsPath, path.join(stageRoot, 'node_modules', 'gif.js'));
-    copyDirRecursive(gifuctPath, path.join(stageRoot, 'node_modules', 'gifuct-js'));
-    copyDirRecursive(schemaParserPath, path.join(stageRoot, 'node_modules', 'js-binary-schema-parser'));
-    copyDirRecursive(oxipngPath, path.join(stageRoot, 'node_modules', '@jsquash', 'oxipng'));
-    copyDirRecursive(wasmFeatureDetectPath, path.join(stageRoot, 'node_modules', 'wasm-feature-detect'));
-    copyDirRecursive(pngjsPath, path.join(stageRoot, 'node_modules', 'pngjs'));
+    copyDirRecursive(gifJsPath, path.join(stageRoot, 'node_modules', 'gif.js'), isNonRuntimeNodeModuleEntry);
+    copyDirRecursive(gifuctPath, path.join(stageRoot, 'node_modules', 'gifuct-js'), isNonRuntimeNodeModuleEntry);
+    copyDirRecursive(schemaParserPath, path.join(stageRoot, 'node_modules', 'js-binary-schema-parser'), isNonRuntimeNodeModuleEntry);
+    copyDirRecursive(oxipngPath, path.join(stageRoot, 'node_modules', '@jsquash', 'oxipng'), isNonRuntimeNodeModuleEntry);
+    copyDirRecursive(wasmFeatureDetectPath, path.join(stageRoot, 'node_modules', 'wasm-feature-detect'), isNonRuntimeNodeModuleEntry);
+    copyDirRecursive(pngjsPath, path.join(stageRoot, 'node_modules', 'pngjs'), isNonRuntimeNodeModuleEntry);
     // Steam (src/steam/SteamBridge.js): the Node-API addon and Valve's steam_api library for each desktop system,
     // loaded only when Steam starts the editor. Not the Windows import library (.lib), which only a compiler reads.
     const steamworksPath = dependencyPath('steamworks.js');
     if (!steamworksPath) throw new Error('Editor runtime dependencies are missing. Run npm ci before packaging the editor.');
-    copyDirRecursive(steamworksPath, path.join(stageRoot, 'node_modules', 'steamworks.js'));
+    copyDirRecursive(steamworksPath, path.join(stageRoot, 'node_modules', 'steamworks.js'), isNonRuntimeNodeModuleEntry);
     fs.rmSync(path.join(stageRoot, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steam_api64.lib'), { force: true });
     // The npm Windows addon stops NW.js the moment it loads; ours finds Node-API in node.dll (build-scripts/steamworks-nw).
     fs.copyFileSync(path.join(__dirname, 'steamworks-nw', 'steamworksjs.win32-x64-msvc.node'),
