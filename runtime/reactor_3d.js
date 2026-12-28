@@ -60,6 +60,8 @@ Reactor3D.touchMaterial = function(material) {
     if (Array.isArray(material)) { for (const each of material) Reactor3D.touchMaterial(each); return material; }
     const data = material.userData || (material.userData = {});
     data.rrStamp = (data.rrStamp || 0) + 1;
+    // The WebGPU shaders read copies of its values (WebGPU.Materials.syncTouched).
+    if (Reactor3D.WebGPU && Reactor3D.isWebGPU && Reactor3D.isWebGPU()) Reactor3D.WebGPU.Materials._touched.add(material);
     return material;
 };
 /** The editor supplies same-origin URLs for its externally loaded runtime. */
@@ -4040,6 +4042,19 @@ Reactor3D.ShaderWarmup = {
         try { renderer.initTexture(texture); } catch (error) { return false; }
         return this.uploaded(renderer, texture);
     },
+    /**
+     * A canvas the game draws on while it is shown (a flat battler's next motion cell in a battle room): sent
+     * at once. Queued as a new picture is, what wears it sat out one draw at every cell, so the characters
+     * blinked. A canvas that stands on the GPU already counts as one, as does one marked `rrLive`.
+     */
+    sendRedrawn(renderer, texture) {
+        const image = texture.image;
+        if (!image || typeof image.getContext !== "function" || !(image.width > 0) || !(image.height > 0)) return false;
+        const props = renderer.properties.get(texture);
+        if (!(texture.userData && texture.userData.rrLive) && !(props && props.__webglInit === true)) return false;
+        try { renderer.initTexture(texture); } catch (error) { return false; }
+        return this.uploaded(renderer, texture);
+    },
     _MAT_TEX_KEYS: ["map", "alphaMap", "aoMap", "bumpMap", "displacementMap", "emissiveMap", "envMap", "lightMap", "metalnessMap", "normalMap", "roughnessMap", "specularMap", "specularIntensityMap", "specularColorMap", "clearcoatMap", "clearcoatNormalMap", "clearcoatRoughnessMap", "sheenColorMap", "sheenRoughnessMap", "transmissionMap", "thicknessMap", "iridescenceMap", "iridescenceThicknessMap", "anisotropyMap", "gradientMap", "matcap"],
     /** Whether a material's pictures are on the GPU (queueing any that are not). */
     picturesReady(renderer, material) {
@@ -4098,6 +4113,7 @@ Reactor3D.ShaderWarmup = {
             if (!image || (image.tagName === "IMG" && !image.complete)) continue;
             if (this.uploaded(renderer, texture)) { this.noteSent(renderer, texture); continue; }
             if (this.adoptSent(renderer, texture)) continue;
+            if (this.sendRedrawn(renderer, texture)) continue;
             this.request(renderer, texture, !!this._picPriority);
             ready = false;
         }
@@ -6030,7 +6046,9 @@ Reactor3D.Viewport.prototype._pixiTexture = function(key, make, flip) {
 Reactor3D.Viewport.prototype.passSprite = function(slot) {
     if (this._webgpu) {
         if (Reactor3D.WebGPU) Reactor3D.WebGPU.setDirectComposite(this, true);
-        return new PIXI.Sprite(PIXI.Texture.EMPTY);
+        // Shows nothing while the canvas lies behind the stage; the world's picture when it must be in it (WebGPU.Stage).
+        this._guestInStage = false;
+        return this._guestSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     }
     const shown = this._shownWith || (this._shownWith = Object.create(null));
     // Only where a screen pixel is a pixel of the full-size target (an enlarged canvas enlarges that target in turn).
@@ -6248,6 +6266,20 @@ Reactor3D.Viewport.prototype._initializeCanvas = function() {
 };
 
 /** Match the game canvas's backing size and on-screen placement. */
+/**
+ * Centres a 3D canvas over the game's and gives it the game's size on the screen. Its backing store may be smaller
+ * (`renderScale`), and a plugin that puts its own `Graphics._centerElement` in place (VisuMZ_0_CoreEngine) sizes an
+ * element from its store: the 3D world then stood small in the middle of the screen. The size is set again here, as
+ * `Graphics._updateCanvas` does for the game's own canvas.
+ */
+Reactor3D.centerCanvas = function(canvas) {
+    Graphics._centerElement(canvas);
+    const width = canvas._rrLogicalWidth, height = canvas._rrLogicalHeight, scale = Graphics._realScale;
+    if (!(width > 0) || !(height > 0) || !(scale > 0) || !canvas.style) return;
+    canvas.style.width = width * scale + "px";
+    canvas.style.height = height * scale + "px";
+};
+
 Reactor3D.Viewport.prototype.resize = function() {
     const width = Graphics.width;
     const height = Graphics.height;
@@ -6266,7 +6298,7 @@ Reactor3D.Viewport.prototype.resize = function() {
         // even when the WebGPU backing buffer renders at a reduced internal scale (e.g. 75% on weak GPUs).
         this._canvas._rrLogicalWidth = width;
         this._canvas._rrLogicalHeight = height;
-        Graphics._centerElement(this._canvas);
+        Reactor3D.centerCanvas(this._canvas);
         if (Graphics._applyUpscaleFilter) Graphics._applyUpscaleFilter(this._canvas);
         if (scale < 1) this._canvas.style.imageRendering = "auto";
         if (this._camera && this._camera.isPerspectiveCamera) {
@@ -6295,7 +6327,7 @@ Reactor3D.Viewport.prototype.resize = function() {
         this._renderer.setSize(width, height, false);
         // Reuse the engine's own centring so the two canvases cannot drift apart
         // when the window is resized or the game is scaled.
-        Graphics._centerElement(this._canvas);
+        Reactor3D.centerCanvas(this._canvas);
         if (Graphics._applyUpscaleFilter) Graphics._applyUpscaleFilter(this._canvas);
     }
     if (this._camera && this._camera.isPerspectiveCamera) {
@@ -6380,6 +6412,7 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
     if (!scene || !camera) return;
     if (this._webgpu) {
         if (!Reactor3D.WebGPU || !Reactor3D.WebGPU.prepareFrame(this._renderer, scene, camera)) return;
+        Reactor3D.WebGPU._drawnAt = performance.now();
         this._renderCount = (this._renderCount || 0) + 1;
         this._trackFrame();
         const bundles = Reactor3D.WebGPU.Bundles;
@@ -6424,8 +6457,10 @@ Reactor3D.Viewport.prototype.renderGuest = function(scene, camera) {
     if (this._webgpu) {
         if (!scene || !camera) return false;
         this.resize();
-        if (Reactor3D.WebGPU) Reactor3D.WebGPU.ensureDirectComposite(this, Reactor3D.GUEST_SLOT);
+        if (Reactor3D.WebGPU && !this._guestInStage) Reactor3D.WebGPU.ensureDirectComposite(this, Reactor3D.GUEST_SLOT);
         this.render(Reactor3D.GUEST_SLOT, scene, camera);
+        this._guestLast = { scene, camera };
+        if (this._guestInStage) this._copyGuest();
         return true;
     }
     if (!this._shared || !scene || !camera) return false;
@@ -6439,6 +6474,9 @@ Reactor3D.Viewport.prototype.releaseSlot = function(slot) {
     if (this._webgpu) {
         if (slot === Reactor3D.GUEST_SLOT && Reactor3D.WebGPU) {
             Reactor3D.WebGPU.setDirectComposite(this, false, Reactor3D.GUEST_SLOT);
+            this._dropGuestCopy();
+            this._guestSprite = this._guestLast = null;
+            this._guestInStage = false;
         }
         return;
     }
@@ -11637,7 +11675,8 @@ Reactor3D.groundSlopeMaterial = function(material, tilesW, tilesH, cliff, slope,
  */
 Reactor3D.MapScene.prototype.setRoomCliff = function(cliff, load) {
     const floor = (this._meshes || []).find(mesh => mesh && mesh.userData && mesh.userData.roomPiece === "floor");
-    const own = floor && floor.material && floor.material.__reactorGroundSlope;
+    const laid = floor && floor.material && (floor.material.__rrSrcMat || floor.material);
+    const own = laid && laid.__reactorGroundSlope;
     if (!own || !cliff) return false;
     const name = typeof cliff.name === "string" ? cliff.name.trim() : Reactor3D.GROUND_CLIFF;
     const slope = Reactor3D.clampCliffSlope(cliff.slope);

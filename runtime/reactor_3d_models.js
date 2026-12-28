@@ -13369,8 +13369,10 @@ Reactor3D.ownModelMaterials = function(holder) {
     if (!object || holder.ownsMaterials || typeof object.traverse !== "function") return;
     holder.ownsMaterials = true;
     let swapped = false;
-    const own = mat => {
-        if (!mat || !mat.__rrShared || !mat.__rrSource) return mat;
+    const own = drawn => {
+        // (On WebGPU the mesh draws with an upgrade of its material.)
+        const mat = drawn && drawn.__rrSrcMat ? drawn.__rrSrcMat : drawn;
+        if (!mat || !mat.__rrShared || !mat.__rrSource) return drawn;
         swapped = true;
         // (The mesh draws with another material from here: the one left and the one taken are both stamped.)
         Reactor3D.touchMaterial(mat);
@@ -13384,6 +13386,7 @@ Reactor3D.ownModelMaterials = function(holder) {
         child.material = Array.isArray(child.material) ? child.material.map(own) : own(child.material);
     });
     if (!swapped) return;
+    if (this.WebGPU && this.isWebGPU && this.isWebGPU()) this.WebGPU.Materials._remade++;
     const transform = holder.joinTransform;
     if (transform && "surface" in transform) this.applyModelSurface(object, transform.surface);
     if (transform && "look" in transform) this.applyModelLook(object, transform.look);

@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.7
-// RPG Reactor runtime revision: 20261227.4
+// RPG Reactor runtime revision: 20261228.5
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261227.4";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261228.5";
 //=============================================================================
 
 const scriptUrls = [
@@ -360,7 +360,7 @@ const ReactorBackend = {
             const marked = this.argOf(args, "rr-angle");
             // A backend someone else chose (the project, a person at a command line) is theirs.
             if (own || (this.argOf(args, "use-angle") !== null && marked === null)) return null;
-            return { args, marked, host: host === "editor" || host === "test" ? "editor" : "game", hops: Number(this.argOf(args, "rr-hop")) || 0,
+            return { args, marked, renderer3d: manifest.reactorRenderer3d, host: host === "editor" || host === "test" ? "editor" : "game", hops: Number(this.argOf(args, "rr-hop")) || 0,
                 fs: require("fs"), path: require("path"), cp: require("child_process") };
         } catch (error) { return null; }
     },
@@ -411,7 +411,9 @@ const ReactorBackend = {
         if (!env) return false;
         // Never force an ANGLE-GL relaunch when WebGPU is available and not disabled:
         // Chromium disables Dawn/D3D12 WebGPU adapters when launched with --use-angle=gl.
-        const forceWebGL = env.args.some(a => /^--rr-renderer=webgl$/i.test(String(a)))
+        // The project's own choice counts as the arguments do (Database > System 2 > 3D Renderer, in its manifest).
+        const asked = String(this.argOf(env.args, "rr-renderer") || env.renderer3d || "").toLowerCase();
+        const forceWebGL = asked === "webgl"
             || (typeof location !== "undefined" && /[?&](r3d=webgl|webgpu=0)\b/i.test(String(location.search || "")));
         if (!forceWebGL && typeof navigator !== "undefined" && navigator.gpu) {
             return false;
@@ -969,6 +971,7 @@ class Main {
         window.ReactorHitAnimations?.install();
         window.ReactorHitFrames?.install();
         window.ReactorFight?.installStrike?.();
+        window.ReactorFight?.installFollowers?.();
         SceneManager.run(Scene_Boot);
     }
 

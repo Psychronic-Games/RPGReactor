@@ -5306,12 +5306,20 @@ function BattleManager() {
 }
 
 BattleManager.setup = function(troopId, canEscape, canLose) {
+    this.dropWaitingNumbers();
     this.initMembers();
     this._canEscape = canEscape;
     this._canLose = canLose;
     $gameTroop.setup(troopId);
     $gameScreen.onBattleStart();
     this.makeEscapeRatio();
+};
+
+// A damage number asked for on the map (by a note's code, or in an older save) waits on the actor. The battle screen
+// shows waiting numbers while it is still being made; with VisuStella's Battle Core that failed and left it black.
+BattleManager.dropWaitingNumbers = function() {
+    if (typeof Scene_Battle !== "undefined" && SceneManager._scene instanceof Scene_Battle) return;
+    for (const actor of $gameParty.allMembers()) actor.clearDamagePopup();
 };
 
 BattleManager.initMembers = function() {
@@ -6187,6 +6195,7 @@ PluginManager._parameters = {};
 PluginManager._commands = {};
 
 PluginManager.setup = function(plugins) {
+    if (typeof Game_Map !== "undefined" && Game_Map.keepStockEventUpdates) Game_Map.keepStockEventUpdates();
     for (const plugin of plugins) {
         const pluginName = Utils.extractFileName(plugin.name);
         // The built-in implementation replaces the former opt-in plugin. Keep

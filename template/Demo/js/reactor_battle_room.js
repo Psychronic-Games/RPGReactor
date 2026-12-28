@@ -238,7 +238,12 @@
                     R.cutawayMarkMaterials(object);
                     if (typeof object.traverse === 'function') object.traverse(n => {
                         const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : null;
-                        if (mats) for (const m of mats) if (m) m.__rrPriority = true;
+                        if (mats) for (const m of mats) if (m) {
+                            m.__rrPriority = true;
+                            // On WebGPU a fighter is drawn from the start by the shader that can dissolve it, so its fall
+                            // waits for none.
+                            if (R.isWebGPU?.() && !m.userData?.rrDissolve) (m.userData = m.userData || {}).rrDissolve = { value: -1e9 };
+                        }
                     });
                 }
                 const hostGroup = this.world?.modelsGroup ? this.world.modelsGroup() : this.scene;
@@ -322,7 +327,7 @@
                 const canvas = document.createElement('canvas');
                 canvas.width = width; canvas.height = heightPx;
                 const texture = new T.CanvasTexture(canvas); texture.colorSpace = T.SRGBColorSpace;
-                texture.generateMipmaps = false; texture.minFilter = T.LinearFilter;
+                texture.generateMipmaps = false; texture.minFilter = T.LinearFilter; (texture.userData ||= {}).rrLive = true;
                 // A thrown or held thing drawn as a picture (a tracer, a grenade icon) is not dimmed by the room's fog or tone: it reads as its own colour at any distance.
                 const material = new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:.1,side:T.DoubleSide,fog:!String(key).startsWith('extra:'),toneMapped:!String(key).startsWith('extra:')});
                 const object = new T.Mesh(new T.PlaneGeometry(1,1),material);
@@ -333,7 +338,8 @@
             const stamp = BattleRoomView.pictureStamp(bitmap), drawn = r.drawn;
             if (stamp < 0 || !drawn || drawn.source !== source || drawn.stamp !== stamp || drawn.x !== frame.x || drawn.y !== frame.y || drawn.width !== frame.width || drawn.height !== frame.height
                 || r.canvas.width !== width || r.canvas.height !== heightPx) {
-                if (r.canvas.width !== width || r.canvas.height !== heightPx) { r.canvas.width=width;r.canvas.height=heightPx; }
+                // (The copy on the GPU keeps the size it was made with: another size needs a new one.)
+                if (r.canvas.width !== width || r.canvas.height !== heightPx) { r.canvas.width=width;r.canvas.height=heightPx;r.texture.dispose(); }
                 const ctx = r.canvas.getContext('2d');ctx.clearRect(0,0,r.canvas.width,r.canvas.height);
                 ctx.drawImage(source,frame.x,frame.y,frame.width,frame.height,0,0,width,heightPx);r.texture.needsUpdate=true;
                 r.drawn = { source, stamp, x: frame.x, y: frame.y, width: frame.width, height: frame.height };

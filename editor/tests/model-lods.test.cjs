@@ -305,7 +305,7 @@ test('a window larger than the backing store is enlarged pixel for pixel on a we
     // The frame beneath and the effects over it take the same filter.
     assert.match(core, /this\._canvas\.style\.height = this\._height \* this\._realScale \+ "px";\n\s*this\._applyUpscaleFilter\(this\._canvas\);/);
     assert.match(core, /this\._centerElement\(this\._effekseerCanvas\);\n[\s\S]{0,200}?this\._applyUpscaleFilter\(this\._effekseerCanvas\);/);
-    assert.match(source3D(), /Graphics\._centerElement\(this\._canvas\);\n\s*if \(Graphics\._applyUpscaleFilter\) Graphics\._applyUpscaleFilter\(this\._canvas\);/);
+    assert.match(source3D(), /Reactor3D\.centerCanvas\(this\._canvas\);\n\s*if \(Graphics\._applyUpscaleFilter\) Graphics\._applyUpscaleFilter\(this\._canvas\);/);
 });
 
 test('the 3D passes draw at game size on every screen and are enlarged into the frame pixel for pixel', () => {

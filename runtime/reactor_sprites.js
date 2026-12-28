@@ -7088,7 +7088,8 @@ Spriteset_Map.prototype.createReactor3DSprite = function(viewport, scene) {
         || (typeof Reactor3D !== "undefined" && Reactor3D.mapHasAboveEvents
             && Reactor3D.mapHasAboveEvents(typeof $dataMap !== "undefined" ? $dataMap : null))));
     const wantsLights = !!(Reactor3D.wantsLights3D($dataMap) && Reactor3D.lightModeFor($dataMap) === "flat");
-    const wantsScreenFilter = typeof ReactorScreenFilter !== "undefined" && typeof $dataMap !== "undefined" && $dataMap
+    // Or something over the map needs the world under it in the same picture (Reactor3D.WebGPU.Stage).
+    const wantsScreenFilter = this._rrWorldInStage ? true : typeof ReactorScreenFilter !== "undefined" && typeof $dataMap !== "undefined" && $dataMap
         ? (typeof ReactorScreenFilter.hasActive === "function"
             ? ReactorScreenFilter.hasActive($dataMap)
             : (() => {
@@ -7235,11 +7236,22 @@ Spriteset_Map.prototype.updateReactor3DTexture = function(pass, from) {
     // Copied off the three canvas rather than pointed at it: the second pass
     // overwrites the first on that canvas within the same frame, so each needs
     // its own surface to hold.
-    pass.context.clearRect(0, 0, pass.surface.width, pass.surface.height);
+    // The render's size follows the frame rate, so the surface follows it.
+    const resized = pass.surface.width !== from.width || pass.surface.height !== from.height;
+    if (resized) {
+        pass.surface.width = from.width;
+        pass.surface.height = from.height;
+    } else {
+        pass.context.clearRect(0, 0, pass.surface.width, pass.surface.height);
+    }
     pass.context.drawImage(from, 0, 0);
     const source = pass.texture.source || pass.texture.baseTexture;
     if (source && source.update) source.update();
     else if (source) source.needsUpdate = true;
+    if (resized) {
+        pass.sprite.width = Graphics.width;
+        pass.sprite.height = Graphics.height;
+    }
 };
 
 /**

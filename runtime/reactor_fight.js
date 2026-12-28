@@ -2449,6 +2449,7 @@
                 if (!battler || target.gone || (first > 1 && battler.isDead())) continue;
                 // Where the blow comes from (a tactical battle's flank, cover and height); null elsewhere.
                 const strike = F._strike = this.strikeFor ? this.strikeFor(run, action, target) : null;
+                const before = battler.hp;
                 let sum = 0, landed = false, done = 0, turned = 0;
                 try {
                     for (let i = 0; i < count && (i === 0 || battler.isAlive()); i++) {
@@ -2489,7 +2490,7 @@
                     battler.result().used = true;
                     battler.result().evaded = true;
                 }
-                hit.push([target, battler]);
+                hit.push([target, battler, before - battler.hp]);
             }
         } finally {
             $gameParty._inBattle = inBattle;
@@ -2504,8 +2505,8 @@
             if (typeof SoundManager !== "undefined") SoundManager.playReflection();
             hit.push([casterUnit, caster]);
         }
-        for (const [target, battler] of hit) {
-            this.popup(target, battler);
+        for (const [target, battler, lost] of hit) {
+            this.popup(target, battler, lost);
             const dead = battler.isDead();
             // A revival landed on one who joined already down.
             if (!dead && target.down) target.down = false;
@@ -2607,10 +2608,14 @@
         return true;
     };
 
-    Game_Fight.prototype.popup = function(unit, battler) {
+    /** The numbers of what just landed on a unit. `lost`: the HP it really cost, where known (F.numberSprites). */
+    Game_Fight.prototype.popup = function(unit, battler, lost) {
         const character = this.character(unit);
         const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
-        if (character && scene && scene._spriteset && scene._spriteset.rrFightPopup) scene._spriteset.rrFightPopup(character, battler);
+        if (character && scene && scene._spriteset && scene._spriteset.rrFightPopup) scene._spriteset.rrFightPopup(character, battler, lost);
+        // What the map has not shown of the numbers a note's code asked for as on the battle screen would wait on the
+        // battler, and break the next Classic battle as its pictures are made (BattleManager.dropWaitingNumbers).
+        if (battler && battler.clearDamagePopup) battler.clearDamagePopup();
     };
 
     //-------------------------------------------------------------------------
@@ -3379,11 +3384,33 @@
 
     // Followers walk on their own during a fight instead of trailing the leader, and on the walk back after it
     // each makes for its own place: a step taken with every step of the leader's would never close the gap.
-    const updateFollowersMove = Game_Followers.prototype.updateMove;
-    Game_Followers.prototype.updateMove = function() {
-        if (this._rrRegroup || (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere())) return;
-        updateFollowersMove.call(this);
+    // A plugin that replaces the trailing outright (DotMoveSystem) takes this rule out with it, and the units of a
+    // battle crept after the leader, off the cells they were ordered to. So `F.installFollowers` puts the rule over
+    // the final method once every plugin is loaded (reactor_main.js).
+    F.installFollowers = function() {
+        const updateFollowersMove = Game_Followers.prototype.updateMove;
+        if (updateFollowersMove.rrFight) return;
+        const wrapped = function() {
+            if (this._rrRegroup || (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere())) return;
+            return updateFollowersMove.apply(this, arguments);
+        };
+        wrapped.rrFight = true;
+        Game_Followers.prototype.updateMove = wrapped;
+        // The walk back to the leader after a battle, taken once a frame even where a plugin keeps the method under its own.
+        const updateFollowers = Game_Followers.prototype.update;
+        Game_Followers.prototype.update = function() {
+            const walked = regrouping;
+            regrouping = true;
+            try {
+                if (this._rrRegroup && !walked) F.updateRegroup(this);
+                return updateFollowers.apply(this, arguments);
+            } finally {
+                regrouping = walked;
+            }
+        };
     };
+    let regrouping = false;
+    F.installFollowers();
     // Nor do they jump to the leader when it hops a ledge or climbs: each is a unit on its own cell.
     const jumpAllFollowers = Game_Followers.prototype.jumpAll;
     Game_Followers.prototype.jumpAll = function() {
@@ -3418,12 +3445,6 @@
     Game_Followers.prototype.gather = function() {
         if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere()) return;
         gatherFollowers.call(this);
-    };
-    // The walk back to the leader after a battle.
-    const updateFollowers = Game_Followers.prototype.update;
-    Game_Followers.prototype.update = function() {
-        if (this._rrRegroup) F.updateRegroup(this);
-        updateFollowers.call(this);
     };
     // In a battle a follower is a unit of its own: it keeps its own dimness (a fallen one stays dim, and a
     // fallen leader does not dim the rest) where a follower on the map takes the leader's. One put beside the
@@ -3878,28 +3899,29 @@
         };
 
         /**
-         * A damage or heal number on a unit. It keeps its unit and is placed again every frame (F.placePopup), so
-         * it stays on the unit as the camera moves; numbers still showing on the same unit stand apart.
+         * The damage and heal numbers of what just landed on a unit, one over the other. Each keeps its unit and is
+         * placed again every frame (F.placePopup), so it stays on the unit as the camera moves; numbers still
+         * showing on the same unit stand apart.
          */
-        Spriteset_Map.prototype.rrFightPopup = function(character, battler) {
+        Spriteset_Map.prototype.rrFightPopup = function(character, battler, lost) {
             if (typeof Sprite_Damage === "undefined") return;
-            const sprite = new Sprite_Damage();
-            sprite.setup(battler);
             const popups = this._rrFightPopups || (this._rrFightPopups = []);
-            // The first place none of the unit's other numbers has.
-            let slot = 0;
-            for (let taken = true; taken && slot < F.POPUP_SPREAD.length - 1;) {
-                taken = false;
-                for (const other of popups) if (other._rrCharacter === character && other._rrSlot === slot) { taken = true; slot++; break; }
+            for (const sprite of F.numberSprites(battler, lost)) {
+                // The first place none of the unit's other numbers has.
+                let slot = 0;
+                for (let taken = true; taken && slot < F.POPUP_SPREAD.length - 1;) {
+                    taken = false;
+                    for (const other of popups) if (other._rrCharacter === character && other._rrSlot === slot) { taken = true; slot++; break; }
+                }
+                sprite._rrCharacter = character;
+                sprite._rrSlot = slot;
+                sprite._rrSeen = true;
+                sprite._rrLooked = -1e9;
+                sprite._rrTall = typeof Reactor3D !== "undefined" && Reactor3D && Reactor3D.characterHeightTiles ? Reactor3D.characterHeightTiles(character) : 0;
+                F.placePopup(sprite);
+                popups.push(sprite);
+                this.addChild(sprite);
             }
-            sprite._rrCharacter = character;
-            sprite._rrSlot = slot;
-            sprite._rrSeen = true;
-            sprite._rrLooked = -1e9;
-            sprite._rrTall = typeof Reactor3D !== "undefined" && Reactor3D && Reactor3D.characterHeightTiles ? Reactor3D.characterHeightTiles(character) : 0;
-            F.placePopup(sprite);
-            popups.push(sprite);
-            this.addChild(sprite);
         };
 
         const updateSpriteset = Spriteset_Map.prototype.update;
@@ -3915,6 +3937,38 @@
             }
         };
     }
+
+    /**
+     * The number sprites for a battler's result. The engine draws one in `Sprite_Damage.setup`. VisuStella's Battle
+     * Core leaves that empty and draws in `setupBattleCore`, from a list of results on the battler, which only its
+     * battle screen reads: here the result is put on that list, its MP apart from its HP as on that screen, before
+     * the numbers a note's code asked for. A blow that cost more HP than all of those say (`lost`; a plugin's second
+     * hit, which has a number of its own on that screen only) shows the rest as one more.
+     */
+    F.numberSprites = function(battler, lost) {
+        const first = new Sprite_Damage();
+        first.setup(battler);
+        if (typeof first.setupBattleCore !== "function" || first.children.length) return [first];
+        const result = battler.result(), list = [result], sprites = [];
+        if (result.hpAffected && result.mpDamage && !result.missed && !result.evaded) list.push(Object.assign({}, result, { hpAffected: false }));
+        if (battler._damagePopupArray) list.push(...battler._damagePopupArray);
+        const said = list.reduce((sum, one) => sum + (one.hpAffected && !one.missed && !one.evaded ? one.hpDamage : 0), 0);
+        if (said >= 0 && lost > said) list.push(Object.assign({}, result, { missed: false, evaded: false, hpAffected: true, hpDamage: lost - said, mpDamage: 0 }));
+        const core = root.VisuMZ && root.VisuMZ.BattleCore, damage = core && core.Settings && core.Settings.Damage;
+        let sprite = first;
+        for (const one of list) {
+            if (damage && damage.PopupDuration > 0) sprite._duration = damage.PopupDuration;
+            battler._damagePopupArray = [one];
+            sprite.setupBattleCore(battler);
+            // A result that shows nothing (a state only) leaves its sprite empty for the next.
+            if (!sprite.children.length) continue;
+            sprites.push(sprite);
+            sprite = new Sprite_Damage();
+        }
+        battler._damagePopupArray = [];
+        sprite.destroy();
+        return sprites;
+    };
 
     /**
      * Where the numbers on one unit stand, the first at its head: pixels across and up, by the order they landed.

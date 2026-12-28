@@ -508,6 +508,8 @@
         // Direct Compositing State (Zero-Copy #reactor3dCanvas Behind PixiJS)
         //---------------------------------------------------------------------
         _directOwner: null,
+        /** When a viewport last drew its world on WebGPU, by performance.now() (Graphics.GpuPace.wgpuDevice). */
+        _drawnAt: -Infinity,
 
         setDirectComposite(viewport, active, owner) {
             if (active) {
@@ -526,6 +528,7 @@
                 if (pixi.background.alpha !== targetAlpha) {
                     pixi.background.alpha = targetAlpha;
                 }
+                this.Stage.leave(pixi, viewport);
             }
             const targetSs = (owner && owner._blackScreen) ? owner
                 : (typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._spriteset);
@@ -538,7 +541,7 @@
                         viewport._canvas._rrLogicalWidth = Graphics.width;
                         viewport._canvas._rrLogicalHeight = Graphics.height;
                     }
-                    Graphics._centerElement(viewport._canvas);
+                    R.centerCanvas(viewport._canvas);
                 }
             }
         },
@@ -548,7 +551,8 @@
             if (owner) this._directOwner = owner;
             const app = typeof Graphics !== "undefined" ? Graphics._app : null;
             const pixi = app && app.renderer;
-            if (pixi && pixi.background && pixi.background.alpha !== 0) pixi.background.alpha = 0;
+            // (A fade or a flash lies over the world as the clear colour: a room drawn after it was laid leaves it there.)
+            if (pixi && pixi.background && pixi.background.alpha !== this.Stage._at) pixi.background.alpha = this.Stage._at;
             if (owner && owner._blackScreen && owner._blackScreen.visible) owner._blackScreen.visible = false;
             if (viewport && viewport._canvas && viewport._canvas.style.display === "none") {
                 viewport._canvas.style.display = "";
@@ -558,8 +562,167 @@
                         viewport._canvas._rrLogicalWidth = Graphics.width;
                         viewport._canvas._rrLogicalHeight = Graphics.height;
                     }
-                    Graphics._centerElement(viewport._canvas);
+                    R.centerCanvas(viewport._canvas);
                 }
+            }
+        },
+
+        //---------------------------------------------------------------------
+        // The screen's effects on a world drawn behind the stage
+        //
+        // Composited directly, the world is a canvas of its own under PIXI's transparent one, and nothing PIXI does to
+        // its stage reaches it: no fade, no flash, no shake, no filter, and a layer that adds its light to the picture
+        // covers the world instead, for there is nothing under it to add to. Before each composite:
+        //   fades and flashes   PIXI's clear colour lays the same colour over the world (nothing extra is drawn)
+        //   a shake, a zoom     the world's canvas moves and scales as its picture in the stage would
+        //   everything else     (Add, Multiply and Screen, filters on the screen, a hue) the world goes into the stage as
+        //                       a picture for as long as it is needed, as on a map with a Screen Filter
+        // The screen's tone is in the world's own shaders (SceneNodes.tone).
+        //---------------------------------------------------------------------
+        Stage: {
+            /** Composites the world stays in the stage after the last one that needed it there. */
+            HOLD: 90,
+            /** Blend modes that need the picture under them: over a transparent canvas they cover the world, or do nothing. */
+            READS_BACKDROP: new Set(["add", "add-npm", "multiply", "screen", "screen-npm", "min", "max"]),
+            _composites: 0, _neededAt: -Infinity, _blended: false, _mark: "", _watched: null, _at: 0,
+            _grade: { keep: 1, r: 0, g: 0, b: 0, lost: false },
+
+            /** What the filters over the world make of it: `keep` of its light plus a colour, or `lost` where they do more than that. */
+            grade(scene, spriteset, out = this._grade) {
+                out.keep = 1; out.r = out.g = out.b = 0; out.lost = false;
+                const base = spriteset._baseSprite;
+                if (spriteset._tilemap) this._through(spriteset._tilemap.filters, out, null);
+                if (base) this._through(base.filters, out, spriteset._baseColorFilter);
+                this._through(spriteset.filters, out, null);
+                this._through(scene.filters, out, null);
+                return out;
+            },
+            _through(filters, out, toned) {
+                if (!filters) return;
+                for (let i = 0; i < filters.length; i++) {
+                    const filter = filters[i];
+                    if (!filter) continue;
+                    const m = filter.matrix, color = typeof root.ColorFilter === "function" && filter instanceof root.ColorFilter && !!m && m.length === 20;
+                    // (A colour filter that rests while it is neutral answers `enabled` only during a render.)
+                    if ((color && filter._neutralSceneOwner ? filter._neutralRequestedEnabled : filter.enabled) === false) continue;
+                    if (!color) { out.lost = true; continue; }
+                    if (filter === toned) {
+                        // The tone is the shaders'; a hue, a flash or a darkness given to the same filter is not.
+                        const blend = filter._blendColor;
+                        if (filter._hue || filter._rrLegacyTone || filter._hitFlashMatrix || (blend && blend[3] > 0) || (filter._brightness != null && filter._brightness !== 255)) out.lost = true;
+                        continue;
+                    }
+                    const k = m[0];
+                    if (m[6] !== k || m[12] !== k || m[1] || m[2] || m[3] || m[5] || m[7] || m[8] || m[10] || m[11] || m[13] || k < 0 || k > 1) { out.lost = true; continue; }
+                    out.keep *= k;
+                    out.r = out.r * k + m[4]; out.g = out.g * k + m[9]; out.b = out.b * k + m[14];
+                }
+            },
+
+            /** Whether the next composite would lay the same colour over the world as the last one drawn. */
+            still() {
+                const scene = root.SceneManager && root.SceneManager._scene, spriteset = scene && scene._spriteset;
+                return !spriteset || this._markOf(this.grade(scene, spriteset)) === this._mark;
+            },
+            _markOf(grade) { return grade.lost ? "lost" : grade.keep + "," + grade.r + "," + grade.g + "," + grade.b; },
+
+            /** Before a composite (Graphics._reactorBeforeRender). */
+            beforeComposite() {
+                const scene = root.SceneManager && root.SceneManager._scene, spriteset = scene && scene._spriteset;
+                const pixi = typeof Graphics !== "undefined" && Graphics._app && Graphics._app.renderer;
+                if (!spriteset || !pixi) return;
+                const live = spriteset._reactor3d, pass = spriteset._reactor3dBelow, room = spriteset._reactorRoom;
+                const map = live && pass && live.viewport && live.viewport._webgpu ? live.viewport : null;
+                const guest = !map && room && !room.disposed && room.view && room.view._webgpu ? room.view : null;
+                if (!map && !guest) return;
+                this._watch(pixi);
+                const grade = this.grade(scene, spriteset), blended = this._blended;
+                this._blended = false;
+                this._composites++;
+                if (grade.lost || blended) this._neededAt = this._composites;
+                const inside = this._composites - this._neededAt < this.HOLD;
+                if (map) {
+                    if (inside !== !!spriteset._rrWorldInStage) {
+                        spriteset._rrWorldInStage = inside;
+                        if (inside === !!pass.directWebGPU) {
+                            spriteset.createReactor3DSprite(map, live.scene);
+                            if (inside) spriteset.drawReactor3D(live);
+                        }
+                    }
+                } else if (inside !== !!guest._guestInStage) {
+                    guest.setGuestInStage(inside);
+                }
+                if (Graphics._compositing) this._mark = this._markOf(grade);
+                if (!WGPU._directOwner) return;
+                this._lay(pixi, 1 - grade.keep, grade.r, grade.g, grade.b);
+                this._shift(map || guest, map ? spriteset._reactor3dBelow && spriteset._reactor3dBelow.sprite : spriteset._reactorRoomSprite);
+            },
+
+            /** The clear colour: a premultiplied one, as the canvas holds its pixels. */
+            _lay(pixi, alpha, r, g, b) {
+                const ground = pixi.background, one = v => Math.max(0, Math.min(1, v)), at = this._at = one(alpha), key = r + "," + g + "," + b;
+                if (this._laid !== key) {
+                    this._laid = key;
+                    ground.color.setValue([one(r), one(g), one(b)]);
+                    ground.alpha = at;
+                } else if (ground.alpha !== at) ground.alpha = at;
+            },
+
+            /**
+             * The world's canvas as the stage holds its picture: moved by a shake, scaled by a screen zoom, turned by a
+             * plugin's camera. `stand` is the display object the picture would be in. Nothing shows past the game's own edges.
+             */
+            _shift(viewport, stand) {
+                const canvas = viewport && viewport._canvas;
+                if (!canvas || !stand || stand.destroyed || typeof stand.getGlobalTransform !== "function") return;
+                const m = this._at2D || (this._at2D = new PIXI.Matrix());
+                stand.getGlobalTransform(m.identity(), false);
+                const still = Math.abs(m.a - 1) < 1e-4 && Math.abs(m.d - 1) < 1e-4 && Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && Math.abs(m.tx) < 0.01 && Math.abs(m.ty) < 0.01;
+                const scale = Graphics._realScale || 1, moved = still ? "" : "matrix(" + [m.a, m.b, m.c, m.d, m.tx * scale, m.ty * scale].map(v => +v.toFixed(4)).join(", ") + ")";
+                const key = moved && scale + moved;
+                if ((canvas._rrShift || "") === key) return;
+                let clip = "";
+                if (moved && Math.abs(m.a * m.d - m.b * m.c) > 1e-6) {
+                    const point = this._corner || (this._corner = new PIXI.Point()), w = Graphics.width, h = Graphics.height;
+                    clip = "polygon(" + [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => {
+                        point.set(x, y);
+                        m.applyInverse(point, point);
+                        return (point.x * scale).toFixed(2) + "px " + (point.y * scale).toFixed(2) + "px";
+                    }).join(", ") + ")";
+                }
+                canvas.style.transformOrigin = moved ? "0 0" : "";
+                canvas.style.transform = moved;
+                canvas.style.clipPath = clip;
+                canvas._rrShift = key;
+            },
+
+            /** Direct compositing begins or ends: nothing laid over the world, the canvas in its place. */
+            leave(pixi, viewport) {
+                if (this._laid !== undefined && this._laid !== "0,0,0") {
+                    const alpha = pixi.background.alpha;
+                    pixi.background.color.setValue([0, 0, 0]);
+                    pixi.background.alpha = alpha;
+                }
+                this._laid = "0,0,0";
+                this._at = 0;
+                this._mark = "";
+                const canvas = viewport && viewport._canvas;
+                if (canvas && canvas._rrShift) {
+                    canvas.style.transform = canvas.style.transformOrigin = canvas.style.clipPath = "";
+                    canvas._rrShift = "";
+                }
+            },
+
+            /** Note the blend modes a composite draws with, as PIXI sets them. */
+            _watch(pixi) {
+                const state = pixi.state;
+                if (!state || state === this._watched || typeof state.setBlendMode !== "function") return;
+                this._watched = state;
+                const base = state.setBlendMode, stage = this;
+                state.setBlendMode = function(mode) {
+                    if (Graphics._compositing && stage.READS_BACKDROP.has(mode)) stage._blended = true;
+                    return base.apply(this, arguments);
+                };
             }
         },
 
@@ -568,6 +731,30 @@
         //---------------------------------------------------------------------
         SceneNodes: {
             _ready: false,
+            /** Reactor3D.cutawayUniforms, as the engine left them for this frame; null cuts nothing. */
+            _updateCutaway(cut) {
+                const radius = cut && cut.rrCutRadius ? Number(cut.rrCutRadius.value) || 0 : 0;
+                this.cutRadius.value = radius;
+                this.cutBattle.value = cut && cut.rrCutBattle ? Number(cut.rrCutBattle.value) || 0 : 0;
+                if (radius > 0) {
+                    this.cutEye.value.fromArray(cut.rrCutEye.value);
+                    this.cutFocus.value.fromArray(cut.rrCutFocus.value);
+                    this.ghostWidth.value = Number(cut.rrGhostWidth.value) || 0;
+                    const count = this.cutFocusCount.value = Math.min(R.CUTAWAY_FOCI, cut.rrCutFocusCount.value | 0), from = cut.rrCutFoci.value;
+                    for (let i = 0; i < count; i++) this.cutParts.array[i].set(from[i * 3], from[i * 3 + 1], from[i * 3 + 2], 0);
+                }
+                const open = this.openCount.value = cut && cut.rrOpenCount ? Math.min(R.CUTAWAY_OPENINGS, cut.rrOpenCount.value | 0) : 0;
+                if (open > 0) {
+                    this.openFeet.value = cut.rrOpenFeet.value | 0;
+                    this.openLow.value = cut.rrOpenLow.value;
+                    this.openAll.value.fromArray(cut.rrOpenAll.value);
+                    const box = cut.rrOpenBox.value, top = cut.rrOpenTop.value;
+                    for (let i = 0; i < open; i++) {
+                        this.cutParts.array[R.CUTAWAY_FOCI + i].fromArray(box, i * 4);
+                        this.cutParts.array[R.CUTAWAY_FOCI + R.CUTAWAY_OPENINGS + (i >> 2)].setComponent(i & 3, top[i]);
+                    }
+                }
+            },
             MAX_LIGHTS: 64,
             GRID_SIZE: 32,
             init() {
@@ -580,6 +767,7 @@
                 const gArr = (arr, type) => { const u = TSL.uniformArray(arr, type); return rg && u.setGroup ? u.setGroup(rg) : u; };
                 this.ambient = gUni(new T.Vector3(1, 1, 1));
                 this.keyDir = gUni(new T.Vector3(0.3, 0.9, 0.3));
+                this.keyAt = gUni(new T.Vector4(0.3, 0.9, 0.3, 0));
                 this.keyIsSun = gUni(0.0);
                 this.keyColor = gUni(new T.Vector3(0, 0, 0));
                 this.lightCount = gUni(0);
@@ -643,6 +831,22 @@
                 // Cutaway roof/box & level sky window cuts (for multi-level maps like Reactor Room)
                 this.cutTop = gUni(1e9);
                 this.cutBox = gUni(new T.Vector4(-1e9, -1e9, 1e9, 1e9));
+                // What stands between the eye and the party, and what a Tactical battle has opened (Reactor3D.cutawayUniforms)
+                // One array for the lot, as a stage has twelve uniform buffers and each array takes one: who must not be
+                // hidden (CUTAWAY_FOCI), the openings' boxes, then their heights four to a value (CUTAWAY_OPENINGS).
+                const cutParts = [];
+                for (let i = R.CUTAWAY_FOCI + R.CUTAWAY_OPENINGS + Math.ceil(R.CUTAWAY_OPENINGS / 4); i > 0; i--) cutParts.push(new T.Vector4());
+                this.cutEye = gUni(new T.Vector3());
+                this.cutFocus = gUni(new T.Vector3());
+                this.cutParts = gArr(cutParts, "vec4");
+                this.cutFocusCount = gUni(0, "int");
+                this.cutRadius = gUni(0.0);
+                this.cutBattle = gUni(0.0);
+                this.ghostWidth = gUni(0.6);
+                this.openCount = gUni(0, "int");
+                this.openFeet = gUni(0, "int");
+                this.openAll = gUni(new T.Vector4(-1e9, -1e9, 1e9, 1e9));
+                this.openLow = gUni(-1e9);
                 this.lvlCutY = gUni(1e9);
                 this.lvlCutMode = gUni(0.0);
                 this.MAX_LVL_CUTS = (R.Levels && R.Levels.CUTS) || 8;
@@ -737,6 +941,7 @@
                     if (kl) {
                         const kLen = Math.hypot(kl[0], kl[1], kl[2]) || 1;
                         this.keyDir.value.set(kl[0] / kLen, kl[1] / kLen, kl[2] / kLen);
+                        this.keyAt.value.set(kl[0], kl[1], kl[2], kl[3] || 0);
                         this.keyIsSun.value = hasSun ? 1.0 : 0.0;
                     } else {
                         this.keyIsSun.value = 0.0;
@@ -1004,6 +1209,7 @@
                 } else {
                     this.cutTop.value = 1e9;
                 }
+                this._updateCutaway(cut);
                 // Multi-level opening & sky window cuts (Reactor3D.Levels.cutUniforms)
                 const lc = R.Levels && typeof R.Levels.cutUniforms === "function" ? R.Levels.cutUniforms() : null;
                 if (lc && lc.rrLvlCount && lc.rrLvlBox && lc.rrLvlBand) {
@@ -1077,7 +1283,8 @@
                     this.waterMaxLevel.value = -1e6;
                 }
                 // Screen tone from RPG Maker $gameScreen (for zero-copy direct compositing)
-                if (typeof root.$gameScreen !== "undefined" && root.$gameScreen && typeof root.$gameScreen.tone === "function") {
+                // Drawn into PIXI's own stage instead, the world is toned there with everything else.
+                if (WGPU._directOwner && typeof root.$gameScreen !== "undefined" && root.$gameScreen && typeof root.$gameScreen.tone === "function") {
                     const t = root.$gameScreen.tone();
                     if (t && t.length >= 4) {
                         this.tone.value.set(t[0] / 255, t[1] / 255, t[2] / 255, t[3] / 255);
@@ -2195,11 +2402,12 @@
                         for (let k = 0; k < planes.length; k++) {
                             if (planes[k].n.dot(n) > 0.995 && Math.abs(planes[k].d - d) < 0.25) {
                                 planes[k].area += pnl.area || 1;
+                                planes[k].box.union(wb);
                                 dup = true;
                                 break;
                             }
                         }
-                        if (!dup) planes.push({ n, p, d, side, area: pnl.area || 1, score: (pnl.area || 1) / Math.max(1.0, side) });
+                        if (!dup) planes.push({ n, p, d, side, box: wb.clone(), area: pnl.area || 1, score: (pnl.area || 1) / Math.max(1.0, side) });
                     }
                 }
                 if (!planes.length) {
@@ -2214,8 +2422,23 @@
                 const prevFace = typeof renderer.getActiveCubeFace === "function" ? renderer.getActiveCubeFace() : 0;
                 const prevMip = typeof renderer.getActiveMipmapLevel === "function" ? renderer.getActiveMipmapLevel() : 0;
                 const prevM0 = sn.mirrorOn0.value, prevM1 = sn.mirrorOn1.value;
+                const prevRenderObjFn = typeof renderer.getRenderObjectFunction === "function" ? renderer.getRenderObjectFunction() : null;
                 this._capturing = true;
+                // Who stands in the glass, as on WebGL (`Reactor3D.prepareMirrors`): the party hidden only from a
+                // first-person eye is in its mirrors, a crowd past the nearest few is not, and no head leans through.
+                const shown = typeof ms.mirrorOnlyHidden === "function" ? ms.mirrorOnlyHidden() : [];
+                const crowd = [];
+                let moved = null;
+                for (const object of shown) object.visible = true;
                 try {
+                    for (const object of typeof ms.mirrorHidden === "function" ? ms.mirrorHidden(camera) : []) {
+                        if (!object || !object.visible) continue;
+                        object.visible = false;
+                        crowd.push(object);
+                    }
+                    if (R.Mirrors && typeof R.Mirrors.clearOfGlass === "function" && typeof ms.mirrorBodies === "function") {
+                        moved = R.Mirrors.clearOfGlass(planes.slice(0, count).map(pl => ({ normal: pl.n, d: pl.d, box: pl.box })), ms.mirrorBodies());
+                    }
                     sn.mirrorOn0.value = 0.0;
                     sn.mirrorOn1.value = 0.0;
                     const backend = renderer.backend;
@@ -2261,7 +2484,8 @@
                         }
                         if (typeof renderer.initTexture === "function") renderer.initTexture(this._sample[slot].texture);
                         renderer.setRenderTarget(this._render[slot]);
-                        renderer.render(scene, cam);
+                        const draw = () => renderer.render(scene, cam);
+                        if (typeof R.withSkyAt === "function") R.withSkyAt(scene, cam.position, draw); else draw();
                         const srcData = backend && typeof backend.get === "function" ? backend.get(this._render[slot].texture) : null;
                         const dstData = backend && typeof backend.get === "function" ? backend.get(this._sample[slot].texture) : null;
                         if (dev && srcData && srcData.texture && dstData && dstData.texture) {
@@ -2288,6 +2512,9 @@
                     sn.mirrorOn1.value = 0.0;
                     console.warn("RPG Reactor WebGPU PlanarMirror disabled:", err);
                 } finally {
+                    if (moved) R.Mirrors.restoreBodies(moved);
+                    for (const object of crowd) object.visible = true;
+                    for (const object of shown) object.visible = false;
                     if (typeof renderer.setRenderObjectFunction === "function") renderer.setRenderObjectFunction(prevRenderObjFn);
                     this._activeRenderer = null;
                     this._capturing = false;
@@ -2312,6 +2539,7 @@
             _bushPosNode: null,
             _bushColorNode: null,
             _srgbOutFn: null,
+            _skyOutFn: null,
             /**
              * Enable Three.js r188's NodeMaterialObserver static-refresh fast path on shared TSL materials:
              * Because our global per-frame uniforms live in SceneNodes' shared renderGroup (updated once per
@@ -2415,7 +2643,7 @@
                                     && rd.__rrPosRef === pos && rd.__rrAttrVer === attrVer) {
                                     const mapTex = m.map;
                                     const mapOk = !mapTex || (rd.__rrMapId === mapTex.id && rd.__rrMapVer === mapTex.version);
-                                    if (mapOk && (!m.__rrHasArrTex || rd.__rrArrVer === (((m._rrPieceMaps ? m._rrPieceMaps.version : 0) + (m._rrPieceUvTex ? m._rrPieceUvTex.version : 0) + (m._rrLTable ? m._rrLTable.version : 0) + (m._rrGArray ? m._rrGArray.version : 0) + (m._rrGSplat ? m._rrGSplat.version : 0)) | 0))
+                                    if (mapOk && (!m.__rrHasArrTex || rd.__rrArrVer === (((m._rrPieceMaps ? m._rrPieceMaps.version : 0) + (m._rrPieceDetails ? m._rrPieceDetails.version : 0) + (m._rrPieceUvTex ? m._rrPieceUvTex.version : 0) + (m._rrLTable ? m._rrLTable.version : 0) + (m._rrGArray ? m._rrGArray.version : 0) + (m._rrGDetail ? m._rrGDetail.version : 0) + (m._rrGSplat ? m._rrGSplat.version : 0)) | 0))
                                         && (!o.isInstancedMesh || (rd.__rrInstCnt === o.count && rd.__rrInstVer === (o.instanceMatrix ? o.instanceMatrix.version : 0) && rd.__rrInstColVer === (o.instanceColor ? o.instanceColor.version : 0)))) {
                                         return needsShared(this, rd, renderObject, rid);
                                     }
@@ -2433,7 +2661,7 @@
                                 ? ((o.count * 31) ^ (o.instanceMatrix ? (o.instanceMatrix.version << 4) : 0) ^ (o.instanceColor ? (o.instanceColor.version << 9) : 0))
                                 : 0;
                             const arrVer = m.__rrHasArrTex
-                                ? (((m._rrPieceMaps ? m._rrPieceMaps.version : 0) + (m._rrPieceUvTex ? m._rrPieceUvTex.version : 0) + (m._rrLTable ? m._rrLTable.version : 0) + (m._rrGArray ? m._rrGArray.version : 0) + (m._rrGSplat ? m._rrGSplat.version : 0) + (m._rrClothTex ? m._rrClothTex.version : 0)) | 0)
+                                ? (((m._rrPieceMaps ? m._rrPieceMaps.version : 0) + (m._rrPieceDetails ? m._rrPieceDetails.version : 0) + (m._rrPieceUvTex ? m._rrPieceUvTex.version : 0) + (m._rrLTable ? m._rrLTable.version : 0) + (m._rrGArray ? m._rrGArray.version : 0) + (m._rrGDetail ? m._rrGDetail.version : 0) + (m._rrGSplat ? m._rrGSplat.version : 0) + (m._rrClothTex ? m._rrClothTex.version : 0)) | 0)
                                 : 0;
                             const v = dynVer
                                 ^ (gId << 1)
@@ -2622,6 +2850,183 @@
                     return contrib;
                 });
 
+                // What a placed model loses (Reactor3D.injectCutaway, injectDissolve), 1 where the pixel goes: under a
+                // dissolve's front, over a battle's cut (a tree in the way of its units), and thinned with an ordered
+                // dither in the sight line to the party. `cut` is the material's own: cut height, body, dissolve front.
+                this._modelCutFn = Fn(([wp, faceN, cut, pixel]) => {
+                    const gone = float(0.0).toVar();
+                    If(wp.y.lessThan(cut.z), () => { gone.assign(float(1.0)); });
+                    If(cut.y.lessThan(float(0.5)), () => {
+                        If(wp.y.greaterThan(cut.x), () => { gone.assign(float(1.0)); });
+                        const walked = TSL.abs(faceN.y).greaterThanEqual(float(0.55)).and(wp.y.lessThanEqual(sn.cutFocus.y.add(0.5)));
+                        If(sn.cutRadius.greaterThan(float(0.0)).and(wp.y.greaterThan(sn.cutFocus.y.sub(0.85))).and(walked.not()), () => {
+                            const sight = sn.cutFocus.sub(sn.cutEye);
+                            const far = length(sight);
+                            const dir = sight.div(max(far, float(0.001)));
+                            const toHere = wp.sub(sn.cutEye);
+                            const along = dot(toHere, dir);
+                            const stop = sn.cutBattle.greaterThan(float(0.5)).select(float(R.CUTAWAY_BATTLE_ROOM || 0.6), float(R.CUTAWAY_PARTY_ROOM || 3.5));
+                            If(far.greaterThan(float(0.001)).and(along.greaterThan(float(0.0))).and(along.lessThan(far.sub(stop)))
+                                .and(wp.y.greaterThanEqual(sn.cutEye.y.add(dir.y.mul(along)).sub(0.6))), () => {
+                                const off = length(toHere.sub(dir.mul(along)));
+                                const thin = float(1.0).sub(smoothstep(sn.cutRadius.mul(0.6), sn.cutRadius, off)).mul(0.92);
+                                const px = TSL.floor(pixel), a = TSL.mod(px.x, float(2.0)), b = TSL.mod(px.y, float(2.0));
+                                const c = TSL.mod(TSL.floor(px.x.mul(0.5)), float(2.0)), d = TSL.mod(TSL.floor(px.y.mul(0.5)), float(2.0));
+                                const cell = (u, v) => u.mul(2.0).add(v.mul(float(3.0).sub(u.mul(4.0))));
+                                const bayer = cell(a, b).mul(4.0).add(cell(c, d)).add(0.5).div(16.0);
+                                If(thin.greaterThan(float(0.0)).and(bayer.lessThan(thin)), () => { gone.assign(float(1.0)); });
+                            });
+                        });
+                    });
+                    return gone;
+                });
+
+                // What a building's piece loses, the same way: the columns between the eye and whoever stands behind
+                // them go to the see-through copy (`ghost` 1 draws only those), and a house a Tactical battle has opened
+                // is cut at its floors.
+                this._pieceCutFn = Fn(([wp, faceN, ghost]) => {
+                    const inWay = float(0.0).toVar(), gone = float(0.0).toVar();
+                    If(sn.cutRadius.greaterThan(float(0.0)), () => {
+                        Loop({ start: int(0), end: int(sn.cutFocusCount), type: "int", condition: "<" }, ({ i }) => {
+                            const f = sn.cutParts.element(i);
+                            const walked = TSL.abs(faceN.y).greaterThanEqual(float(0.55)).and(wp.y.lessThanEqual(f.y.add(0.5)));
+                            If(wp.y.greaterThan(f.y.sub(1.4)).and(walked.not()), () => {
+                                const sight = f.xz.sub(sn.cutEye.xz);
+                                const far = length(sight);
+                                const dir = sight.div(max(far, float(0.001)));
+                                const toHere = wp.xz.sub(sn.cutEye.xz);
+                                const along = dot(toHere, dir);
+                                If(far.greaterThan(float(0.001)).and(along.greaterThan(float(0.0))).and(along.lessThan(far.sub(0.3))), () => {
+                                    const share = along.div(far), off = length(toHere.sub(dir.mul(along)));
+                                    const lineY = sn.cutEye.y.add(f.y.sub(sn.cutEye.y).mul(share));
+                                    If(off.lessThan(sn.ghostWidth.mul(share)).and(lineY.sub(1.0).lessThan(f.y.add(3.5))), () => {
+                                        inWay.assign(float(1.0));
+                                        Break();
+                                    });
+                                });
+                            });
+                        });
+                    });
+                    If(int(sn.openCount).greaterThan(int(0)).and(wp.y.greaterThan(sn.openLow)), () => {
+                        const at = wp.xz.sub(faceN.xz.mul(0.02));
+                        const inside = b => at.x.greaterThanEqual(b.x).and(at.y.greaterThanEqual(b.y)).and(at.x.lessThanEqual(b.z)).and(at.y.lessThanEqual(b.w));
+                        If(inside(sn.openAll), () => {
+                            const top = float(1e9).toVar();
+                            const openBox = i => sn.cutParts.element(i.add(int(R.CUTAWAY_FOCI)));
+                            const openTop = i => sn.cutParts.element(i.div(int(4)).add(int(R.CUTAWAY_FOCI + R.CUTAWAY_OPENINGS))).element(i.mod(int(4)));
+                            Loop({ start: int(0), end: int(sn.openFeet), type: "int", condition: "<" }, ({ i }) => {
+                                If(inside(openBox(i)), () => { top.assign(min(top, openTop(i))); });
+                            });
+                            If(top.lessThan(float(1e8)), () => {
+                                Loop({ start: int(sn.openFeet), end: int(sn.openCount), type: "int", condition: "<" }, ({ i }) => {
+                                    If(inside(openBox(i)), () => { top.assign(min(top, openTop(i))); });
+                                });
+                                If(wp.y.greaterThan(top), () => { gone.assign(float(1.0)); });
+                            });
+                        });
+                    });
+                    return max(gone, ghost.greaterThan(float(0.5)).select(float(1.0).sub(inWay), inWay));
+                });
+
+                // A model's normal as its light reads it: turned to the eye, so a double-sided leaf or cloth, or a file whose
+                // faces are wound the other way, is lit from the side seen (Reactor3D.faceGlsl).
+                this._faceNormalFn = Fn(([wp, n]) => dot(n, TSL.cameraPosition.sub(wp)).lessThan(float(0.0)).select(n.negate(), n));
+
+                // That normal bent by a normal map's texel, on a surface with no tangents (Reactor3D.PERTURB_NORMAL_GLSL).
+                this._bumpFn = Fn(([n, texel, at, scale]) => {
+                    const q0 = TSL.dFdx(positionWorld), q1 = TSL.dFdy(positionWorld), st0 = TSL.dFdx(at), st1 = TSL.dFdy(at);
+                    const q1p = TSL.cross(q1, n), q0p = TSL.cross(n, q0);
+                    const t = q1p.mul(st0.x).add(q0p.mul(st1.x)), b = q1p.mul(st0.y).add(q0p.mul(st1.y));
+                    const det = max(dot(t, t), dot(b, b));
+                    const k = det.equal(float(0.0)).select(float(0.0), TSL.inverseSqrt(max(det, float(1e-30))));
+                    const m = texel.mul(2.0).sub(1.0);
+                    return normalize(t.mul(m.x.mul(scale.x).mul(k)).add(b.mul(m.y.mul(scale.y).mul(k))).add(n.mul(m.z)));
+                });
+
+                // A hair strand's two-lobe sheen over its light (Reactor3D.injectSurfaceGlow), the strand running as its
+                // picture's v does.
+                this._hairFn = Fn(([n0, at, tint, sunVis]) => {
+                    const h = R.HAIR_SHEEN, q0 = TSL.dFdx(positionWorld), q1 = TSL.dFdy(positionWorld), s0 = TSL.dFdx(at), s1 = TSL.dFdy(at);
+                    const v = normalize(TSL.cameraPosition.sub(positionWorld));
+                    const n = dot(n0, v).lessThan(float(0.0)).select(n0.negate(), n0);
+                    const turn = s0.x.mul(s1.y).sub(s1.x.mul(s0.y)).lessThan(float(0.0)).select(float(-1.0), float(1.0));
+                    const along = q1.mul(s0.x).sub(q0.mul(s1.x)).mul(turn);
+                    const flat = along.sub(n.mul(dot(along, n))), size = dot(flat, flat);
+                    const strand = flat.mul(TSL.inverseSqrt(max(size, float(1e-20))));
+                    const lit = sn.keyIsSun.greaterThan(float(0.5)).and(dot(sn.keyColor, sn.keyColor).greaterThan(float(0.0)));
+                    const light = lit.select(vec3(sn.keyColor).mul(sunVis), vec3(sn.ambient).mul(0.6));
+                    const half = normalize(sn.keyDir.add(v));
+                    const lobe = (shift, sharp) => {
+                        const d = dot(normalize(strand.add(n.mul(shift))), half);
+                        return TSL.pow(sqrt(max(float(0.0), float(1.0).sub(d.mul(d)))), float(sharp));
+                    };
+                    const facing = clamp(dot(n, sn.keyDir).mul(0.5).add(0.5), float(0.0), float(1.0));
+                    const sheen = mix(vec3(1.0), tint, float(0.5)).mul(lobe(h.shift, h.sharp).mul(h.primary)).add(tint.mul(lobe(-h.shift, h.soft).mul(h.secondary)));
+                    return light.mul(facing).mul(sheen).mul(size.greaterThan(float(1e-14)).select(float(1.0), float(0.0)));
+                });
+
+                // A material's own relief and sheen (Reactor3D.DETAIL_FUNCTIONS_GLSL): the way to the key light, one
+                // projection's normal-map texel laid onto the surface, and its colour shaded by the two.
+                this._toKey = at => sn.keyAt.w.greaterThan(float(0.5)).select(normalize(sn.keyAt.xyz.sub(at)), normalize(sn.keyAt.xyz));
+                this._detailAxis = (texel, n, axis, strength) => {
+                    const t = texel.xyz.mul(2.0).sub(1.0), flat = t.xy.mul(strength), up = TSL.abs(t.z);
+                    if (axis === 0) { const b = flat.add(n.zy); return vec3(up.mul(n.x), b.y, b.x); }
+                    if (axis === 1) { const b = flat.add(n.xz); return vec3(b.x, up.mul(n.y), b.y); }
+                    return vec3(flat.add(n.xy), up.mul(n.z));
+                };
+                this._detailShadeFn = Fn(([colour, ng, nd, rough, at, params]) => {
+                    const v = normalize(TSL.cameraPosition.sub(at)), l = this._toKey(at);
+                    const lg = max(dot(ng, l), float(0.0)), ln = max(dot(nd, l), float(0.0));
+                    const out = vec3(colour).mul(ln.mul(0.55).add(0.45).div(lg.mul(0.55).add(0.45))).toVar();
+                    const smooth = params.y.mul(float(1.0).sub(rough));
+                    If(smooth.greaterThan(float(0.002)), () => {
+                        const spec = TSL.pow(max(dot(nd, normalize(l.add(v))), float(0.0)), mix(float(8.0), float(64.0), smooth)).mul(ln);
+                        const fres = TSL.pow(float(1.0).sub(max(dot(nd, v), float(0.0))), float(5.0)).mul(0.96).add(0.04);
+                        const sky = vec3(sn.ambient).div(max(max(sn.ambient.x, max(sn.ambient.y, sn.ambient.z)), float(0.001)));
+                        out.assign(mix(out, sky.mul(0.75), clamp(fres.mul(params.z).mul(smooth), float(0.0), float(0.6))));
+                        out.addAssign(vec3(spec.mul(smooth).mul(0.4)));
+                    });
+                    return out;
+                });
+                // Laid from three sides by world place (`read(coords)` a texel, `at` in repeats, `w` the sides' shares).
+                this._detailSides = (colour, read, at, n, w, params) => {
+                    const turned = dot(n, TSL.cameraPosition.sub(positionWorld)).lessThan(float(0.0)).select(n.negate(), n).toVar();
+                    const x = read(at.zy).toVar(), y = read(at.xz).toVar(), z = read(at.xy).toVar();
+                    const sum = this._detailAxis(x, turned, 0, params.x).mul(w.x).add(this._detailAxis(y, turned, 1, params.x).mul(w.y))
+                        .add(this._detailAxis(z, turned, 2, params.x).mul(w.z));
+                    return this._detailShadeFn(colour, turned, normalize(sum), x.w.mul(w.x).add(y.w.mul(w.y)).add(z.w.mul(w.z)), positionWorld, params);
+                };
+                // On a flat face, by its picture's own coordinates: which way the face looks says how the picture was laid.
+                this._detailFace = (colour, texel, n, params) => {
+                    const a = TSL.abs(n), c = vec4(texel).toVar();
+                    const bent = a.y.greaterThanEqual(a.x).and(a.y.greaterThanEqual(a.z)).select(this._detailAxis(c, n, 1, params.x),
+                        a.x.greaterThanEqual(a.z).select(this._detailAxis(c, n, 0, params.x), this._detailAxis(c, n, 2, params.x)));
+                    return this._detailShadeFn(colour, n, normalize(bent), c.w, positionWorld, params);
+                };
+                // The face's own facing, toward the eye, from the screen's derivatives (taken where every pixel runs).
+                this._flatFace = () => {
+                    const n = normalize(TSL.cross(TSL.dFdx(positionWorld), TSL.dFdy(positionWorld)));
+                    return dot(n, TSL.cameraPosition.sub(positionWorld)).lessThan(float(0.0)).select(n.negate(), n);
+                };
+
+                // A variant's colour adjustment of a texel (Reactor3D.LOOK_GLSL).
+                this._lookFn = Fn(([linear, lookA, lookB]) => {
+                    const c = TSL.pow(max(linear, vec3(0.0)), vec3(1.0 / 2.2));
+                    const hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b)), l = hi.add(lo).mul(0.5), d = hi.sub(lo);
+                    const some = max(d, float(1e-5)), grey = d.lessThan(float(1e-5));
+                    const s = grey.select(float(0.0), d.div(max(float(1.0).sub(TSL.abs(l.mul(2.0).sub(1.0))), float(1e-5))));
+                    const h = grey.select(float(0.0), hi.equal(c.r).select(TSL.mod(c.g.sub(c.b).div(some).add(6.0), float(6.0)),
+                        hi.equal(c.g).select(c.b.sub(c.r).div(some).add(2.0), c.r.sub(c.g).div(some).add(4.0))).div(6.0));
+                    const rgb = (hue, sat, light) => {
+                        const k = TSL.mod(vec3(0.0, 8.0, 4.0).add(hue.mul(12.0)), vec3(12.0));
+                        return light.sub(sat.mul(min(light, float(1.0).sub(light))).mul(max(vec3(-1.0), min(min(k.sub(3.0), vec3(9.0).sub(k)), vec3(1.0)))));
+                    };
+                    const light = clamp(l.add(lookA.z.mul(lookA.z.greaterThan(float(0.0)).select(float(1.0).sub(l), l))), float(0.0), float(1.0));
+                    const colored = mix(c, rgb(lookB.x, lookB.y, light), lookA.y);
+                    const turned = clamp(rgb(TSL.fract(h.add(lookB.x).add(1.0)), clamp(s.mul(lookB.y), float(0.0), float(1.0)), l).mul(lookB.z), vec3(0.0), vec3(1.0));
+                    return TSL.pow(max(lookA.x.lessThan(float(1.5)).select(colored, turned), vec3(0.0)), vec3(2.2));
+                });
+
                 const gridTexNode = texture(sn.lightGridTex);
                 const gridSizeInt = int(sn.GRID_SIZE);
                 this._lightFn = Fn(([worldPos, worldNormal, useFace, archSun, sunVis]) => {
@@ -2631,7 +3036,8 @@
                     const nLen2 = dot(worldNormal, worldNormal);
                     const hasNorm = nLen2.greaterThan(float(1e-6));
                     const nSafe = hasNorm.select(worldNormal.mul(TSL.inverseSqrt(max(nLen2, float(1e-6)))), vec3(0.0, 1.0, 0.0));
-                    const n = TSL.frontFacing.select(nSafe, nSafe.negate());
+                    // (A model's is turned to the eye already: _faceNormalFn.)
+                    const n = useFace.greaterThan(float(0.5)).or(TSL.frontFacing).select(nSafe, nSafe.negate());
 
                     // 1. Directional sun lights (packed first at [0 .. sunLightCount - 1])
                     const sunShaded = float(0.0).toVar();
@@ -2717,7 +3123,7 @@
                             const nLen2 = dot(worldNormal, worldNormal);
                             const hasN = nLen2.greaterThan(float(1e-6));
                             const nRaw = hasN.select(worldNormal.mul(TSL.inverseSqrt(max(nLen2, float(1e-6)))), sn.keyDir);
-                            const nFront = TSL.frontFacing.select(nRaw, nRaw.negate());
+                            const nFront = useFace.greaterThan(float(0.5)).or(TSL.frontFacing).select(nRaw, nRaw.negate());
                             // RR_SUN_SMOOTH_BACK (matching WebGL2 reactor_3d_lighting.js): on curved character/model
                             // surfaces (useFace > 0.5), smoothly roll shadow visibility to 0 on faces turned away from
                             // the sun and apply slope-scaled outward normal bias (zero blocky head/back-shadow acne!).
@@ -2842,6 +3248,13 @@
                 if (R.isWeakGpu && R.isWeakGpu()) this._shadowFn = this._shadowFnFast;
 
                 // Exponential fog + bounded multi-volume underwater ray-box absorption + RPG Maker screen tone
+                // Screen tone ($gameScreen.tone(): grayscale, then an rgb offset) — skipped via uniform branch when neutral.
+                // On the encoded picture, whose steps are those of the 2D tone filter: added to linear light, a tint of 60
+                // came out as 133. A picture for the scene's own use (a mirror, the surroundings) is toned where it is shown.
+                const toneOf = shown => If(sn.toneActive.greaterThan(float(0.5)), () => {
+                    const gray = dot(shown, vec3(0.2125, 0.7154, 0.0721));
+                    shown.assign(clamp(mix(shown, vec3(gray), clamp(sn.tone.w, 0.0, 1.0)).add(sn.tone.xyz), vec3(0.0), vec3(1.0)));
+                });
                 this._toneFn = Fn(([rgb, worldPos]) => {
                     const out = vec3(rgb).toVar();
                     // Bounded underwater volume absorption (exact TSL port of WATER_VOLUME_GLSL:
@@ -2906,12 +3319,6 @@
                         const curve = sn.fogLinear.w.greaterThan(float(1.5)).select(t, smoothT);
                         out.assign(mix(out, sn.fogLinearColor, curve.mul(sn.fogLinear.z)));
                     });
-                    // Screen tone ($gameScreen.tone(): rgb offset + grayscale) — skipped via uniform branch when neutral
-                    If(sn.toneActive.greaterThan(float(0.5)), () => {
-                        const gray = dot(out, vec3(0.299, 0.587, 0.114));
-                        out.assign(mix(out, vec3(gray), clamp(sn.tone.w, 0.0, 1.0)));
-                        out.addAssign(sn.tone.xyz);
-                    });
                     const clamped = clamp(out, vec3(0.0), vec3(1.0)).toVar();
                     // Direct-to-swapchain IEC sRGB OETF (eliminates Three.js's extra 1080p offscreen RenderTarget + blit pass!)
                     If(sn.encodeSRGB.greaterThan(float(0.5)), () => {
@@ -2919,6 +3326,7 @@
                         const hi = TSL.pow(max(clamped, vec3(0.00001)), vec3(1.0 / 2.4)).mul(1.055).sub(0.055);
                         const sel = TSL.step(vec3(0.0031308), clamped);
                         clamped.assign(mix(lo, hi, sel));
+                        toneOf(clamped);
                     });
                     return clamped;
                 });
@@ -2932,6 +3340,13 @@
                         const sel = TSL.step(vec3(0.0031308), c);
                         c.assign(mix(lo, hi, sel));
                     });
+                    return c;
+                });
+
+                // The sky's: encoded and toned, with no light and no fog.
+                this._skyOutFn = Fn(([rgb]) => {
+                    const c = vec3(this._srgbOutFn(rgb)).toVar();
+                    If(sn.encodeSRGB.greaterThan(float(0.5)), () => { toneOf(c); });
                     return c;
                 });
 
@@ -4386,9 +4801,7 @@
                             });
                             const tex = mMap;
                             const rgb = vec3(mCol.r, mCol.g, mCol.b).mul(tex.rgb);
-                            const gray = dot(rgb, vec3(0.299, 0.587, 0.114));
-                            const skyCol = mix(rgb, vec3(gray), clamp(sn.tone.w, float(0.0), float(1.0))).add(sn.tone.xyz);
-                            return vec4(this._srgbOutFn(skyCol), mOp.mul(tex.a));
+                            return vec4(this._skyOutFn(rgb), mOp.mul(tex.a));
                         })();
                     }
                     if (!mat.map) mat.map = this._white1x1;
@@ -4445,16 +4858,32 @@
                     const hasUvClamp = !!(hasUv && src.__reactorUvClamped && (!geomAttrs || !!geomAttrs.uvBounds));
                     const hasTriplanar = !!(hasUv && !hasUvClamp && src.__reactorTriplanar);
                     const isAdditive = (src.blending === T.AdditiveBlending);
+                    const isSoftCard = !!(ud && ud.rrSoftCard);
+                    const hasModelCut = this._wantsModelCut(src);
+                    const hasLook = !!(hasUv && R.lookOf && R.lookOf(src));
+                    // Relief and cavities from the file's own maps, on its first or second coordinates; a hair's sheen.
+                    const second = !!(geomAttrs && geomAttrs.uv1), plainMap = t => !!(t && t.isTexture && !t.isDataArrayTexture);
+                    const mapped = (map, uv1) => plainMap(map) && !ud.rrInspectionPbr ? (uv1 ? (second ? 2 : 0) : (hasUv && src.map ? 1 : 0)) : 0;
+                    const bump = useFaceVal > 0.5 ? mapped(ud.rrNormalMap, ud.rrNormalUv1) : 0;
+                    const cavity = litActive ? mapped(ud.rrOcclusionMap, ud.rrOcclusionUv1) : 0;
+                    const isHair = !!(litActive && ud.rrHair && hasUv && src.map);
+                    // A built piece's material: its repeat, and its relief and sheen (Reactor3D.injectMaterialDetail).
+                    const detail = hasUv && src.map && !hasUvClamp && ud.rrDetail && ud.rrDetail.params ? ud.rrDetail : null;
+                    const isFitted = !!(detail && !hasTriplanar && ud.rrDetailUv !== false);
+                    const hasDetail = !!(detail && detail.maps && isLit);
                     const hasInvisibleCut = !!src.__rrInvisiblePixels;
                     const hasCutaway = !!(isLit && isPieces);
                     const hasLvlCut = !!(isLit && !(object && object.isSkinnedMesh) && (src.__rrLvlClip || (!src.__reactorModel && this.hasActiveLvlCuts())));
                     // Single discard bit preserves Hardware Early-Z on all opaque meshes without forking cutaway/alpha/lvlCut!
-                    const hasDiscard = !!(hasAlphaTest || hasInvisibleCut || hasCutaway || hasLvlCut || hasClothLayer);
+                    const hasDiscard = !!(hasAlphaTest || hasInvisibleCut || hasCutaway || hasLvlCut || hasClothLayer || hasModelCut);
 
                     const archKey = (litActive ? 1 : 0) | (hasVC ? (isVC4 ? 4 : 2) : 0)
                         | (hasDiscard ? 8 : 0) | (hasSurf2D ? 16 : 0) | (hasEm2D ? 32 : 0)
                         | (hasUv ? 0 : 64) | (hasClothLayer ? 128 : 0) | (hasUvClamp ? 256 : 0)
-                        | (hasTriplanar ? 512 : 0) | (isAdditive ? 1024 : 0);
+                        | (hasTriplanar ? 512 : 0) | (isAdditive ? 1024 : 0)
+                        | (isSoftCard ? 2048 : 0) | (hasModelCut ? 4096 : 0) | (hasLook ? 8192 : 0) | (hasCutaway ? 16384 : 0)
+                        | (bump << 15) | (cavity << 17) | (isHair ? 1 << 19 : 0)
+                        | (isFitted ? 1 << 20 : 0) | (hasDetail ? 1 << 21 : 0);
 
                     let sharedColorNode = this._archetypes.get(archKey);
                     if (!sharedColorNode) {
@@ -4470,7 +4899,13 @@
                         const mShineVec = litActive ? mRef("_rrShineVec", "vec4") : null;
                         const mShineTint = litActive ? mRef("_rrShineTint", "vec3") : null;
                         const mCoatVec = litActive ? mRef("_rrCoatVec", "vec2") : null;
+                        const mCut = hasModelCut || hasCutaway ? mRef("_rrCut", "vec4") : null;
+                        const mLookA = hasLook ? mRef("_rrLookA", "vec4") : null, mLookB = hasLook ? mRef("_rrLookB", "vec4") : null;
                         const mSurfMap = hasSurf2D ? mRef("_rrSurfMap", "texture") : null;
+                        const mBump = bump ? mRef("_rrBumpMap", "texture") : null, mBumpScale = bump ? mRef("_rrBumpScale", "vec2") : null;
+                        const mCavity = cavity ? mRef("_rrCavityMap", "texture") : null, mCavityScale = cavity ? mRef("_rrCavityScale", "float") : null;
+                        const mFit = isFitted ? mRef("_rrMapFit", "vec4") : null;
+                        const mDetail = hasDetail ? mRef("_rrDetailMap", "texture") : null, mDetailSet = hasDetail ? mRef("_rrDetailSet", "vec4") : null;
                         const mEmMap = hasEm2D ? mRef("_rrEmMap", "texture") : null;
                         const lightFnS = this._lightFn, shadowFnS = this._shadowFn, toneFnS = isAdditive ? this._addToneFn : this._toneFn;
                         const lvlCutFnS = this._lvlCutFn, shineFnS = this._shineFn;
@@ -4493,6 +4928,7 @@
                                     .and(wp.z.lessThanEqual(sn.cutBox.w));
                                 If(cutHit, () => { Discard(); });
                             }
+                            if (mCut) this._cutSeen(mCut, hasCutaway);
                             const base = vec4(mCol.r, mCol.g, mCol.b, mOp).toVar();
                             if (hasVC) {
                                 if (isVC4) {
@@ -4505,6 +4941,7 @@
                             }
                             if (hasUv && mMap) {
                                 let tex;
+                                const laid = mFit ? uv().mul(mFit.xy).add(mFit.zw) : uv();
                                 if (hasUvClamp) {
                                     const vUvB = TSL.varying(attribute("uvBounds", "vec4"));
                                     tex = mMap.sample(clamp(uv(), vUvB.xy, vUvB.zw));
@@ -4516,10 +4953,20 @@
                                         .add(mMap.sample(triP.xz).mul(triNorm.y))
                                         .add(mMap.sample(triP.xy).mul(triNorm.z));
                                 } else {
-                                    tex = mMap;
+                                    tex = mFit ? mMap.sample(laid) : mMap;
                                 }
-                                base.rgb.mulAssign(tex.rgb);
+                                base.rgb.mulAssign(hasLook ? this._lookFn(tex.rgb, mLookA, mLookB) : tex.rgb);
                                 base.a.mulAssign(tex.a);
+                                if (hasDetail) {
+                                    const face = hasTriplanar ? null : this._flatFace().toVar();
+                                    If(mDetailSet.w.greaterThan(float(0.5)), () => {
+                                        if (hasTriplanar && mTriScale) {
+                                            const n = TSL.normalize(normalWorld).toVar(), w0 = pow(abs(n), vec3(4.0));
+                                            const w = w0.div(max(w0.x.add(w0.y).add(w0.z), float(1e-4)));
+                                            base.rgb.assign(this._detailSides(base.rgb, c => mDetail.sample(c), positionWorld.mul(mTriScale), n, w, mDetailSet));
+                                        } else base.rgb.assign(this._detailFace(base.rgb, mDetail.sample(laid), face, mDetailSet));
+                                    });
+                                }
                             }
                             if (hasDiscard) {
                                 If(mFlags.z.greaterThan(float(0.0001)).and(base.a.lessThan(mFlags.z)), () => { Discard(); });
@@ -4527,10 +4974,17 @@
                             const litRgb = base.rgb.toVar();
                             const shVal = float(1.0).toVar();
                             if (litActive) {
-                                shVal.assign(shadowFnS(positionWorld, normalWorld, mFlags.x));
+                                const lightN = mFlags.x.greaterThan(float(0.5)).select(this._faceNormalFn(positionWorld, normalWorld), normalWorld).toVar();
+                                if (bump) {
+                                    const bumpAt = bump === 2 ? attribute("uv1", "vec2") : uv();
+                                    lightN.assign(this._bumpFn(lightN, mBump.sample(bumpAt).xyz, bumpAt, mBumpScale));
+                                }
+                                shVal.assign(shadowFnS(positionWorld, lightN, mFlags.x));
                                 const archFlagS = mFlags.y.greaterThan(float(0.75)).select(float(1.0), float(0.0));
-                                const lightTerm = lightFnS(positionWorld, normalWorld, mFlags.x, archFlagS, shVal);
+                                const lightTerm = lightFnS(positionWorld, lightN, mFlags.x, archFlagS, shVal);
                                 litRgb.mulAssign(lightTerm);
+                                if (cavity) litRgb.mulAssign(mix(float(1.0), mCavity.sample(cavity === 2 ? attribute("uv1", "vec2") : uv()).r, mCavityScale));
+                                if (isHair) litRgb.addAssign(this._hairFn(normalWorld, uv(), base.rgb, shVal));
                                 if (shineFnS) {
                                     If(mShineVec.x.greaterThan(float(0.001)), () => {
                                         const sVec = vec4(mShineVec).toVar();
@@ -4539,7 +4993,7 @@
                                             sVec.y.assign(clamp(sVec.y.mul(surf.g), float(0.02), float(1.0)));
                                             sVec.z.assign(clamp(sVec.z.mul(surf.b), float(0.0), float(1.0)));
                                         }
-                                        litRgb.assign(shineFnS(positionWorld, normalWorld, base.rgb, litRgb, sVec, mShineTint, mFlags.w, mCoatVec, shVal));
+                                        litRgb.assign(shineFnS(positionWorld, bump ? lightN : normalWorld, base.rgb, litRgb, sVec, mShineTint, mFlags.w, mCoatVec, shVal));
                                     });
                                 }
                             }
@@ -4550,6 +5004,12 @@
                             }
                             litRgb.assign(mix(litRgb, mBlend.rgb, clamp(mBlend.a, float(0.0), float(1.0))));
                             const finalRgb = toneFnS(litRgb, positionWorld);
+                            // A cloud bank's soft card fades as it is seen edge on (Reactor3D.injectSurfaceGlow).
+                            if (isSoftCard) {
+                                const cardN = TSL.normalize(TSL.cross(TSL.dFdx(positionWorld), TSL.dFdy(positionWorld)));
+                                const facing = abs(TSL.dot(cardN, TSL.normalize(TSL.cameraPosition.sub(positionWorld))));
+                                base.a.mulAssign(smoothstep(float(0.06), float(0.42), facing));
+                            }
                             return vec4(finalRgb, base.a);
                         })();
                         this._archetypes.set(archKey, sharedColorNode);
@@ -4557,10 +5017,17 @@
 
                     if (hasUv && !mat.map) mat.map = this._white1x1;
                     if (hasTriplanar) mat._rrTriScale = Number(src.__reactorTriplanar) || 1.0;
+                    if (detail) mat.__rrDetailOf = detail;
+                    if (isFitted) mat._rrMapFit = new T.Vector4(1, 1, 0, 0);
+                    if (hasDetail) { mat._rrDetailMap = detail.map.value; mat._rrDetailSet = new T.Vector4(1, 0, 0.5, 0); }
                     mat.__rrNeedsUv = hasUv;
                     const initClipS = src.__rrLvlClip && src.__rrLvlClip.value;
                     mat._rrBlend = new T.Vector4(0, 0, 0, 0);
                     mat._rrEmissive = new T.Vector3(0, 0, 0);
+                    this._setCut(mat, src, hasModelCut);
+                    if (bump) { mat._rrBumpMap = ud.rrNormalMap; mat._rrBumpScale = ud.rrNormalScale || new T.Vector2(1, 1); }
+                    if (cavity) { mat._rrCavityMap = ud.rrOcclusionMap; mat._rrCavityScale = ud.rrOcclusionStrength != null ? ud.rrOcclusionStrength : 1; }
+                    if (hasLook) { mat._rrLookA = new T.Vector4(); mat._rrLookB = new T.Vector4(); }
                     if (hasDiscard) mat._rrLvlClip = initClipS ? new T.Vector3(initClipS[0], initClipS[1], initClipS[2]) : new T.Vector3(0, 0, 0);
                     const alphaCutVal = (src.alphaTest || 0) > 0 ? src.alphaTest : (hasInvisibleCut ? 0.0005 : 0);
                     mat._rrFlags = new T.Vector4(useFaceVal, isPieces ? (src.__reactorRock ? 0.5 : 1.0) : 0.0, alphaCutVal, shineSpec ? shineSpec.albedo : 0);
@@ -4640,11 +5107,20 @@
                     const hasSurfArrL = !!(shineSpecL && shineSpecL.surfaceMap && shineSpecL.surfaceMap.isDataArrayTexture);
                     const hasSurf2DL = !!(shineSpecL && shineSpecL.surfaceMap && !shineSpecL.surfaceMap.isDataArrayTexture);
                     const hasLvlCutL = !!(isLit && !(object && object.isSkinnedMesh) && (src.__rrLvlClip || (!src.__reactorModel && this.hasActiveLvlCuts())));
-                    const hasDiscardL = !!(hasCutL || hasAlphaL || hasLvlCutL || hasClothLayer);
+                    const hasModelCutL = this._wantsModelCut(src);
+                    // A single-sided part's back faces go, as culling would have left them (LayeredParts.FRAGMENT_GLSL).
+                    const hasSidesL = !!layers.sided;
+                    const hasDiscardL = !!(hasCutL || hasAlphaL || hasLvlCutL || hasClothLayer || hasModelCutL || hasSidesL);
+                    // Relief and cavities of the parts that have them, a layer each in the group's one array of maps.
+                    const secondL = !!(geomAttrs && geomAttrs.uv1);
+                    const detailArrL = !!(layers.detail && layers.detail.isDataArrayTexture);
+                    const hasReliefL = !!(litActiveL && hasBaseArr && detailArrL && useFaceL > 0.5
+                        && (ud.rrNormalMap === layers.detail || ud.rrOcclusionMap === layers.detail));
 
                     const lArchKey = (hasBaseArr ? 1 : 0) | (litActiveL ? 2 : 0)
                         | (hasVCL ? (isVC4L ? 8 : 4) : 0) | (hasDiscardL ? 16 : 0) | (hasSurf2DL ? 32 : 0)
-                        | (hasClothLayer ? 64 : 0);
+                        | (hasClothLayer ? 64 : 0) | (hasModelCutL ? 128 : 0)
+                        | (hasSidesL ? 256 : 0) | (hasReliefL ? 512 : 0) | (hasBaseArr && secondL ? 1024 : 0);
 
                     let sharedLayeredNode = this._layeredArchetypes.get(lArchKey);
                     if (!sharedLayeredNode) {
@@ -4657,6 +5133,7 @@
                         // _rrLFlags = (hasSurfArr, hasGlow, hasCut, hasShine)
                         const mLFlags = mRef("_rrLFlags", "vec4");
                         const mTable = mRef("_rrLTable", "texture");
+                        const mCutL = hasModelCutL ? mRef("_rrCut", "vec4") : null;
                         const mBases = hasBaseArr ? [
                             mRef("_rrLBase0", "texture"), mRef("_rrLBase1", "texture"),
                             mRef("_rrLBase2", "texture"), mRef("_rrLBase3", "texture")
@@ -4677,6 +5154,14 @@
                             if (hasDiscardL && mLvlClip && lvlCutFnL) {
                                 If(lvlCutFnL(positionWorld, normalWorld, mLvlClip).greaterThan(float(0.5)), () => { Discard(); });
                             }
+                            if (mCutL) this._cutSeen(mCutL, false);
+                            const row = int(attribute("rrLayer", "float").add(0.5));
+                            const rowB = hasBaseArr || hasSidesL ? vec4(mTable.load(TSL.ivec2(int(1), row))).toVar() : null;
+                            const marks = rowB ? int(rowB.w.add(0.5)) : null;
+                            const marked = bit => marks.bitAnd(int(bit)).notEqual(int(0));
+                            if (hasSidesL) {
+                                If(marked(8).and(TSL.frontFacing.not()).or(marked(16).and(TSL.frontFacing)), () => { Discard(); });
+                            }
                             const base = vec4(mCol.r, mCol.g, mCol.b, mOp).toVar();
                             if (hasVCL) {
                                 if (isVC4L) {
@@ -4687,11 +5172,12 @@
                                     base.rgb.mulAssign(vertexColor().rgb);
                                 }
                             }
-                            const row = int(attribute("rrLayer", "float").add(0.5));
                             const rowA = hasBaseArr ? mTable.load(TSL.ivec2(int(0), row)) : null;
                             const rowD = (hasDiscardL || litActiveL) ? mTable.load(TSL.ivec2(int(3), row)) : null;
                             const rowE = mTable.load(TSL.ivec2(int(4), row));
                             const uv0 = needsUvL ? uv() : null;
+                            // A map's coordinates: the part's first, or its second where its row says so.
+                            const mapUv = bit => (secondL ? marked(bit).select(attribute("uv1", "vec2"), uv0) : uv0);
                             if (hasBaseArr) {
                                 const texCol = vec4(1.0, 1.0, 1.0, 1.0).toVar();
                                 If(rowA.x.greaterThanEqual(float(-0.5)), () => {
@@ -4717,16 +5203,26 @@
                             const litRgb = base.rgb.toVar();
                             const shVal = float(1.0).toVar();
                             if (litActiveL) {
-                                shVal.assign(shadowFnL(positionWorld, normalWorld, mFlags.x));
-                                const lightTerm = lightFnL(positionWorld, normalWorld, mFlags.x, float(0.0), shVal);
+                                const lightN = mFlags.x.greaterThan(float(0.5)).select(this._faceNormalFn(positionWorld, normalWorld), normalWorld).toVar();
+                                if (hasReliefL) {
+                                    const reliefAt = mapUv(1).toVar();
+                                    const texel = rowA.y.greaterThanEqual(float(-0.5))
+                                        .select(mSurf.sample(reliefAt).depth(int(max(rowA.y, float(0.0)).add(0.5))).xyz, vec3(0.5, 0.5, 1.0));
+                                    const bent = this._bumpFn(lightN, texel, reliefAt, rowB.xy);
+                                    lightN.assign(rowA.y.greaterThanEqual(float(-0.5)).select(bent, lightN));
+                                }
+                                shVal.assign(shadowFnL(positionWorld, lightN, mFlags.x));
+                                const lightTerm = lightFnL(positionWorld, lightN, mFlags.x, float(0.0), shVal);
                                 litRgb.mulAssign(lightTerm);
+                                if (hasReliefL) {
+                                    const cavityAt = mSurf.sample(mapUv(4)).depth(int(max(rowA.w, float(0.0)).add(0.5))).r;
+                                    litRgb.mulAssign(rowA.w.greaterThanEqual(float(-0.5)).select(mix(float(1.0), cavityAt, rowB.z), float(1.0)));
+                                }
                                 if (shineFnL) {
                                     If(mLFlags.w.greaterThan(float(0.5)), () => {
                                         const rowC = mTable.load(TSL.ivec2(int(2), row));
-                                        const sVec = (hasBaseArr ? vec4(mShineVec) : vec4(rowC)).toVar();
-                                        if (hasBaseArr) {
-                                            If(rowC.x.greaterThan(float(0.0)), () => { sVec.assign(rowC); });
-                                        }
+                                        // Each part its own: one that has none does not take the group's.
+                                        const sVec = vec4(rowC).toVar();
                                         If(sVec.x.greaterThan(float(0.001)), () => {
                                             if (hasSurf2DL) {
                                                 const surf = mSurf.rgb;
@@ -4735,15 +5231,15 @@
                                             } else if (hasBaseArr) {
                                                 If(mLFlags.x.greaterThan(float(0.5)).and(rowA.z.greaterThanEqual(float(-0.5))), () => {
                                                     const sSlice = int(rowA.z.add(0.5));
-                                                    const surfArr = mSurf.sample(uv0).depth(sSlice).rgb;
+                                                    const surfArr = mSurf.sample(mapUv(2)).depth(sSlice).rgb;
                                                     sVec.y.assign(clamp(sVec.y.mul(surfArr.g), float(0.02), float(1.0)));
                                                     sVec.z.assign(clamp(sVec.z.mul(surfArr.b), float(0.0), float(1.0)));
                                                 });
                                             }
                                             const cVec = hasBaseArr
-                                                ? mCoatVec
+                                                ? vec2(rowD.x, max(rowD.y, float(0.0525)))
                                                 : vec2(mCoatVec.x.mul(rowD.x), max(mCoatVec.y, rowD.y));
-                                            litRgb.assign(shineFnL(positionWorld, normalWorld, base.rgb, litRgb, sVec, mShineTint, mFlags.w, cVec, shVal));
+                                            litRgb.assign(shineFnL(positionWorld, hasReliefL ? lightN : normalWorld, base.rgb, litRgb, sVec, mShineTint, mFlags.w, cVec, shVal));
                                         });
                                     });
                                 }
@@ -4783,6 +5279,7 @@
                     mat._rrFlags = new T.Vector4(useFaceL, 0.0, src.alphaTest || 0, shineSpecL ? shineSpecL.albedo : 0);
                     mat._rrLFlags = new T.Vector4(hasSurfArrL ? 1.0 : 0.0, hasGlowL ? 1.0 : 0.0, hasCutL ? 1.0 : 0.0, hasShineL ? 1.0 : 0.0);
                     mat._rrLTable = layers.table;
+                    this._setCut(mat, src, hasModelCutL);
                     if (hasBaseArr) {
                         for (let bi = 0; bi < 4; bi++) mat["_rrLBase" + bi] = (bi < nClsL && layers.base[bi]) ? layers.base[bi] : this._dummyArr1x1;
                     }
@@ -4791,7 +5288,7 @@
                         mat._rrShineTint = shineSpecL ? new T.Vector3(shineSpecL.tint.r, shineSpecL.tint.g, shineSpecL.tint.b) : new T.Vector3(1, 1, 1);
                         mat._rrCoatVec = new T.Vector2(shineSpecL && shineSpecL.coat ? shineSpecL.coat.factor : 0, shineSpecL && shineSpecL.coat ? (shineSpecL.coat.roughness || 0.1) : 0.1);
                         if (hasSurf2DL) mat._rrLSurf = shineSpecL.surfaceMap;
-                        else if (hasBaseArr) mat._rrLSurf = hasSurfArrL ? shineSpecL.surfaceMap : this._dummyArr1x1;
+                        else if (hasBaseArr) mat._rrLSurf = hasSurfArrL ? shineSpecL.surfaceMap : (hasReliefL ? layers.detail : this._dummyArr1x1);
                     }
                     mat.colorNode = sharedLayeredNode;
                     if (clothOwn && clothOwn._wgpuTex) {
@@ -4819,14 +5316,15 @@
                     const hasSplatG = !!(groundSlope.ground && groundSlope.ground.splat && groundSlope.ground.array && groundSlope.ground.info && (groundSlope.ground.count | 0) > 0);
                     const gCount = hasSplatG ? Math.min(16, groundSlope.ground.count | 0) : 0;
                     const gGroups = hasSplatG ? Math.ceil(gCount / 4) : 0;
-                    const hasCliffG = !!(groundSlope.cliff && groundSlope.cliff.isTexture && !groundSlope.noCliff);
                     const hasVCG = !!src.vertexColors;
                     const isVC4G = !!(hasVCG && geomAttrs && geomAttrs.color && geomAttrs.color.itemSize >= 4);
                     const hasLvlCutG = !!(isLit && (src.__rrLvlClip || this.hasActiveLvlCuts()));
                     const useFaceG = (litActiveG && R.facesLight && R.facesLight(src)) ? 1.0 : 0.0;
 
+                    // A weak GPU keeps the plain cliff and paint, as on WebGL (Reactor3D.WEAK_FAST_GROUND).
+                    const fullG = !(R.WEAK_FAST_GROUND !== false && R.isWeakGpu && R.isWeakGpu());
                     const gArchKey = (hasSplatG ? 1 : 0) | (hasVCG ? (isVC4G ? 4 : 2) : 0)
-                        | (litActiveG ? 8 : 0) | (hasLvlCutG ? 16 : 0);
+                        | (litActiveG ? 8 : 0) | (hasLvlCutG ? 16 : 0) | (fullG ? 32 : 0);
 
                     let sharedGroundNode = this._groundArchetypes.get(gArchKey);
                     if (!sharedGroundNode) {
@@ -4838,7 +5336,11 @@
                         const mGSplat = hasSplatG ? mRef("_rrGSplat", "texture") : null;
                         const mGArray = hasSplatG ? mRef("_rrGArray", "texture") : null;
                         const mGInfo = hasSplatG ? mRef("_rrGInfo", "texture") : null;
-                        const mGFrame = hasSplatG ? mRef("_rrGFrame", "vec4") : null;
+                        const mGFrame = mRef("_rrGFrame", "vec4");
+                        // The cliff's repeat, 1 with its picture in, 1 with the grounds' relief on; the floor's tiles.
+                        const mGCliffSet = mRef("_rrGCliffSet", "vec4"), mGTiles = mRef("_rrGTiles", "vec2");
+                        const mGDetail = fullG && hasSplatG ? mRef("_rrGDetail", "texture") : null;
+                        const mGCliffDetail = fullG ? mRef("_rrGCliffDetail", "texture") : null, mGCliffRelief = fullG ? mRef("_rrGCliffRelief", "vec4") : null;
                         const mGSize = hasSplatG ? mRef("_rrGSize", "vec4") : null;
                         const mGCliff = mRef("_rrGCliff", "texture");
                         const mGBand = mRef("_rrGBand", "vec2");
@@ -4860,22 +5362,35 @@
                                 }
                             }
                             const tex = vec4(mMap).toVar();
+                            const gHash = p => TSL.fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
+                            const gNoise = p => {
+                                const i = TSL.floor(p), f0 = TSL.fract(p);
+                                const f = f0.mul(f0).mul(float(3.0).sub(f0.mul(2.0)));
+                                return mix(
+                                    mix(gHash(i), gHash(i.add(vec2(1.0, 0.0))), f.x),
+                                    mix(gHash(i.add(vec2(0.0, 1.0))), gHash(i.add(vec2(1.0, 1.0))), f.x),
+                                    f.y
+                                );
+                            };
+                            // The ground as the world is one map, and the shares of its three sides where it leans.
+                            const gAt = positionWorld.sub(vec3(mGFrame.x, float(0.0), mGFrame.y)).add(vec3(mGFrame.z, float(0.0), mGFrame.w)).toVar();
+                            const gN = TSL.normalize(normalWorld).toVar(), gW0 = pow(abs(gN), vec3(4.0));
+                            const gW = gW0.div(max(gW0.x.add(gW0.y).add(gW0.z), float(1e-4))).toVar();
+                            const leans = gW.x.add(gW.z).greaterThan(float(0.01));
+                            if (fullG) {
+                                If(leans, () => {
+                                    tex.assign(mMap.sample(gAt.zy.div(mGTiles)).mul(gW.x).add(tex.mul(gW.y)).add(mMap.sample(gAt.xy.div(mGTiles)).mul(gW.z)));
+                                });
+                            }
                             if (hasSplatG) {
+                                // Painted ground is shaded by how it faces the key light, so a slope reads (groundTypesBodyGLSL).
+                                const gLean = TSL.normalize(this._toKey(positionWorld).add(vec3(0.45, 0.0, 0.35)));
+                                const gShade = clamp(max(dot(gN, gLean), float(0.0)).mul(0.65).add(0.35).div(max(gLean.y, float(0.05)).mul(0.65).add(0.35)), float(0.5), float(1.25)).toVar();
                                 const gInX = positionWorld.x.sub(mGFrame.x);
                                 const gInZ = positionWorld.z.sub(mGFrame.y);
                                 const gAtX = gInX.add(mGFrame.z);
                                 const gAtZ = gInZ.add(mGFrame.w);
                                 const suv = vec2(gInX.div(mGSize.x), gInZ.div(mGSize.y));
-                                const gHash = p => TSL.fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
-                                const gNoise = p => {
-                                    const i = TSL.floor(p), f0 = TSL.fract(p);
-                                    const f = f0.mul(f0).mul(float(3.0).sub(f0.mul(2.0)));
-                                    return mix(
-                                        mix(gHash(i), gHash(i.add(vec2(1.0, 0.0))), f.x),
-                                        mix(gHash(i.add(vec2(0.0, 1.0))), gHash(i.add(vec2(1.0, 1.0))), f.x),
-                                        f.y
-                                    );
-                                };
                                 const gAtXZ = vec2(gAtX, gAtZ);
                                 const wn = float(0.5).toVar();
                                 const wnReady = float(0.0).toVar();
@@ -4900,26 +5415,45 @@
                                                 If(blend.greaterThan(float(0.004)), () => {
                                                     const info0 = mGInfo.load(TSL.ivec2(gi, int(0)));
                                                     const gUv = vec2(gAtX.mul(info0.w), gAtZ.mul(info0.w));
-                                                    const tc = mGArray.sample(gUv).depth(int(info1.y.add(0.5)));
-                                                    tex.rgb.assign(mix(tex.rgb, tc.rgb.mul(info0.rgb), blend));
+                                                    const slice = int(info1.y.add(0.5));
+                                                    const tc = vec3(mGArray.sample(gUv).depth(slice).rgb).toVar();
+                                                    If(leans, () => {
+                                                        const at = gAt.mul(info0.w);
+                                                        tc.assign(mGArray.sample(at.zy).depth(slice).rgb.mul(gW.x).add(tc.mul(gW.y)).add(mGArray.sample(at.xy).depth(slice).rgb.mul(gW.z)));
+                                                    });
+                                                    tc.mulAssign(info0.rgb.mul(gShade));
+                                                    if (mGDetail) {
+                                                        If(info1.z.greaterThan(float(0.5)).and(mGCliffSet.z.greaterThan(float(0.5))), () => {
+                                                            const set = vec4(mGInfo.load(TSL.ivec2(gi, int(2)))).toVar(), relief = vec4(mGDetail.sample(gUv).depth(slice)).toVar();
+                                                            tc.assign(this._detailShadeFn(tc, gN, TSL.normalize(this._detailAxis(relief, gN, 1, set.x)), relief.w, positionWorld, set));
+                                                        });
+                                                    }
+                                                    tex.rgb.assign(mix(tex.rgb, tc, blend));
                                                 });
                                             });
                                         });
                                     }
                                 });
                             }
-                            const steep = float(1.0).sub(clamp(normalWorld.y, float(0.0), float(1.0)));
-                            const rockMix = smoothstep(mGBand.x, mGBand.y, steep);
-                            If(rockMix.greaterThan(float(0.005)), () => {
-                                const scale = float(0.25);
-                                const wp = positionWorld;
-                                const wn = abs(normalWorld);
-                                const wSum = max(wn.x.add(wn.y).add(wn.z), float(1e-4));
-                                const cx = mGCliff.sample(vec2(wp.z.mul(scale), wp.y.mul(scale))).rgb;
-                                const cy = mGCliff.sample(vec2(wp.x.mul(scale), wp.z.mul(scale))).rgb;
-                                const cz = mGCliff.sample(vec2(wp.x.mul(scale), wp.y.mul(scale))).rgb;
-                                const cliffCol = cx.mul(wn.x.div(wSum)).add(cy.mul(wn.y.div(wSum))).add(cz.mul(wn.z.div(wSum))).mul(mGTint);
-                                tex.rgb.assign(mix(tex.rgb, cliffCol, rockMix));
+                            // Rock where it is steep, its edge wandering and the earth bare along it (Reactor3D.GROUND_SLOPE_MAP_GLSL).
+                            const steep = float(1.0).sub(abs(gN.y));
+                            const cliffAt = gAt.mul(mGCliffSet.x).toVar();
+                            If(mGCliffSet.y.greaterThan(float(0.5)).and(steep.greaterThan(mGBand.x.sub(0.12))), () => {
+                                const rock = mGCliff.sample(cliffAt.zy).rgb.mul(gW.x).add(mGCliff.sample(cliffAt.xz).rgb.mul(gW.y)).add(mGCliff.sample(cliffAt.xy).rgb.mul(gW.z)).toVar();
+                                const edge = gNoise(gAt.xz.mul(0.3).add(gAt.y.mul(0.2))).mul(0.6).add(gNoise(gAt.xz.mul(1.6).sub(gAt.y.mul(0.7))).mul(0.4)).toVar();
+                                const lum = dot(rock, vec3(0.299, 0.587, 0.114)).toVar();
+                                if (mGCliffDetail) {
+                                    If(mGCliffRelief.w.greaterThan(float(0.5)), () => {
+                                        rock.assign(this._detailSides(rock, c => mGCliffDetail.sample(c), cliffAt, gN, gW, mGCliffRelief));
+                                    });
+                                }
+                                const side = gN.x.mul(0.5).add(0.5).mul(0.2).add(0.6).add(gN.z.mul(0.5).add(0.5).mul(0.12));
+                                rock.mulAssign(gN.y.greaterThan(float(0.0)).select(side.add(float(1.0).sub(side).mul(min(float(1.0), gN.y.mul(1.25)))), side.mul(gN.y.mul(0.5).add(1.0))));
+                                rock.mulAssign(vec3(mGTint).mul(edge.mul(0.27).add(0.68)));
+                                const cliff = smoothstep(mGBand.x, mGBand.y, steep.add(edge.sub(0.5).mul(0.16)).add(lum.sub(0.4).mul(0.1))).toVar();
+                                const earth = cliff.mul(float(1.0).sub(cliff)).mul(4.0);
+                                tex.rgb.assign(mix(tex.rgb, tex.rgb.mul(vec3(0.62, 0.52, 0.4)), earth.mul(0.55)));
+                                tex.rgb.assign(mix(tex.rgb, rock, cliff));
                             });
                             base.rgb.mulAssign(tex.rgb);
                             base.a.mulAssign(tex.a);
@@ -4942,26 +5476,19 @@
                         mat._rrGSplat = g.splat;
                         mat._rrGArray = g.array;
                         mat._rrGInfo = g.info;
-                        mat._rrGFrame = new T.Vector4(
-                            groundSlope.shift ? groundSlope.shift.x : 0,
-                            groundSlope.shift ? groundSlope.shift.z : 0,
-                            groundSlope.place ? groundSlope.place.x : 0,
-                            groundSlope.place ? groundSlope.place.z : 0
-                        );
                         mat._rrGSize = new T.Vector4((g.size ? g.size.x : g.width) || 1, (g.size ? g.size.y : g.height) || 1, gCount, gGroups);
                     }
                     mat.__rrGroundSlope = groundSlope;
-                    if (hasCliffG) {
-                        const b0Val = groundSlope.band ? groundSlope.band.x : 0.25;
-                        const b1Val = groundSlope.band ? groundSlope.band.y : 0.45;
-                        const ct = groundSlope.tint || { x: 1, y: 1, z: 1 };
-                        mat._rrGCliff = groundSlope.cliff;
-                        mat._rrGBand = new T.Vector2(b0Val, Math.max(b1Val, b0Val + 0.02));
-                        mat._rrGTint = new T.Vector3(ct.x, ct.y, ct.z);
-                    } else {
-                        mat._rrGCliff = this._white1x1;
-                        mat._rrGBand = new T.Vector2(2.0, 3.0);
-                        mat._rrGTint = new T.Vector3(1, 1, 1);
+                    mat._rrGFrame = new T.Vector4(0, 0, 0, 0);
+                    mat._rrGTiles = new T.Vector2(1, 1);
+                    mat._rrGCliff = this._white1x1;
+                    mat._rrGBand = new T.Vector2(2.0, 3.0);
+                    mat._rrGTint = new T.Vector3(1, 1, 1);
+                    mat._rrGCliffSet = new T.Vector4(0.5, 0, 0, 0);
+                    if (fullG) {
+                        mat._rrGDetail = this._dummyArr1x1;
+                        mat._rrGCliffDetail = this._white1x1;
+                        mat._rrGCliffRelief = new T.Vector4(1, 0, 0.5, 0);
                     }
                     mat.colorNode = sharedGroundNode;
                     mat.__rrShared = true;
@@ -5000,7 +5527,9 @@
                         const mLvlClip = hasLvlCutP ? mRef("_rrLvlClip", "vec3") : null;
                         const mFlags = mRef("_rrFlags", "vec4");
                         const mPieceMaps = mRef("_rrPieceMaps", "texture");
+                        const mCutP = hasCutawayP ? mRef("_rrCut", "vec4") : null;
                         const mPieceUvTex = mRef("_rrPieceUvTex", "texture");
+                        const mPieceDetails = mRef("_rrPieceDetails", "texture");
                         const lightFnP = this._lightFn, shadowFnP = this._shadowFn, toneFnP = this._toneFn, lvlCutFnP = this._lvlCutFn;
 
                         sharedPieceNode = Fn(() => {
@@ -5016,6 +5545,7 @@
                                     .and(wp.x.lessThanEqual(sn.cutBox.z))
                                     .and(wp.z.lessThanEqual(sn.cutBox.w));
                                 If(cutHit, () => { Discard(); });
+                                this._cutSeen(mCutP, true);
                             }
                             const base = vec4(mCol.r, mCol.g, mCol.b, mOp).toVar();
                             if (hasVCP) {
@@ -5028,27 +5558,33 @@
                                 }
                             }
                             const layer = int(attribute("rrPieceLayer", "float").add(0.5));
+                            const relief = vec4(mPieceUvTex.load(TSL.ivec2(layer, int(2)))).toVar();
+                            const faceP = isTriP ? null : this._flatFace().toVar();
                             if (isTriP) {
                                 const triS = mPieceUvTex.load(TSL.ivec2(layer, int(1))).x;
                                 const ng = TSL.normalize(normalWorld);
                                 const tw0 = pow(abs(ng), vec3(4.0));
                                 const tw = tw0.div(max(tw0.x.add(tw0.y).add(tw0.z), float(1e-4)));
                                 const tp = positionWorld.mul(triS);
-                                const tx = mPieceMaps.sample(vec2(tp.z, float(1.0).sub(tp.y))).depth(layer);
-                                const ty = mPieceMaps.sample(vec2(tp.x, float(1.0).sub(tp.z))).depth(layer);
-                                const tz = mPieceMaps.sample(vec2(tp.x, float(1.0).sub(tp.y))).depth(layer);
+                                const tx = mPieceMaps.sample(tp.zy).depth(layer);
+                                const ty = mPieceMaps.sample(tp.xz).depth(layer);
+                                const tz = mPieceMaps.sample(tp.xy).depth(layer);
                                 const tex = tx.mul(tw.x).add(ty.mul(tw.y)).add(tz.mul(tw.z));
                                 base.rgb.mulAssign(tex.rgb);
                                 base.a.mulAssign(tex.a);
+                                If(relief.w.greaterThan(float(0.5)), () => {
+                                    base.rgb.assign(this._detailSides(base.rgb, c => mPieceDetails.sample(c).depth(layer), tp, ng, tw, relief));
+                                });
                             } else {
                                 const ux = mPieceUvTex.load(TSL.ivec2(layer, int(0)));
-                                const pUvRaw = uv().mul(ux.xy).add(ux.zw);
-                                // PieceAtlas pre-flips canvas rows vertically for WebGL2 DataArrayTexture (v=0 bottom);
-                                // invert v for WebGPU DataArrayTexture (v=0 top) so roofs, siding, & windows orient identically.
-                                const pUv = vec2(pUvRaw.x, float(1.0).sub(pUvRaw.y));
+                                // The layers are packed bottom row first, as a texture's v runs: read as they lie, here as on WebGL2.
+                                const pUv = uv().mul(ux.xy).add(ux.zw);
                                 const tex = mPieceMaps.sample(pUv).depth(layer);
                                 base.rgb.mulAssign(tex.rgb);
                                 base.a.mulAssign(tex.a);
+                                If(relief.w.greaterThan(float(0.5)), () => {
+                                    base.rgb.assign(this._detailFace(base.rgb, mPieceDetails.sample(pUv).depth(layer), faceP, relief));
+                                });
                             }
                             if (hasAlphaP) {
                                 If(base.a.lessThan(mFlags.z), () => { Discard(); });
@@ -5069,17 +5605,20 @@
                     if (hasLvlCutP) mat._rrLvlClip = initClipP ? new T.Vector3(initClipP[0], initClipP[1], initClipP[2]) : new T.Vector3(0, 0, 0);
                     mat._rrFlags = new T.Vector4(useFaceP, isPieces ? 1.0 : 0.0, src.alphaTest || 0, 0.0);
                     mat._rrPieceMaps = initPieceMaps;
+                    if (hasCutawayP) this._setCut(mat, src);
                     const maxLayers = (ud && ud.rrPieceAtlasMax) || 64;
-                    const uvData = new Float32Array(maxLayers * 2 * 4);
+                    // A row each: the picture's repeat and place, a rock's scale, the relief's settings (its last 1 when it shows).
+                    const uvData = new Float32Array(maxLayers * 3 * 4);
                     for (let i = 0; i < maxLayers; i++) {
                         uvData[i * 4] = 1; uvData[i * 4 + 1] = 1;
                         uvData[(maxLayers + i) * 4] = 1 / (R.ROCK_UV || 2);
                     }
-                    const uvTex = new T.DataTexture(uvData, maxLayers, 2, T.RGBAFormat, T.FloatType);
+                    const uvTex = new T.DataTexture(uvData, maxLayers, 3, T.RGBAFormat, T.FloatType);
                     uvTex.magFilter = uvTex.minFilter = T.NearestFilter;
                     uvTex.generateMipmaps = false;
                     uvTex.needsUpdate = true;
                     mat._rrPieceUvTex = uvTex;
+                    mat._rrPieceDetails = this._dummyArr1x1;
                     mat.__rrPieceUvData = uvData;
                     mat.__rrPieceAtlasMax = maxLayers;
                     mat.__rrPieceAtlasU = pieceAtlasU;
@@ -5303,6 +5842,7 @@
 
                 const hasLvlCutF = !!(isLit && !(object && object.isSkinnedMesh) && (src.__rrLvlClip || this.hasActiveLvlCuts()));
                 const hasCutawayF = !!(isLit && isPieces);
+                const hasModelCutF = this._wantsModelCut(src), uCutF = hasCutawayF || hasModelCutF ? uniform(this._setCut(mat, src, hasModelCutF)) : null;
                 mat.__rrHasLvlCut = hasLvlCutF;
                 if (isSky) {
                     // Push sky dome to infinite far plane depth (ndc.z = 0.99999) matching WebGL2's gl_Position.z = gl_Position.w * 0.99999,
@@ -5331,6 +5871,7 @@
                             .and(wp.z.lessThanEqual(sn.cutBox.w));
                         If(cutHit, () => { Discard(); });
                     }
+                    if (uCutF) this._cutSeen(uCutF, hasCutawayF);
                     const base = sampleAlbedo().toVar();
                     if (hasAlphaTest) {
                         If(base.a.lessThan(alphaCut), () => { Discard(); });
@@ -5359,16 +5900,15 @@
                             });
                         }
                         // Sky dome: apply screen tone only, no lighting or distance fog
-                        const gray = dot(base.rgb, vec3(0.299, 0.587, 0.114));
-                        const skyCol = mix(base.rgb, vec3(gray), clamp(sn.tone.w, 0.0, 1.0)).add(sn.tone.xyz);
-                        return vec4(this._srgbOutFn(skyCol), base.a);
+                        return vec4(this._skyOutFn(base.rgb), base.a);
                     }
                     const litRgb = base.rgb.toVar();
                     const shVal = float(1.0).toVar();
                     if (isLit && !selfLit) {
-                        shVal.assign(shadowFn(positionWorld, normalWorld, useFace));
+                        const lightN = useFace.greaterThan(float(0.5)).select(this._faceNormalFn(positionWorld, normalWorld), normalWorld).toVar();
+                        shVal.assign(shadowFn(positionWorld, lightN, useFace));
                         const archFlagF = (isPieces && !src.__reactorRock) ? float(1.0) : float(0.0);
-                        const lightTerm = lightFn(positionWorld, normalWorld, useFace, archFlagF, shVal);
+                        const lightTerm = lightFn(positionWorld, lightN, useFace, archFlagF, shVal);
                         litRgb.mulAssign(lightTerm);
                     }
                     // PBR metallic reflections, Fresnel gloss, & sun specular highlights
@@ -5394,6 +5934,134 @@
                 this.syncDynamicProps(src, mat);
                 this._cache.set(src, { node: mat, stamp, map: srcMap });
                 return mat;
+            },
+
+            /** Whether a material is a placed model's that may lose pixels (_modelCutFn): never a character's own, but while it dissolves. */
+            _wantsModelCut(src) {
+                if (!src || !src.__reactorLit || !src.__reactorModel || src.__reactorPieces) return false;
+                const d = src.userData || {}, body = d.rrCutBody ? d.rrCutBody.value : 0;
+                if (d.rrDissolve) return true;
+                return !(body === 1 || (body >= 2 && d.rrCutWas === 1));
+            },
+            /** The cut of a pixel already on its way (`cut`: height, body, dissolve front, ghost copy). Outside any branch: it takes derivatives. */
+            _cutSeen(cut, piece) {
+                const TSL = root.THREE.TSL, at = TSL.positionWorld;
+                const face = TSL.normalize(TSL.cross(TSL.dFdx(at), TSL.dFdy(at))).toVar();
+                const gone = piece ? this._pieceCutFn(at, face, cut.w) : this._modelCutFn(at, face, cut, TSL.screenCoordinate.xy);
+                TSL.If(gone.greaterThan(TSL.float(0.5)), () => { TSL.Discard(); });
+            },
+            _setCut(mat, src, model) {
+                mat.__rrHasModelCut = !!model;
+                mat._rrCut = new root.THREE.Vector4(1e9, 0, -1e9, src.__reactorGhost ? 1 : 0);
+                this._syncCut(src, mat);
+                return mat._rrCut;
+            },
+            _syncCut(src, mat) {
+                const cut = mat._rrCut, d = src.userData;
+                if (!cut || !d) return false;
+                const top = d.rrFightStump ? d.rrFightStump.value : 1e9, body = d.rrCutBody ? d.rrCutBody.value : 0, front = d.rrDissolve ? d.rrDissolve.value : -1e9;
+                if (cut.x === top && cut.y === body && cut.z === front) return false;
+                cut.set(top, body, front, cut.w);
+                return true;
+            },
+            _syncLook(src, mat) {
+                const look = mat._rrLookA && R.lookOf(src);
+                if (!look || (mat._rrLookA.equals(look.a) && mat._rrLookB.equals(look.b))) return false;
+                mat._rrLookA.copy(look.a);
+                mat._rrLookB.copy(look.b);
+                return true;
+            },
+
+            /** A floor's cliff (its picture once it is in, its slope, tint and repeat) and the relief of it and of the painted grounds. */
+            _syncCliff(groundSlope, mat) {
+                let changed = false;
+                const cliff = groundSlope.cliff && groundSlope.cliff.isTexture && !groundSlope.noCliff && groundSlope.cliff.image ? groundSlope.cliff : null, detail = cliff && groundSlope.detail;
+                const put = (name, x, y, z, w) => {
+                    const v = mat[name];
+                    if (v.x === x && v.y === y && (z === undefined || v.z === z) && (w === undefined || v.w === w)) return;
+                    v.set(x, y, z, w);
+                    changed = true;
+                };
+                const show = (name, texture) => { if (mat[name] !== texture) { mat[name] = texture; changed = true; } };
+                const on = !R.GROUND_DETAIL_SYNC || !R.Quality || !R.Quality.detailMaps || R.Quality.detailMaps();
+                put("_rrGCliffSet", detail && detail.triScale ? detail.triScale.value : 1 / (R.ROCK_UV || 2), cliff ? 1 : 0, on ? 1 : 0, 0);
+                if (groundSlope.tiles) put("_rrGTiles", groundSlope.tiles.x || 1, groundSlope.tiles.y || 1);
+                if (cliff) {
+                    show("_rrGCliff", cliff);
+                    if (groundSlope.band) put("_rrGBand", groundSlope.band.x, Math.max(groundSlope.band.y, groundSlope.band.x + 0.02));
+                    if (groundSlope.tint) put("_rrGTint", groundSlope.tint.x, groundSlope.tint.y, groundSlope.tint.z);
+                }
+                if (mat._rrGCliffRelief) {
+                    if (groundSlope.ground && groundSlope.ground.detail) show("_rrGDetail", groundSlope.ground.detail);
+                    if (detail && detail.maps) {
+                        show("_rrGCliffDetail", detail.map.value);
+                        const p = detail.params.value;
+                        put("_rrGCliffRelief", p.x, p.y, p.z, p.w);
+                    } else put("_rrGCliffRelief", 1, 0, 0.5, 0);
+                }
+                return changed;
+            },
+
+            /** A piece material's repeat, relief and sheen: read from its files after the piece is laid. */
+            _syncDetail(src, mat) {
+                const detail = mat.__rrDetailOf, set = detail.params.value, map = src.map;
+                let changed = false;
+                if (mat._rrMapFit) {
+                    const k = detail.uvScale.value, x = (map && map.repeat ? map.repeat.x : 1) * k, y = (map && map.repeat ? map.repeat.y : 1) * k;
+                    const u = (map && map.offset ? map.offset.x : 0) * k, v = (map && map.offset ? map.offset.y : 0) * k, fit = mat._rrMapFit;
+                    if (fit.x !== x || fit.y !== y || fit.z !== u || fit.w !== v) { fit.set(x, y, u, v); changed = true; }
+                } else if (mat._rrTriScale !== undefined && mat._rrTriScale !== detail.triScale.value) { mat._rrTriScale = detail.triScale.value; changed = true; }
+                if (mat._rrDetailSet) {
+                    if (mat._rrDetailMap !== detail.map.value) { mat._rrDetailMap = detail.map.value; changed = true; }
+                    if (!mat._rrDetailSet.equals(set)) { mat._rrDetailSet.copy(set); changed = true; }
+                }
+                return changed;
+            },
+
+            /**
+             * Materials changed since the last frame (Reactor3D.touchMaterial): their values go to the shaders now, wherever
+             * the mesh is drawn, and one that needs another shader for it (a body that begins to dissolve, a variant's first
+             * colour) is made anew at the scene's next full pass.
+             */
+            _touched: new Set(),
+            _remade: 0,
+            PLAIN: ["opacity", "transparent", "depthWrite", "side"],
+            syncTouched(scene, st) {
+                if (this._touched.size) {
+                    for (const material of this._touched) {
+                        const src = material.__rrSrcMat || material, entry = this._cache.get(src), mat = entry && entry.node;
+                        if (!mat) continue;
+                        if ((mat.__rrHasModelCut === false && this._wantsModelCut(src))
+                            || (mat.__rrShared && mat.__rrNeedsUv && mat._rrBlend && !mat._rrLTable && !mat._rrLookA !== !(R.lookOf && R.lookOf(src)))) {
+                            this._cache.delete(src);
+                            mat.__rrOutdated = true;
+                            this._remade++;
+                            continue;
+                        }
+                        const was = mat.__rrDynVer | 0, written = material === mat;
+                        let changed = false;
+                        // Whoever flashes or recolours a mesh writes the material it draws with; the other of the two follows.
+                        const from = written ? mat : src, to = written ? src : mat;
+                        if (from.color && to.color && !from.color.equals(to.color)) { to.color.copy(from.color); changed = true; }
+                        for (const key of this.PLAIN) if (from[key] !== undefined && from[key] !== to[key]) { to[key] = from[key]; changed = true; }
+                        if (written && mat.map !== src.map && mat.map !== this._white1x1) {
+                            src.map = mat.map;
+                            entry.map = this.mapOf(src);
+                            changed = true;
+                        }
+                        this.syncDynamicProps(src, mat);
+                        if (changed && (mat.__rrDynVer | 0) === was) mat.__rrDynVer = (was + 1) | 0;
+                        if ((mat.__rrDynVer | 0) !== was) this._moved = true;
+                    }
+                    this._touched.clear();
+                }
+                if (this._moved) {
+                    // A bundle that holds one of them is recorded again.
+                    this._moved = false;
+                    scene._rrBundleGen = scene._rrBundleFastFrame = undefined;
+                }
+                if (st.remade !== undefined && st.remade !== this._remade) scene.__rrMatDirty = true;
+                st.remade = this._remade;
             },
 
             syncDynamicProps(src, mat) {
@@ -5515,7 +6183,7 @@
                                 }
                             }
                         }
-                        if (gs.cliff && mat._rrGCliff !== gs.cliff) { mat._rrGCliff = gs.cliff; dynChanged = true; }
+                        if (this._syncCliff(gs, mat)) dynChanged = true;
                     }
                     if (mat.__rrPieceAtlasU) {
                         const pu = mat.__rrPieceAtlasU;
@@ -5523,11 +6191,16 @@
                             mat._rrPieceMaps = pu.rrPieceMaps.value;
                             dynChanged = true;
                         }
+                        const details = pu.rrPieceDetails && pu.rrPieceDetails.value;
+                        if (details && details.image && details.image.width > 1 && mat._rrPieceDetails !== details) { mat._rrPieceDetails = details; dynChanged = true; }
+                        const reliefs = pu.rrPieceDetParams && pu.rrPieceDetParams.value;
+                        const showsRelief = !!(reliefs && pu.rrPieceDetailOn && pu.rrPieceDetailOn.value > 0.5 && mat._rrPieceDetails !== this._dummyArr1x1);
                         const uvArr = pu.rrPieceUvXform && pu.rrPieceUvXform.value;
                         const triArr = pu.rrPieceTriScale && pu.rrPieceTriScale.value;
                         const pStamp = (uvArr && uvArr.__rrStamp) || 0;
-                        if (uvArr && mat.__rrPieceUvData && mat.__rrPieceStamp !== pStamp) {
+                        if (uvArr && mat.__rrPieceUvData && (mat.__rrPieceStamp !== pStamp || mat.__rrPieceRelief !== showsRelief)) {
                             mat.__rrPieceStamp = pStamp;
+                            mat.__rrPieceRelief = showsRelief;
                             const maxL = mat.__rrPieceAtlasMax || 64;
                             const dst = mat.__rrPieceUvData;
                             const copyLen = Math.min(maxL * 4, uvArr.length);
@@ -5536,6 +6209,7 @@
                                 const triLen = Math.min(maxL, triArr.length);
                                 for (let k = 0; k < triLen; k++) dst[(maxL + k) * 4] = triArr[k];
                             }
+                            if (reliefs) for (let k = 0, n = Math.min(maxL * 4, reliefs.length); k < n; k++) dst[maxL * 8 + k] = k % 4 === 3 && !showsRelief ? 0 : reliefs[k];
                             if (mat._rrPieceUvTex) mat._rrPieceUvTex.needsUpdate = true;
                             dynChanged = true;
                         }
@@ -5547,6 +6221,9 @@
                     mat.transparent = !!src.transparent;
                     mat.depthWrite = src.depthWrite !== undefined ? src.depthWrite : true;
                     mat.side = src.side;
+                    if (this._syncCut(src, mat)) dynChanged = true;
+                    if (this._syncLook(src, mat)) dynChanged = true;
+                    if (mat.__rrDetailOf && this._syncDetail(src, mat)) dynChanged = true;
                     if (mat._rrLvlClip) {
                         const lc = (mat.__rrLvlClip && mat.__rrLvlClip.value) || (src.__rrLvlClip && src.__rrLvlClip.value);
                         const lx = lc ? lc[0] : 0, ly = lc ? lc[1] : 0, lz = lc ? lc[2] : 0;
@@ -5602,6 +6279,7 @@
                 mat.transparent = !!src.transparent;
                 mat.depthWrite = src.depthWrite !== undefined ? src.depthWrite : true;
                 mat.side = src.side;
+                this._syncCut(src, mat);
                 if (u.uLvlClip) {
                     const lc = (mat.__rrLvlClip && mat.__rrLvlClip.value) || (src.__rrLvlClip && src.__rrLvlClip.value);
                     if (lc) u.uLvlClip.value.set(lc[0], lc[1], lc[2]);
@@ -5734,6 +6412,7 @@
                         }
                     }
                 }
+                this.syncTouched(scene, st);
                 const matDirty = !!scene.__rrMatDirty;
                 if (matDirty) scene.__rrMatDirty = false;
                 st.lastChildren = childCount;
@@ -5769,7 +6448,7 @@
                         const isNoShadowObj = !!(obj.castShadow === false || isMicroFace || (oUd && (oUd.water || oUd.rrWater || oUd.rrSky || oUd.rrFoliageChunk || oUd.reactorEffectQuad || oUd.rrHaze || oUd.rrFarFigure || oUd.rrSurroundOwn)));
                         const isDynamicHolder = !!(obj.isSkinnedMesh || (oUd && oUd.rrLayeredParts));
                         const isFastDynNode = (m, origM) => !!(m && (m.__rrIsSky || m.__rrIsStraightDepth || m.__rrHazeShared || m.__rrHazeUniforms || m.__rrWaterHazeUniforms || m.__rrWaterUniforms || m.__rrFallSync || m.__rrFoamSync || m.__rrFallSprayUniforms || m.__rrEffectQuadUniforms || m.__rrOpeningUniforms || m.__rrOpeningSparksUniforms || m.__rrFxStreakUniforms || m.__rrBattleFragUniforms || m.__rrBattleShardUniforms || (m.__rrUniforms && m.__rrUniforms.uSkyWindow) || (isDynamicHolder && origM && origM.userData && origM.userData.rrBlend)));
-                        const isWorldDynNode = m => !!(m && (m.__rrGroundSlope || m.__rrPieceAtlasU));
+                        const isWorldDynNode = m => !!(m && (m.__rrGroundSlope || m.__rrPieceAtlasU || m.__rrDetailOf));
                         const registerDyn = (m, origM) => {
                             if (m && m.__rrEffectQuadUniforms) st.effectQuads.add(origM);
                             if (isFastDynNode(m, origM)) st.dynamic.add(origM);
@@ -5809,6 +6488,12 @@
                                 obj.static = true;
                             }
                         };
+                        // A mesh given another material since (an instance's own copy before a flash): that one is read from here.
+                        if (Array.isArray(obj.material)) {
+                            if (obj.__rrOrigMats) obj.material.forEach((m, i) => { if (m && !m.isNodeMaterial) obj.__rrOrigMats[i] = m; });
+                        } else if (obj.__rrOrigMat && !obj.material.isNodeMaterial) {
+                            obj.__rrOrigMat = obj.material;
+                        }
                         if (Array.isArray(obj.material)) {
                             let allTrans = obj.material.length > 0;
                             for (let i = 0; i < obj.material.length; i++) {
@@ -5824,11 +6509,12 @@
                                 }
                                 const needsLvl = !!(nowLvlCuts && !obj.isSkinnedMesh && cur && cur.isNodeMaterial && cur.__rrHasLvlCut === false && orig && orig.__reactorLit);
                                 const needsSplat = !!(cur && cur.isNodeMaterial && !cur._rrGSplat && orig && orig.__reactorGroundSlope && orig.__reactorGroundSlope.ground && (orig.__reactorGroundSlope.ground.count | 0) > 0);
+                                const needsNew = !!(cur && cur.__rrOutdated);
                                 const needsCloth = !!(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn && cur && cur.isNodeMaterial && !cur.__rrHasClothPush);
-                                if (needsLvl || needsSplat) {
+                                if (needsLvl || needsSplat || needsNew) {
                                     this._cache.delete(orig);
                                 }
-                                if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsCloth) {
+                                if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsNew && !needsCloth) {
                                     if (cur.__rrHasClothPush) {
                                         this.syncDynamicProps(orig, cur);
                                         registerDyn(cur, orig);
@@ -5881,11 +6567,12 @@
                             }
                             const needsLvl = !!(nowLvlCuts && !obj.isSkinnedMesh && cur && cur.isNodeMaterial && cur.__rrHasLvlCut === false && orig && orig.__reactorLit);
                             const needsSplat = !!(cur && cur.isNodeMaterial && !cur._rrGSplat && orig && orig.__reactorGroundSlope && orig.__reactorGroundSlope.ground && (orig.__reactorGroundSlope.ground.count | 0) > 0);
-                            const needsCloth = !!(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn && cur && cur.isNodeMaterial && !cur.__rrHasClothPush);
-                            if (needsLvl || needsSplat) {
+                            const needsNew = !!(cur && cur.__rrOutdated);
+                                const needsCloth = !!(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn && cur && cur.isNodeMaterial && !cur.__rrHasClothPush);
+                            if (needsLvl || needsSplat || needsNew) {
                                 this._cache.delete(orig);
                             }
-                            if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsCloth) {
+                            if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsNew && !needsCloth) {
                                 if (cur.__rrHasClothPush) {
                                     this.syncDynamicProps(orig, cur);
                                     registerDyn(cur, orig);
@@ -6127,6 +6814,10 @@
                     this.enqueueTex(st, m._rrGInfo);
                     this.enqueueTex(st, m._rrGCliff);
                     this.enqueueTex(st, m._rrPieceMaps);
+                    this.enqueueTex(st, m._rrPieceDetails);
+                    this.enqueueTex(st, m._rrDetailMap);
+                    this.enqueueTex(st, m._rrGDetail);
+                    this.enqueueTex(st, m._rrGCliffDetail);
                     this.enqueueTex(st, m._rrPieceUvTex);
                 }
                 const pk = this.pipeKeyOf(obj);
@@ -6888,6 +7579,55 @@
                     this._active.push(rootObj);
                 }
             },
+            /**
+             * A bundle is for solid things only: bundles are drawn before everything outside them. What is seen through
+             * (a cloud bank, a window pane, water, soft hair) recorded in one was covered by the sky where it leaves no
+             * depth, and hid the sky behind its clear edges where it does. The seen-through meshes of a bundled group
+             * are left out of its bundle and handed to the transparent pass, sorted with the others, as WebGL draws them.
+             */
+            keepSolid(renderer) {
+                const drawing = renderer.drawingPipeline;
+                if (!drawing || drawing.__rrSolidBundles || typeof drawing.project !== "function"
+                    || typeof drawing.pushRenderItem !== "function" || !renderer._bundles || !renderer.backend) return;
+                drawing.__rrSolidBundles = true;
+                const project = drawing.project, push = drawing.pushRenderItem, none = [];
+                let through = null;
+                drawing.pushRenderItem = function(list, object, geometry, material, groupOrder, z, group, clipping) {
+                    // (A mesh of several materials is never in a bundled group.)
+                    if (through && this._bundleDepth > 0 && material.transparent === true && object.material === material) {
+                        through.push(object, groupOrder);
+                        return;
+                    }
+                    push.call(this, list, object, geometry, material, groupOrder, z, group, clipping);
+                };
+                drawing.project = function(object, camera, groupOrder, list, clipping) {
+                    if (object.isBundleGroup !== true || !object.visible || this._bundleDepth > 0) {
+                        return project.call(this, object, camera, groupOrder, list, clipping);
+                    }
+                    const bundle = renderer._bundles.get(object, camera, renderer._currentRenderContext);
+                    if (!bundle.__rrThrough || renderer._bundleNeedsUpdate(object, renderer.backend.get(bundle))) bundle.__rrThrough = [];
+                    const found = through = bundle.__rrThrough;
+                    try {
+                        project.call(this, object, camera, groupOrder, list, clipping);
+                    } finally {
+                        through = null;
+                    }
+                    for (let i = 0; i < found.length; i += 2) {
+                        const mesh = found[i];
+                        let up = mesh;
+                        while (up && up !== object && up.visible) up = up.parent;
+                        if (up !== object) continue; // hidden or taken away since
+                        // Its children are in the bundle, or in this list themselves.
+                        const children = mesh.children;
+                        mesh.children = none;
+                        try {
+                            project.call(this, mesh, camera, found[i + 1], list, clipping);
+                        } finally {
+                            mesh.children = children;
+                        }
+                    }
+                };
+            },
             beginMainPass(scene, renderer) {
                 this._active.length = 0;
                 if (!this.enabled || !scene || !scene.children) return;
@@ -7195,6 +7935,18 @@
             }
         },
 
+        /** A linear background colour made what the screen takes: encoded, then toned as the shaders do it (`_toneFn`). */
+        encodeBackground(color) {
+            const sn = this.SceneNodes, one = v => Math.max(0, Math.min(1, v));
+            for (const k of ["r", "g", "b"]) color[k] = one(color[k] <= 0.0031308 ? color[k] * 12.92 : 1.055 * Math.pow(color[k], 1 / 2.4) - 0.055);
+            if (!(sn.toneActive && sn.toneActive.value > 0.5)) return color;
+            const tone = sn.tone.value, gray = 0.2125 * color.r + 0.7154 * color.g + 0.0721 * color.b, keep = one(tone.w);
+            color.r = one(color.r + (gray - color.r) * keep + tone.x);
+            color.g = one(color.g + (gray - color.g) * keep + tone.y);
+            color.b = one(color.b + (gray - color.b) * keep + tone.z);
+            return color;
+        },
+
         /**
          * Lazy Morph Target Guard: Three.js r188 RenderObject.getGeometryCacheKey() hashes every morph target's
          * unique BufferAttribute.id, forcing a brand-new ~220 ms DXC shader compile + Float32 DataArrayTexture per
@@ -7315,6 +8067,18 @@
                     return origSetRT.apply(this, arguments);
                 };
                 renderer.__rrRtHooked = true;
+            }
+            // The screen takes encoded colours, which the materials write themselves. A scene's plain background colour is
+            // cleared by three in linear light, and came out far darker than it was set (a room's ground, the editor's backdrop).
+            if (!renderer.__rrBgHooked && renderer._background && typeof renderer._background.update === "function") {
+                const origBg = renderer._background.update;
+                renderer._background.update = function(scene, renderList, renderContext) {
+                    const result = origBg.apply(this, arguments);
+                    const at = renderContext && renderContext.clearColorValue;
+                    if (at && scene && scene.background && scene.background.isColor && !renderer.getRenderTarget()) WGPU.encodeBackground(at);
+                    return result;
+                };
+                renderer.__rrBgHooked = true;
             }
             if (!renderer.__rrRoHooked && typeof renderer.renderObject === "function") {
                 const origRO = renderer.renderObject.bind(renderer);
@@ -7706,6 +8470,7 @@
                 };
                 renderer.__rrBundlesFlushHooked = true;
             }
+            this.Bundles.keepSolid(renderer);
             if (renderer.backend && !renderer.backend.__rrUboDispHooked
                 && typeof renderer.backend.destroyUniformBuffer === "function") {
                 const origDestroyUbo = renderer.backend.destroyUniformBuffer.bind(renderer.backend);
@@ -7963,6 +8728,7 @@
                     sn.waterCount.value = 0;
                     sn.waterMaxLevel.value = -1e6;
                     sn.cutTop.value = 1e9;
+                    sn._updateCutaway(null);
                     sn.lvlCount.value = 0;
                     sn.lvlCutY.value = 1e9;
                     sn.lvlCutMode.value = 0.0;
@@ -8013,6 +8779,54 @@
         return !!this._webgpu;
     };
 
+    /**
+     * A guest's world (a Battle Room's) as a picture in PIXI's stage, or behind it again (WebGPU.Stage). The pass sprite
+     * the guest already shows takes a copy of the world's canvas after each render.
+     */
+    R.Viewport.prototype.setGuestInStage = function(on) {
+        const sprite = this._guestSprite;
+        if (!sprite || sprite.destroyed || !!this._guestInStage === !!on) return;
+        this._guestInStage = !!on;
+        if (on) {
+            WGPU.setDirectComposite(this, false, R.GUEST_SLOT);
+            const last = this._guestLast;
+            if (last) this.renderGuest(last.scene, last.camera);
+        } else {
+            sprite.visible = false;
+            WGPU.setDirectComposite(this, true, R.GUEST_SLOT);
+        }
+    };
+
+    /** The world's canvas as it stands, copied for the guest's sprite: only right after a render, while the canvas still holds it. */
+    R.Viewport.prototype._copyGuest = function() {
+        const sprite = this._guestSprite, from = this._canvas;
+        if (!sprite || sprite.destroyed || !from || !(from.width > 0)) return;
+        let copy = this._guestCopy;
+        if (!copy || copy.surface.width !== from.width || copy.surface.height !== from.height) {
+            this._dropGuestCopy();
+            const surface = document.createElement("canvas");
+            surface.width = from.width;
+            surface.height = from.height;
+            copy = this._guestCopy = { surface, context: surface.getContext("2d"), texture: PIXI.Texture.from(surface, true) };
+        }
+        copy.context.clearRect(0, 0, from.width, from.height);
+        copy.context.drawImage(from, 0, 0);
+        const source = copy.texture.source || copy.texture.baseTexture;
+        if (source && source.update) source.update();
+        if (sprite.texture !== copy.texture) sprite.texture = copy.texture;
+        sprite.width = Graphics.width;
+        sprite.height = Graphics.height;
+        sprite.visible = true;
+    };
+
+    R.Viewport.prototype._dropGuestCopy = function() {
+        const copy = this._guestCopy, sprite = this._guestSprite;
+        this._guestCopy = null;
+        if (!copy) return;
+        if (sprite && !sprite.destroyed && sprite.texture === copy.texture) sprite.texture = PIXI.Texture.EMPTY;
+        copy.texture.destroy(true);
+    };
+
     R.Viewport.prototype.attachToPage = function() {
         if (this._canvas) {
             this._canvas.style.display = "";
@@ -8022,7 +8836,7 @@
                     this._canvas._rrLogicalWidth = Graphics.width;
                     this._canvas._rrLogicalHeight = Graphics.height;
                 }
-                Graphics._centerElement(this._canvas);
+                R.centerCanvas(this._canvas);
             }
         }
     };
@@ -8047,4 +8861,7 @@
     };
 
     R.WebGPU = WGPU;
+    if (typeof Graphics !== "undefined" && Graphics._reactorBeforeRender) {
+        Graphics._reactorBeforeRender.add(() => { if (R.isWebGPU && R.isWebGPU()) WGPU.Stage.beforeComposite(); });
+    }
 })(typeof globalThis !== "undefined" ? globalThis : this);
