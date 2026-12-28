@@ -156,7 +156,9 @@ test('the 3D canvas sits under the game canvas and takes no input', () => {
     // two canvases cannot drift apart when the window scales.
     const resizeAt = moduleSource.indexOf('Reactor3D.Viewport.prototype.resize');
     const resize = moduleSource.slice(resizeAt, moduleSource.indexOf('\n};', resizeAt));
-    assert.match(resize, /Graphics\._centerElement/,
+    assert.match(resize, /Reactor3D\.centerCanvas\(this\._canvas\)/);
+    const centreAt = moduleSource.indexOf('Reactor3D.centerCanvas = function');
+    assert.match(moduleSource.slice(centreAt, moduleSource.indexOf('\n};', centreAt)), /Graphics\._centerElement/,
         'reusing the engine centring so the canvases cannot drift apart');
     assert.match(resize, /Graphics\.width/);
 });

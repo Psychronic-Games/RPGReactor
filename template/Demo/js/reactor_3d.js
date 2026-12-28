@@ -4042,6 +4042,19 @@ Reactor3D.ShaderWarmup = {
         try { renderer.initTexture(texture); } catch (error) { return false; }
         return this.uploaded(renderer, texture);
     },
+    /**
+     * A canvas the game draws on while it is shown (a flat battler's next motion cell in a battle room): sent
+     * at once. Queued as a new picture is, what wears it sat out one draw at every cell, so the characters
+     * blinked. A canvas that stands on the GPU already counts as one, as does one marked `rrLive`.
+     */
+    sendRedrawn(renderer, texture) {
+        const image = texture.image;
+        if (!image || typeof image.getContext !== "function" || !(image.width > 0) || !(image.height > 0)) return false;
+        const props = renderer.properties.get(texture);
+        if (!(texture.userData && texture.userData.rrLive) && !(props && props.__webglInit === true)) return false;
+        try { renderer.initTexture(texture); } catch (error) { return false; }
+        return this.uploaded(renderer, texture);
+    },
     _MAT_TEX_KEYS: ["map", "alphaMap", "aoMap", "bumpMap", "displacementMap", "emissiveMap", "envMap", "lightMap", "metalnessMap", "normalMap", "roughnessMap", "specularMap", "specularIntensityMap", "specularColorMap", "clearcoatMap", "clearcoatNormalMap", "clearcoatRoughnessMap", "sheenColorMap", "sheenRoughnessMap", "transmissionMap", "thicknessMap", "iridescenceMap", "iridescenceThicknessMap", "anisotropyMap", "gradientMap", "matcap"],
     /** Whether a material's pictures are on the GPU (queueing any that are not). */
     picturesReady(renderer, material) {
@@ -4100,6 +4113,7 @@ Reactor3D.ShaderWarmup = {
             if (!image || (image.tagName === "IMG" && !image.complete)) continue;
             if (this.uploaded(renderer, texture)) { this.noteSent(renderer, texture); continue; }
             if (this.adoptSent(renderer, texture)) continue;
+            if (this.sendRedrawn(renderer, texture)) continue;
             this.request(renderer, texture, !!this._picPriority);
             ready = false;
         }
@@ -6252,6 +6266,20 @@ Reactor3D.Viewport.prototype._initializeCanvas = function() {
 };
 
 /** Match the game canvas's backing size and on-screen placement. */
+/**
+ * Centres a 3D canvas over the game's and gives it the game's size on the screen. Its backing store may be smaller
+ * (`renderScale`), and a plugin that puts its own `Graphics._centerElement` in place (VisuMZ_0_CoreEngine) sizes an
+ * element from its store: the 3D world then stood small in the middle of the screen. The size is set again here, as
+ * `Graphics._updateCanvas` does for the game's own canvas.
+ */
+Reactor3D.centerCanvas = function(canvas) {
+    Graphics._centerElement(canvas);
+    const width = canvas._rrLogicalWidth, height = canvas._rrLogicalHeight, scale = Graphics._realScale;
+    if (!(width > 0) || !(height > 0) || !(scale > 0) || !canvas.style) return;
+    canvas.style.width = width * scale + "px";
+    canvas.style.height = height * scale + "px";
+};
+
 Reactor3D.Viewport.prototype.resize = function() {
     const width = Graphics.width;
     const height = Graphics.height;
@@ -6270,7 +6298,7 @@ Reactor3D.Viewport.prototype.resize = function() {
         // even when the WebGPU backing buffer renders at a reduced internal scale (e.g. 75% on weak GPUs).
         this._canvas._rrLogicalWidth = width;
         this._canvas._rrLogicalHeight = height;
-        Graphics._centerElement(this._canvas);
+        Reactor3D.centerCanvas(this._canvas);
         if (Graphics._applyUpscaleFilter) Graphics._applyUpscaleFilter(this._canvas);
         if (scale < 1) this._canvas.style.imageRendering = "auto";
         if (this._camera && this._camera.isPerspectiveCamera) {
@@ -6299,7 +6327,7 @@ Reactor3D.Viewport.prototype.resize = function() {
         this._renderer.setSize(width, height, false);
         // Reuse the engine's own centring so the two canvases cannot drift apart
         // when the window is resized or the game is scaled.
-        Graphics._centerElement(this._canvas);
+        Reactor3D.centerCanvas(this._canvas);
         if (Graphics._applyUpscaleFilter) Graphics._applyUpscaleFilter(this._canvas);
     }
     if (this._camera && this._camera.isPerspectiveCamera) {

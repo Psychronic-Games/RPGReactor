@@ -541,7 +541,7 @@
                         viewport._canvas._rrLogicalWidth = Graphics.width;
                         viewport._canvas._rrLogicalHeight = Graphics.height;
                     }
-                    Graphics._centerElement(viewport._canvas);
+                    R.centerCanvas(viewport._canvas);
                 }
             }
         },
@@ -562,7 +562,7 @@
                         viewport._canvas._rrLogicalWidth = Graphics.width;
                         viewport._canvas._rrLogicalHeight = Graphics.height;
                     }
-                    Graphics._centerElement(viewport._canvas);
+                    R.centerCanvas(viewport._canvas);
                 }
             }
         },
@@ -8836,7 +8836,7 @@
                     this._canvas._rrLogicalWidth = Graphics.width;
                     this._canvas._rrLogicalHeight = Graphics.height;
                 }
-                Graphics._centerElement(this._canvas);
+                R.centerCanvas(this._canvas);
             }
         }
     };
