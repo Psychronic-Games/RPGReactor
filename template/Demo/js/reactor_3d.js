@@ -17215,18 +17215,52 @@ Reactor3D.renderBlocker = function(mapData) {
  * Asynchronously loads Three.js and GPU hardware classification while the player is on the title
  * screen (zero GL context interference and zero mismatched FXC shader-pool flooding before `$dataMap`
  * shader features are known), eliminating Three.js script-load latency on first map entry.
+ * Only where a 3D map is expected (`expects3D`): a 2D game never downloads it.
  */
 Reactor3D.ShaderPrewarm = {
     enabled: true,
     _active: false,
     _done: false,
     begin() {
-        if (!this.enabled || this._done || typeof document === "undefined") return;
-        if (typeof Reactor3D.isSupported === "function" && !Reactor3D.isSupported()) return;
+        if (!this.enabled || this._done || this._active || typeof document === "undefined") return Promise.resolve();
+        if (typeof Reactor3D.isSupported === "function" && !Reactor3D.isSupported()) return Promise.resolve();
         this._active = true;
-        const p1 = typeof Reactor3D.ensureLoaded === "function" ? Reactor3D.ensureLoaded() : Promise.resolve();
-        const p2 = typeof Reactor3D.loadClassification === "function" ? Reactor3D.loadClassification() : Promise.resolve();
-        Promise.all([p1, p2]).then(() => { this._done = true; this._active = false; }, () => { this._active = false; });
+        if (!this._expects) this._expects = this.expects3D().catch(() => false);
+        return this._expects.then(expected => {
+            // (Left the title meanwhile: the map loads what it needs itself.)
+            if (!this._active || this._done) return;
+            if (!expected) { this._done = true; this._active = false; return; }
+            return Promise.all([Reactor3D.ensureLoaded(), Reactor3D.loadClassification()])
+                .then(() => { this._done = true; this._active = false; });
+        }).catch(() => { this._active = false; });
+    },
+    /**
+     * Whether the starting map is 3D or, in a game on disk, any map's sidecar says 3D. A "no" costs nothing but the
+     * head start: every 3D map, battle and model asks for three.js itself.
+     */
+    async expects3D() {
+        const id = typeof $dataSystem !== "undefined" && $dataSystem ? $dataSystem.startMapId : 0;
+        if (id > 0 && Reactor3D.isMap3D(await this.readMap("data/Map" + String(id).padStart(3, "0") + ".json"))) return true;
+        if (typeof Utils === "undefined" || !Utils.isNwjs()) return false;
+        const fs = require("fs"), path = require("path");
+        const folder = path.join(path.dirname(process.mainModule.filename), "data");
+        for (const name of await fs.promises.readdir(folder)) {
+            if (!/^Map\d+\.r3d\.json$/.test(name)) continue;
+            if (/"mode"\s*:\s*"3d"/.test(await fs.promises.readFile(path.join(folder, name), "utf8"))) return true;
+        }
+        return false;
+    },
+    readMap(url) {
+        return new Promise(resolve => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", url);
+            xhr.overrideMimeType("application/json");
+            xhr.onload = () => {
+                try { resolve(xhr.status < 400 ? JSON.parse(xhr.responseText) : null); } catch (error) { resolve(null); }
+            };
+            xhr.onerror = () => resolve(null);
+            xhr.send();
+        });
     },
     cancel() {
         this._active = false;
