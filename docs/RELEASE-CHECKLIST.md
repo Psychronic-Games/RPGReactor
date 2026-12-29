@@ -160,6 +160,7 @@ npm run smoke:web
 npm run smoke:nw -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
 npm run smoke:nw-interactions -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
 npm run smoke:nw-ui -- --nw-root="/path/to/nwjs-sdk-v0.122.0"
+npm run smoke:nw-full-screen -- --nw-root="/path/to/nwjs-sdk-v0.122.0"   # on Windows, at every NW.js upgrade
 ```
 
 The Web smoke proves Save waits for IndexedDB and survives reload. The NW.js

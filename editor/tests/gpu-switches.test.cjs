@@ -40,6 +40,13 @@ test('the editor manifest carries the GPU switches', () => {
     for (const arg of GPU_ARGS) assert.ok(args.includes(arg), arg);
 });
 
+test('the editor manifest leaves DirectComposition on', () => {
+    // Without it, NW.js 0.122 on Direct3D 11 loses the graphics process when the window goes full screen, and with it
+    // the map and the tileset palette. An editor set to Vulkan gets the switch from its launcher.
+    const args = JSON.parse(fs.readFileSync(path.join(editorRoot, 'package.json'), 'utf8'))['chromium-args'].split(/\s+/);
+    assert.ok(!args.includes('--disable-direct-composition'));
+});
+
 test('applyGpuChromiumArgs appends after the project arguments, once', () => {
     const manager = new (loadProjectManager())();
     const pkg = { 'chromium-args': '--force-color-profile=srgb --window-size=816,624 --my-flag' };
