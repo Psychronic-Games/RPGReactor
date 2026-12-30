@@ -560,6 +560,7 @@ class ProjectController {
         this.mediaSurfacePreviewManager?.beforeMapChange?.();
         if (typeof this.disableMap3DView === 'function') await this.disableMap3DView();
         this.modelPropsManager?.preview2D?.destroy();
+        if (typeof window !== 'undefined') window.reactor?.particlesManager?.setActive?.(false);
         this.lightingManager?.setActive(false);
         this.lightingManager?._stopTicking();
         this.lightingManager?._destroyOverlay();

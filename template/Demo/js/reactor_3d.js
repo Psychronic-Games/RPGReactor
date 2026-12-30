@@ -89,6 +89,7 @@ Reactor3D.EXTENSIONS = [
     { file: "reactor_3d_surround.js", namespace: "Surround" },
     { file: "reactor_3d_vehicles.js", namespace: "Vehicles" },
     { file: "reactor_3d_rider.js", namespace: "Rider" },
+    { file: "reactor_3d_particles.js", namespace: "Particles" },
     { file: "reactor_3d_webgpu.js", namespace: "WebGPU" }
 ];
 

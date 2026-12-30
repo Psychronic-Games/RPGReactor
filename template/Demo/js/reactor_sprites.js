@@ -7385,6 +7385,7 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
                     if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
                     if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
                     this.updateReactor3DLights(state);
+                    if (state.scene.updateParticles) state.scene.updateParticles($dataMap, state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
                 }
                 if (job.models) { try { job.models(); } catch (_) {} }
                 else if (state.scene.syncCharacterModels && typeof $gameMap !== "undefined" && $gameMap) {
@@ -7573,6 +7574,8 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     // Inside a built house the roof and any wall in the way are cut around the player.
     if (state.scene.updateCutaway) state.scene.updateCutaway(state.viewport.camera ? state.viewport.camera() : null, $dataMap, $gamePlayer, this.reactor3DCompany());
     this.updateReactor3DLights(state);
+    // The map's fireflies and smoke, after the lights they are lit by.
+    if (state.scene.updateParticles) state.scene.updateParticles($dataMap, state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
     state.scene.updateDestination($gameTemp, $dataMap, Graphics.frameCount);
     // Warm any template that landed after the scene started (the pass
     // marks each template once, so steady-state this is a no-op scan).

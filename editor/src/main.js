@@ -100,7 +100,7 @@ class RPGReactor {
             getBuildHistory: () => (this.pieceBuilderManager?.active ? this.pieceBuilderManager
                 : this.terrainManager?.active ? this.terrainManager
                 : this.lightingManager?.active ? this.lightingManager
-                : this.mediaSurfaceManager?.panel ? this.mediaSurfaceManager.historyOwner() : null),
+                : this.mediaSurfaceManager?.panel ? this.mediaSurfaceManager.historyOwner() : null) || (this.particlesManager?.active ? this.particlesManager : null),
             toggleEventMode: () => this.toggleEventMode(),
             disableEventModeIfActive: () => this.disableEventModeIfActive(),
             installRuntime: () => this.projectController.installReactorRuntime(),
@@ -147,6 +147,7 @@ class RPGReactor {
             if (this.buildHotbar) this.buildHotbar._modelsBody = null;
             if (this.buildHotbar?.visible) this.buildHotbar.render();
             this.lightingManager?.refreshLanguage?.();
+            this.particlesManager?.refreshLanguage?.();
             if (this.mediaSurfaceManager?.panel) this.mediaSurfaceManager.render();
         });
         document.fonts?.ready?.then?.(() => this.scaleToolbarIcons());
@@ -320,6 +321,10 @@ class RPGReactor {
                 this.projectController.lightingManager = this.lightingManager;
                 this.lightingManager._startTicking();
             }
+
+            // Particles are map content too, with a tool of their own.
+            if (!this.particlesManager && typeof ParticlesManager !== 'undefined') this.particlesManager = new ParticlesManager(this.projectController);
+            this.particlesManager?.mapChanged();
 
             // One undo history across the map's tools; another map starts it empty.
             this.registerMapHistory();
@@ -858,7 +863,7 @@ class RPGReactor {
     workshopRefusal(action) {
         const shop = this.tilemapManager?.currentMap?.rrWorkshop;
         if (!shop) return '';
-        const anyKind = ['toggle-event-mode', 'playtest', 'image-layers', 'terrain-tool', 'foliage-tool', 'models-tool'];
+        const anyKind = ['toggle-event-mode', 'playtest', 'image-layers', 'terrain-tool', 'foliage-tool', 'models-tool', 'particles-tool'];
         const notIn2D = ['build-tool', 'build-group', 'lighting-tool', 'media-surfaces'];
         if (!anyKind.includes(action) && !(shop.dimension === '2d' && notIn2D.includes(action))) return '';
         if (shop.dimension === '2d' && action === 'media-surfaces') return 'A 2D structure takes videos and images from its own list: + Video.';
@@ -886,6 +891,7 @@ class RPGReactor {
                 this.projectController?.mediaSurfacePreviewManager?.authoring?.editor?.close(true);
             }
             if (owner !== 'lighting') this.lightingManager?.setActive(false);
+            if (owner !== 'particles') this.particlesManager?.setActive(false);
             if (owner !== 'imageLayers') this.mapImageLayersManager?.close();
             if (owner !== 'models') this.modelPropsManager?.deactivate();
             if (owner !== 'terrain') this.terrainManager?.deactivate();
@@ -895,6 +901,8 @@ class RPGReactor {
                 if (this.buildHotbar?.visible && (owner === 'lighting' || owner === 'media' || owner === 'terrain' || owner === 'models')) this.buildHotbar.render();
                 // Image Layers opened over the bar leaves the bar up too, and gives the map back to it when its panel closes.
                 else if (this.buildHotbar?.visible && owner === 'imageLayers') this.buildHotbar.render();
+                // Particles is an Objects slot, as Lighting is.
+                else if (this.buildHotbar?.visible && owner === 'particles') this.buildHotbar.render();
                 else this.buildHotbar?.hide(false);
             }
             if (owner !== 'events') window.RRBattleSetup?.close?.();
@@ -930,6 +938,11 @@ class RPGReactor {
             const on = tool === 'pieces' ? building || underImageLayers : owner === tool;
             const button=document.querySelector(selector);button?.classList.toggle('active',on);button?.setAttribute('aria-pressed',String(on));
         }
+        // Particles is a slot of the bar: the Build button stays lit under it as well.
+        if (this.buildHotbar?.visible && owner === 'particles') {
+            const button = document.querySelector('.tool-button[data-action="build-tool"]');
+            button?.classList.add('active');button?.setAttribute('aria-pressed','true');
+        }
         window.RRBattleSetup?.syncButton?.();
         document.querySelectorAll('.tool-draw-mode').forEach(button=>{
             const active=owner==='paint'&&!map?.shadowPenMode&&button.dataset.tool===map?.currentTool;
@@ -948,6 +961,7 @@ class RPGReactor {
         if (this._changingMapTool || this.mapTool !== owner) return;
         // Closing the Lighting or Media Surfaces panel with the build bar up hands the map back to the bar's Objects group, theirs.
         if (this.buildHotbar?.visible && (owner === 'lighting' || owner === 'media')) { this.buildHotbar.undock(); return; }
+        if (this.buildHotbar?.visible && owner === 'particles') { this.buildHotbar.undock(); return; }
         // So does closing the Image Layers panel.
         if (this.buildHotbar?.visible && owner === 'imageLayers') { this.buildHotbar.show(); return; }
         const palette=this.tilesetPaletteViewer;
@@ -992,6 +1006,7 @@ class RPGReactor {
             label: entry => (entry?.surroundSet ? 'Beyond the Border' : entry?.cliffSet ? 'Steep Ground' : entry?.roomSet ? 'Room and Sky' : entry?.biome ? (entry.label || 'Biome') : entry?.foliageSet ? 'Foliage' : entry?.groundSet ? 'Ground' : entry?.water && !entry.ground ? 'Water' : 'Terrain') });
         if (this.structure2DStamp) history.register('structures2d', { object: this.structure2DStamp, label: () => 'Structure' });
         if (this.lightingManager) history.register('lighting', { object: this.lightingManager, undoKey: '_undo', redoKey: '_redo', label: () => 'Light' });
+        if (this.particlesManager) history.register('particles', { object: this.particlesManager, undoKey: '_undo', redoKey: '_redo', label: () => 'Particles' });
         const media = this.mediaSurfaceManager;
         if (media && !history.owners.has('media')) {
             // Its steps are kept under `undo` and `redo` themselves, and one method steps either way.
