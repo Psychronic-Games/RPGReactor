@@ -18,6 +18,7 @@
     "smoke:nw": "node tests/smoke/nw-editor-save.cjs",
     "smoke:nw-interactions": "node tests/smoke/nw-interaction-order.cjs",
     "smoke:nw-keyboard": "node tests/smoke/nw-issue54.cjs",
+    "smoke:nw-full-screen": "node tests/smoke/nw-full-screen.cjs",
     "smoke:nw-menus": "node tests/smoke/nw-keyboard-menus.cjs",
     "smoke:nw-event-double-click": "node tests/smoke/nw-event-double-click.cjs",
     "smoke:nw-table-headers": "node tests/smoke/nw-table-headers.cjs",
@@ -43,7 +44,7 @@
     "show": true
   },
   "name_for_display": "RPG Reactor",
-  "chromium-args": "--enable-logging --enable-transparent-visuals --disable-direct-composition --force-device-scale-factor=1 --window-size=1280,720 --class=rpg-reactor --force-high-performance-gpu --ignore-gpu-blocklist",
+  "chromium-args": "--enable-logging --enable-transparent-visuals --force-device-scale-factor=1 --window-size=1280,720 --class=rpg-reactor --force-high-performance-gpu --ignore-gpu-blocklist",
   "webkit": {
     "plugin": true
   },
