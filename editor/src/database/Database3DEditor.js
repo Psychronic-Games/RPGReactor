@@ -212,6 +212,7 @@ class Database3DEditor {
             if (name) for (const key of [name, Database3DEditor.gameKey(name)]) { this._releaseTemplate(key, true); delete this._templates[key]; }
         }
         this._statsCache = null;
+        this._modelsList = null;
         if (typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.clear) RREventPreviewModels.clear();
         if (!this._detail || !this.selectedName) return;
         const entry = this.listModels().find(model => model.name === this.selectedName);
@@ -460,6 +461,8 @@ class Database3DEditor {
             this._thumbs = {};
             this._thumbPromises = {};
             this._statsCache = new Map();
+            this._modelsList = null;
+            this._modelsListProject = '';
             this.selectedName = '';
             this._thumbnailGeneration = (this._thumbnailGeneration || 0) + 1;
         }
@@ -613,6 +616,7 @@ class Database3DEditor {
             this._keysBound = true;
             document.addEventListener('keydown', event => this._onKeyDown(event), true);
         }
+        this._modelsList = null;
         this.renderModelList();
         // A project with no models still gets the panel's own explanation of
         // itself rather than an empty box.
@@ -1009,10 +1013,16 @@ class Database3DEditor {
         ]);
     }
 
-    listModels() {
+    listModels(options = {}) {
         const project = this._project();
         if (!project || !project.path || typeof ModelGraphicPicker === 'undefined') return [];
-        return ModelGraphicPicker.listModels(project.path);
+        if (!options.refresh && this._modelsList && this._modelsListProject === project.path) {
+            return this._modelsList;
+        }
+        const listed = ModelGraphicPicker.listModels(project.path);
+        this._modelsList = listed;
+        this._modelsListProject = project.path;
+        return listed;
     }
 
     renderModelList(fromSearch = false) {
@@ -1205,6 +1215,57 @@ class Database3DEditor {
         else { try { renderer.dispose(); } catch (error) { /* gone */ } }
     }
 
+    /** Fast desktop thumbnail URL (`file://` via RPGReactorAssetUrl) so Chromium decodes thumbnails off the main thread without base64 churn. */
+    _readProjectThumbnailFast(entry) {
+        const file = this._projectThumbnailPath(entry);
+        if (!file) return null;
+        if (typeof window !== 'undefined' && typeof window.RPGReactorAssetUrl === 'function') {
+            try {
+                const stat = require('fs').statSync(file);
+                if (stat.size >= 24) {
+                    const url = window.RPGReactorAssetUrl(file);
+                    if (url) return `${url}${url.includes('?') ? '&' : '?'}t=${Math.round(stat.mtimeMs)}`;
+                }
+            } catch (error) { /* fall through */ }
+            return null;
+        }
+        return this._readProjectThumbnail(entry);
+    }
+
+    /** Yield across real display frames in the browser so thumbnail work never starves scroll, orbit, or paints. */
+    _yieldThumbnailFrame() {
+        if (typeof requestAnimationFrame !== 'function') {
+            return new Promise(resolve => setTimeout(resolve, 0));
+        }
+        return new Promise(resolve => {
+            let done = false;
+            const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
+            const timer = setTimeout(finish, 48);
+            requestAnimationFrame(() => requestAnimationFrame(finish));
+        });
+    }
+
+    /** Pick the next pending thumbnail currently visible in the model list viewport (falling back to queue order). */
+    _takeNextPendingThumbnail(pending) {
+        if (pending.length <= 1) return pending.shift();
+        const list = this._detail && this._detail.querySelector ? this._detail.querySelector('.r3d-model-list') : null;
+        if (list && typeof list.getBoundingClientRect === 'function') {
+            const box = list.getBoundingClientRect();
+            if (box.height > 0) {
+                const top = box.top - 120, bottom = box.bottom + 120;
+                for (let i = 0; i < pending.length; i++) {
+                    const icon = this._thumbRow(pending[i].name);
+                    if (!icon || typeof icon.getBoundingClientRect !== 'function') continue;
+                    const r = icon.getBoundingClientRect();
+                    if (r.height > 0 && r.bottom >= top && r.top <= bottom) {
+                        return pending.splice(i, 1)[0];
+                    }
+                }
+            }
+        }
+        return pending.shift();
+    }
+
     async _fillThumbnails(entries) {
         this._ensureProjectCaches();
         const generation = this._thumbnailGeneration;
@@ -1218,31 +1279,41 @@ class Database3DEditor {
             if (icon) icon.style.backgroundImage = `url("${url}")`;
         };
         const missing = [];
+        const backfill = [];
         for (const entry of entries) {
-            const saved = this._readProjectThumbnail(entry);
+            const mem = this._thumbs[entry.name];
+            const saved = mem ? null : this._readProjectThumbnailFast(entry);
             const cached = saved || this._thumbs[entry.name] || this._readCachedThumbnail(entry);
             if (cached) {
                 this._thumbs[entry.name] = cached;
                 apply(entry.name, cached);
                 // An older machine cache can supply a missing portable picture
-                // without loading the model again.
-                if (!saved && this._projectThumbnailPath(entry)) this._writeCachedThumbnail(entry, cached);
+                // without loading the model again (written asynchronously after paint).
+                if (!mem && !saved && this._projectThumbnailPath(entry)) backfill.push([entry, cached]);
                 continue;
             }
             missing.push(entry);
         }
+        if (!missing.length && !backfill.length) return;
         // Finish the entire saved-picture pass before any WebGL work. Runs
         // also share one queue when folders/search change during a render.
         const previous = this._thumbnailWork || Promise.resolve();
         const work = previous.catch(() => {}).then(async () => {
-            for (const entry of missing) {
+            for (const [entry, cached] of backfill) {
+                if (!current()) return;
+                this._writeCachedThumbnail(entry, cached);
+            }
+            const pending = missing.slice();
+            while (pending.length) {
                 // An uncached thumbnail loads and renders the whole model in
                 // one main-thread chunk. It waits for the list to paint and
                 // for the preview to be idle: rendering it under an orbit or
                 // a zoom was the stutter people felt in the first seconds.
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await this._yieldThumbnailFrame();
                 await this._whenPreviewIdle();
                 if (!current()) return;
+                const entry = this._takeNextPendingThumbnail(pending);
+                if (!entry) break;
                 let url;
                 try { url = await this._renderThumbnail(entry); }
                 catch (error) { console.warn('Could not render model thumbnail:', entry.name, error); continue; }
@@ -1456,7 +1527,19 @@ class Database3DEditor {
             // thumbnail: caching it would show a black square for as long as
             // the file keeps its size and date.
             if (!Database3DEditor.canvasHasPixels(this._thumbRenderer.domElement)) return null;
-            return this._thumbRenderer.domElement.toDataURL('image/png');
+            // Encode PNG off the main thread via toBlob when available, avoiding synchronous toDataURL stalls.
+            const dom = this._thumbRenderer.domElement;
+            if (typeof dom.toBlob === 'function' && typeof FileReader === 'function') {
+                const blob = await new Promise(resolve => dom.toBlob(resolve, 'image/png'));
+                if (!blob || blob.size <= Database3DEditor.EMPTY_THUMBNAIL_BYTES) return null;
+                return await new Promise(resolve => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+                    reader.onerror = () => resolve(null);
+                    reader.readAsDataURL(blob);
+                });
+            }
+            return dom.toDataURL('image/png');
         } catch (error) {
             return null;
         } finally {
@@ -1466,10 +1549,14 @@ class Database3DEditor {
 
     /** Whether any pixel of a canvas is more than faintly visible. */
     static canvasHasPixels(source) {
-        const probe = document.createElement('canvas');
-        probe.width = 16;
-        probe.height = 16;
+        let probe = Database3DEditor._probeCanvas;
+        if (!probe) {
+            probe = Database3DEditor._probeCanvas = document.createElement('canvas');
+            probe.width = 16;
+            probe.height = 16;
+        }
         const ctx = probe.getContext('2d', { willReadFrequently: true });
+        ctx.clearRect(0, 0, 16, 16);
         ctx.drawImage(source, 0, 0, source.width, source.height, 0, 0, 16, 16);
         const data = ctx.getImageData(0, 0, 16, 16).data;
         for (let i = 3; i < data.length; i += 4) if (data[i] >= 2) return true;
@@ -1510,11 +1597,17 @@ class Database3DEditor {
         const filePath = this.sourcePath(entry);
         if (!filePath || !fs.existsSync(filePath)) return null;
         try {
-            // Bytes come through the asset reader: synchronous on desktop, a
-            // fetch of the served file in the browser (no sync byte access).
-            const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
-                ? await RREncryptedAssets.readAssetBytesAsync(filePath)
-                : fs.readFileSync(filePath);
+            // Prefer non-blocking libuv fs.promises.readFile for plain files on desktop so large GLBs
+            // never stall the main thread; fall back to the encrypted/web asset reader otherwise.
+            let data = null;
+            if (fs.promises && typeof fs.promises.readFile === 'function' && fs.existsSync(filePath)) {
+                try { data = await fs.promises.readFile(filePath); } catch (error) { data = null; }
+            }
+            if (!data) {
+                data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
+                    ? await RREncryptedAssets.readAssetBytesAsync(filePath)
+                    : fs.readFileSync(filePath);
+            }
             if (!data) return null;
             const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
             const baseUrl = 'file://' + path.dirname(filePath).replace(/\\/g, '/') + '/';
@@ -1606,11 +1699,18 @@ class Database3DEditor {
      * their map slow, so each one that matters is followed by what it means
      * and what can be done about it.
      */
-    renderModelStats() {
+    renderModelStats(entryArg = null) {
         const host = this._detail ? this._detail.querySelector('.r3d-stats') : null;
         if (!host) return;
+        // Skip synchronous GLB/LOD file analysis while the Model Specifications card is collapsed;
+        // toggleSection('stats', false) populates it on demand if the user expands the card.
+        if (this._sectionsCollapsed && this._sectionsCollapsed.stats && host.style && host.style.display === 'none') {
+            this._statsDeferred = true;
+            return;
+        }
+        this._statsDeferred = false;
         host.innerHTML = '';
-        const entry = this.listModels().find(m => m.name === this.selectedName);
+        const entry = entryArg || this.listModels().find(m => m.name === this.selectedName);
         const muted = 'color:var(--color-text-muted);';
         if (!entry) {
             host.innerHTML = `<div style="${muted}">${this._t('Select a model to see what it costs.')}</div>`;
@@ -2134,6 +2234,7 @@ class Database3DEditor {
         const controller = this.projectController && typeof this.projectController.refreshMap3DView === 'function'
             ? this.projectController : (window.reactor && window.reactor.projectController);
         if (controller && typeof controller.refreshMap3DView === 'function') controller.refreshMap3DView();
+            if (conversion) this._modelsList = null;
             await this.selectModel(conversion ? (this.listModels().find(m => m.name === entry.name) || entry) : entry);
             if (conversion) this.renderModelList();
             let rebound = false;
@@ -2464,8 +2565,8 @@ class Database3DEditor {
         // The Battle Setup pictures of the enemies and actors drawn as this model made ready, in quiet moments.
         if (typeof window !== 'undefined') window.RRBattleSetup?.warmModel?.(entry.name);
         // Read straight off the file, so the cost shows at once rather than
-        // waiting on the model to finish loading into the preview.
-        this.renderModelStats();
+        // waiting on the model to finish loading into the preview (deferred when collapsed).
+        this.renderModelStats(entry);
         // Keep the selection visible: its folder stays open in the list.
         if (entry.name.indexOf('/') > 0) {
             if (!this._openFolders) this._openFolders = new Set();
@@ -2518,17 +2619,28 @@ class Database3DEditor {
      * rule can choose among them.
      */
     async _readEmbeddedClips(entry) {
+        // Reuse the clips already parsed when _drawPreview loaded this model's template (0 ms, 0 disk I/O).
+        if (entry && this._template && this._pinnedTemplate === entry.name && Array.isArray(this._template.__reactorClips)) {
+            const prefix = Database3DEditor.LIBRARY_PREFIX;
+            return this._template.__reactorClips
+                .filter(clip => clip && (!clip.name || !String(clip.name).startsWith(prefix)))
+                .map(clip => clip.name || '');
+        }
         const found = typeof Reactor3D !== 'undefined' ? this.sourcePath(entry) : null;
         if (!found || require('path').extname(found).toLowerCase() !== '.glb') return [];
         try {
             const fs = require('fs');
-            const path = require('path');
-            const project = this._project();
             const filePath = this.sourcePath(entry);
             if (!filePath) return [];
-            const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
-                ? await RREncryptedAssets.readAssetBytesAsync(filePath)
-                : fs.readFileSync(filePath);
+            let data = null;
+            if (fs.promises && typeof fs.promises.readFile === 'function' && fs.existsSync(filePath)) {
+                try { data = await fs.promises.readFile(filePath); } catch (error) { data = null; }
+            }
+            if (!data) {
+                data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
+                    ? await RREncryptedAssets.readAssetBytesAsync(filePath)
+                    : fs.readFileSync(filePath);
+            }
             if (!data) return [];
             const parsed = Reactor3D.readGlb(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
             return (parsed.json.animations || []).map(clip => clip.name || '');
@@ -2861,9 +2973,9 @@ class Database3DEditor {
         });
         this._triangleCount = triangles;
         this._scene.add(object);
-        // A skinned model's ray-test surface is skinned once, in a quiet moment after it appears.
+        // A skinned model's ray-test surface is built lazily on demand inside _raycastPointer,
+        // avoiding an eager main-thread CPU-skinning stall 400 ms after every character loads.
         this._snapshot = null;
-        if (this._skinned) setTimeout(() => { if (this._object === object && !this._snapshot) this._skinnedSnapshot(); }, 400);
         this._applyBaseTransform();
         this._syncEffectAnchorMarker();
         // Shader compilation and texture upload land here, in the load
@@ -4974,6 +5086,10 @@ class Database3DEditor {
         // A folded section is its header line; the cost card folds to its own.
         const stats = name === 'stats' ? this._detail.querySelector('.r3d-stats') : null;
         if (stats) stats.style.display = state[name] ? 'none' : '';
+        if (name === 'stats' && !state[name] && this._statsDeferred) {
+            this._statsDeferred = false;
+            this.renderModelStats();
+        }
         this._detail.querySelector(`.r3d-sec[data-sec="${name}"]`)?.classList?.toggle('is-collapsed', state[name]);
         const header = this._detail.querySelector(`.r3d-sec-header[data-sec="${name}"]`);
         if (header?.setAttribute) header.setAttribute('aria-expanded', state[name] ? 'false' : 'true');

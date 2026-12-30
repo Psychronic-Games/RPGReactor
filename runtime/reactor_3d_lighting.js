@@ -1919,6 +1919,9 @@ Reactor3D.cutawayUniforms = function() {
             rrCutBattle: { value: 0 },
             // The footprint the top cut reaches: x0, z0, x1, z1 in world tiles.
             rrCutBox: { value: [0, 0, 0, 0] },
+            // Optional terrain-following roof cut (editor "Open Roof"): [1/W, 1/H, minY, spanY]; spanY <= 0 is off.
+            rrCutGround: { value: [0, 0, 0, 0] },
+            rrCutGroundTex: { value: typeof THREE !== "undefined" && THREE.DataTexture ? (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; return t; })() : null },
             // Half the width of the see-through corridor: the party's own width and a little.
             rrGhostWidth: { value: Reactor3D.GHOST_WIDTH },
             // A battle's ground nothing may hide (reactor_fight_tactical.js): its box in world tiles
@@ -1978,11 +1981,11 @@ Reactor3D.injectCutaway = function(material, shader) {
     // nor over a battle's ground: characters are not cover, and one cut part-way showed the inside of its model.
     shader.uniforms.rrCutBody = material.userData.rrCutBody || (material.userData.rrCutBody = { value: 0 });
     const openings = Reactor3D.CUTAWAY_OPENINGS;
-    shader.fragmentShader = "uniform float rrFightStump;\nuniform float rrCutBody;\nuniform float rrCutBattle;\nuniform float rrCutTop;\nuniform vec3 rrCutEye;\nuniform vec3 rrCutFocus;\nuniform float rrCutRadius;\nuniform vec4 rrCutBox;\nuniform float rrGhost;\nuniform float rrGhostWidth;\nuniform vec3 rrCutFoci[" + Reactor3D.CUTAWAY_FOCI + "];\nuniform int rrCutFocusCount;\n"
+    shader.fragmentShader = "uniform float rrFightStump;\nuniform float rrCutBody;\nuniform float rrCutBattle;\nuniform float rrCutTop;\nuniform vec3 rrCutEye;\nuniform vec3 rrCutFocus;\nuniform float rrCutRadius;\nuniform vec4 rrCutBox;\nuniform vec4 rrCutGround;\nuniform sampler2D rrCutGroundTex;\nuniform float rrGhost;\nuniform float rrGhostWidth;\nuniform vec3 rrCutFoci[" + Reactor3D.CUTAWAY_FOCI + "];\nuniform int rrCutFocusCount;\n"
         + (material.__reactorPieces ? "uniform vec4 rrOpenBox[" + openings + "];\nuniform float rrOpenTop[" + openings + "];\nuniform int rrOpenCount;\nuniform int rrOpenFeet;\nuniform vec4 rrOpenAll;\nuniform float rrOpenLow;\n" : "") + shader.fragmentShader.replace(
         "#include <map_fragment>",
         [
-            material.__reactorPieces ? "if (vRRWorldPos.y > rrCutTop && vRRWorldPos.x >= rrCutBox.x && vRRWorldPos.z >= rrCutBox.y && vRRWorldPos.x <= rrCutBox.z && vRRWorldPos.z <= rrCutBox.w) discard;" : "",
+            material.__reactorPieces ? "if (vRRWorldPos.x >= rrCutBox.x && vRRWorldPos.z >= rrCutBox.y && vRRWorldPos.x <= rrCutBox.z && vRRWorldPos.z <= rrCutBox.w) { float rrCutLim = rrCutTop; if (rrCutGround.w > 0.0) { vec2 rrCg = texture2D(rrCutGroundTex, clamp(vRRWorldPos.xz * rrCutGround.xy, 0.0, 1.0)).rg; rrCutLim += rrCutGround.z + (rrCg.r + rrCg.g / 255.0) * rrCutGround.w; } if (vRRWorldPos.y > rrCutLim) discard; }" : "",
             // A wall in the way is seen through, not cut: the columns of pieces
             // within a corridor the party's width from the camera to the
             // player, where the sight line at that column is low enough to

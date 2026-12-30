@@ -180,7 +180,7 @@ test('the Terrain group ends with Beyond the Border, a slot with no brush', () =
     assert.equal(real.mode, 'surround');
     assert.equal(real.beginStroke({ x: 3, y: 3 }), false);
     assert.equal(real.undoStack.length, 0);
-    assert.match(read('editor/src/MapEditor3D.js'), /const ringless = \['fill', 'drain', 'look', 'river', 'biome', 'sky', 'surround'\]\.includes\(manager\.mode\);/);
+    assert.match(read('editor/src/MapEditor3D.js'), /const ringless = \['fill', 'drain', 'look', 'biome', 'sky', 'surround'\]\.includes\(manager\.mode\)/);
     // One history with every other map tool: a step says what it was.
     const main = read('editor/src/main.js');
     assert.match(main, /label: entry => \(entry\?\.surroundSet \? 'Beyond the Border' : entry\?\.cliffSet \? 'Steep Ground' : entry\?\.roomSet \? 'Room and Sky' : entry\?\.biome \? \(entry\.label \|\| 'Biome'\) : /);
@@ -244,7 +244,7 @@ test('the Beyond the Border panel: seven pictures, Automatic until the distance 
     assert.ok(disabled(panelFor(shapedMap({ surround: { style: 'ocean' } }), 'surround'), 'rr-build-srough'));
     // A map with no floor has nothing to lay the land from, and says so.
     const bare = shapedMap({ surround: { style: 'continue' } }); delete bare.reactor3d.room;
-    assert.match(panelFor(bare, 'surround'), /Nothing shows past the border of a map with no floor\.<\/div><div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="!Grass-01">/);
+    assert.match(panelFor(bare, 'surround'), /Nothing shows past the border of a map with no floor\.<\/div><div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">Choose floor…<\/button><button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="!Grass-01">/);
     assert.doesNotMatch(mountains, /Nothing shows past the border/);
 });
 

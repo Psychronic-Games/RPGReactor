@@ -396,7 +396,7 @@
             && Object.keys(sidecar3d.eventPreviews).length);
         const roomed = !!(sidecar3d && sidecar3d.room);
         const propped = !!(sidecar3d && Array.isArray(sidecar3d.props) && sidecar3d.props.length);
-        const built = !!(sidecar3d && ((Array.isArray(sidecar3d.pieces) && sidecar3d.pieces.length) || (Array.isArray(sidecar3d.structures) && sidecar3d.structures.length) || (Array.isArray(sidecar3d.water) && sidecar3d.water.length)));
+        const built = !!(sidecar3d && ((Array.isArray(sidecar3d.pieces) && sidecar3d.pieces.length) || (Array.isArray(sidecar3d.structures) && sidecar3d.structures.length) || sidecar3d.solidRock || (Array.isArray(sidecar3d.water) && sidecar3d.water.length)));
         const lit = !!(sidecar3d && ((Array.isArray(sidecar3d.lights) && sidecar3d.lights.length)
             || sidecar3d.lighting));
         const media = Array.isArray(sidecar3d?.mediaSurfaces) && sidecar3d.mediaSurfaces.length > 0;
@@ -495,7 +495,7 @@
     const ROOM_DEFAULT_HEIGHT = 4;
     const ROOM_MIN_HEIGHT = 1;
     const ROOM_MAX_HEIGHT = 512;
-    const ROOM_SHAPES = ['box', 'dome', 'cylinder'];
+    const ROOM_SHAPES = ['box', 'dome', 'cylinder', 'pyramid'];
     const ROOM_DEFAULT_SHAPE = 'box';
 
     const normalizeRoomShape = value => {
@@ -1105,12 +1105,20 @@
         // A floor slab is the ground under whatever stands on its cell: it keeps its slot beside a wall
         // or a block at the same level, and only another slab replaces it.
         // A door hangs in a doorway: it keeps a slot of its own beside it, as a slab does.
-        const slot = kind => (kind === 'floor' ? 'floor' : kind === 'door' ? 'door' : 'piece');
-        const at = list.findIndex(piece => piece.x === next.x && piece.y === next.y && piece.z === next.z && slot(piece.kind) === slot(next.kind));
-        // The same piece again: everything it is drawn by, whatever building it belongs to.
+        // Shapes (including Round Floors stored as 'cylinder') overlap freely and never evict walls,
+        // pillars, or other shapes — only deduplicating an identical shape on the same cell+level.
+        const isShape = kind => SHAPE_KINDS.includes(kind);
+        const slot = kind => (kind === 'floor' ? 'floor' : kind === 'door' ? 'door' : isShape(kind) ? 'shape' : 'piece');
         const drawn = ({ id, group, ...rest }) => JSON.stringify(rest);
-        const same = at >= 0 && next.kind !== 'door' && drawn(list[at]) === drawn(next);
-        if (same) return list[at].id;
+        const nextDrawn = drawn(next);
+        let at = -1;
+        if (isShape(next.kind)) {
+            at = list.findIndex(piece => piece.x === next.x && piece.y === next.y && piece.z === next.z && isShape(piece.kind) && drawn(piece) === nextDrawn);
+            if (at >= 0) return list[at].id;
+        } else {
+            at = list.findIndex(piece => piece.x === next.x && piece.y === next.y && piece.z === next.z && slot(piece.kind) === slot(next.kind));
+            if (at >= 0 && next.kind !== 'door' && drawn(list[at]) === nextDrawn) return list[at].id;
+        }
         next.id = at >= 0 ? list[at].id : list.reduce((max, piece) => Math.max(max, piece.id), 0) + 1;
         if (at >= 0) list[at] = next; else list.push(next);
         if (!writePieces(mapData, list)) return 0;
@@ -1844,6 +1852,8 @@
     const pieceMaterials = mapData => Array.from(new Set(pieces(mapData).map(piece => piece.material)
         // A rock's top is a material too, but for "ground", the map's own floor.
         .concat(pieces(mapData).map(piece => piece.cap && piece.cap !== 'ground' ? piece.cap : ''))
+        // Solid rock (MapTunnels.js) is drawn in a material as the pieces are.
+        .concat(mapData && mapData.reactor3d && mapData.reactor3d.solidRock ? mapData.reactor3d.solidRock.material || 'Rock' : '')
         .concat(water(mapData).map(region => region.material)).filter(Boolean))).sort();
 
     /**
@@ -1889,6 +1899,9 @@
         // The ground types' paint moves with the cells too (MapGround.resize).
         const groundTypes = root.RRMapGround || (typeof require === 'function' && typeof module !== 'undefined' ? (() => { try { return require('./MapGround.js'); } catch (_) { return null; } })() : null);
         if (sidecar.ground && groundTypes) groundTypes.resize(mapData, oldWidth, oldHeight, dx, dy);
+        // The tunnels through solid rock move with the cells (MapTunnels.resize).
+        const tunnels = root.RRMapTunnels || (typeof require === 'function' && typeof module !== 'undefined' ? (() => { try { return require('./MapTunnels.js'); } catch (_) { return null; } })() : null);
+        if (sidecar.solidRock && tunnels) tunnels.resize(mapData, dx, dy);
         for (const field of ['objects', 'objectGround']) {
             const store = sidecar[field];
             if (!store || typeof store !== 'object') continue;

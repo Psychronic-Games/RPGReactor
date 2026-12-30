@@ -843,10 +843,13 @@
             cursor: pointer;
         }
 
-        /* Storeys: the 3D view cut at a storey (All shows everything); lit while a cut is on. */
-        .map-storey-cut { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; user-select: none; }
-        .map-storey-cut select { font-size: 11px; padding: 0 2px; background: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; }
-        .map-storey-cut.is-on select { border-color: var(--color-accent-bright); color: var(--color-text-strong); }
+        /* Storeys & View: compact 3D view selectors; lit while non-default. */
+        .map-storey-cut,
+        .map-view-mode { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; user-select: none; }
+        .map-storey-cut select,
+        .map-view-mode select { font-size: 11px; padding: 0 2px; background: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; }
+        .map-storey-cut.is-on select,
+        .map-view-mode.is-on select { border-color: var(--color-accent-bright); color: var(--color-text-strong); }
 
         /* Import Project on a short window: the help lines move to the fields' tooltips, so the
            settings and the log fit without scrolling. */
@@ -11021,9 +11024,48 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 }
 
 /* Forge > MV/MZ Generator: what is picked, and the previews. */
-.rr-mvmz-root button[aria-pressed="true"] { border-color: var(--color-accent-bright); background: var(--color-bg-list-item); font-weight: 600; }
-.rr-mvmz-root .rr-mvmz-color-reset[hidden] { display: none; }
-.rr-mvmz-preview { image-rendering: pixelated; border: 1px solid var(--color-border); box-sizing: content-box; }
+.rr-mvmz-root { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--color-bg-deep); }
+.rr-mvmz-root .rr-sfx-seg button[aria-pressed="true"] { background: var(--color-bg-button-active); color: var(--color-accent-bright); }
+.rr-mvmz-sources { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 7px 14px; background: var(--color-bg-panel); border-bottom: 1px solid var(--color-border-subtle); }
+.rr-mvmz-source { display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 2px 3px 2px 9px; border: 1px solid var(--color-border-subtle); border-left: 2px solid var(--color-accent-border); border-radius: 4px; background: var(--color-bg-deep); color: var(--color-text); font-size: 11px; }
+.rr-mvmz-source-path { min-width: 0; overflow-wrap: anywhere; }
+.rr-mvmz-remove-dir, .rr-mvmz-color-reset { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 22px; height: 22px; padding: 0; }
+.rr-mvmz-color-reset[hidden] { display: none; }
+.rr-mvmz-hint { font-size: 12px; color: var(--color-text-muted); }
+.rr-mvmz-desktop-only { padding: 40px; text-align: center; font-size: 12px; color: var(--color-text-muted); }
+.rr-mvmz-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 190px minmax(220px, 1fr) minmax(320px, min(620px, 46%)); }
+.rr-mvmz-categories { min-height: 0; overflow-y: auto; padding: 6px 0; background: var(--color-bg-panel); border-right: 1px solid var(--color-border); }
+.rr-mvmz-root .rr-mvmz-cat-btn { width: 100%; min-height: 28px; grid-template-columns: minmax(0, 1fr) auto; background: none; border: 0; border-left: 3px solid transparent; font-family: inherit; text-align: left; }
+.rr-mvmz-root .rr-mvmz-cat-btn:hover { background: var(--color-bg-hover); }
+.rr-mvmz-root .rr-mvmz-cat-btn[aria-pressed="true"] { background: var(--color-bg-hover); border-left-color: var(--color-accent-bright); color: var(--color-text-strong); font-weight: 600; }
+.rr-mvmz-parts, .rr-mvmz-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.rr-mvmz-parts > .rr-gen-head, .rr-mvmz-side > .rr-gen-head { flex: 0 0 auto; display: flex; align-items: center; min-height: 36px; box-sizing: border-box; padding-top: 4px; padding-bottom: 4px; }
+.rr-mvmz-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.rr-mvmz-color-slot { display: inline-flex; align-items: center; gap: 2px; }
+.rr-mvmz-color { width: 30px; height: 22px; padding: 1px; box-sizing: border-box; border: 1px solid var(--color-border-input); border-radius: 4px; background: var(--color-bg-input); cursor: pointer; }
+.rr-mvmz-color:hover { border-color: var(--color-accent-bright); }
+.rr-mvmz-parts-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); align-content: start; gap: 6px; padding: 10px; }
+.rr-mvmz-part-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 88px; padding: 4px; box-sizing: border-box; border: 1px solid var(--color-border-input); border-radius: 5px; background: var(--color-bg-toolbar); color: var(--color-text-muted); font-family: inherit; font-size: 10px; cursor: pointer; }
+.rr-mvmz-part-btn img { width: 60px; height: 60px; object-fit: contain; image-rendering: pixelated; }
+.rr-mvmz-part-btn:hover { border-color: var(--color-accent); background: var(--color-bg-hover); color: var(--color-text); }
+.rr-mvmz-part-btn[aria-pressed="true"] { border-color: var(--color-accent-bright); box-shadow: 0 0 0 1px var(--color-accent-bright); color: var(--color-accent-bright); font-weight: 600; }
+.rr-mvmz-side { background: var(--color-bg-panel); border-left: 1px solid var(--color-border); }
+/* The face and the walking sheet share a row at one height (1:1 beside 3:4); the battler and the downed sheet are a row each. */
+.rr-mvmz-sheets { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); grid-auto-rows: max-content; align-content: start; gap: 10px; padding: 10px; }
+.rr-mvmz-sheet { display: flex; flex-direction: column; min-width: 0; }
+.rr-mvmz-sheet-sv, .rr-mvmz-sheet-tvd { grid-column: 1 / -1; }
+.rr-mvmz-stage { flex: 1; display: flex; align-items: center; justify-content: center; }
+.rr-sfx-card .rr-mvmz-preview { width: 100%; height: auto; image-rendering: pixelated; }
+.rr-mvmz-sheet-sv .rr-mvmz-preview { max-width: 576px; }
+.rr-mvmz-sheet-tvd .rr-mvmz-preview { max-width: 288px; }
+.rr-mvmz-root .rr-mvmz-export { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border-width: 1px 0 0; border-color: var(--color-border-subtle); border-radius: 0; background: var(--color-bg-toolbar); white-space: normal; }
+.rr-mvmz-root .rr-mvmz-export:hover:not(:disabled) { background: var(--color-bg-hover); }
+.rr-mvmz-name { flex: 0 0 auto; display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border-top: 1px solid var(--color-border-subtle); }
+.rr-mvmz-name label { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--color-text-strong); }
+.rr-mvmz-name input { flex: 1; min-width: 0; }
+.rr-mvmz-status { font-size: 11px; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.rr-mvmz-status:empty { display: none; }
+@media (max-width: 900px) { .rr-mvmz-body { grid-template-columns: 140px minmax(170px, 1fr) minmax(280px, 48%); } }
 
 /* ── RRFolderPicker (included in styles.css so popped-out Forge/Database windows always style Export To Folder…) ── */
 .rr-folder-picker { width: 820px; height: min(640px, 86vh); min-width: 520px; min-height: 380px; resize: both; overflow: hidden; }

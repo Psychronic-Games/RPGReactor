@@ -2253,7 +2253,8 @@ input[type="radio"]:disabled,
     border-color: var(--color-accent);
 }
 
-.rr-button-primary {
+.rr-button-primary,
+.rr-btn-primary {
     padding: 7px 18px;
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
@@ -2264,8 +2265,14 @@ input[type="radio"]:disabled,
     font-weight: bold;
     transition: background var(--ease-base);
 }
-.rr-button-primary:hover {
+.rr-button-primary:hover,
+.rr-btn-primary:hover {
     background: color-mix(in srgb, var(--color-accent) 90%, #000);
+}
+
+.rr-btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
 .rr-button-danger {

@@ -4170,6 +4170,9 @@ Graphics._createPixiApp = async function() {
                 this._lastCanvasStoreH = -1;
                 this._lastCanvasStoreRatio = -1;
                 if (this.GpuPace) { this.GpuPace._pending.length = 0; this.GpuPace._since = 0; this.GpuPace._gl = null; }
+                // (On WebGPU nothing else tells the timer: its queries are the old context's, and every frame asked one.)
+                const clock = typeof Reactor3D !== "undefined" && Reactor3D.Quality ? Reactor3D.Quality.GpuClock : null;
+                if (clock) { clock._gl = null; clock._ext = null; clock._open = null; clock._pending.length = 0; clock._sum = 0; clock._count = 0; }
                 if (this._pendingCanvasResize) this._updateCanvas();
                 this.requestRedraw();
             });

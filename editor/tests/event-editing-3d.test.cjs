@@ -81,3 +81,23 @@ test('a selected map model drags along axis arrows, height included', () => {
     const i18n = read('I18nManager.js');
     assert.match(i18n, /'Coordinates': '座標'/, 'and the word is translated');
 });
+
+test('3D event clicks require >4px drag before moving, clip behind-camera arrows, and ignore pickBoxes containing the eye', () => {
+    const map3d = read('MapEditor3D.js');
+    assert.match(map3d, /else if \(this\.pointer\.drag\) \{\s*if \(!this\.pointer\.dragStarted && Math\.hypot\(event\.clientX - this\.pointer\.startX, event\.clientY - this\.pointer\.startY\) <= 4\) return;/);
+    assert.match(map3d, /const inside = box\.containsPoint\(ray\.origin\);/);
+    global.self = global; global.window = global;
+    require(path.join(editorRoot, '..', 'runtime', 'libs', 'three.js'));
+    const THREE = global.THREE;
+    const Arrows = require(path.join(editorRoot, 'src', 'utils', 'AxisArrows3D.js'));
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 2, 0);
+    camera.lookAt(0, 2, -10);
+    camera.updateMatrixWorld(true);
+    const arrows = Arrows.create(THREE, 1.1, 'event-arrows');
+    // Place arrows BEHIND the camera (+Z while camera looks toward -Z): picking anywhere on screen must return null.
+    Arrows.sync(arrows, { x: 0, y: 2, z: 3 }, true);
+    arrows.root.updateMatrixWorld(true);
+    const rect = { left: 0, top: 0, width: 800, height: 800 };
+    assert.equal(Arrows.pick(THREE, arrows, camera, rect, 400, 400), null, 'behind-camera arrows never pick across the viewport');
+});

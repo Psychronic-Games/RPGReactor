@@ -13,6 +13,14 @@ class MvMzGeneratorTool {
         Wing: 'Wing', Tail: 'Tail', Skin: 'Skin', Hair: 'Hair', Underwear: 'Underwear'
     });
 
+    static ICONS = Object.freeze(Object.fromEntries(Object.entries({
+        folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+        rescan: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+        dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/>',
+        save: '<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/>',
+        close: '<path d="M6 6l12 12M18 6 6 18"/>'
+    }).map(([name, body]) => [name, `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`])));
+
     constructor() {
         this.contentEl = null;
         this.projectController = null;
@@ -58,7 +66,7 @@ class MvMzGeneratorTool {
         if (!cat || !contentEl) return;
         // A browser can't read a folder on this computer by its path.
         if (typeof window !== 'undefined' && window.RPGReactorHost?.mode === 'web') {
-            contentEl.innerHTML = `<div style="padding: 40px; text-align: center; color: var(--color-text-muted); font-size: 12px;">${this._esc(this._tt('The MV/MZ Generator needs the desktop editor.'))}</div>`;
+            contentEl.innerHTML = `<div class="rr-mvmz-desktop-only">${this._esc(this._tt('The MV/MZ Generator needs the desktop editor.'))}</div>`;
             return;
         }
         this.linkedDirs = cat.loadLinkedDirs();
@@ -299,52 +307,50 @@ class MvMzGeneratorTool {
     _renderShell() {
         const cat = globalThis.RRMvMzGeneratorCatalog;
         const t = text => this._esc(this._tt(text));
-        const canvas = (kind, style) => {
+        const icon = MvMzGeneratorTool.ICONS;
+        // One sheet, as large as the column lets it be, with its save button under it.
+        const sheet = (kind, text) => {
             const spec = cat.SHEET_KINDS[kind];
-            return `<canvas class="rr-mvmz-preview" data-sheet="${kind}" width="${spec.width}" height="${spec.height}" style="${style}"></canvas>`;
+            return `
+                <div class="rr-sfx-card rr-mvmz-sheet rr-mvmz-sheet-${kind.toLowerCase()}">
+                    <div class="rr-mvmz-stage"><canvas class="rr-mvmz-preview" data-sheet="${kind}" width="${spec.width}" height="${spec.height}"></canvas></div>
+                    <button type="button" class="rr-btn-chip rr-mvmz-export" data-sheet="${kind}" disabled>${icon.save}<span>${t(text)}</span></button>
+                </div>`;
         };
-        const save = (kind, text, look) =>
-            `<button type="button" class="${look} rr-mvmz-export" data-sheet="${kind}" style="padding:5px;font-size:11px;" disabled>${t(text)}</button>`;
         this.contentEl.innerHTML = `
-            <div class="rr-mvmz-root" style="display:flex;flex-direction:column;height:100%;gap:10px;padding:12px;box-sizing:border-box;overflow:hidden;">
-                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--color-border);">
-                    <button type="button" class="rr-btn-primary rr-mvmz-link-btn" style="padding:5px 12px;font-size:12px;">${t('Link Directory...')}</button>
-                    <button type="button" class="rr-btn-secondary rr-mvmz-rescan-btn" style="padding:5px 10px;font-size:12px;">${t('Rescan')}</button>
-                    <button type="button" class="rr-btn-secondary rr-mvmz-random-btn" style="padding:5px 10px;font-size:12px;">${t('Randomize')}</button>
-                    <div class="rr-mvmz-sources" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
+            <div class="rr-gen rr-mvmz-root">
+                <div class="rr-sfx-toolbar">
+                    <button type="button" class="rr-btn-chip rr-sfx-primary rr-mvmz-link-btn">${icon.folder}<span>${t('Link Directory...')}</span></button>
+                    <button type="button" class="rr-btn-chip rr-mvmz-rescan-btn">${icon.rescan}<span>${t('Rescan')}</span></button>
+                    <div class="rr-sfx-seg rr-mvmz-bodies">
+                        ${cat.BODY_TYPES.map(b => `<button type="button" class="rr-mvmz-body-btn" data-body="${b}">${t(b)}</button>`).join('')}
+                    </div>
+                    <button type="button" class="rr-btn-chip rr-mvmz-random-btn">${icon.dice}<span>${t('Randomize')}</span></button>
                 </div>
-                <div style="display:grid;grid-template-columns:160px 1fr 240px;gap:12px;flex:1;min-height:0;">
-                    <div class="rr-accent-scrollbar" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
-                        <div style="display:flex;gap:4px;">
-                            ${cat.BODY_TYPES.map(b => `<button type="button" class="rr-btn-secondary rr-mvmz-body-btn" data-body="${b}" style="flex:1;padding:4px 6px;font-size:11px;">${t(b)}</button>`).join('')}
+                <div class="rr-mvmz-sources"></div>
+                <div class="rr-mvmz-body">
+                    <div class="rr-mvmz-categories rr-accent-scrollbar"></div>
+                    <div class="rr-mvmz-parts">
+                        <div class="lit-section-header rr-gen-head">
+                            <span class="rr-mvmz-category-name"></span>
+                            <div class="rr-mvmz-colors"></div>
                         </div>
-                        <div class="rr-mvmz-categories" style="display:flex;flex-direction:column;gap:3px;"></div>
+                        <div class="rr-mvmz-parts-grid rr-accent-scrollbar"></div>
                     </div>
-                    <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
-                        <div style="display:flex;align-items:center;gap:8px;min-height:24px;font-size:12px;">
-                            <strong class="rr-mvmz-category-name"></strong>
-                            <div class="rr-mvmz-colors" style="display:flex;align-items:center;gap:6px;margin-left:auto;"></div>
+                    <div class="rr-mvmz-side">
+                        <div class="lit-section-header rr-gen-head"><span>${t('Preview')}</span></div>
+                        <div class="rr-mvmz-sheets rr-accent-scrollbar">
+                            ${sheet('Face', 'Save Face')}
+                            ${sheet('TV', 'Save Walk Sheet')}
+                            ${sheet('SV', 'Save Battler')}
+                            ${sheet('TVD', 'Save Downed')}
                         </div>
-                        <div class="rr-mvmz-parts-grid rr-accent-scrollbar" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;overflow-y:auto;padding:4px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-bg-panel);flex:1;align-content:start;"></div>
-                    </div>
-                    <div class="rr-accent-scrollbar" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
-                        <div style="display:flex;gap:8px;align-items:center;justify-content:center;padding:8px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-bg-panel);">
-                            ${canvas('Face', 'width:96px;height:96px;')}
-                            ${canvas('TV', 'width:96px;height:128px;')}
+                        <div class="rr-mvmz-name">
+                            <label><span>${t('Export Filename')}</span>
+                                <input type="text" class="rr-input rr-mvmz-filename" value="${this._esc(this.exportName)}" maxlength="48">
+                            </label>
+                            <div class="rr-mvmz-status" role="status"></div>
                         </div>
-                        ${canvas('SV', 'width:calc(100% - 2px);height:auto;')}
-                        ${canvas('TVD', 'width:144px;height:48px;align-self:center;')}
-                        <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;">
-                            <span>${t('Export Filename')}</span>
-                            <input type="text" class="rr-mvmz-filename database-field-value" value="${this._esc(this.exportName)}" maxlength="48" style="padding:4px 6px;font-size:12px;">
-                        </label>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                            ${save('Face', 'Save Face', 'rr-btn-primary')}
-                            ${save('TV', 'Save Walk Sheet', 'rr-btn-primary')}
-                            ${save('SV', 'Save Battler', 'rr-btn-secondary')}
-                            ${save('TVD', 'Save Downed', 'rr-btn-secondary')}
-                        </div>
-                        <div class="rr-mvmz-status" role="status" style="font-size:11px;color:var(--color-text-muted);overflow-wrap:anywhere;"></div>
                     </div>
                 </div>
             </div>
@@ -407,13 +413,13 @@ class MvMzGeneratorTool {
     _renderSources() {
         const esc = this._esc;
         this._find('.rr-mvmz-sources').innerHTML = this.catalog.sources.map((source, index) => `
-            <span class="rr-mvmz-source" style="display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:4px;border:1px solid var(--color-border);background:var(--color-bg-panel);font-size:11px;">
+            <span class="rr-mvmz-source">
                 <strong>${esc(this._tt(source.kind))}</strong>
-                <span title="${esc(source.path)}" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(source.path)}</span>
-                <span style="color:var(--color-text-muted);">(${source.partCount})</span>
-                <button type="button" class="rr-btn-secondary rr-mvmz-remove-dir" data-index="${index}" aria-label="${esc(this._tt('Remove'))}" style="padding:1px 6px;font-size:10px;">&times;</button>
+                <span class="rr-mvmz-source-path">${esc(source.path)}</span>
+                <span class="rr-gen-head-meta">(${source.partCount})</span>
+                <button type="button" class="rr-btn-chip-danger rr-mvmz-remove-dir" data-index="${index}" title="${esc(this._tt('Remove'))}" aria-label="${esc(this._tt('Remove'))}">${MvMzGeneratorTool.ICONS.close}</button>
             </span>`).join('')
-            || `<span style="font-size:12px;color:var(--color-text-muted);">${esc(this._tt('Link an RPG Maker MV or MZ Generator folder (or custom parts directory) to browse and composite parts.'))}</span>`;
+            || `<span class="rr-mvmz-hint">${esc(this._tt('Link an RPG Maker MV or MZ Generator folder (or custom parts directory) to browse and composite parts.'))}</span>`;
     }
 
     _renderCategories() {
@@ -423,8 +429,8 @@ class MvMzGeneratorTool {
         if (available.length && !available.includes(this.activeCategory)) this.activeCategory = available[0];
         this._find('.rr-mvmz-random-btn').disabled = !available.length;
         this._find('.rr-mvmz-categories').innerHTML = available.map(category => `
-            <button type="button" class="rr-btn-secondary rr-mvmz-cat-btn" data-cat="${this._esc(category)}" style="text-align:left;padding:5px 8px;font-size:12px;">${this._esc(this._label(category))} <span style="opacity:0.65;">(${body[category].length})</span></button>`).join('')
-            || `<div style="font-size:11px;color:var(--color-text-muted);">${this._esc(this._tt('No parts found'))}</div>`;
+            <button type="button" class="rr-sfx-arch rr-mvmz-cat-btn" data-cat="${this._esc(category)}"><span>${this._esc(this._label(category))}</span><span class="rr-gen-head-meta">(${body[category].length})</span></button>`).join('')
+            || `<div class="rr-sfx-none">${this._esc(this._tt('No parts found'))}</div>`;
         this._markCategory();
     }
 
@@ -438,12 +444,12 @@ class MvMzGeneratorTool {
         this._find('.rr-mvmz-category-name').textContent = parts.length ? this._label(this.activeCategory) : '';
         const grid = this._find('.rr-mvmz-parts-grid');
         grid.innerHTML = !parts.length ? '' : `
-            <button type="button" class="rr-btn-secondary rr-mvmz-part-btn" data-part-id="" style="height:76px;font-size:11px;">${esc(this._tt('(None)'))}</button>
+            <button type="button" class="rr-mvmz-part-btn" data-part-id="">${esc(this._tt('(None)'))}</button>
             ${parts.map(part => {
                 const thumb = part.iconPath || part.sheets.Face[0]?.filePath;
-                return `<button type="button" class="rr-btn-secondary rr-mvmz-part-btn" data-part-id="${esc(part.id)}" title="${esc(part.sourceLabel)} #${esc(part.partNumber)}" style="height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;">
-                    ${thumb ? `<img src="${esc(RRAssetFiles.toUrl(thumb))}" loading="lazy" style="width:48px;height:48px;object-fit:contain;image-rendering:pixelated;" alt="">` : ''}
-                    <span style="font-size:10px;">#${esc(part.partNumber)}</span>
+                return `<button type="button" class="rr-mvmz-part-btn" data-part-id="${esc(part.id)}" title="${esc(part.sourceLabel)} #${esc(part.partNumber)}">
+                    ${thumb ? `<img src="${esc(RRAssetFiles.toUrl(thumb))}" loading="lazy" alt="">` : ''}
+                    <span>#${esc(part.partNumber)}</span>
                 </button>`;
             }).join('')}`;
         grid.scrollTop = 0;
@@ -464,9 +470,9 @@ class MvMzGeneratorTool {
             box.innerHTML = !slots.length ? '' : `<span>${this._esc(this._tt('Colors'))}</span>` + slots.map(slot => {
                 const [, name, number] = /^([a-zA-Z]+)(\d*)$/.exec(slot.id);
                 const label = this._esc(`${this._label(name[0].toUpperCase() + name.slice(1))} ${number}`.trim());
-                return `<span style="display:inline-flex;align-items:center;gap:2px;">
-                    <input type="color" class="rr-mvmz-color" data-slot="${slot.id}" title="${label}" aria-label="${label}" style="width:28px;height:22px;padding:0;border:1px solid var(--color-border);">
-                    <button type="button" class="rr-btn-secondary rr-mvmz-color-reset" data-slot="${slot.id}" title="${this._esc(this._tt('Reset'))}" aria-label="${this._esc(this._tt('Reset'))}" style="padding:1px 6px;font-size:10px;">&times;</button>
+                return `<span class="rr-mvmz-color-slot">
+                    <input type="color" class="rr-mvmz-color" data-slot="${slot.id}" title="${label}" aria-label="${label}">
+                    <button type="button" class="rr-btn-chip rr-mvmz-color-reset" data-slot="${slot.id}" title="${this._esc(this._tt('Reset'))}" aria-label="${this._esc(this._tt('Reset'))}">${MvMzGeneratorTool.ICONS.rescan}</button>
                 </span>`;
             }).join('');
         }

@@ -35,12 +35,15 @@ Shape terrain with the **Terrain** brushes in the Build bar:
 - **Radius** goes up to 32 and **Strength** up to 2.
 - **Dunes** raises wind-shaped ridges (**Wind direction**, **Ridge spacing**, **Height**).
 - **Rock** lays rock pieces (see [Laying pieces](#laying-pieces)).
+- **Tunnel** makes caves: see below.
 
 Keep slopes under 0.75 tile per tile wherever characters must walk.
 
 **Steep ground.** On a shaped map the floor material is laid from the sides where the ground leans, so slopes do not streak, and past a set angle it turns to rock. Set this in **Build bar › Terrain › Ground › Whole map › Steep Ground**: the material (or **None**, which turns off the other two), **Tint** and **Starts At** (the angle). Match the tint to your rock pieces so terrain cliffs and rocks blend.
 
 **Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**.
+
+**Tunnels.** On an empty map, **Build bar › Terrain › Tunnel › Fill the map with rock**, then dig: **Free dig** (drag the way it goes), **Straight**, **Curve** (click points, **Enter** digs) or **Room** (one click). **Slope** under 0 goes down; **Twists** makes a straight or curved tunnel wander. A tunnel that starts in another, or crosses it at about the same height, joins it. One that crosses well above or below passes over or under, with a bridge of rock between: leave about half a tile of rock between the lower roof and the upper floor. **Adjust** picks a tunnel to bend by dragging, to raise or lower, or to change or fill in from the panel. The floor is the map's ground: paint it or shape it like any other. From above, the view is open and dark cells are solid rock.
 
 ### Ground types
 

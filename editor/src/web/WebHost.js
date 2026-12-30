@@ -661,7 +661,7 @@
 
     window.RPGReactorWebHost = {
         mode: 'web',
-        version: '0.99.8.7',
+        version: '0.99.9',
         projectRoot: PROJECT_ROOT,
         fs: null,
         path: createPathApi(),

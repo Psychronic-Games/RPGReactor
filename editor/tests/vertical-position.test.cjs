@@ -57,6 +57,38 @@ test('collision is by vertical overlap', () => {
     assert.equal(Reactor3D.charactersOverlapVertically({ _reactorAlt: 121 }, { _reactorAlt: 121.2 }), true, 'two on the roof still meet');
 });
 
+test('an event raised onto a deck is met by whoever stands on that deck', () => {
+    const kept = [global.Game_Event, global.$dataMap, Reactor3D.groundHeightAt];
+    global.Game_Event = class {};
+    global.$dataMap = {};
+    // Ground at 2.5 with a deck at 5.5: which of them is underfoot is a matter of where one looks from.
+    Reactor3D.groundHeightAt = (map, x, y, near) => (near >= 5 ? 5.5 : 2.5);
+    try {
+        const console3 = Object.assign(new Game_Event(), { _reactorLift: 3, _reactorGround: 2.5, _reactorAlt: 2.5 });
+        assert.equal(Reactor3D.charactersOverlapVertically({ _reactorAlt: 5.5 }, console3, { x: 0, y: 0 }), true, 'on the deck beside it');
+        assert.equal(Reactor3D.charactersOverlapVertically({ _reactorAlt: 2.5 }, console3, { x: 0, y: 0 }), false, 'under the deck');
+    } finally {
+        [global.Game_Event, global.$dataMap, Reactor3D.groundHeightAt] = kept;
+    }
+});
+
+test('an event on a floor overhead is not met from below; one floating free is', () => {
+    const kept = [global.$dataMap, Reactor3D.groundHeightAt, Reactor3D.isMap3D];
+    global.$dataMap = {};
+    Reactor3D.isMap3D = () => true;
+    const event = { x: 4, y: 4, _reactorLift: 3, _reactorGround: 2.5 }, below = { _reactorAlt: 2.5 }, above = { _reactorAlt: 5.5 };
+    try {
+        Reactor3D.groundHeightAt = (map, x, y, near) => (near >= 5 ? 5.5 : 2.5);
+        assert.equal(Reactor3D.eventOnFloorAbove(below, event), true, 'under the deck it stands on');
+        assert.equal(Reactor3D.eventOnFloorAbove(above, event), false, 'on that deck');
+        Reactor3D.groundHeightAt = () => 2.5;
+        assert.equal(Reactor3D.eventOnFloorAbove(below, event), false, 'no floor under it');
+        assert.equal(Reactor3D.eventOnFloorAbove(below, { x: 4, y: 4, _reactorGround: 2.5 }), false, 'not raised');
+    } finally {
+        [global.$dataMap, Reactor3D.groundHeightAt, Reactor3D.isMap3D] = kept;
+    }
+});
+
 test('Rise, Descend and Set Height ride a Script route step RPG Maker ignores', () => {
     const Editor = require(path.join(editorRoot, 'src', 'event', 'commands', 'SetMovementRouteEditor.js'));
     const rise = Editor.routeCommand('rise', 1);

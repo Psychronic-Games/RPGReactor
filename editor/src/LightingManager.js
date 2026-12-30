@@ -998,8 +998,19 @@ class LightingManager {
         // While placing, the ring rides the cursor across the 3D ground —
         // the "you are here" the flat ghost provides in 2D.
         this._on3DHover = event => {
-            if (!this.placing) return;
-            this._ghostFromClient(event.clientX, event.clientY);
+            if (this.placing) {
+                this._ghostFromClient(event.clientX, event.clientY);
+                return;
+            }
+            if (this._drag3d) return;
+            const m3d = this.mapEditor3D();
+            if (!m3d?.canvas) return;
+            const gizmo = this._pickGizmo3D(event.clientX, event.clientY);
+            if (this._rings3d && typeof RRPoseRings3D !== 'undefined') RRPoseRings3D.emphasize(this._rings3d, gizmo?.kind === 'ring' ? gizmo.grab.axis : null, false);
+            if (this._arrows3d && typeof RRAxisArrows3D !== 'undefined') RRAxisArrows3D.emphasize(this._arrows3d, gizmo?.kind === 'arrow' ? gizmo.grab.axis : null, false);
+            if (gizmo) { m3d.canvas.style.cursor = 'grab'; return; }
+            const hit = this._lightAt3DClient(event.clientX, event.clientY);
+            m3d.canvas.style.cursor = hit ? 'grab' : 'default';
         };
         surface.addEventListener('pointermove', this._on3DHover, true);
     }
@@ -1015,8 +1026,39 @@ class LightingManager {
         this._end3DDrag();
     }
 
+    /** Pick a light in 3D by screen-space distance to its 3D source marker so a wide glow never traps camera orbit. */
+    _lightAt3DClient(clientX, clientY, radiusPx = 18) {
+        const map = this.map();
+        const m3d = this.mapEditor3D();
+        if (!map || !m3d?.camera || !m3d?.canvas || typeof RRMapLights === 'undefined' || typeof THREE === 'undefined') return null;
+        const rect = m3d.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const eye = m3d.camera.position;
+        const v = new THREE.Vector3();
+        let best = null, bestScore = Infinity;
+        for (const raw of RRMapLights.list(map)) {
+            const light = RRMapLights.normalize(raw, raw.id);
+            const anchor = this._lightAnchor(light);
+            if (!anchor) continue;
+            const world = this._lightWorld(anchor, light.height);
+            v.set(world.x, world.y, world.z);
+            const dist = v.distanceTo(eye);
+            v.project(m3d.camera);
+            if (v.z < -1 || v.z > 1) continue;
+            const px = rect.left + (v.x + 1) * 0.5 * rect.width;
+            const py = rect.top + (1 - v.y) * 0.5 * rect.height;
+            const d = Math.hypot(px - clientX, py - clientY);
+            if (d <= radiusPx && (d < bestScore || (d === bestScore && dist < (best._dist || Infinity)))) {
+                bestScore = d;
+                best = light;
+                best._dist = dist;
+            }
+        }
+        return best;
+    }
+
     _pointer3DDown(event) {
-        if (!this.active || event.button !== 0) return;
+        if (!this.active || event.button !== 0 || event.shiftKey || event.ctrlKey || event.altKey) return;
         const m3d = this.mapEditor3D();
         if (!m3d || !m3d.groundPointAt) return;
         // A ring or an arrow on the selected light outranks whatever is
@@ -1024,7 +1066,7 @@ class LightingManager {
         if (!this.placing) {
             const hold = this._pickGizmo3D(event.clientX, event.clientY);
             if (hold) {
-                this._start3DDrag({ gizmo: hold, undo: this._holdUndo() });
+                this._start3DDrag({ gizmo: hold, undo: this._holdUndo(), startX: event.clientX, startY: event.clientY, dragStarted: false });
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 return;
@@ -1040,17 +1082,37 @@ class LightingManager {
             event.stopImmediatePropagation();
             return;
         }
-        const hit = this._lightNear(at, 0.9);
+        // Pick by screen-space distance to the 3D light marker (never a 7-tile ground trap that hijacks camera orbit).
+        const hit = this._lightAt3DClient(event.clientX, event.clientY, 18);
         if (!hit) {
-            // Not ours: the orbit and the props keep the click — but the
-            // panel still explains what a placing click would have needed.
-            this._flashStatus(this._k('lit.pickFirst'));
+            // Bare click (no drag) on empty space deselects the current light while leaving drags free to orbit.
+            if (this.selectedId) {
+                const startX = event.clientX, startY = event.clientY;
+                const up = upEv => {
+                    window.removeEventListener('pointerup', up, true);
+                    if (Math.hypot(upEv.clientX - startX, upEv.clientY - startY) <= 4 && this.active && !this.placing) {
+                        this.select(null);
+                    }
+                };
+                window.addEventListener('pointerup', up, true);
+            }
             return;
         }
         if (hit.id !== this.selectedId) this.select(hit.id);
         const undo = this._holdUndo();
         const anchor = this._lightAnchor(hit) || at;
-        this._start3DDrag({ id: hit.id, offsetX: at.x - anchor.x, offsetY: at.y - anchor.y, undo });
+        const world = this._lightWorld(anchor, hit.height);
+        const grabPt = m3d.planePointAt ? m3d.planePointAt(event.clientX, event.clientY, world.y) : null;
+        this._start3DDrag({
+            id: hit.id,
+            planeY: grabPt ? world.y : null,
+            offsetX: grabPt ? (grabPt.x - 0.5) - anchor.x : at.x - anchor.x,
+            offsetY: grabPt ? (grabPt.y - 1) - anchor.y : at.y - anchor.y,
+            undo,
+            startX: event.clientX,
+            startY: event.clientY,
+            dragStarted: false
+        });
         event.preventDefault();
         event.stopImmediatePropagation();
     }
@@ -1069,11 +1131,15 @@ class LightingManager {
         const map = this.map();
         const m3d = this.mapEditor3D();
         if (!drag || !map || !m3d || typeof RRMapLights === 'undefined') return;
+        if (!drag.dragStarted && Math.hypot(event.clientX - (drag.startX || 0), event.clientY - (drag.startY || 0)) <= 4) return;
+        drag.dragStarted = true;
         if (drag.gizmo) {
             this._dragGizmo3D(drag.gizmo, event.clientX, event.clientY);
             return;
         }
-        const at = m3d.groundPointAt(event.clientX, event.clientY, 1);
+        const at = drag.planeY !== null && m3d.planePointAt
+            ? (() => { const p = m3d.planePointAt(event.clientX, event.clientY, drag.planeY); return p ? { x: p.x - 0.5, y: p.y - 1 } : null; })()
+            : m3d.groundPointAt(event.clientX, event.clientY, 1);
         if (!at) return;
         const light = RRMapLights.get(map, drag.id);
         if (!light) return;
@@ -1105,8 +1171,11 @@ class LightingManager {
      */
     _lightWorld(anchor, height) {
         const m3d = this.mapEditor3D();
-        const ground = typeof Reactor3D !== 'undefined' && Reactor3D.elevationAt && m3d?.currentMap
-            ? Reactor3D.elevationAt(m3d.currentMap(), Math.round(anchor.x), Math.round(anchor.y))
+        const mapData = m3d?.currentMap ? m3d.currentMap() : null;
+        const ground = mapData && typeof Reactor3D !== 'undefined'
+            ? (Reactor3D.groundHeightAt
+                ? Reactor3D.groundHeightAt(mapData, anchor.x + 0.5, anchor.y + 1)
+                : Reactor3D.elevationAt(mapData, Math.round(anchor.x), Math.round(anchor.y)))
             : 0;
         return { x: anchor.x + 0.5, y: ground + (Number(height) || 0), z: anchor.y + 1 };
     }
@@ -1398,15 +1467,21 @@ class LightingManager {
 
     _keyDown(event) {
         if (!this.active || event.defaultPrevented || window.reactor?.uiManager?.isEditorModalOpenForGlobalShortcuts?.()) return;
-        const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+        const el = document.activeElement;
+        const editing = typeof UIManager !== 'undefined' && UIManager.isTextEntry
+            ? UIManager.isTextEntry(el)
+            : (/^(TEXTAREA|SELECT)$/.test(el?.tagName || '') || (el?.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(el.type || '')) || el?.isContentEditable);
         if (event.key === 'Escape') {
-            // One press lets go of one thing: what the tool holds claims it before the map's selection.
+            // One press lets go of one thing: active placement -> selected light -> undock Lighting back to Objects.
             if (this.placing || this._cancelChipDrag) {
                 this._cancelChipDrag?.();
                 this.armPlacement(null);
                 event.preventDefault();
             } else if (this.selectedId) {
                 this.select(null);
+                event.preventDefault();
+            } else {
+                this.setActive(false);
                 event.preventDefault();
             }
             return;
@@ -1417,6 +1492,12 @@ class LightingManager {
                 event.preventDefault();
                 event.stopPropagation();
                 this.removeSelected();
+            }
+        } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+            if (this.selectedId && typeof this.duplicateSelected === 'function') {
+                event.preventDefault();
+                event.stopPropagation();
+                this.duplicateSelected();
             }
         } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
             event.preventDefault();
@@ -1712,27 +1793,77 @@ class LightingManager {
     }
 
     /**
-     * A visible answer to "did my click do anything?" in the 3D view: a
-     * bright ring on the ground under the selected light.
+     * Visible 3D bulb markers for every map light while Lighting is active, plus a ground ring,
+     * reach circle, and gizmo on the selected light so dim/off/occluded lights are always easy to spot & grab.
      */
     _update3DRing(scene) {
-        const selected = this.selected();
-        if (!selected || typeof THREE === 'undefined' || !scene || !scene.scene) {
+        if (typeof THREE === 'undefined' || !scene || !scene.scene) {
             this._hide3DRing();
+            return;
+        }
+        this._syncLightMarkers3D(scene);
+        const selected = this.selected();
+        if (!selected) {
+            if (this._ring3d) this._ring3d.visible = false;
+            if (this._reach3d) this._reach3d.visible = false;
+            this._hideGizmo3D();
             return;
         }
         const light = typeof RRMapLights !== 'undefined'
             ? RRMapLights.normalize(selected, selected.id) : selected;
         const anchor = this._lightAnchor(light);
         if (!anchor) {
-            this._hide3DRing();
+            if (this._ring3d) this._ring3d.visible = false;
+            if (this._reach3d) this._reach3d.visible = false;
+            this._hideGizmo3D();
             return;
         }
-        this._showRingAt(scene, anchor);
+        this._showRingAt(scene, anchor, light.radius || 0);
         this._syncGizmo3D(scene, light, anchor);
     }
 
-    _showRingAt(scene, anchor) {
+    _syncLightMarkers3D(scene) {
+        const root = scene.scene();
+        const map = this.map();
+        if (!root || !map || !this.active || typeof RRMapLights === 'undefined') {
+            if (this._markers3d) this._markers3d.visible = false;
+            return;
+        }
+        if (!this._markers3d) {
+            this._markers3d = new THREE.Group();
+            this._markers3d.name = 'light-markers-3d';
+            this._markers3d.userData.__reactorOverlay = true;
+            this._markerSphereGeo = new THREE.SphereGeometry(0.18, 12, 10);
+        }
+        if (this._markers3d.parent !== root) root.add(this._markers3d);
+        while (this._markers3d.children.length) {
+            const c = this._markers3d.children.pop();
+            c.material?.dispose?.();
+        }
+        for (const raw of RRMapLights.list(map)) {
+            const light = RRMapLights.normalize(raw, raw.id);
+            const anchor = this._lightAnchor(light);
+            if (!anchor) continue;
+            const world = this._lightWorld(anchor, light.height);
+            const isSel = light.id === this.selectedId;
+            const color = new THREE.Color(light.color || '#ffd34d');
+            const mat = new THREE.MeshBasicMaterial({
+                color: isSel ? 0xfff0a0 : color,
+                transparent: true,
+                opacity: light.enabled === false ? 0.45 : 0.92,
+                depthTest: false,
+                fog: false
+            });
+            const bulb = new THREE.Mesh(this._markerSphereGeo, mat);
+            bulb.position.set(world.x, world.y, world.z);
+            bulb.scale.setScalar(isSel ? 1.25 : 1);
+            bulb.renderOrder = 29;
+            this._markers3d.add(bulb);
+        }
+        this._markers3d.visible = true;
+    }
+
+    _showRingAt(scene, anchor, reach = 0) {
         if (!this._ring3d) {
             const geometry = new THREE.RingGeometry(0.42, 0.55, 40);
             const material = new THREE.MeshBasicMaterial({
@@ -1745,20 +1876,59 @@ class LightingManager {
         }
         if (this._ring3d.parent !== scene.scene()) scene.scene().add(this._ring3d);
         const m3d = this.mapEditor3D();
-        const ground = typeof Reactor3D !== 'undefined' && Reactor3D.elevationAt && m3d?.currentMap
-            ? Reactor3D.elevationAt(m3d.currentMap(), Math.round(anchor.x), Math.round(anchor.y))
+        const mapData = m3d?.currentMap ? m3d.currentMap() : null;
+        const ground = mapData && typeof Reactor3D !== 'undefined'
+            ? (Reactor3D.groundHeightAt
+                ? Reactor3D.groundHeightAt(mapData, anchor.x + 0.5, anchor.y + 1)
+                : Reactor3D.elevationAt(mapData, Math.round(anchor.x), Math.round(anchor.y)))
             : 0;
         this._ring3d.position.set(anchor.x + 0.5, ground + 0.06, anchor.y + 1);
         this._ring3d.visible = true;
+        if (reach > 0.6) {
+            if (!this._reach3d) {
+                const segs = 48, pts = [];
+                for (let i = 0; i <= segs; i++) {
+                    const a = (i / segs) * Math.PI * 2;
+                    pts.push(Math.cos(a), 0, Math.sin(a));
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+                this._reach3d = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.45, depthTest: false, fog: false }));
+                this._reach3d.renderOrder = 29;
+            }
+            if (this._reach3d.parent !== scene.scene()) scene.scene().add(this._reach3d);
+            this._reach3d.position.set(anchor.x + 0.5, ground + 0.08, anchor.y + 1);
+            this._reach3d.scale.set(reach, 1, reach);
+            this._reach3d.visible = true;
+        } else if (this._reach3d) {
+            this._reach3d.visible = false;
+        }
     }
 
     _hide3DRing() {
         if (this._ring3d) this._ring3d.visible = false;
+        if (this._reach3d) this._reach3d.visible = false;
+        if (this._markers3d) this._markers3d.visible = false;
         this._hideGizmo3D();
     }
 
     _dispose3DRing() {
         this._disposeGizmo3D();
+        if (this._reach3d) {
+            this._reach3d.parent?.remove(this._reach3d);
+            this._reach3d.geometry?.dispose?.();
+            this._reach3d.material?.dispose?.();
+            this._reach3d = null;
+        }
+        if (this._markers3d) {
+            while (this._markers3d.children.length) this._markers3d.children.pop().material?.dispose?.();
+            this._markers3d.parent?.remove(this._markers3d);
+            this._markers3d = null;
+        }
+        if (this._markerSphereGeo) {
+            this._markerSphereGeo.dispose();
+            this._markerSphereGeo = null;
+        }
         if (!this._ring3d) return;
         if (this._ring3d.parent) this._ring3d.parent.remove(this._ring3d);
         this._ring3d.geometry.dispose();
@@ -2680,16 +2850,20 @@ class LightingManager {
         animation.appendChild(this._row(this._k('lit.pulse'), pulse));
         if (light.pulse) {
             const pulseField = (key, labelKey, min, max, step) => {
-                const input = numberInput(key, light.pulse[key], min, max, step);
-                input.addEventListener('change', () => {}, { once: true });
-                // The number's own commit writes a top-level key; pulse keys
-                // live one level down, so this field commits the object.
-                input.onchange = () => {
+                // Build the input directly (avoiding numberInput's own change listener that wrote stray top-level keys & double undo).
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.className = 'lit-input';
+                input.min = String(min);
+                input.max = String(max);
+                input.step = String(step);
+                input.value = String(light.pulse[key] ?? '');
+                input.addEventListener('change', () => {
                     const next = Object.assign({}, light.pulse);
                     const n = Number(input.value);
-                    next[key] = Number.isFinite(n) ? n : light.pulse[key];
+                    next[key] = Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : light.pulse[key];
                     commit({ pulse: next });
-                };
+                });
                 animation.appendChild(this._row(this._k(labelKey), input));
             };
             pulseField('min', 'lit.pulseMin', 0, 10, 0.05);

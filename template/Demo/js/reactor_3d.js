@@ -120,7 +120,9 @@ Reactor3D._supported = null;
  * whether a 3D map can be shown this frame.
  */
 Reactor3D.isLoaded = function() {
-    return typeof THREE !== "undefined";
+    // (three.js is there before its WebGPU renderer has started. A view made in between took WebGL, and the world's
+    // WebGPU materials then stopped the game: a New Game pressed as soon as the title showed.)
+    return typeof THREE !== "undefined" && !(this.WebGPU && this.WebGPU._starting);
 };
 
 /**
@@ -6109,7 +6111,8 @@ Reactor3D.adoptGlTexture = function(renderer, source, handle) {
 Reactor3D.paintBattlerFrame = function(state, sprite) {
     if (this.isWebGPU && this.isWebGPU() && this.WebGPU) {
         const viewport = this.acquireViewport();
-        if (viewport && viewport.isWebGPU && viewport.isWebGPU() && this.WebGPU.paintBattler(viewport, state)) return;
+        // Drawn there or not at all: WebGL cannot draw a scene whose materials are WebGPU's.
+        if (viewport && viewport.isWebGPU && viewport.isWebGPU()) { this.WebGPU.paintBattler(viewport, state); return; }
     }
     if (this.sharedContextAvailable()) {
         const viewport = this.acquireViewport();
@@ -6193,7 +6196,8 @@ Reactor3D.releaseBattlerState = function(state, resizing) {
 Reactor3D.paintModelSpriteCanvas = function(state) {
     if (this.isWebGPU && this.isWebGPU() && this.WebGPU) {
         const viewport = this.acquireViewport();
-        if (viewport && viewport.isWebGPU && viewport.isWebGPU() && this.WebGPU.paintBattler(viewport, state)) return;
+        // Drawn there or not at all: WebGL cannot draw a scene whose materials are WebGPU's.
+        if (viewport && viewport.isWebGPU && viewport.isWebGPU()) { this.WebGPU.paintBattler(viewport, state); return; }
     }
     // Model sprites can sample a shared GPU target just like battlers. Reset
     // both renderers around allocation too; target initialization touches GL.
@@ -10915,7 +10919,7 @@ Reactor3D.clampCliffSlope = function(value) {
 };
 
 /** The map's room, or null when no piece of one has an image. */
-Reactor3D.ROOM_SHAPES = ["box", "dome", "cylinder"];
+Reactor3D.ROOM_SHAPES = ["box", "dome", "cylinder", "pyramid"];
 Reactor3D.normalizeRoomShape = function(value) {
     const key = typeof value === "string" ? value.trim().toLowerCase() : "";
     return this.ROOM_SHAPES.indexOf(key) >= 0 ? key : "box";
@@ -11106,6 +11110,76 @@ Reactor3D.buildRoundRoomGeometry = function(kind, cx, cz, radius, roomHeight, op
     return g;
 };
 
+/**
+ * Inward-facing 4-sided pyramid room geometry centered at `(cx, *, cz)`.
+ * When `kind === "cap"`, builds the upper apex cap from `yStart` to `roomHeight`;
+ * when `kind === "walls"`, builds the 4 sloped walls from `-0.12` to `yEnd` (meeting at the apex when `yEnd >= roomHeight`).
+ */
+Reactor3D.buildPyramidRoomGeometry = function(kind, cx, cz, width, height, roomHeight, opts) {
+    const hw = Math.max(0.001, width / 2);
+    const hd = Math.max(0.001, height / 2);
+    const ySplit = (opts && Number.isFinite(opts.ySplit)) ? opts.ySplit : roomHeight;
+    const isCap = kind === "cap";
+    const y0 = isCap ? ySplit : -0.12;
+    const y1 = isCap ? roomHeight : ySplit;
+    const scale0 = Math.max(0, 1 - Math.max(0, y0) / Math.max(0.001, roomHeight));
+    const scale1 = Math.max(0, 1 - Math.max(0, y1) / Math.max(0.001, roomHeight));
+    const x0a = cx - hw * scale0, x0b = cx + hw * scale0;
+    const z0a = cz - hd * scale0, z0b = cz + hd * scale0;
+    const x1a = cx - hw * scale1, x1b = cx + hw * scale1;
+    const z1a = cz - hd * scale1, z1b = cz + hd * scale1;
+    const repeatU = (opts && opts.repeatU) || 1;
+    const repeatV = (opts && opts.repeatV) || 1;
+    const positions = [], normals = [], uvs = [], indices = [];
+    // Each face is defined counter-clockwise as seen from INSIDE the pyramid so FrontSide culls the near wall cleanly:
+    // bottom-left (bl), bottom-right (br), top-right (tr), top-left (tl)
+    const faces = [
+        // North (z = z0a -> z1a, inward +z): left=-x, right=+x
+        [[x0a, y0, z0a], [x0b, y0, z0a], [x1b, y1, z1a], [x1a, y1, z1a], width],
+        // East (x = x0b -> x1b, inward -x): left=-z, right=+z
+        [[x0b, y0, z0a], [x0b, y0, z0b], [x1b, y1, z1b], [x1b, y1, z1a], height],
+        // South (z = z0b -> z1b, inward -z): left=+x, right=-x
+        [[x0b, y0, z0b], [x0a, y0, z0b], [x1a, y1, z1b], [x1b, y1, z1b], width],
+        // West (x = x0a -> x1a, inward +x): left=+z, right=-z
+        [[x0a, y0, z0b], [x0a, y0, z0a], [x1a, y1, z1a], [x1a, y1, z1b], height]
+    ];
+    for (const [bl, br, tr, tl, span] of faces) {
+        const ux = br[0] - bl[0], uy = br[1] - bl[1], uz = br[2] - bl[2];
+        const vx = tl[0] - bl[0], vy = tl[1] - bl[1], vz = tl[2] - bl[2];
+        // Cross(u, v) points inward toward (cx, y0, cz)
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len; ny /= len; nz /= len;
+        const uSpan = repeatU * (span / Math.max(0.001, width));
+        const uInset = (1 - (scale0 > 1e-6 ? scale1 / scale0 : 0)) * 0.5;
+        const base = positions.length / 3;
+        positions.push(
+            bl[0], bl[1], bl[2],
+            br[0], br[1], br[2],
+            tr[0], tr[1], tr[2],
+            tl[0], tl[1], tl[2]
+        );
+        for (let k = 0; k < 4; k++) normals.push(nx, ny, nz);
+        uvs.push(
+            0, 0,
+            uSpan, 0,
+            uSpan * (1 - uInset), repeatV,
+            uSpan * uInset, repeatV
+        );
+        if (scale1 <= 1e-4) {
+            indices.push(base, base + 1, base + 2);
+        } else {
+            indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(indices);
+    return g;
+};
+
 Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, tileSize, width, height) {
     if (!bitmap) return;
     if (bitmap.isReady && !bitmap.isReady()) {
@@ -11168,6 +11242,11 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
                 surfaces.push({ geometry, repeat: [width / imageWidth, height / imageHeight] });
             }
         }
+        // Multi-level tunnel overpasses: add clipped upper floor deck so floor texture flows seamlessly across bridges.
+        if (this._mapData && this._mapData.reactor3d && this._mapData.reactor3d.solidRock && Reactor3D.buildSolidRockOverpassFloor) {
+            const overFloor = Reactor3D.buildSolidRockOverpassFloor(this._mapData, width, height, y);
+            if (overFloor) surfaces.push({ geometry: overFloor, repeat: [width / imageWidth, height / imageHeight], shareMaterial: true });
+        }
     } else if (piece === "ceiling") {
         // Faces down: seen from inside the room and looked straight past from
         // above, where the map camera usually is.
@@ -11181,6 +11260,12 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
         } else if (roomShape === "cylinder") {
             const geometry = Reactor3D.buildRoundRoomGeometry("disc", cx, cz, rx + 0.25, roomHeight, { radiusZ: rz + 0.25, y: roomHeight, faceDown: true, imageWidth, imageHeight, mapHeight: height });
             surfaces.push({ geometry, repeat: [1, 1] });
+        } else if (roomShape === "pyramid") {
+            const ySplit = roomHeight * 0.72;
+            const capSlant = Math.hypot(avgR * 0.28, roomHeight * 0.28);
+            const repeatU = Math.max(1, (width * 0.28) / Math.max(0.01, capSlant * (imageWidth / imageHeight)));
+            const geometry = Reactor3D.buildPyramidRoomGeometry("cap", cx, cz, width, height, roomHeight, { ySplit, repeatU, repeatV: 1 });
+            surfaces.push({ geometry, repeat: [1, 1], clampV: true });
         } else {
             const geometry = new THREE.PlaneGeometry(width, height);
             geometry.rotateX(Math.PI / 2);
@@ -11200,6 +11285,12 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
         const spanPerImage = roomHeight * (imageWidth / imageHeight);
         const repeatU = Math.max(1, Math.round(circ / Math.max(0.01, spanPerImage)));
         surfaces.push({ geometry, repeat: [repeatU, 1], clampV: true });
+    } else if (roomShape === "pyramid") {
+        const ySplit = this._roomHasCeiling ? roomHeight * 0.72 : roomHeight;
+        const slant = Math.hypot(avgR * (this._roomHasCeiling ? 0.72 : 1), ySplit);
+        const repeatU = Math.max(1, width / Math.max(0.01, slant * (imageWidth / imageHeight)));
+        const geometry = Reactor3D.buildPyramidRoomGeometry("walls", cx, cz, width, height, roomHeight, { ySplit, repeatU, repeatV: 1 });
+        surfaces.push({ geometry, repeat: [1, 1], clampV: true });
     } else {
         // The image's height is the wall's height; it repeats along the wall
         // at the aspect that keeps it undistorted. Each face points into the
@@ -11295,6 +11386,10 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
             }
             return baseMat[slot];
         };
+        if (surface.geometry && (!surface.geometry.attributes?.position?.count || (surface.geometry.index && !surface.geometry.index.count))) {
+            surface.geometry.dispose();
+            continue;
+        }
         const mesh = new THREE.Mesh(surface.geometry, pickFloorMat(material, surface.geometry));
         mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
@@ -11338,6 +11433,11 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
             if (!this._scene || this._build !== build || !plan.specs.length) { this._deferredRoom = null; return; }
             const spec = plan.specs.shift();
             const geometry = this.makeGroundChunkGeometry(plan.map, gw, gh, y, plan.stepX, plan.stepZ, spec.x0, spec.z0, spec.nx, spec.nz);
+            if (!geometry || !geometry.attributes?.position?.count || (geometry.index && !geometry.index.count)) {
+                geometry?.dispose?.();
+                if (!plan.specs.length) this._deferredRoom = null;
+                return;
+            }
             const mesh = new THREE.Mesh(geometry, pickDeferred(geometry));
             mesh.updateMatrix();
             mesh.matrixAutoUpdate = false;
@@ -11421,15 +11521,204 @@ Reactor3D.MapScene.prototype.groundPlaneChunkPlan = function(width, height, y) {
     return { map, stepX, stepZ, specs };
 };
 
+/**
+ * Clip an indexed BufferGeometry along the iso-contour `evalField(x, y, z) === iso`, keeping
+ * `field >= iso` when `keepGreater` is true (tunnel floors) or `field <= iso` when false (outer rock sheet).
+ * Preserves triangle winding, normals, and UVs so cave floors meet curved rock walls with zero jagged corners.
+ */
+Reactor3D.clipGeometryByField = function(geometry, evalField, iso, keepGreater) {
+    if (!geometry || !geometry.attributes || !geometry.attributes.position) return geometry;
+    const pos = geometry.attributes.position.array;
+    const nrm = geometry.attributes.normal ? geometry.attributes.normal.array : null;
+    const uv = geometry.attributes.uv ? geometry.attributes.uv.array : null;
+    const idx = geometry.index ? geometry.index.array : null;
+    const vCount = pos.length / 3;
+    const val = new Float32Array(vCount);
+    let anyIn = false, anyOut = false;
+    for (let i = 0; i < vCount; i++) {
+        const f = evalField(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+        const s = keepGreater ? (f - iso) : (iso - f);
+        val[i] = s;
+        if (s >= 0) anyIn = true; else anyOut = true;
+    }
+    if (!anyOut) return geometry;
+    const out = new THREE.BufferGeometry();
+    if (!anyIn) {
+        out.setAttribute("position", new THREE.Float32BufferAttribute([], 3));
+        if (nrm) out.setAttribute("normal", new THREE.Float32BufferAttribute([], 3));
+        if (uv) out.setAttribute("uv", new THREE.Float32BufferAttribute([], 2));
+        out.setIndex([]);
+        out.userData = Object.assign({}, geometry.userData);
+        geometry.dispose();
+        return out;
+    }
+    const outPos = [], outNrm = nrm ? [] : null, outUv = uv ? [] : null, outIdx = [];
+    const remap = new Int32Array(vCount).fill(-1);
+    const keepV = v => {
+        let k = remap[v];
+        if (k >= 0) return k;
+        k = outPos.length / 3;
+        remap[v] = k;
+        outPos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+        if (outNrm) outNrm.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]);
+        if (outUv) outUv.push(uv[v * 2], uv[v * 2 + 1]);
+        return k;
+    };
+    const edgeCache = new Map();
+    const lerpV = (a, b) => {
+        const ek = a < b ? (a * vCount + b) : (b * vCount + a);
+        const cached = edgeCache.get(ek);
+        if (cached !== undefined) return cached;
+        const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+        const dx = pos[b * 3] - ax, dy = pos[b * 3 + 1] - ay, dz = pos[b * 3 + 2] - az;
+        // Refine along the nonlinear rock-noise field: a is inside (s >= 0), b is outside (s < 0).
+        // 4 bisection steps narrow the bracket to 1/16 edge length, then one secant step nails the iso-contour.
+        let lo = 0, hi = 1, sLo = val[a], sHi = val[b];
+        for (let iter = 0; iter < 4; iter++) {
+            const mid = (lo + hi) * 0.5;
+            const f = evalField(ax + dx * mid, ay + dy * mid, az + dz * mid);
+            const s = keepGreater ? (f - iso) : (iso - f);
+            if (s >= 0) { lo = mid; sLo = s; } else { hi = mid; sHi = s; }
+        }
+        const denom = sLo - sHi;
+        const t = Math.abs(denom) > 1e-9 ? lo + (hi - lo) * Math.max(0, Math.min(1, sLo / denom)) : (lo + hi) * 0.5;
+        const k = outPos.length / 3;
+        edgeCache.set(ek, k);
+        outPos.push(ax + dx * t, ay + dy * t, az + dz * t);
+        if (outNrm) {
+            const nx = nrm[a * 3] + (nrm[b * 3] - nrm[a * 3]) * t;
+            const ny = nrm[a * 3 + 1] + (nrm[b * 3 + 1] - nrm[a * 3 + 1]) * t;
+            const nz = nrm[a * 3 + 2] + (nrm[b * 3 + 2] - nrm[a * 3 + 2]) * t;
+            const l = Math.hypot(nx, ny, nz) || 1;
+            outNrm.push(nx / l, ny / l, nz / l);
+        }
+        if (outUv) outUv.push(uv[a * 2] + (uv[b * 2] - uv[a * 2]) * t, uv[a * 2 + 1] + (uv[b * 2 + 1] - uv[a * 2 + 1]) * t);
+        return k;
+    };
+    const triCount = idx ? idx.length / 3 : vCount / 3;
+    const dropSteep = keepGreater ? 2.0 : Infinity;
+    for (let t = 0; t < triCount; t++) {
+        let a = idx ? idx[t * 3] : t * 3;
+        let b = idx ? idx[t * 3 + 1] : t * 3 + 1;
+        let c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+        // Drop vertical curtain triangles created where the 2D heightmap jumps between stacked tunnel levels!
+        if (dropSteep < Infinity) {
+            const ya = pos[a * 3 + 1], yb = pos[b * 3 + 1], yc = pos[c * 3 + 1];
+            if (Math.max(ya, yb, yc) - Math.min(ya, yb, yc) > dropSteep) continue;
+        }
+        const ia = val[a] >= 0 ? 1 : 0, ib = val[b] >= 0 ? 1 : 0, ic = val[c] >= 0 ? 1 : 0;
+        const inside = ia + ib + ic;
+        if (inside === 0) continue;
+        if (inside === 3) { outIdx.push(keepV(a), keepV(b), keepV(c)); continue; }
+        if (inside === 1) {
+            if (ib) { const tmp = a; a = b; b = c; c = tmp; }
+            else if (ic) { const tmp = c; c = b; b = a; a = tmp; }
+            outIdx.push(keepV(a), lerpV(a, b), lerpV(a, c));
+        } else {
+            if (!ia) { const tmp = a; a = b; b = c; c = tmp; }
+            else if (!ib) { const tmp = c; c = b; b = a; a = tmp; }
+            const bc = lerpV(b, c), ac = lerpV(a, c), ka = keepV(a);
+            outIdx.push(ka, keepV(b), bc, ka, bc, ac);
+        }
+    }
+    out.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+    if (outNrm) out.setAttribute("normal", new THREE.Float32BufferAttribute(outNrm, 3));
+    if (outUv) out.setAttribute("uv", new THREE.Float32BufferAttribute(outUv, 2));
+    out.setIndex(outIdx);
+    out.computeBoundingSphere();
+    out.computeBoundingBox();
+    out.userData = Object.assign({}, geometry.userData, { rrClippedSolidRock: true });
+    geometry.dispose();
+    return out;
+};
+
+/** Cached solidRockFrame for a map's solidRock object (shared across floor chunks and editor overlays). */
+Reactor3D.solidRockFrameFor = function(mapData) {
+    const solid = mapData && mapData.reactor3d && mapData.reactor3d.solidRock;
+    if (!solid || typeof solid !== "object" || typeof this.solidRockFrame !== "function") return null;
+    const memo = this._solidRockFrameMemo || (this._solidRockFrameMemo = new WeakMap());
+    let frame = memo.get(solid);
+    if (!frame) {
+        frame = this.solidRockFrame({ material: solid.material || "Rock", tint: solid.tint, solid });
+        memo.set(solid, frame);
+    }
+    return frame;
+};
+
+/** Build clipped 3D overpass floor deck geometry for any elevated tunnel segments crossing over lower tunnels. */
+Reactor3D.buildSolidRockOverpassFloor = function(mapData, width, height, yOffset) {
+    const frame = this.solidRockFrameFor(mapData);
+    if (!frame || !frame.segs.length) return null;
+    const overs = frame.segs.filter(s => s.overpass);
+    if (!overs.length) return null;
+    // Bounding box covering overpass segments with 2-tile margin so the deck overlaps smoothly onto the ramps.
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const s of overs) {
+        x0 = Math.min(x0, s.min[0]); z0 = Math.min(z0, s.min[2]);
+        x1 = Math.max(x1, s.max[0]); z1 = Math.max(z1, s.max[2]);
+    }
+    x0 = Math.max(0, Math.floor(x0)); z0 = Math.max(0, Math.floor(z0));
+    x1 = Math.min(width, Math.ceil(x1)); z1 = Math.min(height, Math.ceil(z1));
+    const nx = Math.max(1, x1 - x0), nz = Math.max(1, z1 - z0);
+    const geo = new THREE.PlaneGeometry(nx, nz, nx, nz);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(x0 + nx / 2, 0, z0 + nz / 2);
+    const pos = geo.attributes.position.array, uvs = geo.attributes.uv.array;
+    // Set each vertex to the nearest overpass segment's floor height and match whole-map UVs.
+    for (let i = 0, u = 0; i < pos.length; i += 3, u += 2) {
+        const px = pos[i], pz = pos[i + 2];
+        uvs[u] = px / width;
+        uvs[u + 1] = 1 - pz / height;
+        let bestD = Infinity, bestY = -1e4;
+        for (let j = 0; j < overs.length; j++) {
+            const s = overs[j];
+            if (px < s.min[0] - 2 || px > s.max[0] + 2 || pz < s.min[2] - 2 || pz > s.max[2] + 2) continue;
+            const vx = s.x1 - s.x0, vz = s.z1 - s.z0, lenSq = vx * vx + vz * vz;
+            const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - s.x0) * vx + (pz - s.z0) * vz) / lenSq)) : 0;
+            const d = Math.hypot(px - s.x0 - vx * t, pz - s.z0 - vz * t) - (s.r0 + (s.r1 - s.r0) * t);
+            if (d < bestD) { bestD = d; bestY = s.f0 + (s.f1 - s.f0) * t; }
+        }
+        pos[i + 1] = bestY + (yOffset || 0) + 0.03;
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.uv.needsUpdate = true;
+    geo.computeVertexNormals();
+    const min = frame.min, max = frame.max;
+    const clipped = this.clipGeometryByField(geo, (x, y, z) => {
+        if (y < -500 || x < min[0] || x > max[0] || z < min[2] || z > max[2]) return -1000;
+        return this.solidRockField(frame, x, y + 0.14, z);
+    }, -0.18, true);
+    if (!clipped || !clipped.index || !clipped.index.count) {
+        if (clipped) clipped.dispose();
+        return null;
+    }
+    return clipped;
+};
+
+/** Clip a ground floor geometry cleanly to dug tunnel contours on a solidRock map so no floor juts outside cave walls. */
+Reactor3D.clipGroundToSolidRock = function(geometry, mapData) {
+    const frame = this.solidRockFrameFor(mapData);
+    if (!frame) return geometry;
+    if (!frame.segs.length) {
+        return this.clipGeometryByField(geometry, () => -1000, -0.18, true);
+    }
+    const min = frame.min, max = frame.max;
+    return this.clipGeometryByField(geometry, (x, y, z) => {
+        if (x < min[0] || x > max[0] || z < min[2] || z > max[2]) return -1000;
+        return this.solidRockField(frame, x, y + 0.12, z);
+    }, -0.18, true);
+};
+
 Reactor3D.MapScene.prototype.makeGroundChunkGeometry = function(map, width, height, y, stepX, stepZ, x0, z0, nx, nz) {
     const w = nx * stepX, h = nz * stepZ;
+    const hasSolidRock = !!(map && map.reactor3d && map.reactor3d.solidRock);
     let geometry = new THREE.PlaneGeometry(w, h, nx, nz);
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(x0 + w / 2, y, z0 + h / 2);
     // Match the whole plane's UVs (0..1 across width x height, v=1 at z=0, v=0 at z=height).
     const uvs = geometry.attributes.uv.array;
     const positions = geometry.attributes.position.array;
-    let hFirst = NaN, flatChunk = true;
+    let hFirst = NaN, flatChunk = !hasSolidRock;
     for (let i = 0, u = 0; i < positions.length; i += 3, u += 2) {
         const px = positions[i], pz = positions[i + 2];
         uvs[u] = px / width;
@@ -11492,7 +11781,10 @@ Reactor3D.MapScene.prototype.makeGroundChunkGeometry = function(map, width, heig
         geometry.userData.rrMaxSteep = maxSteep;
         geometry.userData.rrFlatGround = maxSteep < 0.05;
         geometry.attributes.normal.needsUpdate = true;
-        if (Reactor3D.ChunkedGround && Reactor3D.ChunkedGround.DISTANCE_LOD && nx >= 16 && nz >= 16 && (nx & 3) === 0 && (nz & 3) === 0) {
+        if (hasSolidRock && Reactor3D.clipGroundToSolidRock) {
+            geometry = Reactor3D.clipGroundToSolidRock(geometry, map);
+        }
+        if (!hasSolidRock && Reactor3D.ChunkedGround && Reactor3D.ChunkedGround.DISTANCE_LOD && nx >= 16 && nz >= 16 && (nx & 3) === 0 && (nz & 3) === 0) {
             const buildIndex = step => {
                 const cols = nx / step, rows = nz / step, stride = nx + 1, half = step >> 1;
                 const tris = [];
@@ -11575,6 +11867,9 @@ Reactor3D.MapScene.prototype.groundPlane = function(width, height, y) {
         // from there and re-lights it (`terrainPlane`).
         geometry.userData.terrainBaseY = y;
         geometry.userData.terrainPlane = true;
+        if (map.reactor3d && map.reactor3d.solidRock && Reactor3D.clipGroundToSolidRock) {
+            return Reactor3D.clipGroundToSolidRock(geometry, map);
+        }
     }
     return geometry;
 };

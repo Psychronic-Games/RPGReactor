@@ -413,6 +413,27 @@ test('reducing a seamed mesh does not tear it open', async () => {
     assert.equal(atSeam, 8, 'the seam column is held, both copies of it');
 });
 
+test('parts that share their data are reduced as if each had its own', async () => {
+    const { json, bin } = Optimizer.parseGlb(seamGrid());
+    const prim = json.meshes[0].primitives[0];
+    const accessors = json.accessors.map((a, i) => ({ type: a.type, componentType: a.componentType, data: readAccessor(json, bin, i).slice() }));
+    // The same shape stood elsewhere: positions of its own, the rest shared, as the Assembly Builder writes it.
+    accessors.push(Object.assign({}, accessors[prim.attributes.POSITION], { data: accessors[prim.attributes.POSITION].data.map((v, i) => i % 3 ? v : v + 10) }));
+    json.meshes[0].primitives.push({ attributes: Object.assign({}, prim.attributes, { POSITION: accessors.length - 1 }), indices: prim.indices });
+    const shared = buildGlb({ accessors, rest: { meshes: json.meshes } });
+    const result = await Optimizer.optimize(shared, { meshRatio: 0.5, meshCells: 0 });
+    const out = Optimizer.parseGlb(result.bytes);
+    const [a, b] = out.json.meshes[0].primitives;
+    for (const part of [a, b]) {
+        const count = out.json.accessors[part.attributes.POSITION].count, index = readAccessor(out.json, out.bin, part.indices);
+        assert.ok(index.length > 0 && index.length / 3 < 18, 'reduced');
+        assert.ok(Math.max(...index) < count, 'every index has its vertex');
+        assert.equal(out.json.accessors[part.attributes.NORMAL].count, count);
+    }
+    const at = part => [...readAccessor(out.json, out.bin, part.attributes.POSITION)];
+    assert.ok(at(a).every((v, i) => i % 3 || v < 10) && at(b).every((v, i) => i % 3 || v >= 10), 'each where it stood');
+});
+
 test('edge collapse carries skinning, and never blends bone indices', async () => {
     const bytes = seamGrid();
     const result = await Optimizer.optimize(bytes, { meshRatio: 0.5, meshCells: 0 });

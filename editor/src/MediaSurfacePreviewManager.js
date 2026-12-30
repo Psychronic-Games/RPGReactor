@@ -1752,15 +1752,31 @@ class MediaSurfacePreviewManager {
             const tileSize = this.tilemapManager?.TILE_SIZE || 48;
             const startTile = map3d.tileAt(event.clientX, event.clientY);
             const origin = this._worldPosition(owner.state, owner.record.ownerEventId);
-            const grab = startTile && origin
-                ? { x: startTile.x + startTile.localX / tileSize - origin.x, y: startTile.y + startTile.localY / tileSize - origin.z }
-                : { x: 0, y: 0 };
+            const startX = event.clientX, startY = event.clientY;
+            let dragStarted = false;
+            const planeY = origin && Number.isFinite(origin.y) ? origin.y : null;
+            const startPlane = planeY !== null && map3d.planePointAt ? map3d.planePointAt(startX, startY, planeY) : null;
+            const grab = startPlane && origin
+                ? { x: startPlane.x - origin.x, y: startPlane.y - origin.z, plane: true }
+                : startTile && origin
+                    ? { x: startTile.x + startTile.localX / tileSize - origin.x, y: startTile.y + startTile.localY / tileSize - origin.z, plane: false }
+                    : { x: 0, y: 0, plane: false };
             const move = moveEvent => {
-                const tile = map3d.tileAt(moveEvent.clientX, moveEvent.clientY);
-                if (!tile) return;
+                if (!dragStarted && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) <= 4) return;
+                dragStarted = true;
+                let hitX, hitY;
+                if (grab.plane && map3d.planePointAt) {
+                    const pt = map3d.planePointAt(moveEvent.clientX, moveEvent.clientY, planeY);
+                    if (!pt) return;
+                    hitX = pt.x; hitY = pt.y;
+                } else {
+                    const tile = map3d.tileAt(moveEvent.clientX, moveEvent.clientY);
+                    if (!tile) return;
+                    hitX = tile.x + tile.localX / tileSize; hitY = tile.y + tile.localY / tileSize;
+                }
                 const state = owner.state;
-                const worldX = tile.x + tile.localX / tileSize - grab.x;
-                const worldY = tile.y + tile.localY / tileSize - grab.y - (Number(state.depth) || 0);
+                const worldX = hitX - grab.x;
+                const worldY = hitY - grab.y - (Number(state.depth) || 0);
                 if (state.target === 'map') {
                     state.x = worldX - 0.5;
                     state.y = worldY - 0.5;

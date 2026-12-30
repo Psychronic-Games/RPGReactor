@@ -1,10 +1,10 @@
-# Open items (2026-12-17)
+# Open items (2026-12-30)
 
-The working list for 0.99.8.5. [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Each item is short; "(was N)" points to the item of that number in [the list as it stood on 2026-12-09](archive/sessions/OPEN-ITEMS-2026-12-09.md), which keeps the full history, measurements and probe names. An item leaves when it is done; the doing goes in the changelog.
+The working list for 0.99.9. [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Each item is short; "(was N)" points to the item of that number in [the list as it stood on 2026-12-09](archive/sessions/OPEN-ITEMS-2026-12-09.md), which keeps the full history, measurements and probe names. An item leaves when it is done; the doing goes in the changelog.
 
 ## A. Steam launch (Thursday 21 January 2027)
 
-1. **Store page:** public as Coming Soon by 7 January at the latest (owner, in Steamworks).
+1. **Store page:** live (README). Still to upload: the release build, before 21 January ([STORE-PAGE.md](steam/STORE-PAGE.md)).
 2. **The 0.99.8.3 itch devlog** is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.
 3. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (Cyclone Tile Priority, fixed in 20261210.3) and roof clipping (fixed in 20261213.12, B5).
 4. **The Workshop's Icon tag** (Type, for the Icon Generator) is added and published (2026-12-16), with no id from Steam yet, so its name is English everywhere. When Download Localization lists it, upload its names (the words are in `~/.cache/rr-tests/steam/workshop-tags.json`).
@@ -58,7 +58,8 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 5. **The party's seven models are 3.0 million triangles,** drawn every frame; stops of 30-59 ms while the camera turns at 600 fps in the Reactor room (was 24 (i), (l)).
 6. **Very large pictures on the card** (runtime 20261210.2): only the squares of a picture over the texture limit that are near the screen are on the graphics card (79 to 91 MB of a 6500 x 17000 parallax at a dash, against 442). The tuned version is measured on the Iris Xe under OpenGL only: measure it under Direct3D 11 (`scratchpad/bigpar-laptop/README.md`), then remove its five switches.
 7. **WebGPU renderer follow-ups** (code read 2026-12-27, 0.99.8.7), in order:
-   - Device loss (driver reset, sometimes sleep): `WGPU._deviceLost` is set and `prepareFrame` stops drawing, in the game and the 3D Map Editor; nothing found that rebuilds the device or falls back to WebGL2.
+   - Device loss is recovered from (20261230.1, [changelog](../editor/changelog/0.99.9.md)), checked on Linux and the RTX 5070 only. Left: a real driver reset and sleep, Windows, a map full of characters. On that desktop Chromium gives no adapter after a second GPU-process crash in one session, and there is no fallback to WebGL2 in a running game.
+   - Editor, 2D map: after a GPU-process crash its lighting tint is sometimes missing or too bright, also with the 3D view closed. Drawing the map again or resetting Pixi's state does not cure it.
    - Iris Xe: WebGPU mode no longer picks OpenGL for a playtest, that laptop's best measured path. Compare WebGPU with WebGL2 there, then choose the weak-GPU default.
    - The owner found WebGPU faster on every system tested, with some bugs and quirks to fix later (2026-12-27). No numbers against WebGL2 are written down (the 30-45% slower figure is the old prototype).
    - `webgpu-renderer.test.cjs` mostly matches source text; a rendered-frame check would catch what it cannot.

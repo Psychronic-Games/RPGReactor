@@ -386,10 +386,18 @@
                                     <input id="map-surround-view" type="checkbox" checked aria-label="Show what lies past the map's border" data-i18n-aria="toolbar.title.surroundings">
                                     <span data-i18n="workspace.surroundings">Surroundings</span>
                                 </label>
-                                <label class="map-info-item map-storey-cut" title="Show the 3D view up to this floor, as the game cuts away a roof over the player">
+                                <span class="map-info-item map-storey-cut" title="Show the 3D view up to this floor, or Open Roof to slice cave and building ceilings following sloped ground">
                                     <span data-i18n-text-source="Floors">Floors</span>
                                     <select id="map-storey-cut" aria-label="Floors"><option value="0">All</option></select>
-                                </label>
+                                </span>
+                                <span class="map-info-item map-view-mode" title="Choose the 3D camera view: Overview, Inside, or Walk (first-person on the ground)">
+                                    <span data-i18n-text-source="View">View</span>
+                                    <select id="map-view-mode" aria-label="View">
+                                        <option value="overview">Overview</option>
+                                        <option value="inside">Inside</option>
+                                        <option value="walk">Walk</option>
+                                    </select>
+                                </span>
                                 <span class="map-info-item"><span data-i18n="workspace.zoom">Zoom:</span> <span class="map-info-value" id="map-zoom">100%</span></span>
                                 <button type="button" id="map-goto" class="map-info-item map-goto" title="Go to Tile (Ctrl+G)" aria-label="Go to Tile (Ctrl+G)">(<span class="map-info-value" id="map-coordinates">--,--</span>)</button>
                             </div>
@@ -679,6 +687,7 @@
                                             <option value="box" data-i18n-text-source="Rectangular">Rectangular</option>
                                             <option value="dome" data-i18n-text-source="Round (Dome)">Round (Dome)</option>
                                             <option value="cylinder" data-i18n-text-source="Round (Cylinder)">Round (Cylinder)</option>
+                                            <option value="pyramid" data-i18n-text-source="Pyramid">Pyramid</option>
                                         </select>
                                     </div>
                                 </div>
@@ -831,7 +840,7 @@
                 <div class="rr-about-overview">
                     <img class="rr-about-logo" src="images/logo.png" alt="RPG Reactor" width="112" height="112" onerror="this.style.display='none'">
                     <div class="rr-about-summary">
-                        <h3 data-i18n="about.version">RPG Reactor v0.99.8.7</h3>
+                        <h3 data-i18n="about.version">RPG Reactor v0.99.9</h3>
                         <p data-i18n="about.description">An open-source, cross-platform RPG game engine built with NW.js, PixiJS v8, and Three.js</p>
                         <p class="rr-about-compatibility" data-i18n="about.compatibility">
                             Create amazing RPG games with a professional editor that runs on Windows, Mac, and Linux.
@@ -1058,6 +1067,7 @@
     <script src="src/utils/MapElevation.js"></script>
     <script src="src/utils/MapFoliage.js"></script>
     <script src="src/utils/MapGround.js"></script>
+    <script src="src/utils/MapTunnels.js"></script>
     <script src="src/utils/ModelRelease.js"></script>
     <script src="src/utils/EventPreviewModels.js"></script>
     <script src="src/utils/MapObjects3D.js"></script>

@@ -348,6 +348,28 @@
         return out;
     }
 
+    /**
+     * Give every primitive data of its own. Parts of one shape may point at the same accessors (the Assembly Builder
+     * writes a repeated part once); reduced in turn, the second was read from what the first had left behind and the
+     * file came out broken. The copies are only taken when geometry is about to be rewritten.
+     */
+    function ownParts(json, bin, replacements) {
+        const taken = new Set();
+        const own = index => {
+            const accessor = json.accessors[index];
+            if (!taken.has(index)) { taken.add(index); return index; }
+            if (accessor.bufferView == null || json.bufferViews[accessor.bufferView].byteStride) return index;
+            const copy = Object.assign({}, accessor, { bufferView: addView(json, replacements, accessorArray(json, bin, replacements, index).slice()), byteOffset: 0 });
+            json.accessors.push(copy);
+            taken.add(json.accessors.length - 1);
+            return json.accessors.length - 1;
+        };
+        for (const prim of flatPrimitives(json)) {
+            for (const name of Object.keys(prim.attributes || {})) prim.attributes[name] = own(prim.attributes[name]);
+            if (prim.indices != null) prim.indices = own(prim.indices);
+        }
+    }
+
     /** Triangle centres of a primitive, as a flat array of x,y,z. */
     function triangleCentroids(json, bin, prim) {
         const attrs = prim.attributes || {};
@@ -1071,6 +1093,7 @@
             return { bytes, notes: ['uses glTF features the repair does not rewrite'], repair: tally };
         }
         const replacements = new Map();
+        ownParts(json, bin, replacements);
         let changed = false;
         for (const prim of flatPrimitives(json)) if (repairPrimitive(json, bin, replacements, prim, [], tally, settings.weldTolerance)) changed = true;
         if (!changed) return { bytes, notes: ['no holes to fill'], repair: tally };
@@ -1249,6 +1272,7 @@
             const { json, bin } = parseGlb(current);
             const replacements = new Map();
             const notes = [];
+            ownParts(json, bin, replacements);
             dropTangents(json, replacements, notes);
             // Each primitive's share of the level's triangle budget.
             const currentTriangles = triangleCount(json);
@@ -1461,6 +1485,7 @@
         }
         const notes = [];
         const replacements = new Map();
+        if (settings.repairHoles || settings.rebuild || settings.meshRatio > 0 || settings.meshCells > 0) ownParts(json, bin, replacements);
         // Holes are filled before anything is reduced: a hole's rim is a border the collapse holds, and the patch
         // is reduced with the rest. `repair` is the tally, for the caller to report.
         let repair = null;

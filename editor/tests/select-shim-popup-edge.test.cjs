@@ -37,3 +37,18 @@ test('a select hidden by its form takes its themed trigger with it', () => {
     assert.match(theme, /\.rr-shim-wrapper:has\(> select\[hidden\]\)\s*\{\s*display:\s*none\s*!important;\s*\}/);
     assert.match(shim, /wrapper\.className = 'rr-shim-wrapper'/);
 });
+
+test('trigger click prevents enclosing label activation from opening a second native select popup', () => {
+    const context = dom.createContext({ innerWidth: 1200 });
+    const select = dom.createSelect([{ value: 'overview', text: 'Overview' }, { value: 'walk', text: 'Walk' }], 'overview');
+    context.document.body.appendChild(select);
+    vm.runInNewContext(shim, context);
+    const trigger = context.document.body.querySelector('.rr-shim-trigger');
+    let prevented = false;
+    trigger.fire('click', { preventDefault() { prevented = true; }, stopPropagation() {} });
+    assert.equal(prevented, true, 'trigger click calls preventDefault so wrapping <label> never opens native <select>');
+    assert.ok(context.document.body.querySelector('.rr-shim-popup'), 'themed popup opened');
+    let selectPrevented = false;
+    select.fire('click', { preventDefault() { selectPrevented = true; }, stopPropagation() {} });
+    assert.equal(selectPrevented, true, 'native select click is also prevented');
+});

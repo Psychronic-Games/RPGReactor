@@ -20120,12 +20120,29 @@ Reactor3D.charactersOverlapVertically = function(a, b, at) {
     // no altitude of its own (it read as 0 and a walker on a ramp passed through it), and a sized
     // event spans ground of several heights.
     if (at && typeof $dataMap !== "undefined" && $dataMap && this.groundHeightAt && typeof Game_Event !== "undefined") {
-        const ground = this.groundHeightAt($dataMap, at.x + 0.5, at.y + 0.5, za);
+        // From the floor the event was raised from, not the walker's: raised onto a deck, it was counted a second deck
+        // up for whoever stood there, and could be walked through and not used.
+        const from = b._reactorLift > 0 && Number.isFinite(b._reactorGround) ? b._reactorGround : za;
+        const ground = this.groundHeightAt($dataMap, at.x + 0.5, at.y + 0.5, from);
         if (b instanceof Game_Event && Number.isFinite(ground)) zb = Math.max(zb, ground + (b._reactorLift || 0));
     }
     if (!za && !zb) return true;
     const ha = this.characterHeightTiles(a), hb = this.characterHeightTiles(b);
     return za < zb + hb - 1e-6 && zb < za + ha - 1e-6;
+};
+
+/**
+ * Whether an event stands on a floor over the walker's head: raised (its height in the editor) onto a deck or an upper
+ * floor the walker is under. Such an event is not stepped on, bumped or used from below. One raised with no floor
+ * under it, a sign or a floating pickup, is still met from the ground.
+ */
+Reactor3D.eventOnFloorAbove = function(walker, event) {
+    if (!walker || !event || !(event._reactorLift > 0) || typeof $dataMap === "undefined" || !$dataMap || !this.groundHeightAt) return false;
+    if (this.isMap3D && !this.isMap3D($dataMap)) return false;
+    const x = event.x + 0.5, y = event.y + 0.5, feet = this.characterFeet(walker);
+    const ground = Number.isFinite(event._reactorGround) ? event._reactorGround : this.groundHeightAt($dataMap, x, y, feet);
+    const stands = ground + event._reactorLift, floor = this.groundHeightAt($dataMap, x, y, stands);
+    return floor > ground + 0.5 && Math.abs(floor - stands) < 1 && floor - feet > 1.5;
 };
 
 Reactor3D.installVerticalMotion = function() {

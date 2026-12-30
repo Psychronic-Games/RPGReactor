@@ -574,15 +574,49 @@ class ModelPropsManager {
     _handleKeyDown(event) {
         if (event.defaultPrevented || window.reactor?.uiManager?.isEditorModalOpenForGlobalShortcuts?.()) return;
         this._handleUndoKeys(event);
-        if (!this.active || !this.selectedId) return;
-        const tag = event.target?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return;
+        if (!this.active) return;
+        const target = event.target;
+        const isTyping = typeof UIManager !== 'undefined' && UIManager.isTextEntry
+            ? UIManager.isTextEntry(target)
+            : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
+                || (target.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(target.type || ''))));
+        if (isTyping) return;
+        const key = String(event.key || '').toLowerCase();
         if (event.key === 'Delete' || event.key === 'Backspace') {
-            event.preventDefault();
-            this.remove(this.selectedId);
+            if (this.selectedId) {
+                event.preventDefault();
+                this.remove(this.selectedId);
+            }
         } else if (event.key === 'Escape') {
             event.preventDefault();
-            this.select(null);
+            if (this.selectedId) {
+                this.select(null);
+            } else if (this.placing() || this.tool === 'erase') {
+                this.tool = 'select';
+                this._syncPanel();
+                window.reactor?.buildHotbar?.render?.();
+                window.reactor?.mapEditor3D?.hidePlacementGhost?.();
+            } else {
+                window.reactor?.buildHotbar?.hide?.();
+            }
+        } else if (key === 'r' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            // R / Shift+R rotates the selected model or the model in hand (placement ghost) by 90° / 45°.
+            const step = event.shiftKey ? 45 : 90;
+            if (this.selectedId) {
+                const prop = this.prop(this.selectedId);
+                if (prop) {
+                    event.preventDefault();
+                    const yaw = (((Number(prop.yaw) || 0) + step) % 360 + 360) % 360;
+                    this.fields.yaw = yaw;
+                    this.update(this.selectedId, { yaw });
+                }
+            } else if (this.placing()) {
+                event.preventDefault();
+                this.fields.yaw = (((Number(this.fields.yaw) || 0) + step) % 360 + 360) % 360;
+                this._syncPanel();
+                const m3d = window.reactor?.mapEditor3D;
+                if (m3d?._lastPointerClient) m3d.updatePlacementGhost?.(m3d._lastPointerClient.x, m3d._lastPointerClient.y);
+            }
         }
     }
 
@@ -703,11 +737,13 @@ class ModelPropsManager {
         const byId = id => container.querySelector('#' + id);
         byId('model-props-choose')?.addEventListener('click', () => this.openModelPicker());
         byId('model-props-preview')?.addEventListener('click', () => this.openModelPicker());
-        const readFields = () => {
+        let typingUndoPushed = false;
+        const readFields = (live = false) => {
             const number = (id, fallback) => {
                 const value = Number(byId(id)?.value);
                 return Number.isFinite(value) ? value : fallback;
             };
+            const minZ = window.RRMapElevation && this.currentMap ? RRMapElevation.propLeast(this.currentMap) : 0;
             this.fields = {
                 // One size: the model's longest side in tiles. An old prop's
                 // separate scale is folded into it the first time it is edited.
@@ -715,7 +751,7 @@ class ModelPropsManager {
                 scale: 1,
                 stretch: (this.fields.stretch || [1, 1, 1]).slice(),
                 direction: Number(byId('model-props-direction')?.value) || 2,
-                z: Math.max(window.RRMapElevation && this.currentMap ? RRMapElevation.propLeast(this.currentMap) : 0, number('model-props-z', 0)),
+                z: Math.max(minZ, number('model-props-z', 0)),
                 passable: !!byId('model-props-passable')?.checked,
                 yaw: this.fields.yaw || 0, pitch: this.fields.pitch || 0, roll: this.fields.roll || 0,
                 animations: this._checkedNames('model-props-animations'),
@@ -723,12 +759,29 @@ class ModelPropsManager {
                 animationSpeed: Math.max(1, Math.min(1000, number('model-props-speed', 100))),
                 effects: this._checkedNames('model-props-effects')
             };
-            if (this.selectedId) this.update(this.selectedId, this.fields);
+            if (this.selectedId) {
+                if (live) {
+                    if (!typingUndoPushed) { this.pushUndo(); typingUndoPushed = true; }
+                    this.update(this.selectedId, this.fields, { silent: true });
+                } else {
+                    const skipUndo = typingUndoPushed;
+                    typingUndoPushed = false;
+                    this.update(this.selectedId, this.fields, skipUndo ? { silent: true } : undefined);
+                }
+            } else {
+                typingUndoPushed = false;
+            }
         };
         for (const id of ['model-props-size', 'model-props-z', 'model-props-speed']) {
-            byId(id)?.addEventListener('change', readFields);
-            // Shown as typed: the placement ghost and the selected prop follow the number.
-            byId(id)?.addEventListener('input', () => { const v = Number(byId(id).value); if (byId(id).value !== '' && Number.isFinite(v) && v > 0) readFields(); });
+            byId(id)?.addEventListener('change', () => readFields(false));
+            // Shown as typed (including 0 and valid negative Z on space/noGround maps) with coalesced undo.
+            byId(id)?.addEventListener('input', () => {
+                const el = byId(id);
+                const raw = el?.value ?? '';
+                const v = Number(raw);
+                const min = Number(el?.min);
+                if (raw !== '' && raw !== '-' && Number.isFinite(v) && (!Number.isFinite(min) || v >= min)) readFields(true);
+            });
         }
         byId('model-props-direction')?.addEventListener('change', readFields);
         byId('model-props-passable')?.addEventListener('change', readFields);

@@ -440,6 +440,8 @@ class TilesetPaletteViewer {
         // Canvas mouse events for tile selection
         const canvas = document.getElementById('tileset-preview-canvas');
         if (canvas) {
+            // A graphics driver reset empties a 2D canvas as well; nothing else drew the sheet again.
+            canvas.addEventListener('contextrestored', () => this.renderCurrentLayer());
             let isSelecting = false;
             let selectionStart = null;
 

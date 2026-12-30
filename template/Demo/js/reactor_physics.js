@@ -1205,10 +1205,10 @@
     const NO_LEVELS = Object.freeze([]);
     const cacheOf = function(mapData) {
         const side = mapData.reactor3d || null;
-        const pieces = side ? side.pieces : null, terrain = side ? side.terrain : null, water = side ? side.water : null;
+        const pieces = side ? side.pieces : null, terrain = side ? side.terrain : null, water = side ? side.water : null, solid = side ? side.solidRock : null;
         let cache = edgeCache.get(mapData);
-        if (!cache || cache.pieces !== pieces || cache.terrain !== terrain || cache.water !== water || cache.data !== mapData.data) {
-            cache = { pieces, terrain, water, data: mapData.data, cells: new Map() };
+        if (!cache || cache.pieces !== pieces || cache.terrain !== terrain || cache.water !== water || cache.solid !== solid || cache.data !== mapData.data) {
+            cache = { pieces, terrain, water, solid, data: mapData.data, cells: new Map() };
             edgeCache.set(mapData, cache);
         }
         return cache;

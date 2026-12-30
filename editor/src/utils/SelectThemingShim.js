@@ -496,12 +496,22 @@
             trigger.style.borderColor = 'var(--color-accent-border)';
         });
         trigger.addEventListener('click', (e) => {
-            e.stopPropagation();
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.stopPropagation) e.stopPropagation();
             if (openPopup) {
                 closeOpenPopup();
             } else {
                 openPopupFor(selectEl, trigger);
             }
+        });
+        // Prevent an enclosing <label> from forwarding clicks to the hidden native <select>
+        // and popping up the OS/browser dropdown on top of the themed popup.
+        selectEl.addEventListener('mousedown', (e) => {
+            if (e && e.preventDefault) e.preventDefault();
+        });
+        selectEl.addEventListener('click', (e) => {
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.stopPropagation) e.stopPropagation();
         });
         selectEl.addEventListener('keydown', event => {
             if (event.defaultPrevented || selectEl.disabled || event.altKey || event.ctrlKey || event.metaKey) return;

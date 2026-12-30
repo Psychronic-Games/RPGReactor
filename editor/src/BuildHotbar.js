@@ -48,8 +48,8 @@ class BuildHotbar {
     static ROCK_PRESETS = { boulder: [3, 2, 3], rock: [4, 4, 4], cliff: [4, 8, 4], spire: [2, 8, 2], ledge: [6, 2, 3], slab: [6, 1, 6] };
     static SLOTS = ['select'].concat(BuildHotbar.PIECES, BuildHotbar.EXTRA);
     /** The Terrain group: the ground's brushes, the water, then the whole map's look and the land past its border. Each is a TerrainManager mode. */
-    static TERRAIN = ['raise', 'lower', 'smooth', 'flatten', 'dunes', 'ground', 'terase', 'path', 'rock', 'pour', 'river', 'drain', 'look', 'biome', 'sky', 'surround'];
-    static TERRAIN_MODE = { raise: 'raise', lower: 'lower', smooth: 'smooth', flatten: 'flatten', dunes: 'dunes', ground: 'ground', path: 'path', terase: 'ground', pour: 'fill', river: 'river', drain: 'drain', look: 'look', biome: 'biome', sky: 'sky', surround: 'surround' };
+    static TERRAIN = ['raise', 'lower', 'smooth', 'flatten', 'dunes', 'ground', 'terase', 'path', 'rock', 'tunnel', 'pour', 'river', 'drain', 'look', 'biome', 'sky', 'surround'];
+    static TERRAIN_MODE = { raise: 'raise', lower: 'lower', smooth: 'smooth', flatten: 'flatten', dunes: 'dunes', ground: 'ground', path: 'path', tunnel: 'tunnel', terase: 'ground', pour: 'fill', river: 'river', drain: 'drain', look: 'look', biome: 'biome', sky: 'sky', surround: 'surround' };
     /**
      * The Objects group ('models' inside: the things set into the world whole, not the building pieces): the Library
      * first (a model is placed from it; the bar keeps no picture of each model, a row that would run out of room),
@@ -154,7 +154,10 @@ class BuildHotbar {
         // ladder's height typed and then clicked into place went down at the height from before.
         if (!this._onPressOutside) this._onPressOutside = event => {
             const field = document.activeElement;
-            if (field && field.tagName === 'INPUT' && this.panel && this.panel.contains(field) && !this.panel.contains(event.target)) field.blur();
+            if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA')) return;
+            const ownerPanel = (this.panel && this.panel.contains(field) && this.panel)
+                || field.closest?.('#lighting-panel, .media-surfaces-panel');
+            if (ownerPanel && !ownerPanel.contains(event.target)) field.blur();
         };
         document.addEventListener('pointerdown', this._onPressOutside, true);
         document.addEventListener('mousedown', this._onPressOutside, true);
@@ -293,7 +296,7 @@ class BuildHotbar {
     press(slot) {
         const active = this.activeSlot();
         const neutral = this.group() === 'models' ? 'mselect' : 'select';
-        if (slot === active && slot !== neutral) { this.pick(neutral); return; }
+        if (slot === active && slot !== neutral && slot !== 'library') { this.pick(neutral); return; }
         this.pick(slot);
     }
 
@@ -328,8 +331,11 @@ class BuildHotbar {
         if (BuildHotbar.FOLIAGE.includes(slot)) {
             const terrain = this.terrain();
             if (!terrain) return;
+            const switchingKind = terrain.mode !== slot;
             if (!terrain.active) terrain.activate();
             terrain.setMode(slot);
+            // Reset sticky Erase/Pick action back to Paint when picking a new plant kind so you never accidentally erase.
+            if (switchingKind && slot !== 'ferase' && terrain.foliageAction !== 'paint') terrain.foliageAction = 'paint';
             this._lastFoliage = slot;
             this.render();
             return;
@@ -359,7 +365,16 @@ class BuildHotbar {
             manager.setKind('rock');
         }
         else if (slot === 'shape') { const kinds = this.shapeKinds(); if (!kinds.includes(manager.kind) || manager.kind === 'wedge') manager.setKind(manager.lastShape || 'cylinder'); else manager.setMode('place'); }
-        else if (slot === 'blueprint') { const plans = manager.structures(true); if (plans.length) { if (!plans.some(plan => plan.file === manager.structure)) manager.structure = plans[0].file; manager.setMode('stamp'); } }
+        else if (slot === 'blueprint') {
+            const plans = manager.structures(true);
+            if (plans.length) {
+                if (!plans.some(plan => plan.file === manager.structure)) manager.structure = plans[0].file;
+                manager.setMode('stamp');
+            } else {
+                // No saved blueprints yet: switch to Move mode instead of staying armed on the previous placement tool.
+                manager.setMode('move');
+            }
+        }
         this.render();
         // After the render, which rebuilds the bar: a Blueprint with no plans to stamp says so.
         if (slot === 'blueprint' && !manager.structures().length) this.flash(this._t('pieces.noStructures'));
@@ -438,6 +453,10 @@ class BuildHotbar {
             ground: 'M3 20h18 M3 15c3-2 6 2 9 0s6-2 9 0 M7 10l2-5 2 5z M14 10c0-3 5-3 5 0z',
             // A road running away: its two edges closing in, the middle line dashed.
             path: 'M4 21L10 3 M20 21L14 3 M12 20v-3 M12 14v-3 M12 8V6',
+            // A tunnel mouth in a rock face, its floor running in.
+            tunnel: 'M2 20V9l4-5 7-1 6 3 3 5v9 M7 20v-6a5 5 0 0 1 10 0v6 M2 20h20 M10.5 20l.8-4h1.4l.8 4',
+            drawRoom: 'M4 19V12a8 7 0 0 1 16 0v7z M4 19h16',
+            drawAdjust: 'M3 18c4 0 5-10 9-10s5 10 9 10 M12 8V2 M9.5 4.5L12 2l2.5 2.5',
             biome: 'M12 3a9 9 0 1 0 0.01 0z M3 12h18 M12 3c-3 3-3 15 0 18 M12 3c3 3 3 15 0 18',
             // Room and Sky: a cloud under the sun.
             sky: 'M6 19h11a4 4 0 0 0 .4-7.98A5.5 5.5 0 0 0 6.6 12.2 3.4 3.4 0 0 0 6 19z M17 3v2 M21 7h-2 M13.5 4.5l1.2 1.2',
@@ -476,7 +495,7 @@ class BuildHotbar {
         // Media Surfaces by the name it has everywhere else (the Tools menu, its panel), not "Screen" (owner, 2026-11-22).
         if (slot === 'screen') return this._t('menu.mediaSurfaces');
         if (slot === 'particles') return this._t('part.title');
-        if (slot === 'dunes' || slot === 'ground' || slot === 'path' || slot === 'biome' || slot === 'sky' || slot === 'surround') return this._tt({ dunes: 'Dunes', ground: 'Ground', path: 'Path', biome: 'Biome', sky: 'Room and Sky', surround: 'Beyond the Border' }[slot]);
+        if (slot === 'dunes' || slot === 'ground' || slot === 'path' || slot === 'tunnel' || slot === 'biome' || slot === 'sky' || slot === 'surround') return this._tt({ tunnel: 'Tunnel', dunes: 'Dunes', ground: 'Ground', path: 'Path', biome: 'Biome', sky: 'Room and Sky', surround: 'Beyond the Border' }[slot]);
         if (BuildHotbar.TERRAIN.includes(slot)) return this._t({ pour: 'terrain.waterPour', drain: 'terrain.drain', look: 'terrain.lookShort' }[slot] || 'terrain.' + slot);
         if (BuildHotbar.ALIEN_FOLIAGE[slot]) return this._tt(BuildHotbar.ALIEN_FOLIAGE[slot]);
         if (BuildHotbar.FOLIAGE.includes(slot)) return this._t('foliage.' + slot);
@@ -496,12 +515,18 @@ class BuildHotbar {
         // Each shortcut in the hint stays on one line ("Q/E level" never splits); the line breaks between them.
         const keys = text => String(text).split(' · ').map(part => `<span class="rr-build-key">${part}</span>`).join(' · ');
         const buttons = BuildHotbar.slotsHtml(slots.map((slot, index) => ({ id: slot, label: this.label(slot), icon: face(slot), key: keyOf(slot, index) })), active);
+        const terrainHint = this._tt('drag to paint · right-drag turns the view · Shift/middle-drag pans · [/] size · X eraser · Ctrl+Z undo');
+        const modelsHint = active === 'mselect' ? this._tt('click to select · drag moves · R turns · Delete removes · right-drag turns the view · Ctrl+Z undo')
+            : active === 'mremove' ? this._tt('click a model to remove · right-drag turns the view · Esc select · Ctrl+Z undo')
+            : active === 'light' ? this._tt('click a light bulb to select · drag moves · Ctrl+D duplicates · Delete removes · right-drag turns the view')
+            : active === 'screen' ? this._tt('click a surface to edit · drag moves · right-drag turns the view')
+            : this._tt('click to place · R turns · right-drag turns the view · Esc select · Ctrl+Z undo');
         root.innerHTML = `
             ${this.is3D() ? '' : `<div class="rr-build-note">${this._t('build.needs3D')}</div>`}
             <div class="rr-build-row rr-build-slots">
                 <div class="rr-build-groups" role="radiogroup">${BuildHotbar.GROUPS.map(g => `<button type="button" class="rr-build-group" data-group="${g}" role="radio" aria-checked="${g === group}" title="${escape(this._t('build.group.' + g))}" aria-label="${escape(this._t('build.group.' + g))}">${this.icon(g, 18)}<span>${escape(this._t('build.group.' + g))}</span></button>`).join('')}</div>
                 ${buttons}</div>
-            <div class="rr-build-hint" tabindex="0">${terrain || group === 'foliage' ? `<span class="rr-build-keys">${keys(this._t('terrain.keys'))}</span>` : group === 'models' ? `<span class="rr-build-keys">${keys(this._t('build.modelKeys'))}</span>` : `<span class="rr-build-height" title="${escape(this._tt('Height above the ground for the next piece. Zero places it on the ground. Q lowers it; E raises it.'))}">${this._tt('Placement height')}: <b class="rr-build-level-now">${manager.level}</b> ${this._tt('above ground')}</span><span class="rr-build-keys"> · ${keys(this._tt(manager.mode === 'select' ? BuildHotbar.SELECT_HINT : manager.mode === 'erase' ? BuildHotbar.ERASE_HINT : BuildHotbar.KEYS_HINT))}</span>`}</div>`;
+            <div class="rr-build-hint" tabindex="0">${terrain || group === 'foliage' ? `<span class="rr-build-keys">${keys(terrainHint)}</span>` : group === 'models' ? `<span class="rr-build-keys">${keys(modelsHint)}</span>` : `<span class="rr-build-height" title="${escape(this._tt('Height above the ground for the next piece. Zero places it on the ground. Q lowers it; E raises it.'))}">${this._tt('Placement height')}: <b class="rr-build-level-now">${manager.level}</b> ${this._tt('above ground')}</span><span class="rr-build-keys"> · ${keys(this._tt(manager.mode === 'select' ? BuildHotbar.SELECT_HINT : manager.mode === 'erase' ? BuildHotbar.ERASE_HINT : BuildHotbar.KEYS_HINT))}</span>`}</div>`;
         this._slotsKey = slots.join('|');
         BuildHotbar.bindSlots(root, slot => this.press(slot));
         root.querySelectorAll('.rr-build-group').forEach(el => el.addEventListener('click', () => {
@@ -798,7 +823,7 @@ class BuildHotbar {
                     const pane = tab === 'shape' ? shapeGrid : tab === 'offset'
                         ? slide('rr-build-pos', 'X', shapeAt[0], 0, 999, 0.05, 'x', 'x', 4) + slide('rr-build-pos', tt('Up'), piece.z, 0, BuildHotbar.MAX_RUN, 0.25, 'z', 'y', 6) + slide('rr-build-pos', 'Z', shapeAt[1], 0, 999, 0.05, 'y', 'z', 4)
                         : tab === 'rotate'
-                            ? slide('rr-build-turn', tt('Tilt'), piece.tilt || 0, 0, 359, 1, 'tilt', 'x') + slide('rr-build-turn', tt('Turn'), piece.angle || 0, 0, 359, 1, 'angle', 'y') + slide('rr-build-turn', tt('Roll'), piece.roll || 0, 0, 359, 1, 'roll', 'z')
+                            ? slide('rr-build-turn', tt('Tilt'), piece.tilt || 0, 0, 359, 1, 'tilt', 'x') + slide('rr-build-turn', tt('Turn'), (((piece.angle || 0) + (piece.rot || 0) * 90) % 360 + 360) % 360, 0, 359, 1, 'angle', 'y') + slide('rr-build-turn', tt('Roll'), piece.roll || 0, 0, 359, 1, 'roll', 'z')
                             : rockPresets + sizeRows + (settings ? `<div class="rr-build-subhead">${this._t('build.settings')}</div>${settings}` : '');
                     const tabs = [['shape', tt('Shape')], ['size', tt('Size')], ['offset', tt('Position')], ['rotate', tt('Rotate')]].filter(([id]) => tabIds.includes(id))
                         .map(([id, label]) => `<button type="button" role="tab" class="map-props-btn rr-build-tab${id === tab ? ' primary' : ''}" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`).join('');
@@ -1493,6 +1518,7 @@ class BuildHotbar {
             const steps = Math.max(1, Math.min(BuildHotbar.MAX_RUN, Math.round(Number(event.target.value)) || 1));
             if (s.piece && s.piece.kind === 'stair' && manager.setStairFlight) { const f = manager.stairFlight(s.piece); manager.setStairFlight(s.piece, steps, f ? f.width : 1); }
             else manager.stairSteps = steps;
+            manager._ghostChanged?.();
             this.renderPanel();
         });
         // A ladder's size in tiles, fractions allowed (1.5 wide, 5.5 tall).
@@ -1509,6 +1535,7 @@ class BuildHotbar {
             const width = Math.max(1, Math.min(20, Math.round(Number(event.target.value)) || 1));
             if (s.piece && s.piece.kind === 'stair' && manager.setStairFlight) { const f = manager.stairFlight(s.piece); manager.setStairFlight(s.piece, f ? f.steps : 1, width); }
             else manager.stairWidth = width;
+            manager._ghostChanged?.();
             this.renderPanel();
         });
         panel.querySelectorAll('.rr-build-mode').forEach(el => el.addEventListener('click', () => { manager.gizmoMode = el.dataset.mode; manager._ghostChanged(); this.renderPanel(); }));
@@ -1568,7 +1595,7 @@ class BuildHotbar {
         } else if (slot === 'dunes') {
             const d = terrain.dunes, limit = typeof RRMapElevation !== 'undefined' && RRMapElevation.duneSettings ? RRMapElevation.duneSettings(d).height : d.height;
             body = lead(tt('Drag to raise dunes: long ridges across the wind, gentle on one side, steep on the other.'))
-                + section(t('terrain.brush'), range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 12, 0.5, terrain.radius)
+                + section(t('terrain.brush'), range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
                     + range('rr-build-tstrength', t('terrain.strength'), terrain.strength, 0.05, 1, 0.05, terrain.strength))
                 + section(tt('Dunes'), range('rr-build-ddir', tt('Wind direction'), d.dir, 0, 359, 1, Math.round(d.dir) + '°')
                     + range('rr-build-dsize', tt('Ridge spacing'), d.size, 4, 40, 1, d.size)
@@ -1590,13 +1617,14 @@ class BuildHotbar {
                 ? RRMaterialPopup.tile({ cls: 'rr-build-gmaterial', value: inHand.material, url: urlOf(inHand.material), blank: tt('None') }) : '';
             const list = types.map((type, i) => `<button type="button" class="rr-build-chip rr-build-gtype" data-index="${i}" aria-pressed="${i === terrain.groundType && !terrain.groundErase}"><i class="rr-build-gdot" style="background:${escape(type.tint || '#ffffff')}"></i><span>${escape(type.name || type.material)}</span></button>`).join('');
             const presets = TerrainManager.GROUND_PRESETS.map((preset, i) => `<button type="button" class="rr-build-chip rr-build-gpreset" data-index="${i}"><i class="rr-build-gdot" style="background:${escape(preset.tint)}"></i><span>${escape(tt(preset.name))}</span></button>`).join('');
-            // A map with no floor has nothing for a ground to lie over: say so, and offer one.
+            // A map with no floor has nothing for a ground to lie over: offer one clean visual picker button (plus a one-click default), never a wall of raw filenames.
             const floors = terrain.hasGroundFloor() || !this.is3D() ? [] : this.groundFloors();
-            const noFloor = terrain.hasGroundFloor() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map has no floor to paint over.')}</div>`
-                + (floors.length ? `<div class="rr-build-note rr-build-wrap">${tt('Set a floor')}:</div><div class="rr-build-finishes rr-build-pair">${floors.slice(0, 8).map(name => `<button type="button" class="rr-build-chip rr-build-gsetfloor" data-floor="${escape(name)}"><span>${escape(name.replace(/^!/, ''))}</span></button>`).join('')}</div>`
-                    + `<div class="rr-build-note rr-build-wrap">${tt('Choose one in Room and Sky.')}</div>` : `<div class="rr-build-note rr-build-wrap">${tt('Choose one in Room and Sky.')}</div>`);
+            const noFloor = terrain.hasGroundFloor() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map needs a base floor before ground paint shows.')}</div>`
+                + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">${escape(tt('Choose floor…'))}</button>`
+                + (floors.length ? `<button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(floors[0])}">${escape(tt('Quick floor'))}</button>` : '')
+                + `</div>`;
             const fold = (key, title, meta, inner) => `<details class="lit-section rr-build-section rr-build-more" data-more="${key}"${this.moreOpen(key) ? ' open' : ''}><summary class="lit-section-header">${title}${meta ? `<span class="lit-section-meta">${meta}</span>` : ''}</summary><div class="lit-section-body">${inner}</div></details>`;
-            const brushRows = range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 24, 0.5, terrain.radius)
+            const brushRows = range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
                 + range('rr-build-tstrength', t('terrain.strength'), terrain.strength, 0.05, 1, 0.05, terrain.strength)
                 + range('rr-build-gsoft', tt('Soft edge'), terrain.groundSoft, 0, 1, 0.05, Math.round(terrain.groundSoft * 100) + '%')
                 + (erasing ? '' : range('rr-build-glevel', tt('Coverage'), terrain.groundLevel, 1, 9, 1, terrain.groundLevel)
@@ -1655,7 +1683,11 @@ class BuildHotbar {
                 + (grounds ? `<div class="rr-build-note rr-build-wrap">${tt('Grounds on this map')}</div><div class="rr-build-finishes rr-build-pair">${grounds}</div>` : '')
                 + `<div class="rr-build-note rr-build-wrap">${tt('Roads already laid keep their look. To change one everywhere it lies, use Ground › Edit this ground.')}</div>`;
             const drawChip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-pshape" data-value="${value}" aria-pressed="${terrain.pathShape === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
-            const noFloor = terrain.hasGroundFloor() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map has no floor to paint over.')}</div>`;
+            const pathFloors = terrain.hasGroundFloor() || !this.is3D() ? [] : this.groundFloors(!!terrain.solidRock());
+            const noFloor = terrain.hasGroundFloor() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map needs a base floor before paths show.')}</div>`
+                + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">${escape(tt('Choose floor…'))}</button>`
+                + (pathFloors.length ? `<button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(pathFloors[0])}">${escape(tt('Quick floor'))}</button>` : '')
+                + `</div>`;
             const pending = terrain.pathShape === 'curve' && terrain.pathPending ? terrain.pathPending() : false;
             const count = pending ? terrain._pathCurve.points.length : 0;
             const curveRows = terrain.pathShape !== 'curve' ? '' : (pending
@@ -1672,9 +1704,75 @@ class BuildHotbar {
                     + `<div class="rr-build-finishes rr-build-pair">${chipOf('rr-build-pedge', 'soft', tt('Soft edge'), terrain.pathEdge !== 'crisp')}${chipOf('rr-build-pedge', 'crisp', tt('Crisp edge'), terrain.pathEdge === 'crisp')}</div>`
                     + `<label class="rr-build-check"><input type="checkbox" class="rr-build-plevel"${terrain.pathLevel ? ' checked' : ''}> ${escape(tt('Level the ground under the road'))}</label>`)
                 + `<div class="rr-build-note rr-build-wrap">${tt('The Eraser slot takes paint away. A road is a ground: change its look under Ground.')}</div>`;
+        } else if (slot === 'tunnel') {
+            const solid = terrain.solidRock(), runs = terrain.tunnelRuns(), picked = runs[terrain.tunnelSelected] || null;
+            if (!solid) {
+                body = lead(tt('Fill the whole map solid, then carve caves, indoor hallways, and rooms straight through it.'))
+                    + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-tufill" data-profile="cave">${escape(tt('Fill with rock (Cave)'))}</button>`
+                    + `<button type="button" class="rr-btn-secondary rr-build-tufill" data-profile="hall">${escape(tt('Fill solid (Indoor Hallways)'))}</button></div>`
+                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Best on an empty map: carve natural cave tunnels or crisp flat-walled indoor corridors & rooms. Undug space costs nothing to draw.'))}</div>`;
+            } else {
+                const chip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-tudraw" data-value="${value}" aria-pressed="${terrain.tunnelDraw === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
+                const activeProfile = picked ? (picked.profile || solid.profile || 'cave') : (terrain.tunnelProfile || solid.profile || 'cave');
+                const hint = { free: activeProfile === 'hall' ? 'Drag to carve a corridor.' : 'Drag the way the tunnel goes.',
+                    line: activeProfile === 'hall' ? 'Drag from one end to the other for a straight hallway.' : 'Drag from one end of the tunnel to the other.',
+                    curve: 'Click points along the way; it curves through them. Click the last one again, or press Enter, to dig it.',
+                    room: activeProfile === 'hall' ? 'Click for a rectangular room, or drag to stretch a wide hall.' : 'Click for a round room, or drag to stretch a wide cavern.',
+                    adjust: 'Click a tunnel or room to pick it, and drag it to bend it.' }[terrain.tunnelDraw];
+                const count = terrain.tunnelPending() ? terrain._tunnelCourse.points.length : 0;
+                const course = count ? `<div class="rr-build-note rr-build-wrap">${escape(tt(count === 1 ? '1 point' : '{count} points').replace('{count}', count))}</div>`
+                    + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-tufinish">${escape(tt('Dig'))} <kbd>Enter</kbd></button>`
+                    + `<button type="button" class="rr-btn-secondary rr-build-tuback">${escape(tt('Take off last point'))}</button>`
+                    + `<button type="button" class="rr-btn-secondary rr-build-tucancel">${escape(tt('Cancel'))} <kbd>Esc</kbd></button></div>` : '';
+                const percent = v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%', room = picked ? !!picked.room : terrain.tunnelDraw === 'room';
+                const profileBar = `<div class="rr-build-finishes rr-build-pair">${[['cave', 'Cave'], ['hall', 'Hallway'], ['vault', 'Vault']].map(([val, lbl]) =>
+                    `<button type="button" class="rr-build-chip rr-build-tuprofile" data-value="${val}" aria-pressed="${activeProfile === val}"><span>${escape(tt(lbl))}</span></button>`).join('')}</div>`;
+                const grades = [[-0.38, 'Steep ↓'], [-0.2, 'Down ↘'], [0, 'Level →'], [0.2, 'Up ↗'], [0.38, 'Steep ↑']];
+                const gradeBar = room ? '' : `<div class="rr-build-finishes rr-build-pair">${grades.map(([val, lbl]) =>
+                    `<button type="button" class="rr-build-chip rr-build-tugrade" data-value="${val}" aria-pressed="${Math.abs((terrain.tunnelSlope || 0) - val) < 0.03}"><span>${escape(tt(lbl))}</span></button>`).join('')}</div>`;
+                const floorVal = picked && picked.points?.[0] && Number.isFinite(Number(picked.points[0][2]))
+                    ? Math.round(Number(picked.points[0][2]) * 100) / 100
+                    : (Number(terrain.tunnelFloor) || 0);
+                const floorRow = picked
+                    ? `<div class="rr-build-levelrow"><span class="rr-build-note">${escape(tt('Floor height'))}</span><input type="number" class="database-field-value rr-build-tufloor-val" value="${floorVal}" step="0.5" min="-40" max="40"><span class="rr-build-note">${escape(tt('tiles'))}</span></div>`
+                    : `<div class="rr-build-finishes rr-build-pair">${chipOf('rr-build-tufloor-mode', 'auto', tt('Auto height'), terrain.tunnelFloorAuto !== false)}${chipOf('rr-build-tufloor-mode', 'manual', tt('Set height'), terrain.tunnelFloorAuto === false)}</div>`
+                        + (terrain.tunnelFloorAuto === false ? `<div class="rr-build-levelrow"><input type="number" class="database-field-value rr-build-tufloor-val" value="${floorVal}" step="0.5" min="-40" max="40"><span class="rr-build-note">${escape(tt('tiles up'))}</span></div>` : '');
+                const sizes = profileBar + gradeBar
+                    + (room ? '' : range('rr-build-tuslope', escape(tt('Slope')), terrain.tunnelSlope, -0.55, 0.55, 0.01, percent(terrain.tunnelSlope)))
+                    + floorRow
+                    + range('rr-build-tuwidth', escape(tt('Width')), terrain.tunnelWidth, 3, room || terrain.tunnelWidth > 16 ? 40 : 16, 0.5, terrain.tunnelWidth)
+                    + range('rr-build-tuheight', escape(tt('Height')), terrain.tunnelHeight, 3.5, 20, 0.5, terrain.tunnelHeight)
+                    + (!picked && activeProfile !== 'hall' && (terrain.tunnelDraw === 'line' || terrain.tunnelDraw === 'curve') ? range('rr-build-tutwists', escape(tt('Twists')), terrain.tunnelTwists, 0, 1, 0.05, Math.round(terrain.tunnelTwists * 100) + '%') : '')
+                    + (activeProfile === 'hall' ? '' : range('rr-build-turough', escape(tt('Roughness')), terrain.tunnelRough, 0, 1, 0.05, Math.round(terrain.tunnelRough * 100) + '%'))
+                    + (room ? '' : `<div class="rr-build-note rr-build-wrap">${escape(tt('Pick Up/Down to dig diagonally uphill or downhill. Press [ or ] while dragging to tilt mid-tunnel.'))}</div>`);
+                let tunnels = 0, rooms = 0;
+                const names = runs.map(run => run.room ? tt('Room {n}').replace('{n}', ++rooms) : (run.profile === 'hall' ? tt('Hall {n}') : tt('Tunnel {n}')).replace('{n}', ++tunnels));
+                const list = runs.length ? `<div class="rr-build-finishes rr-build-pair">${runs.map((run, i) => chipOf('rr-build-tupick', i, names[i], i === terrain.tunnelSelected)).join('')}</div>`
+                    + (picked ? `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-turemove">${escape(tt(picked.room ? 'Fill this room in' : 'Fill this tunnel in'))}</button></div>` : '')
+                    : `<div class="rr-build-note rr-build-wrap">${escape(tt('Nothing is carved yet. The dark area is solid walls/rock.'))}</div>`;
+                const material = solid.material || 'Rock', url = ((this.manager()?.materials?.() || []).find(entry => entry.name === material) || {}).url || '';
+                const tile = typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-tumaterial', value: material, url, blank: tt('None'), attrs: `title="${escape(tt('Material'))}"` }) : '';
+                const openings = Array.isArray(terrain.currentMap()?.reactor3d?.surround?.openings) ? terrain.currentMap().reactor3d.surround.openings : [];
+                const openSection = openings.length
+                    ? section(escape(tt('Connect to opening')), `<div class="rr-build-finishes rr-build-pair">${openings.map(o => `<button type="button" class="rr-build-chip rr-build-tuopen" data-value="${escape(o.id)}"><span>${escape(o.name || o.id)}</span></button>`).join('')}</div>`
+                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Digs a walkable tunnel straight to the opening at its exact height and width.'))}</div>`)
+                    : '';
+                body = section(tt('Draw'), `<div class="rr-build-finishes rr-build-pair">${chip('free', 'Free dig', 'drawBrush')}${chip('line', 'Straight', 'drawLine')}${chip('curve', 'Curve', 'drawCurve')}${chip('room', 'Room', 'drawRoom')}${chip('adjust', 'Adjust', 'drawAdjust')}</div>`
+                        + `<div class="rr-build-note rr-build-wrap">${escape(tt(hint))}</div>` + course)
+                    + section(escape(picked ? names[terrain.tunnelSelected] : tt('Next to carve')), sizes)
+                    + openSection
+                    + section(escape(tt('Carved so far')), list, runs.length || '')
+                    + section(escape(tt('Wall / Rock material')), tile + `<div class="rr-build-range"><span>${escape(tt('Tint'))}</span>${swatchOf('rr-build-tutint', solid.tint || '#ffffff', !solid.tint)}</div>`
+                        + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-tuclear">${escape(tt('Remove solid fill'))}</button></div>`);
+            }
         } else if (slot === 'biome') {
             const names = { temperate: 'Temperate', desert: 'Desert', snow: 'Snow', volcanic: 'Volcanic', alienViolet: 'Alien violet', alienFungal: 'Alien fungal' };
-            body = lead(tt('A starting look for the whole map: its ground, cliffs, plant colors and water together. Heights stay as they are.'))
+            const biomeFloors = terrain.hasGroundFloor() || !this.is3D() ? [] : this.groundFloors();
+            const biomeNoFloor = terrain.hasGroundFloor() || !this.is3D() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map needs a base floor before biome ground shows.')}</div>`
+                + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">${escape(tt('Choose floor…'))}</button>`
+                + (biomeFloors.length ? `<button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(biomeFloors[0])}">${escape(tt('Quick floor'))}</button>` : '')
+                + `</div>`;
+            body = lead(tt('A starting look for the whole map: its ground, cliffs, plant colors and water together. Heights stay as they are.')) + biomeNoFloor
                 + section(tt('Biome'), `<div class="rr-build-finishes">${Object.keys(TerrainManager.BIOMES).map(key => chipOf('rr-build-biome', key, tt(names[key]), terrain.biome === key)).join('')}</div>`
                     // The project's own, saved from a map's look: each a chip and a way to take it out.
                     + (terrain.customBiomes ? (() => {
@@ -1726,19 +1824,19 @@ class BuildHotbar {
             const swatch = (cls, value) => typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch(cls, value) : `<input type="color" class="${cls}" value="${value}">`;
             // The liquid (what it is) in view; its colour, clearness, waves, glow and reflection on tabs.
             const preset = Object.keys(TerrainManager.WATER_LOOKS).find(p => same(TerrainManager.WATER_LOOKS[p]));
+            const chosen = terrain.selectedRegion ? terrain.selectedRegion() : null;
             body = section(t('terrain.liquid'), `<div class="rr-build-finishes">${Object.keys(TerrainManager.WATER_LOOKS).map(p => `<button type="button" class="rr-build-chip rr-build-look" data-preset="${p}" aria-pressed="${same(TerrainManager.WATER_LOOKS[p])}"><span>${t('terrain.look.' + p)}</span></button>`).join('')}</div>`, preset ? t('terrain.look.' + preset) : '')
                 + `<div class="lit-section rr-build-section">` + this.paneTabs('waterlook', [
                     // No colour of its own is water's depth blue, shown as such; its image any material.
-                    ['liquid', t('terrain.look.colour'), `<div class="rr-build-range"><span>${t('terrain.look.colour')}</span>${swatch('rr-build-tcolour', look.colour || '#2a5f96')}</div>`
+                    ['liquid', t('terrain.look.colour'), `<div class="rr-build-range"><span>${t('terrain.look.colour')}</span>${swatch('rr-build-tcolour', look.colour || '#2a5f96')}<button type="button" class="rr-build-chip rr-build-tcolour-reset" aria-pressed="${!look.colour}"><span>${escape(tt('Depth blue'))}</span></button></div>`
                         + (typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-wmaterial rr-build-wmaterial-look', value: look.material || terrain.liquidMaterial(), url: ((this.manager()?.materials?.() || []).find(entry => entry.name === (look.material || terrain.liquidMaterial())) || {}).url || '', blank: 'Water' }) : '')
                         + range('rr-build-tclarity', t('terrain.look.clear'), look.clear ?? 0.6, 0, 1, 0.01, Math.round((look.clear ?? 0.6) * 100) + '%')
                         + range('rr-build-twaves', t('terrain.look.waves'), look.waves ?? 1, 0, 2, 0.01, Math.round((look.waves ?? 1) * 100) + '%')
-                        + range('rr-build-tglow', t('terrain.look.glow'), look.glow ?? 0, 0, 1, 0.01, Math.round((look.glow ?? 0) * 100) + '%')],
+                        + range('rr-build-tglow', t('terrain.look.glow'), look.glow ?? 0, 0, 1, 0.01, Math.round((look.glow ?? 0) * 100) + '%')
+                        + (chosen?.path ? range('rr-build-tflow', tt('Flow'), look.flow ?? chosen.flow ?? 1, 0, 4, 0.1, Math.round((look.flow ?? chosen.flow ?? 1) * 100) + '%') : '')],
                     ['reflect', t('terrain.look.reflect'), range('rr-build-treflect', t('terrain.look.reflect'), look.reflect, 0, 1, 0.01, Math.round(look.reflect * 100) + '%')
                         + range('rr-build-tgloss', t('terrain.look.gloss'), look.gloss, 0, 1, 0.01, Math.round(look.gloss * 100) + '%')
                         + `<div class="rr-build-range"><span>${t('terrain.look.tint')}</span>${swatch('rr-build-ttint', look.tint)}</div>`]]) + '</div>';
-            // Which sheet these change: the one clicked in the 3D view, outlined there.
-            const chosen = terrain.selectedRegion ? terrain.selectedRegion() : null;
             // A standing sheet's level: from just over its deepest ground to its rim (a river's is its course's).
             const span = chosen && !chosen.path && typeof RRMapElevation !== 'undefined' && RRMapElevation.waterRange ? RRMapElevation.waterRange(this.currentMap(), chosen) : null;
             if (span && span.rim > span.low + 0.05) {
@@ -1760,8 +1858,64 @@ class BuildHotbar {
         });
         bindRange('rr-build-tradius', v => { terrain.radius = v; }, v => v);
         bindRange('rr-build-pwidth', v => { terrain.pathWidth = v; }, v => v);
-        bindRange('rr-build-rwidth', v => { terrain.riverWidth = v; }, v => v);
+        // A tunnel's settings are shown as they move and dig when they are let go.
+        const percentOf = v => Math.round(v * 100) + '%';
+        const slopeOf = v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+        for (const [cls, key, show] of [['rr-build-tuwidth', 'width', v => v], ['rr-build-tuheight', 'height', v => v], ['rr-build-tuslope', 'slope', slopeOf], ['rr-build-turough', 'rough', percentOf]]) {
+            bindRange(cls, () => {}, show);
+            panel.querySelector('.' + cls)?.addEventListener('change', event => terrain.setTunnel({ [key]: Number(event.target.value) }));
+        }
+        panel.querySelectorAll('.rr-build-tuprofile').forEach(el => el.addEventListener('click', () => {
+            terrain.setTunnel({ profile: el.dataset.value || 'cave' });
+            this.renderTerrainPanel();
+        }));
+        panel.querySelectorAll('.rr-build-tugrade').forEach(el => el.addEventListener('click', () => {
+            terrain.setTunnel({ slope: Number(el.dataset.value) });
+            this.renderTerrainPanel();
+        }));
+        panel.querySelectorAll('.rr-build-tufloor-mode').forEach(el => el.addEventListener('click', () => {
+            terrain.tunnelFloorAuto = el.dataset.value !== 'manual';
+            this.renderTerrainPanel();
+        }));
+        panel.querySelector('.rr-build-tufloor-val')?.addEventListener('change', event => {
+            const v = Number(event.target.value);
+            if (!Number.isFinite(v)) return;
+            terrain.setTunnel({ startFloor: Math.max(-40, Math.min(40, v)) });
+        });
+        bindRange('rr-build-tutwists', v => { terrain.tunnelTwists = v; }, percentOf);
+        panel.querySelectorAll('.rr-build-tufill').forEach(el => el.addEventListener('click', () => terrain.fillWithRock(el.dataset.profile || 'cave')));
+        panel.querySelector('.rr-build-tuclear')?.addEventListener('click', () => terrain.removeRock());
+        panel.querySelector('.rr-build-tufinish')?.addEventListener('click', () => terrain.finishTunnel());
+        panel.querySelector('.rr-build-tuback')?.addEventListener('click', () => terrain.undoTunnelPoint());
+        panel.querySelector('.rr-build-tucancel')?.addEventListener('click', () => terrain.cancelTunnel());
+        panel.querySelector('.rr-build-turemove')?.addEventListener('click', () => terrain.removeTunnel());
+        panel.querySelectorAll('.rr-build-tudraw').forEach(el => el.addEventListener('click', () => { terrain.cancelTunnel(); terrain.tunnelDraw = el.dataset.value; terrain.pickTunnel(-1); }));
+        panel.querySelectorAll('.rr-build-tupick').forEach(el => el.addEventListener('click', () => {
+            terrain.cancelTunnel();
+            const index = Number(el.dataset.value);
+            terrain.pickTunnel(index === terrain.tunnelSelected ? -1 : index);
+        }));
+        panel.querySelectorAll('.rr-build-tuopen').forEach(el => el.addEventListener('click', () => {
+            terrain.cancelTunnel();
+            terrain.connectTunnelToOpening(el.dataset.value);
+        }));
+        const rockTile = panel.querySelector('.rr-build-tumaterial');
+        rockTile?.addEventListener('click', () => {
+            if (typeof RRMaterialPopup === 'undefined') return;
+            if (RRMaterialPopup.isOpen()) { RRMaterialPopup.close(); return; }
+            this.openMaterials(rockTile, { materials: this.manager()?.materials?.() || [], current: rockTile.dataset.value, onPick: name => { if (name) terrain.setRockLook({ material: name }); } });
+        });
+        const rockTint = panel.querySelector('.rr-build-tutint');
+        if (rockTint && rockTint.tagName === 'BUTTON' && typeof RRColorPopup !== 'undefined') {
+            // The tint is in the rock's own mesh: laid again once the colour has settled.
+            RRColorPopup.bind(rockTint, hex => { clearTimeout(this._rockTintTimer); this._rockTintTimer = setTimeout(() => terrain.setRockLook({ tint: hex }), 300); });
+        }
+        else rockTint?.addEventListener('change', event => terrain.setRockLook({ tint: event.target.value }));
+        bindRange('rr-build-rwidth', v => { terrain.riverWidth = v; if (terrain.riverPending?.()) terrain._showRiver?.(null); }, v => v);
         bindRange('rr-build-rdepth', v => { terrain.riverDepth = v; }, v => v);
+        panel.querySelector('.rr-build-tcolour-reset')?.addEventListener('click', () => { terrain.editLook?.({ colour: '' }, 'commit'); this.renderTerrainPanel(); });
+        bindRange('rr-build-tflow', () => {}, v => Math.round(v * 100) + '%');
+        panel.querySelector('.rr-build-tflow')?.addEventListener('change', event => { terrain.editLook?.({ flow: Number(event.target.value) }, 'commit'); });
         panel.querySelector('.rr-build-rfinish')?.addEventListener('click', () => terrain.finishRiver());
         panel.querySelector('.rr-build-rback')?.addEventListener('click', () => terrain.undoRiverPoint());
         // A sheet's level: shown as the slider moves, set when it lets go.
@@ -1845,6 +1999,18 @@ class BuildHotbar {
                 onPick: name => { if (name && terrain.addGroundType({ material: name, name }) >= 0) this.renderTerrainPanel(); } });
         });
         panel.querySelectorAll('.rr-build-gsetfloor').forEach(el => el.addEventListener('click', event => { if (terrain.setGroundFloor(event.currentTarget.dataset.floor)) this.renderTerrainPanel(); }));
+        panel.querySelector('.rr-build-gpickfloor')?.addEventListener('click', () => {
+            const folder = this.parallaxFolder(), picker = window.reactor?.databaseEditorUI;
+            const assets = typeof RRAssetFiles !== 'undefined' ? RRAssetFiles : null;
+            if (!folder || !assets || !picker?.showImagePicker) return;
+            let files = [];
+            try { files = assets.listImageReferences(folder); } catch (error) { files = []; }
+            if (!files.length) { this.flash(this._tt('No parallax images found in img/parallaxes folder')); return; }
+            picker.showImagePicker(this._t('mapProps.pickFloor'), files,
+                name => { if (name && terrain.setGroundFloor(name)) this.renderTerrainPanel(); },
+                name => assets.imageUrlFor(folder, name), terrain.roomLook?.()?.floor || undefined,
+                { selectButtonLabel: this._tt('Use This Floor'), allowNone: false });
+        });
         panel.querySelectorAll('.rr-build-gtype').forEach(el => el.addEventListener('click', () => { terrain.editGroundType({}, 'commit'); terrain.groundType = Number(el.dataset.index); terrain.groundErase = false; this.renderTerrainPanel(); }));
         panel.querySelectorAll('.rr-build-gpreset').forEach(el => el.addEventListener('click', () => {
             const preset = TerrainManager.GROUND_PRESETS[Number(el.dataset.index)];
@@ -2025,9 +2191,10 @@ class BuildHotbar {
         if (!room || !this.is3D()) return `<div class="rr-build-note rr-build-wrap">${escape(this._t('build.needs3D'))}</div>`;
         const folder = this.parallaxFolder(), assets = typeof RRAssetFiles !== 'undefined' ? RRAssetFiles : null;
         const urlOf = name => { try { return name && folder && assets?.imageUrlFor ? assets.imageUrlFor(folder, name) : ''; } catch (error) { return ''; } };
-        const tile = (piece, label) => `<div class="rr-build-field rr-build-setting"><span>${escape(tt(label))}</span>`
+        const tile = (piece, label) => `<div class="rr-build-field rr-build-setting"><span>${escape(tt(label))}</span><div class="rr-build-levelrow">`
             + (typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-roomimg', value: room[piece], url: urlOf(room[piece]), blank: tt('None'), attrs: `data-piece="${piece}"` })
-                : `<button type="button" class="rr-btn-secondary rr-build-roomimg" data-piece="${piece}">${escape(room[piece] || tt('None'))}</button>`) + '</div>';
+                : `<button type="button" class="rr-btn-secondary rr-build-roomimg" data-piece="${piece}">${escape(room[piece] || tt('None'))}</button>`)
+            + (room[piece] ? `<button type="button" class="rr-btn-secondary rr-build-icon-btn rr-build-roomimg-clear" data-piece="${piece}" title="${escape(tt('Clear'))}" aria-label="${escape(tt('Clear'))}">×</button>` : '') + '</div></div>';
         const drift = value => (Math.round(value * 100) / 100).toString();
         const roomShape = room.shape || 'box';
         const shapeBtn = (value, label) => `<button type="button" class="rr-build-chip rr-build-roomshape" data-shape="${value}" aria-pressed="${roomShape === value}"><span>${escape(tt(label))}</span></button>`;
@@ -2035,12 +2202,16 @@ class BuildHotbar {
             ? tt('The wall picture wraps 360° around the dome; add a ceiling picture for a separate dome cap.')
             : roomShape === 'cylinder'
                 ? tt('The wall picture wraps 360° around the round wall, with a round ceiling overhead.')
-                : tt('The walls and the ceiling face inward: the camera looks past them into the room.');
+                : roomShape === 'pyramid'
+                    ? tt('Four sloped triangular walls meet at a central peak; add a ceiling picture for a pyramid cap.')
+                    : tt('The walls and the ceiling face inward: the camera looks past them into the room.');
+        const skyDrift = room.sky
+            ? range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -8, 8, 0.05, drift(room.skyScrollX))
+                + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -8, 8, 0.05, drift(room.skyScrollY))
+            : `<div class="rr-build-note rr-build-wrap">${escape(tt('Pick a Sky picture to enable sky drift.'))}</div>`;
         return `<div class="rr-build-note rr-build-wrap rr-build-lead">${escape(tt('The sky over the map and the room around it, from the pictures in img/parallaxes. Changes show at once.'))}</div>`
-            + section(tt('Sky'), tile('sky', 'Picture')
-                + range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -32, 32, 0.05, drift(room.skyScrollX))
-                + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -32, 32, 0.05, drift(room.skyScrollY)))
-            + section(tt('Room'), `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Room Shape'))}</span><div class="rr-build-choices">${shapeBtn('box', 'Rectangular')}${shapeBtn('dome', 'Dome')}${shapeBtn('cylinder', 'Cylinder')}</div></div>`
+            + section(tt('Sky'), tile('sky', 'Picture') + skyDrift)
+            + section(tt('Room'), `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Room Shape'))}</span><div class="rr-build-choices">${shapeBtn('box', 'Rectangular')}${shapeBtn('dome', 'Dome')}${shapeBtn('cylinder', 'Cylinder')}${shapeBtn('pyramid', 'Pyramid')}</div></div>`
                 + range('rr-build-roomh', tt('Height (tiles)'), room.height, 1, Math.max(64, room.height), 1, room.height)
                 + tile('floor', 'Floor')
                 // The floor's own tint and how large its picture is laid (a scale of 2 lays it twice as big).
@@ -2061,14 +2232,22 @@ class BuildHotbar {
         };
         const slider = (cls, key, show) => {
             const el = panel.querySelector('.' + cls);
+            if (!el) return;
             this.gestureRange(el, value => { live(el, { [key]: value }); panel.querySelector('.' + cls + '-value').textContent = show(value); }, keep);
         };
         slider('rr-build-skysx', 'skyScrollX', v => Math.round(v * 100) / 100);
         slider('rr-build-skysy', 'skyScrollY', v => Math.round(v * 100) / 100);
-        slider('rr-build-roomh', 'height', v => v);
+        // Room Height rebuilds room meshes: update readout live and commit once on release (zero mid-drag stutter).
+        const roomH = panel.querySelector('.rr-build-roomh');
+        roomH?.addEventListener('input', () => { panel.querySelector('.rr-build-roomh-value').textContent = roomH.value; });
+        roomH?.addEventListener('change', () => { keep(); terrain.setRoomLook({ height: Number(roomH.value) }, 'commit'); });
         panel.querySelectorAll('.rr-build-roomshape').forEach(btn => btn.addEventListener('click', () => {
             keep();
             if (terrain.setRoomLook({ shape: btn.dataset.shape || 'box' }, 'commit')) this.renderTerrainPanel();
+        }));
+        panel.querySelectorAll('.rr-build-roomimg-clear').forEach(btn => btn.addEventListener('click', () => {
+            keep();
+            if (terrain.setRoomLook({ [btn.dataset.piece]: '' }, 'commit')) this.renderTerrainPanel();
         }));
         // The floor's tint and scale lay the floor again, so each is kept when it settles, not at every step.
         const floorScale = panel.querySelector('.rr-build-floorscale');
@@ -2076,8 +2255,11 @@ class BuildHotbar {
         floorScale?.addEventListener('change', () => { keep(); terrain.setRoomLook({ floorScale: Number(floorScale.value) }, 'commit'); });
         const floorTint = panel.querySelector('.rr-build-floortint');
         if (floorTint && typeof RRColorPopup !== 'undefined') RRColorPopup.bind(floorTint, hex => {
+            // Preview via live mode and commit once after settling so dragging the wheel never floods Undo.
+            live(floorTint, { floorTint: hex });
+            panel.querySelector('.rr-build-floortintnone')?.setAttribute('aria-pressed', 'false');
             clearTimeout(this._floorTintTimer);
-            this._floorTintTimer = setTimeout(() => { keep(); terrain.setRoomLook({ floorTint: hex }, 'commit'); panel.querySelector('.rr-build-floortintnone')?.setAttribute('aria-pressed', 'false'); }, 250);
+            this._floorTintTimer = setTimeout(() => { keep(); }, 450);
         });
         panel.querySelector('.rr-build-floortintnone')?.addEventListener('click', () => { keep(); terrain.setRoomLook({ floorTint: '' }, 'commit'); this.renderTerrainPanel(); });
         panel.querySelectorAll('.rr-build-roomimg').forEach(el => el.addEventListener('click', () => {
@@ -2113,7 +2295,9 @@ class BuildHotbar {
         // The land is laid from the map's floor: without one there is nothing to lay.
         const bare = on && !terrain.hasGroundFloor(), floors = bare ? this.groundFloors() : [];
         const noFloor = !bare ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${escape(tt('Nothing shows past the border of a map with no floor.'))}</div>`
-            + (floors.length ? `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(floors[0])}">${tt('Set a floor')}</button></div>` : `<div class="rr-build-note rr-build-wrap">${tt('Choose one in Room and Sky.')}</div>`);
+            + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">${escape(tt('Choose floor…'))}</button>`
+            + (floors.length ? `<button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(floors[0])}">${escape(tt('Quick floor'))}</button>` : '')
+            + `</div>`;
         // The map view's Surroundings tick is off: the land is laid and not shown.
         const hidden = !on || edges.visible() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-shidden">${escape(tt('The land past the border is hidden in this view.'))}</div>`
             + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-sshow">${escape(tt('Show Surroundings'))}</button></div>`;
@@ -2522,7 +2706,14 @@ class BuildHotbar {
             pick: bush ? tt('Click a bush to take its colors and size into hand.') : tt('Click plants on the map to take their look into hand, to paint more like them.'),
             erase: bush ? tt('Drag to take away the bushes under the brush.') : tt('Drag to thin out or take away this kind under the brush.')
         };
-        let body = `<div class="rr-build-finishes rr-build-factions">${[['paint', t('foliage.paint')], ['recolor', tt('Recolor')], ['pick', tt('Pick')], ['erase', t('foliage.erase')]].map(([value, label]) => chip('rr-build-fmode', value, label, action === value)).join('')}</div>`
+        // Warn when the map's base ground is marked bare ("Nothing grows here") and this plant won't grow on bare ground.
+        const bareTypes = (terrain.groundTypes?.() || []).map((gt, idx) => ({ gt, idx })).filter(({ gt }) => gt && gt.bare && gt.biome);
+        const onBareOk = typeof Reactor3D !== 'undefined' && Array.isArray(Reactor3D.FOLIAGE_ON_BARE) && Reactor3D.FOLIAGE_ON_BARE.includes(slot);
+        const bareWarn = !onBareOk && bareTypes.length
+            ? `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('Base ground ({name}) has "Nothing grows here" enabled.').replace('{name}', bareTypes[0].gt.name || bareTypes[0].gt.material)}</div>`
+                + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-fallowbare" data-index="${bareTypes[0].idx}">${tt('Allow plants on {name}').replace('{name}', bareTypes[0].gt.name || bareTypes[0].gt.material)}</button></div>`
+            : '';
+        let body = bareWarn + `<div class="rr-build-finishes rr-build-factions">${[['paint', t('foliage.paint')], ['recolor', tt('Recolor')], ['pick', tt('Pick')], ['erase', t('foliage.erase')]].map(([value, label]) => chip('rr-build-fmode', value, label, action === value)).join('')}</div>`
             + `<div class="rr-build-note rr-build-wrap rr-build-lead">${ACTION_HINT[action]}</div>`;
         // Quick colors: a palette's colors for this kind alone, as a chip with its colors on it.
         const paletteNames = { meadow: 'Meadow', autumn: 'Autumn', dry: 'Dry', snow: 'Snow-dusted', violet: 'Alien violet', teal: 'Alien teal', crimson: 'Alien crimson', glow: 'Glowing' };
@@ -2561,7 +2752,8 @@ class BuildHotbar {
                 + range('rr-build-flean', tt('Lean'), own.lean, 0, 3, 0.05, pct(own.lean))
                 + range('rr-build-fvaryk', tt('Variety'), own.vary, 0, 1, 0.05, pct(own.vary));
         }
-        const naturalOn = bush ? !terrain.bushColour && !terrain.bushBloom : !terrain.foliageLook[slot];
+        const heldLook = terrain.foliageLook[slot] || {};
+        const naturalOn = bush ? !terrain.bushColour && !terrain.bushBloom : !heldLook.colour && !heldLook.tip && !heldLook.glow && !heldLook.colours;
         colourCard += `<div class="rr-build-note rr-build-wrap">${tt('Quick colors')}</div><div class="rr-build-finishes rr-build-pair">${quick}${chip('rr-build-fnatural', '', t('foliage.natural'), naturalOn)}</div>`
             + note(tt('For what you paint next; plants already on the map keep theirs. Recolor brushes it onto them.'));
         const brush = range('rr-build-fradius', t('terrain.radius'), terrain.radius, 1, 12, 0.5, terrain.radius)
@@ -2624,14 +2816,29 @@ class BuildHotbar {
         colour('rr-build-fleaves', hex => { terrain.bushColour = hex; unpress(); });
         colour('rr-build-fbloom', hex => { terrain.bushBloom = hex; unpress(); panel.querySelector('.rr-build-fbloomnone')?.setAttribute('aria-pressed', 'false'); });
         panel.querySelector('.rr-build-fbloomnone')?.addEventListener('click', () => { terrain.bushBloom = ''; this.renderFoliagePanel(); });
-        panel.querySelector('.rr-build-fnatural')?.addEventListener('click', () => {
-            if (bush) { terrain.bushColour = ''; terrain.bushBloom = ''; } else delete terrain.foliageLook[slot];
+        panel.querySelector('.rr-build-fallowbare')?.addEventListener('click', event => {
+            const idx = Number(event.currentTarget.dataset.index);
+            const prev = terrain.groundType;
+            terrain.groundType = idx;
+            terrain.editGroundType?.({ bare: false }, 'commit');
+            terrain.groundType = prev;
             this.renderFoliagePanel();
         });
-        // The wind is the map's: kept as one step when a slider lets go.
+        panel.querySelector('.rr-build-fnatural')?.addEventListener('click', () => {
+            if (bush) { terrain.bushColour = ''; terrain.bushBloom = ''; }
+            else if (terrain.foliageLook[slot]) {
+                // Only clear color keys so Shape sliders (Height, Thickness, Lean, Variety) are preserved!
+                for (const k of ['colour', 'tip', 'glow', 'colours']) delete terrain.foliageLook[slot][k];
+                if (!Object.keys(terrain.foliageLook[slot]).length) delete terrain.foliageLook[slot];
+            }
+            this.renderFoliagePanel();
+        });
+        // The wind is the map's: kept as one step when a slider lets go (re-sync sliders if rejected).
         const windRange = (cls, key, show) => {
             bindRange(cls, () => {}, show);
-            panel.querySelector('.' + cls)?.addEventListener('change', event => { terrain.setWind?.({ [key]: Number(event.target.value) }); });
+            panel.querySelector('.' + cls)?.addEventListener('change', event => {
+                if (!terrain.setWind?.({ [key]: Number(event.target.value) })) this.renderFoliagePanel();
+            });
         };
         windRange('rr-build-fwinddir', 'dir', v => Math.round(v) + '°');
         windRange('rr-build-fwindstr', 'strength', pct);
@@ -2770,15 +2977,21 @@ class BuildHotbar {
         }).filter(Boolean);
     }
 
-    /** Ground pictures a map could take as its floor (img/parallaxes, the `!` ones first, grass before the rest). */
-    groundFloors() {
+    /** Ground pictures a map could take as its floor (img/parallaxes, excluding walls/ceilings/skies/cores; cave floors first when `preferCave`). */
+    groundFloors(preferCave = !!this.terrain?.()?.solidRock?.()) {
         try {
             const project = this.projectController?.getCurrentProject?.() || this.projectController?.currentProject;
             if (!project?.path || typeof require !== 'function') return [];
             const fs = require('fs'), path = require('path'), dir = path.join(project.path, 'img', 'parallaxes');
             const names = fs.readdirSync(dir).filter(file => /\.(png|png_|jpg|webp|jxl)$/i.test(file)).map(file => file.replace(/\.[^.]+$/, ''));
-            const rank = name => (/grass/i.test(name) ? 0 : 2) + (name.startsWith('!') ? 0 : 1);
-            return names.filter(name => name.startsWith('!') || /grass|ground|floor/i.test(name)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+            const nonFloor = /walls?|ceiling|sky|core|backdrop|horizon|clouds?|stars?/i;
+            const floorsOnly = names.filter(name => !nonFloor.test(name) && (name.startsWith('!') || /grass|ground|floor|cave|dirt|rock|sand|snow|stone|road/i.test(name)));
+            const rank = name => {
+                if (preferCave && /cave/i.test(name)) return 0;
+                if (preferCave && /rock|dirt|stone|floor/i.test(name)) return 1;
+                return (/grass/i.test(name) ? 0 : /floor|ground/i.test(name) ? 1 : 2) + (name.startsWith('!') ? 0 : 1);
+            };
+            return floorsOnly.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
         } catch (error) { return []; }
     }
 
@@ -2814,12 +3027,15 @@ class BuildHotbar {
         const manager = this.manager();
         const level = this.root.querySelector('.rr-build-level-now');
         if (level) level.textContent = String(manager.level);
-        // A selection change or a live drag redraws the panel, without stealing a field being typed in.
+        const panelLevel = this.panel.querySelector('.rr-build-level-value');
+        if (panelLevel && panelLevel !== document.activeElement) panelLevel.value = String(manager.level);
+        // Never tear down the panel DOM mid-typing or while dragging an open color picker popup.
         if (document.activeElement && this.panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+        if (typeof RRColorPopup !== 'undefined' && RRColorPopup.isOpen?.()) return;
         const piece = manager.selectedPiece?.();
         // A flight's steps and a ladder's size are its other pieces (an undo can change them under the same foot).
         const flight = piece && piece.kind === 'stair' ? manager.stairFlight?.(piece) : piece && piece.kind === 'ladder' ? manager.ladderFlight?.(piece) : null;
-        const shape = JSON.stringify([manager.selected, manager.selectedIds, manager.selectedGroup, manager.mode, manager.kind, manager.material, manager.rot, manager.gizmoMode, piece && piece.kind, piece && piece.material, piece && piece.rot, flight && [flight.steps, flight.width, flight.height]]);
+        const shape = JSON.stringify([manager.selected, manager.selectedIds, manager.selectedGroup, manager.mode, manager.kind, manager.level, manager.material, manager.rot, manager.gizmoMode, manager.isShape?.(manager.kind) ? manager.sizeFor?.(manager.kind) : null, piece && piece.kind, piece && piece.material, piece && piece.rot, flight && [flight.steps, flight.width, flight.height]]);
         const key = shape + JSON.stringify(piece || null);
         if (key === this._panelKey) return;
         // The same piece moved, turned or sized (a handle drag): the numbers follow in place.
@@ -2836,7 +3052,7 @@ class BuildHotbar {
         const round = n => Math.round(n * 100) / 100;
         const values = {
             'rr-build-pos': { x: round(piece.x + 0.5 + (piece.offset ? piece.offset[0] || 0 : 0)), y: round(piece.y + 0.5 + (piece.offset ? piece.offset[1] || 0 : 0)), z: piece.z },
-            'rr-build-turn': { angle: piece.angle || 0, tilt: piece.tilt || 0, roll: piece.roll || 0 },
+            'rr-build-turn': { angle: (((piece.angle || 0) + (piece.rot || 0) * 90) % 360 + 360) % 360, tilt: piece.tilt || 0, roll: piece.roll || 0 },
             'rr-build-size': { 0: (piece.size || [])[0], 1: (piece.size || [])[1], 2: (piece.size || [])[2] }
         };
         for (const [cls, byKey] of Object.entries(values)) {
@@ -2944,21 +3160,48 @@ class BuildHotbar {
         this._flashTimer = setTimeout(() => note.classList.remove('is-shown'), 2400);
     }
 
-    /** Number keys pick slots. */
+    /** Number keys pick slots; `[`/`]` step brush size, `X` toggles eraser, `Esc` cancels active pick/mode. */
     handleKey(event) {
         if (!this.visible) return;
         const target = event.target;
-        if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-        if (target?.isContentEditable || event.ctrlKey || event.metaKey || event.altKey) return;
+        const isTyping = typeof UIManager !== 'undefined' && UIManager.isTextEntry
+            ? UIManager.isTextEntry(target)
+            : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
+                || (target.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(target.type || ''))));
+        if (isTyping || event.ctrlKey || event.metaKey || event.altKey) return;
         if (window.reactor?.uiManager?.isEditorModalOpenForGlobalShortcuts?.()) return;
+        const grp = this.group(), ter = this.terrain();
         // A river being clicked out: Enter lays it, Escape drops the course.
-        if (this.group() === 'terrain' && this.terrain()?.handleRiverKey?.(event)) { event.preventDefault(); event.stopPropagation(); return; }
+        if (grp === 'terrain' && ter?.handleRiverKey?.(event)) { event.preventDefault(); event.stopPropagation(); return; }
         // A curved road being clicked out: Enter lays it, Escape drops it, Backspace takes off its last point.
-        if (this.group() === 'terrain' && this.terrain()?.handlePathKey?.(event)) { event.preventDefault(); event.stopPropagation(); return; }
-        // Escape lets go of the sheet the Look panel holds.
-        if (event.key === 'Escape' && this.group() === 'terrain' && this.terrain()?.mode === 'look' && this.terrain().selectedWater) {
+        if (grp === 'terrain' && ter?.handlePathKey?.(event)) { event.preventDefault(); event.stopPropagation(); return; }
+        if (grp === 'terrain' && ter?.handleTunnelKey?.(event)) { event.preventDefault(); event.stopPropagation(); return; }
+        // Escape cancels Flatten Pick, or clears Look's selected water sheet.
+        if (event.key === 'Escape' && grp === 'terrain' && ter) {
+            if (ter._pickHeight) {
+                event.preventDefault(); event.stopPropagation();
+                ter._pickHeight = false;
+                this.renderTerrainPanel();
+                return;
+            }
+            if (ter.mode === 'look' && ter.selectedWater) {
+                event.preventDefault(); event.stopPropagation();
+                ter.selectWater(null);
+                return;
+            }
+        }
+        // `[` / `]` step brush size across Terrain (non-tunnel) and Foliage tools.
+        if ((event.key === '[' || event.key === ']') && (grp === 'foliage' || (grp === 'terrain' && !this.rockInHand() && ter?.mode !== 'tunnel'))) {
+            if (ter?.adjustBrushSize?.(event.key === ']' ? 1 : -1)) {
+                event.preventDefault(); event.stopPropagation();
+                return;
+            }
+        }
+        // `X` toggles the group's Eraser in Terrain (ground eraser) and Foliage (foliage eraser).
+        if (String(event.key || '').toLowerCase() === 'x' && (grp === 'foliage' || (grp === 'terrain' && !this.rockInHand()))) {
             event.preventDefault(); event.stopPropagation();
-            this.terrain().selectWater(null);
+            if (grp === 'foliage') this.pick(this.activeSlot() === 'ferase' ? (this._lastFoliage !== 'ferase' && this._lastFoliage ? this._lastFoliage : 'grass') : 'ferase');
+            else this.pick(this.activeSlot() === 'terase' ? 'ground' : 'terase');
             return;
         }
         if (/^[0-9]$/.test(event.key)) {

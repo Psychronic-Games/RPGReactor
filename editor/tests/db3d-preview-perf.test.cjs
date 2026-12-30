@@ -118,3 +118,34 @@ test('still previews stop repainting; anything active keeps the refresh rate', (
     const picker = fs.readFileSync(path.join(repoRoot, 'src', 'event', 'ModelGraphicPicker.js'), 'utf8');
     assert.match(picker, /if \(!active && !this\._previewDirty\) \{\s*this\._raf = requestAnimationFrame\(tick\);\s*return;/);
 });
+
+test('3D Models tab defers collapsed stats, reuses loaded clips, and prioritizes visible thumbnails', async () => {
+    const ed = Object.create(Database3DEditor.prototype);
+    // Collapsed Model Specifications card skips synchronous GLB analysis until expanded.
+    let statsReads = 0;
+    const statsEl = { style: { display: 'none' }, innerHTML: '' };
+    ed._detail = { querySelector: sel => (sel === '.r3d-stats' ? statsEl : null) };
+    ed._sectionsCollapsed = { stats: true };
+    ed._t = s => s;
+    ed.selectedName = 'Actors/Hero';
+    ed.listModels = () => [{ name: 'Actors/Hero', ext: '.glb' }];
+    ed.modelStats = () => { statsReads++; return null; };
+    ed.renderModelStats({ name: 'Actors/Hero', ext: '.glb' });
+    assert.equal(statsReads, 0, 'collapsed stats panel does not read GLB bytes synchronously');
+    assert.equal(ed._statsDeferred, true);
+    ed.toggleSection('stats', false);
+    assert.equal(statsReads, 1, 'expanding stats panel computes stats on demand');
+    // Embedded clip names reuse the already-loaded template clips (filtering library motions) with zero disk I/O.
+    ed._template = { __reactorClips: [{ name: 'Idle' }, { name: Database3DEditor.LIBRARY_PREFIX + 'Walk' }, { name: 'Attack' }] };
+    ed._pinnedTemplate = 'Actors/Hero';
+    const clips = await ed._readEmbeddedClips({ name: 'Actors/Hero' });
+    assert.deepEqual(clips, ['Idle', 'Attack']);
+    // Visible rows in the scroll container are picked ahead of off-screen rows.
+    const listBox = { getBoundingClientRect: () => ({ top: 0, bottom: 200, height: 200 }) };
+    const rects = { offTop: { top: -500, bottom: -470, height: 30 }, inView: { top: 80, bottom: 110, height: 30 }, offBottom: { top: 900, bottom: 930, height: 30 } };
+    ed._detail = { querySelector: sel => (sel === '.r3d-model-list' ? listBox : null) };
+    ed._thumbRow = name => ({ getBoundingClientRect: () => rects[name] });
+    const pending = [{ name: 'offTop' }, { name: 'offBottom' }, { name: 'inView' }];
+    assert.equal(ed._takeNextPendingThumbnail(pending).name, 'inView');
+    assert.deepEqual(pending.map(e => e.name), ['offTop', 'offBottom']);
+});

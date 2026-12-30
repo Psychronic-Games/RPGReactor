@@ -661,12 +661,15 @@ class UIManager {
             }
 
             const activeElement = document.activeElement;
-            const isTextInput = activeElement && (
-                activeElement.tagName === 'INPUT' ||
-                activeElement.tagName === 'TEXTAREA' ||
-                activeElement.tagName === 'SELECT' ||
-                activeElement.isContentEditable
-            );
+            // Only treat real text-entry controls as typing; sliders and checkboxes never swallow Delete/Ctrl+D!
+            const isTextInput = UIManager.isTextEntry
+                ? UIManager.isTextEntry(activeElement)
+                : !!(activeElement && (
+                    activeElement.tagName === 'TEXTAREA' ||
+                    activeElement.tagName === 'SELECT' ||
+                    activeElement.isContentEditable ||
+                    (activeElement.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(activeElement.type || ''))
+                ));
             const arrowDelta = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
                 ? {
                     ArrowLeft: [-1, 0],
@@ -684,20 +687,27 @@ class UIManager {
             const lightsManager = window.reactor?.projectController?.lightingManager || window.reactor?.lightingManager;
             const particlesManager = window.reactor?.particlesManager;
             const objectTool = lightsManager?.active ? lightsManager : particlesManager?.active ? particlesManager : (propsManager?.active ? propsManager : null);
-            // Copy, paste and duplicate of models and built pieces, when one of those tools holds the map.
+            // Copy, paste and duplicate of models, lights and built pieces, when one of those tools holds the map.
             if (commandModifier && !e.altKey && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase()) && !isTextInput && !eventEditorOpen) {
+                const key = e.key.toLowerCase();
+                if (key === 'd' && lightsManager?.active && lightsManager.selectedId && typeof lightsManager.duplicateSelected === 'function') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.repeat) lightsManager.duplicateSelected();
+                    return;
+                }
                 const map3d = window.reactor?.mapEditor3D;
                 // Building in any slot keeps the keys (only Select copies pieces): a piece in hand never copies or pastes the whole map.
                 const worldTool = window.reactor?.modelPropsManager?.active || window.reactor?.pieceBuilderManager?.active || window.reactor?.buildHotbar?.visible;
                 if (worldTool && map3d?.handleClipboardKey) {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (!e.repeat) map3d.handleClipboardKey(e.key.toLowerCase());
+                    if (!e.repeat) map3d.handleClipboardKey(key);
                     return;
                 }
             }
             // Building in the world (the Build bar up, or its pieces tool) owns Delete too: a selected
-            // piece goes, and the key never reaches the map list behind it.
+            // piece or moved building goes, and the key never reaches the map list behind it.
             const piecesManager = window.reactor?.projectController?.pieceBuilderManager || window.reactor?.pieceBuilderManager;
             const building = !!(piecesManager?.active || window.reactor?.buildHotbar?.visible || window.reactor?.terrainManager?.active);
             if ((e.key === 'Delete' || e.key === 'Backspace') && !isTextInput && !eventEditorOpen && !objectTool && building
@@ -705,6 +715,7 @@ class UIManager {
                 e.preventDefault();
                 e.stopPropagation();
                 if (piecesManager?.active && piecesManager.mode === 'select' && piecesManager.selectionIds?.().length) piecesManager.removeSelection();
+                else if (piecesManager?.active && piecesManager.mode === 'move' && piecesManager.selectedGroup) piecesManager.removeSelectedGroup();
                 return;
             }
             if ((e.key === 'Delete' || e.key === 'Backspace') && !isTextInput && !eventEditorOpen

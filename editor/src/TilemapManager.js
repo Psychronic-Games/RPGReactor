@@ -826,6 +826,9 @@ class TilemapManager {
         // Create layers
         this.layers.checkerboard = new PIXI.Container();
         this.layers.parallax = new PIXI.Container();
+        this.layers.caveBlueprint = new PIXI.Container();
+        this.layers.caveBlueprint.eventMode = 'none';
+        this.layers.caveBlueprint.interactiveChildren = false;
         // Map image layers ($dataMap.rrImageLayers), one container per depth in the game's
         // order: behind the map, over the lower tiles, with the characters, over everything;
         // and the marks of the tiles a selected layer blocks. Nothing in them takes input.
@@ -942,6 +945,7 @@ class TilemapManager {
         this.container.addChild(this._hitSurface);
         this.container.addChild(this.layers.checkerboard);
         this.container.addChild(this.layers.parallax);
+        this.container.addChild(this.layers.caveBlueprint);
         this.container.addChild(this.layers.imageBack);
         this.container.addChild(this.layers.ground);
         this.container.addChild(this.layers.a1ground);
@@ -2452,7 +2456,10 @@ class TilemapManager {
         if (!options.virtualRefresh) this.renderPreviewBackground(width, height);
 
         // Render parallax background (non-blocking - loads in background while tiles render)
-        if (!options.virtualRefresh) this.renderParallax();
+        if (!options.virtualRefresh) {
+            this.renderParallax();
+            this.renderCaveBlueprint();
+        }
 
         // Render tile layers
         // Layer 0: Ground tiles
@@ -3383,6 +3390,65 @@ class TilemapManager {
                 this.layers.parallax.visible = false;
             }
         }
+    }
+
+    /**
+     * Draw a lightweight 2D cave blueprint over the parallax on 3D cave maps (`solidRock` tunnels/rooms, or
+     * floor-level rock walls on tileless 3D maps) so 2D view remains readable when placing events or checking layout.
+     */
+    renderCaveBlueprint() {
+        const layer = this.layers?.caveBlueprint;
+        if (!layer || typeof PIXI === 'undefined') return;
+        layer.removeChildren().forEach(c => c.destroy?.({ children: true }));
+        const map = this.currentMap, r3 = map?.reactor3d;
+        if (!map || !r3) { layer.visible = false; return; }
+        const tw = this.TILE_WIDTH, th = this.TILE_HEIGHT;
+        const solid = r3.solidRock && typeof r3.solidRock === 'object' ? r3.solidRock : null;
+        const rocks = !solid && Array.isArray(r3.pieces) && /<3d>/i.test(map.note || '')
+            ? r3.pieces.filter(p => p && p.kind === 'rock' && !(Number(p.z) >= 8))
+            : [];
+        if (!solid && rocks.length < 20) { layer.visible = false; return; }
+        const g = new PIXI.Graphics();
+        if (solid) {
+            // Un-dug rock dark tint across the map, with dug tunnels and rooms outlined clearly on top.
+            g.rect(0, 0, map.width * tw, map.height * th).fill({ color: 0x0b0e14, alpha: 0.58 });
+            const runs = Array.isArray(solid.runs) ? solid.runs : [];
+            for (const run of runs) {
+                const pts = Array.isArray(run?.points) ? run.points : [];
+                if (!pts.length) continue;
+                const rad = Math.max(1, (Number(run.width) || 5) * 0.5);
+                for (let i = 0; i < pts.length; i++) {
+                    const a = pts[i], rA = rad * (Number(a[3]) || 1) * tw;
+                    g.circle(a[0] * tw, a[1] * th, rA).fill({ color: 0x9cc4e8, alpha: 0.24 });
+                    if (i + 1 < pts.length) {
+                        const b = pts[i + 1];
+                        g.moveTo(a[0] * tw, a[1] * th).lineTo(b[0] * tw, b[1] * th)
+                            .stroke({ width: rA * 2, color: 0x9cc4e8, alpha: 0.24, cap: 'round', join: 'round' });
+                    }
+                }
+                // Crisp center/boundary guide line for reading tunnel layout at a glance.
+                if (pts.length === 1) {
+                    g.circle(pts[0][0] * tw, pts[0][1] * th, rad * tw).stroke({ width: 2, color: 0x8fd3ff, alpha: 0.65 });
+                } else {
+                    g.moveTo(pts[0][0] * tw, pts[0][1] * th);
+                    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] * tw, pts[i][1] * th);
+                    g.stroke({ width: 2, color: 0x8fd3ff, alpha: 0.6 });
+                }
+            }
+        } else {
+            // Piece-built cave (like Hollow Ridge Cave): draw floor-level rock footprints so corridors & chambers stand out in 2D.
+            for (const p of rocks) {
+                const sx = Math.max(1, (Array.isArray(p.size) ? Number(p.size[0]) : 1) || 1);
+                const sz = Math.max(1, (Array.isArray(p.size) ? Number(p.size[2]) : 1) || 1);
+                const ox = Array.isArray(p.offset) ? Number(p.offset[0]) || 0 : 0;
+                const oz = Array.isArray(p.offset) ? Number(p.offset[1]) || 0 : 0;
+                g.ellipse((p.x + 0.5 + ox) * tw, (p.y + 0.5 + oz) * th, sx * 0.48 * tw, sz * 0.48 * th)
+                    .fill({ color: 0x161920, alpha: 0.52 })
+                    .stroke({ width: 1.5, color: 0x8b95a8, alpha: 0.32 });
+            }
+        }
+        layer.addChild(g);
+        layer.visible = true;
     }
 
     // RPG Maker MZ tile checking functions

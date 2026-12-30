@@ -639,9 +639,27 @@ Reactor3D.normalizePiece = function(raw, mapData) {
     if (kind === "roof" && Number(raw.rise) > 0 && Math.abs(Number(raw.rise) - 1) > 1e-6) piece.rise = Math.round(Math.max(this.ROOF_RISE.min, Math.min(this.ROOF_RISE.max, Number(raw.rise))) * 4) / 4;
     // A rock's top (`cap`: a material, or "ground" for the map's own floor).
     if (kind === "rock" && typeof raw.cap === "string" && raw.cap.trim()) piece.cap = raw.cap.trim();
+    if (kind === "rock" && raw.solid) piece.solid = raw.solid;
     // Any piece's `tint`: a colour laid over its material (a red-painted wall without a red material).
     if (typeof raw.tint === "string" && /^#[0-9a-f]{6}$/i.test(raw.tint) && raw.tint.toLowerCase() !== "#ffffff") piece.tint = raw.tint.toLowerCase();
     return piece;
+};
+
+/**
+ * The pieces a map is built from, as stored, and, on a map of solid rock (`solidRock`, below), that rock as one more:
+ * a rock piece standing for the whole mass, last in the list. The joined list is kept by both, so what is cached by
+ * the list (the cell index) holds until either is written anew.
+ */
+Reactor3D.piecesRaw = function(mapData) {
+    const sidecar = mapData && mapData.reactor3d, raw = sidecar && sidecar.pieces, solid = sidecar && sidecar.solidRock;
+    if (!solid || typeof solid !== "object") return raw;
+    const memo = this._solidRockMemo || (this._solidRockMemo = new WeakMap());
+    const known = memo.get(solid);
+    if (known && known.raw === raw) return known.list;
+    const mass = { id: 0, kind: "rock", x: 0, y: 0, z: 0, rot: 0, size: [1, 1, 1], material: solid.material || "Rock", tint: solid.tint, solid };
+    const list = (Array.isArray(raw) ? raw : []).concat([mass]);
+    memo.set(solid, { raw, list });
+    return list;
 };
 
 /**
@@ -655,8 +673,7 @@ Reactor3D.normalizePiece = function(raw, mapData) {
  * the index is ready and cached in `_pieceIndexMemo`.
  */
 Reactor3D.stepPieceIndex = function(mapData, budgetMs) {
-    const sidecar = mapData && mapData.reactor3d;
-    const raw = sidecar && sidecar.pieces;
+    const raw = this.piecesRaw(mapData);
     if (!Array.isArray(raw) || !raw.length) return true;
     const memo = this._pieceIndexMemo || (this._pieceIndexMemo = new WeakMap());
     if (memo.has(raw)) return true;
@@ -703,7 +720,7 @@ Reactor3D.stepPieceIndex = function(mapData, budgetMs) {
                     const key = column.y * 65536 + column.x;
                     let stack = wip.cells.get(key);
                     if (!stack) wip.cells.set(key, stack = []);
-                    stack.push(Object.assign({}, column.piece, { x: column.x, y: column.y, z: column.z, rockTop: column.top, standIn: true, anchor: [column.piece.x, column.piece.y] }));
+                    stack.push(Object.assign({}, column.piece, { x: column.x, y: column.y, z: column.z, rockTop: column.top, rockFoot: column.rockFoot, bridge: !!column.bridge, standIn: true, anchor: [column.piece.x, column.piece.y] }));
                 }
                 wip.rockIdx = end;
                 if (wip.rockIdx < clen && clock() - start >= limit) return false;
@@ -734,8 +751,7 @@ Reactor3D.stepPieceIndex = function(mapData, budgetMs) {
 };
 
 Reactor3D.pieceIndex = function(mapData) {
-    const sidecar = mapData && mapData.reactor3d;
-    const raw = sidecar && sidecar.pieces;
+    const raw = this.piecesRaw(mapData);
     if (!Array.isArray(raw) || !raw.length) return null;
     const memo = this._pieceIndexMemo || (this._pieceIndexMemo = new WeakMap());
     const known = memo.get(raw);
@@ -766,7 +782,7 @@ Reactor3D.pieceIndex = function(mapData) {
             const key = column.y * 65536 + column.x;
             let stack = cells.get(key);
             if (!stack) cells.set(key, stack = []);
-            stack.push(Object.assign({}, column.piece, { x: column.x, y: column.y, z: column.z, rockTop: column.top, standIn: true, anchor: [column.piece.x, column.piece.y] }));
+            stack.push(Object.assign({}, column.piece, { x: column.x, y: column.y, z: column.z, rockTop: column.top, rockFoot: column.rockFoot, bridge: !!column.bridge, standIn: true, anchor: [column.piece.x, column.piece.y] }));
         }
     }
     // Each cell's stack from the ground up, which is the order the surface
@@ -799,7 +815,7 @@ Reactor3D.pieceIndex = function(mapData) {
  * in the frame the copy is first asked about. False when there is nothing to share.
  */
 Reactor3D.sharePieceIndex = function(from, to) {
-    const a = from && from.reactor3d && from.reactor3d.pieces, b = to && to.reactor3d && to.reactor3d.pieces;
+    const a = this.piecesRaw(from), b = this.piecesRaw(to);
     const memo = this._pieceIndexMemo;
     if (!memo || !Array.isArray(a) || !Array.isArray(b) || a === b || a.length !== b.length || memo.has(b)) return false;
     if (from.width !== to.width || from.height !== to.height) return false;
@@ -1027,15 +1043,19 @@ Reactor3D.pieceSurfaceAt = function(mapData, wx, wz, near, base) {
             const anchor = Array.isArray(piece.anchor) ? piece.anchor : null;
             anchorDelta = this.pieceBaseAt(mapData, anchor ? anchor[0] : piece.x, anchor ? anchor[1] : piece.y) - cellBase;
         }
-        // A shape's foot over this cell: its `z` is above its anchor cell's ground, so a deck laid from
-        // one bank stands lower over a higher bank (a rock's columns already carry their own cell's foot).
-        const foot = (hasShapeBase && !Number.isFinite(piece.rockTop)) ? piece.z + anchorDelta : piece.z;
+        // A shape's foot over this cell: its `z` is above its anchor cell's ground; rock columns carry `rockFoot`
+        // relative to anchorBase so steeply-sloped cells under an overpass edge stay in the same frame as `rockTop`.
+        const foot = Number.isFinite(piece.rockFoot) ? piece.rockFoot + anchorDelta
+            : (hasShapeBase && !Number.isFinite(piece.rockTop)) ? piece.z + anchorDelta : piece.z;
         if (foot > surface + reach) {
             // A rock overhead (an arch, a ledge) is a mass, not a slab: only one already up near its
             // top stands on it; anyone else walks under it.
             let topVal = NaN;
             let upper = foot;
             if (piece.kind === "rock" && Number.isFinite(piece.rockTop)) {
+                // Solid rock's outer roof has no top to stand on, EXCEPT an internal bridge slab separating
+                // stacked multi-level tunnels (overpass floor above a lower tunnel ceiling).
+                if (piece.solid && !piece.bridge) break;
                 topVal = this.pieceTop(piece, u, v) + anchorDelta;
                 upper = topVal;
             }
@@ -2412,6 +2432,7 @@ const rockBoxDistance = (f, x, y, z) => {
  * tile up, not tilted) reaches `ROCK_SINK` further down.
  */
 Reactor3D.rockFrame = function(piece, base) {
+    if (piece.solid) return this.solidRockFrame(piece);
     const at = this.shapePlacer(piece, base);
     const c = at(0.5, 0.5, 0.5);
     const axis = (u, y, v) => { const p = at(u, y, v); return [p[0] - c[0], p[1] - c[1], p[2] - c[2]]; };
@@ -2438,17 +2459,197 @@ Reactor3D.rockFrame = function(piece, base) {
     };
 };
 
+//-----------------------------------------------------------------------------
+// Solid rock and tunnels
+//
+// `solidRock` in the sidecar fills the whole map with rock, and its `runs` are
+// the tunnels dug through it: { points: [[x, y, floor, wide], ...], width,
+// height, rough }, x and y in tiles, `floor` the world height of the tunnel's
+// floor there and `wide` its width there beside the run's own (1 the same).
+// The rock is part of the rock field above, as a mass with the tunnels taken
+// out of it, so only a tunnel's own walls and roof are ever meshed: rock with
+// nothing dug through it costs nothing. Its floor is the map's ground, which
+// the editor's Tunnel tool shapes as it digs. The mass is seen from inside
+// only, so a view from above looks down into the tunnels.
+
+/** How far a tunnel's hollow goes down under its floor, so the ground and never the rock is what is stood on. */
+Reactor3D.TUNNEL_SINK = 1.5;
+
+/** The solid rock of a map as the field reads it: a segment for every step of every tunnel or indoor hallway. */
+Reactor3D.solidRockFrame = function(piece) {
+    const segs = [], n = (v, or) => { const k = Number(v); return Number.isFinite(k) ? k : or; };
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    const defaultProfile = piece && piece.solid && (piece.solid.profile === "hall" || piece.solid.profile === "vault") ? piece.solid.profile : "cave";
+    for (const run of Array.isArray(piece.solid.runs) ? piece.solid.runs : []) {
+        const points = Array.isArray(run && run.points) ? run.points.filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]))) : [];
+        const profile = run && (run.profile === "hall" || run.profile === "vault" || run.profile === "cave") ? run.profile : defaultProfile;
+        const half = Math.max(1, n(run && run.width, 5) / 2), high = Math.max(this.ROCK_HEADROOM + 0.5, n(run && run.height, 5));
+        const rough = Math.max(0, Math.min(1, n(run && run.rough, profile === "hall" ? 0 : profile === "vault" ? 0.1 : 0.45)));
+        const amp = profile === "hall" ? 0 : profile === "vault" ? rough * 0.3 : (0.15 + 0.95 * rough);
+        const depth = run && Number.isFinite(Number(run.depth)) ? Math.max(1, Number(run.depth) / 2) : half;
+        for (let i = 0; i < points.length; i++) {
+            const a = points[i], b = points[i + 1] || a;
+            if (b === a && i > 0) break;
+            const r0 = half * Math.max(0.3, n(a[3], 1)), r1 = half * Math.max(0.3, n(b[3], 1)), f0 = n(a[2], 0), f1 = n(b[2], 0);
+            // Wide places are higher too, by half as much (caves); flat indoor hallways hold exact ceiling height.
+            const h0 = profile === "hall" ? high : high * (0.5 + 0.5 * Math.max(1, n(a[3], 1)));
+            const h1 = profile === "hall" ? high : high * (0.5 + 0.5 * Math.max(1, n(b[3], 1)));
+            // A wide, low hollow's bumps reach out by as much more as it is wide.
+            const wide = Math.max(r0, r1, depth), low = Math.max(1, Math.min(wide, high * 0.6)), pad = wide + amp * 1.6 * wide / low + 2, x0 = Number(a[0]), z0 = Number(a[1]), x1 = Number(b[0]), z1 = Number(b[1]);
+            const seg = { x0, z0, x1, z1, f0, f1, r0, r1, h0, h1, amp, profile, depth, sink: this.TUNNEL_SINK, overpass: false,
+                // The noise may push the rock in only so far: a way through stays, wide and high enough to walk.
+                give: Math.max(0.15, Math.min(Math.min(r0, r1) - 1.2, high - this.ROCK_HEADROOM - 0.6, low * 0.5)),
+                min: [Math.min(x0, x1) - pad, Math.min(f0, f1) - this.TUNNEL_SINK - 2, Math.min(z0, z1) - pad],
+                max: [Math.max(x0, x1) + pad, Math.max(f0 + h0, f1 + h1) + amp * 1.6 + 2, Math.max(z0, z1) + pad] };
+            segs.push(seg);
+            for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], seg.min[k]); max[k] = Math.max(max[k], seg.max[k]); }
+        }
+    }
+    // Tag overpass segments that cross over a lower tunnel (either another run or a lower loop of a spiral):
+    // keeping sink = 0 on those segments makes marching cubes form a solid walkable rock floor at y = f(t)
+    // and a clean rock ceiling over the lower tunnel, instead of punching down through the lower ceiling.
+    for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        const sLow = Math.min(s.f0, s.f1);
+        for (let j = 0; j < segs.length; j++) {
+            if (i === j) continue;
+            const o = segs[j];
+            if (Math.max(o.f0, o.f1) >= sLow - 2.0) continue;
+            // Generous horizontal overlap (+1.5 margin) so the overpass deck seals smoothly into its approach ramps.
+            const padX = Math.max(s.r0, s.r1, s.depth) + Math.max(o.r0, o.r1, o.depth) + 1.5;
+            const mx = (s.x0 + s.x1) * 0.5 - (o.x0 + o.x1) * 0.5;
+            const mz = (s.z0 + s.z1) * 0.5 - (o.z0 + o.z1) * 0.5;
+            const reach = padX + 0.5 * (Math.hypot(s.x1 - s.x0, s.z1 - s.z0) + Math.hypot(o.x1 - o.x0, o.z1 - o.z0));
+            if (mx * mx + mz * mz <= reach * reach) {
+                s.overpass = true;
+                s.sink = 0;
+                s.min[1] = Math.min(s.f0, s.f1) - 1.5;
+                break;
+            }
+        }
+    }
+    if (!segs.length) { min.fill(0); max.fill(0); }
+    const tint = piece.tint ? [1, 3, 5].map(i => parseInt(piece.tint.slice(i, i + 2), 16) / 255) : null;
+    return { piece, segs, c: [0, 0, 0], axes: null, half: null, round: 0, rough: 0, amp: 0, tint, warp: null, top: 1e6, min, max };
+};
+
+/** The solid rock as one chunk needs it: the tunnels near `box`, in rock that has no sides. */
+Reactor3D.solidRockNear = function(frame, box, pad, whole) {
+    const segs = frame.segs.filter(s => s.max[0] >= box.x0 - pad && s.min[0] <= box.x1 + pad && s.max[2] >= box.z0 - pad && s.min[2] <= box.z1 + pad);
+    // A mesh spans the tunnels here and no more; the columns (`whole`) all reach one top.
+    let lo = frame.max[1], hi = whole || !segs.length ? frame.max[1] : -Infinity;
+    for (const s of segs) { lo = Math.min(lo, s.min[1]); hi = Math.max(hi, s.max[1]); }
+    return Object.assign({}, frame, { segs, sig: null, min: [-1e9, lo, -1e9], max: [1e9, hi, 1e9] });
+};
+
+/** The solid rock's field: negative in the solid mass, positive in a carved tunnel, hallway, or room. */
+Reactor3D.solidRockField = function(frame, x, y, z) {
+    const segs = frame.segs;
+    let d = Infinity, bestD = Infinity, best = null;
+    for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (x < s.min[0] || x > s.max[0] || y < s.min[1] || y > s.max[1] || z < s.min[2] || z > s.max[2]) continue;
+        const vx = s.x1 - s.x0, vz = s.z1 - s.z0, lenSq = vx * vx + vz * vz;
+        const tRaw = lenSq > 0 ? ((x - s.x0) * vx + (z - s.z0) * vz) / lenSq : 0;
+        const t = Math.max(0, Math.min(1, tRaw));
+        const wide = s.r0 + (s.r1 - s.r0) * t, high = s.h0 + (s.h1 - s.h0) * t;
+        // On a sloped overpass, extrapolate the floor plane along the segment grade so capsule end-caps
+        // never scoop dips into the uphill floor behind/ahead of them.
+        const tFloor = s.overpass && lenSq > 0 ? Math.max(-4, Math.min(5, tRaw)) : t;
+        const up = y - (s.f0 + (s.f1 - s.f0) * tFloor);
+        const sink = s.sink !== undefined ? s.sink : 1.5;
+        let di, k;
+        if (s.profile === "hall") {
+            // Crisp architectural hallway or rectangular room: flat vertical walls, flat ceiling, sharp 90° joins.
+            let dh;
+            if (lenSq <= 1e-6) {
+                const dep = s.depth || wide;
+                dh = Math.max(Math.abs(x - s.x0) - wide, Math.abs(z - s.z0) - dep);
+            } else {
+                const len = Math.sqrt(lenSq), ux = vx / len, uz = vz / len;
+                const dx = x - s.x0, dz = z - s.z0;
+                const along = dx * ux + dz * uz;
+                const perp = Math.abs(-dx * uz + dz * ux);
+                const end = Math.max(0, -along, along - len);
+                dh = Math.max(perp - wide, end - wide);
+            }
+            di = Math.max(dh, up - high, -up - sink);
+            k = 0;
+        } else if (s.profile === "vault") {
+            // Carved vaulted stone corridor: crisp flat walls up to 60% height + barrel-vault arch ceiling.
+            let dh;
+            if (lenSq <= 1e-6) {
+                const dep = s.depth || wide;
+                dh = Math.max(Math.abs(x - s.x0) - wide, Math.abs(z - s.z0) - dep);
+            } else {
+                const len = Math.sqrt(lenSq), ux = vx / len, uz = vz / len;
+                const dx = x - s.x0, dz = z - s.z0;
+                const along = dx * ux + dz * uz;
+                const perp = Math.abs(-dx * uz + dz * ux);
+                const end = Math.max(0, -along, along - len);
+                dh = Math.max(perp - wide, end - wide);
+            }
+            const spring = high * 0.58, arch = Math.max(0.25, high - spring);
+            const over = Math.max(0, up - spring) / arch;
+            const sideRatio = Math.max(0, (dh + wide) / Math.max(0.001, wide));
+            const vaultD = over > 0 ? (Math.hypot(sideRatio, over) - 1) * Math.min(wide, arch) : dh;
+            di = Math.max(dh, vaultD, -up - sink);
+            k = 0.12;
+        } else {
+            const r = Math.hypot(x - s.x0 - vx * t, z - s.z0 - vz * t);
+            // Upright sides to two fifths of its height, an arch over them, and on down under the floor.
+            const spring = high * 0.4, arch = high - spring;
+            const over = Math.max(0, up - spring) / arch;
+            di = Math.max((Math.hypot(r / wide, over) - 1) * Math.min(wide, arch), -up - sink);
+            k = s.overpass ? 0.25 : 1.2;
+        }
+        if (di < bestD) { bestD = di; best = s; }
+        if (d === Infinity) d = di;
+        else if (k > 0) { const h = Math.max(k - Math.abs(d - di), 0) / k; d = Math.min(d, di) - h * h * k * 0.25; }
+        else { d = Math.min(d, di); }
+    }
+    if (!best) return -1e3;
+    if (!(best.amp > 0)) return -d;
+    const far = best.amp * 1.6 + 0.6;
+    if (d > far || d < -far) return -d;
+    // On an overpass floor (sink === 0), taper rock noise smoothly to zero near the deck so the upper floor walks flat.
+    let noiseScale = 1;
+    if (best.overpass) {
+        const vx = best.x1 - best.x0, vz = best.z1 - best.z0, lenSq = vx * vx + vz * vz;
+        const tRaw = lenSq > 0 ? ((x - best.x0) * vx + (z - best.z0) * vz) / lenSq : 0;
+        const tFloor = lenSq > 0 ? Math.max(-4, Math.min(5, tRaw)) : 0;
+        const upBest = y - (best.f0 + (best.f1 - best.f0) * tFloor);
+        if (upBest < 0.8) noiseScale = Math.max(0, Math.min(1, (upBest - 0.12) / 0.68));
+    }
+    if (noiseScale <= 0) return -d;
+    // The same lumps, creases and ledges a rock has.
+    const lumps = this.rockNoise(x * 0.22, y * 0.4, z * 0.22);
+    const ridges = 0.5 - Math.abs(this.rockNoise(x * 0.75 + 31, y * 1.1, z * 0.75 + 17));
+    return -d + noiseScale * Math.max(-best.give, Math.min(best.amp * 1.5, -best.amp * (0.8 * lumps + 0.8 * ridges)));
+};
+
 /**
  * The rock field at a world point: negative inside. `near` receives the
  * index of the rock that decides the point (its material and roughness).
+ * Solid rock, when the map has it, is the last frame.
  */
 Reactor3D.rockField = function(frames, x, y, z, near) {
+    const last = frames.length - 1;
+    if (last < 0 || !frames[last].segs) return this.rockPiecesField(frames, last + 1, x, y, z, near);
+    const mass = this.solidRockField(frames[last], x, y, z);
+    if (last > 0) { const rock = this.rockPiecesField(frames, last, x, y, z, near); if (rock < mass) return rock; }
+    if (near) near.index = last;
+    return mass;
+};
+
+/** The field of the first `count` rocks laid as pieces. */
+Reactor3D.rockPiecesField = function(frames, count, x, y, z, near) {
     const k = this.ROCK_BLEND;
     // Nowhere near a rock (most of a chunk's grid): nothing to bend or roughen. Far outside
     // every rock, or deep in one, only the side of the surface matters to the mesh: the plain
     // boxes say it, past the most the bend, the blend and the noise could move it.
     let plain = Infinity, amp = 0, closest = -1;
-    for (let i = 0; i < frames.length; i++) {
+    for (let i = 0; i < count; i++) {
         const f = frames[i];
         if (x < f.min[0] || x > f.max[0] || y < f.min[1] || y > f.max[1] || z < f.min[2] || z > f.max[2]) continue;
         const di = rockBoxDistance(f, x, y, z);
@@ -2465,7 +2666,7 @@ Reactor3D.rockField = function(frames, x, y, z, near) {
     const wy = y + W * 0.3 * this.rockNoise(x * 0.2 + 11, y * 0.2, z * 0.2 + 2, 1);
     x = wx; z = wz; const yy = wy;
     let d = Infinity, best = -1, bestD = Infinity;
-    for (let i = 0; i < frames.length; i++) {
+    for (let i = 0; i < count; i++) {
         const f = frames[i];
         if (x < f.min[0] || x > f.max[0] || yy < f.min[1] || yy > f.max[1] || z < f.min[2] || z > f.max[2]) continue;
         const di = rockBoxDistance(f, x - f.warp[0], yy - f.warp[1], z - f.warp[2]);
@@ -2708,6 +2909,7 @@ Reactor3D.rockGroundFloor = function(mapData) {
 
 /** A rock as a key: where it stands and what shapes it, its ground included. */
 Reactor3D.rockSignature = function(f) {
+    if (f.segs) return f.sig || (f.sig = "solid" + JSON.stringify([f.piece.material, f.piece.tint, f.max[1], f.segs.map(s => [s.x0, s.z0, s.x1, s.z1, s.f0, s.f1, s.r0, s.r1, s.h0, s.h1, s.amp])]));
     return f.sig || (f.sig = JSON.stringify([f.piece.x, f.piece.y, f.piece.z, f.piece.size, f.piece.angle, f.piece.tilt, f.piece.roll, f.piece.offset, f.piece.rough, f.piece.material, f.piece.finish, f.piece.surface, f.piece.cap, f.piece.tint, f.c[1]]));
 };
 
@@ -2764,6 +2966,11 @@ Reactor3D.rockColumnPlan = function(mapData, rocks) {
     const size = this.PIECE_CHUNK;
     const keys = new Set();
     for (const f of frames) {
+        // Solid rock stands in every cell of the map.
+        if (f.segs && mapData) {
+            for (let cy = 0; cy * size < mapData.height; cy++) for (let cx = 0; cx * size < mapData.width; cx++) keys.add(cx * 65536 + cy);
+            continue;
+        }
         for (let cy = Math.floor(Math.max(0, f.min[2]) / size); cy <= Math.floor(Math.max(0, f.max[2]) / size); cy++) {
             for (let cx = Math.floor(Math.max(0, f.min[0]) / size); cx <= Math.floor(Math.max(0, f.max[0]) / size); cx++) keys.add(cx * 65536 + cy);
         }
@@ -2772,7 +2979,8 @@ Reactor3D.rockColumnPlan = function(mapData, rocks) {
     for (const key of keys) {
         const kx = Math.floor(key / 65536), ky = key % 65536;
         const box = { x0: kx * size, z0: ky * size, x1: kx * size + size, z1: ky * size + size };
-        const reaching = frames.filter(f => f.max[0] >= box.x0 && f.min[0] <= box.x1 && f.max[2] >= box.z0 && f.min[2] <= box.z1);
+        const reaching = frames.filter(f => f.segs || (f.max[0] >= box.x0 && f.min[0] <= box.x1 && f.max[2] >= box.z0 && f.min[2] <= box.z1))
+            .map(f => f.segs ? this.solidRockNear(f, box, 0, true) : f);
         chunks.push({ key, box, reaching, sig: (mapData && mapData.id) + "|" + reaching.map(f => this.rockSignature(f)).sort().join("|") });
     }
     return { frames, chunks };
@@ -2793,29 +3001,69 @@ Reactor3D.rockChunkColumns = function(reaching, box, W, H) {
         if (!here.length) continue;
         let hi = -Infinity, lo = Infinity;
         for (const f of here) { hi = Math.max(hi, f.max[1]); lo = Math.min(lo, f.min[1]); }
-        let inside = null, outside = hi;
-        for (let wy = hi; wy >= lo; wy -= 0.5) { if (this.rockField(here, cx, wy, cz) < 0) { inside = wy; break; } outside = wy; }
-        if (inside === null) continue;
-        for (let i = 0; i < 6; i++) { const m = (inside + outside) / 2; if (this.rockField(here, cx, m, cz) < 0) inside = m; else outside = m; }
-        const top = inside;
-        let foot = top;
-        for (let wy = top - 0.5; wy >= lo; wy -= 0.5) { if (this.rockField(here, cx, wy, cz) >= 0) break; foot = wy; }
-        near.index = -1;
-        this.rockField(here, cx, top - 0.05, cz, near);
-        out.push({ x, y, owner: reaching.indexOf(here[Math.max(0, near.index)]), top, foot });
+        const hasSolid = !!here[here.length - 1].segs;
+        let wy = hi;
+        let slabIdx = 0;
+        while (wy >= lo) {
+            let inside = null, outside = wy;
+            for (; wy >= lo; wy -= 0.5) {
+                if (this.rockField(here, cx, wy, cz) < 0) { inside = wy; break; }
+                outside = wy;
+            }
+            if (inside === null) break;
+            // Refine top of this solid rock interval with 6 bisection steps.
+            let loT = inside, hiT = outside;
+            for (let i = 0; i < 6; i++) { const m = (loT + hiT) / 2; if (this.rockField(here, cx, m, cz) < 0) loT = m; else hiT = m; }
+            const top = loT;
+            let foot = top;
+            let opens = false;
+            for (wy = top - 0.5; wy >= lo; wy -= 0.5) {
+                if (this.rockField(here, cx, wy, cz) >= 0) { opens = true; break; }
+                foot = wy;
+            }
+            if (opens) {
+                // Refine bottom (ceiling) of this solid rock interval with 4 bisection steps.
+                let hiF = foot, loF = wy;
+                for (let i = 0; i < 4; i++) { const m = (hiF + loF) / 2; if (this.rockField(here, cx, m, cz) < 0) hiF = m; else loF = m; }
+                foot = hiF;
+            } else if (hasSolid) {
+                // Solid rock with no tunnel under it goes all the way down.
+                foot = -1e6;
+            }
+            near.index = -1;
+            this.rockField(here, cx, top - 0.05, cz, near);
+            const isBridge = hasSolid && slabIdx > 0;
+            out.push({ x, y, owner: reaching.indexOf(here[Math.max(0, near.index)]), top, foot, bridge: isBridge });
+            slabIdx++;
+            if (!opens || !hasSolid) break;
+            // Continue scanning downward past this open tunnel to find any overpass bridge slabs below!
+            wy -= 0.5;
+        }
     }
     return out;
 };
 
 /** A chunk's columns as the cell stacks keep them: the top over its rock's own ground, the foot over the cell's. */
 Reactor3D.rockColumnsFinish = function(mapData, reaching, raw) {
-    return raw.map(({ x, y, owner, top, foot }) => {
+    const out = [];
+    for (const { x, y, owner, top, foot, bridge } of raw) {
         const piece = reaching[owner].piece;
         const cellBase = mapData ? this.pieceBaseAt(mapData, x, y) : 0;
         const anchorBase = mapData ? this.pieceBaseAt(mapData, piece.x, piece.y) : 0;
+        // Skip sub-terrain bedrock below the ground floor (only keep internal bridge slabs above cellBase).
+        if (bridge && foot <= -1e5 && top <= cellBase + 0.25) continue;
         // A gap under the mass too low for a character to walk into is rock down to the ground.
-        return { x, y, owner, top: Math.round((top - anchorBase) * 100) / 100, z: foot < cellBase + this.ROCK_HEADROOM ? 0 : Math.round((foot - cellBase) * 100) / 100 };
-    });
+        const zVal = foot < cellBase + this.ROCK_HEADROOM ? 0 : Math.round((foot - cellBase) * 100) / 100;
+        const rockFoot = zVal > 0 ? Math.round((foot - anchorBase) * 100) / 100 : undefined;
+        out.push({
+            x, y, owner,
+            top: Math.round((top - anchorBase) * 100) / 100,
+            z: zVal,
+            rockFoot,
+            bridge: !!bridge
+        });
+    }
+    return out;
 };
 
 /**
@@ -2833,7 +3081,7 @@ Reactor3D.prepareRockColumns = function(mapData) {
     if (!pool) return null;
     const W = mapData.width, H = mapData.height;
     return Promise.all(missing.map(chunk => new Promise(resolve => {
-        const frames = chunk.reaching.map(f => ({ c: f.c, axes: f.axes, half: f.half, round: f.round, amp: f.amp, warp: f.warp, top: f.top, min: f.min, max: f.max }));
+        const frames = chunk.reaching.map(f => ({ c: f.c, axes: f.axes, half: f.half, round: f.round, amp: f.amp, warp: f.warp, top: f.top, min: f.min, max: f.max, segs: f.segs }));
         pool.submit({ kind: "columns", frames, box: chunk.box, W, H }, data => {
             try { this.keepRockColumns(chunk.key, chunk.sig, this.rockColumnsFinish(mapData, chunk.reaching, data.columns)); } catch (error) { /* measured where it is asked */ }
             resolve();
@@ -2843,7 +3091,7 @@ Reactor3D.prepareRockColumns = function(mapData) {
 
 /** A map's rocks as the piece index holds them, in the same order, read without building the index (which measures them). */
 Reactor3D.rockPiecesOf = function(mapData) {
-    const raw = mapData && mapData.reactor3d && mapData.reactor3d.pieces;
+    const raw = this.piecesRaw(mapData);
     if (!Array.isArray(raw) || !(mapData.width > 0)) return [];
     const rocks = [];
     for (const entry of raw) {
@@ -3572,7 +3820,7 @@ Reactor3D.MapScene.prototype.pieceMaterial = function(name, load, surface, both)
         map: texture || null,
         color: texture ? 0xffffff : look.glass ? 0xbfe6ff : look.glow ? Reactor3D.glowColour(name) : 0x9a9a9a,
         vertexColors: true,
-        side: look.glass || both ? THREE.DoubleSide : THREE.FrontSide,
+        side: look.glass || (both && both !== "solid") ? THREE.DoubleSide : THREE.FrontSide,
         transparent: look.glass,
         opacity: look.glass ? 0.32 : 1,
         depthWrite: !look.glass
@@ -3583,12 +3831,12 @@ Reactor3D.MapScene.prototype.pieceMaterial = function(name, load, surface, both)
     material.__reactorShaded = true;
     material.__reactorPieces = true;
     // A rock's faces (and its caps): many small facets, lit by the sun whichever way each turns (no RR_SUN_FACING).
-    if (both === "rock" || both === "both") material.__reactorRock = true;
+    if (both === "rock" || both === "both" || both === "solid") material.__reactorRock = true;
     material.__reactorSelfLit = look.glow;
     // Its normal and roughness maps and settings, when it has any; a rock's cap keeps its own repeat.
     const detail = texture && !look.glow ? this.materialDetail(name, load) : null;
     if (detail) { material.userData.rrDetail = detail; material.userData.rrDetailUv = both !== "both"; }
-    if (both === "rock") Reactor3D.triplanarMaterial(material, Reactor3D.ROCK_UV);
+    if (both === "rock" || both === "solid") Reactor3D.triplanarMaterial(material, Reactor3D.ROCK_UV);
     Reactor3D.litMaterial(material);
     if (surface && Reactor3D.setMaterialShine) Reactor3D.setMaterialShine(material, surface);
     this._materials.push(material);
@@ -3733,7 +3981,8 @@ Reactor3D.rockChunkPlan = function(mapData, rocks, wanted) {
         const cx = Math.floor(key / 65536), cy = key % 65536;
         const box = { x0: cx * size, z0: cy * size, x1: cx * size + size, z1: cy * size + size };
         const pad = Math.max(1, Math.ceil((Reactor3D.rockMeshStep ? Reactor3D.rockMeshStep() : Reactor3D.ROCK_STEP) * 2));
-        const reaching = frames.filter(f => f.max[0] >= box.x0 - pad && f.min[0] <= box.x1 + pad && f.max[2] >= box.z0 - pad && f.min[2] <= box.z1 + pad);
+        const reaching = frames.filter(f => f.max[0] >= box.x0 - pad && f.min[0] <= box.x1 + pad && f.max[2] >= box.z0 - pad && f.min[2] <= box.z1 + pad)
+            .map(f => f.segs ? Reactor3D.solidRockNear(f, box, pad + 2) : f).filter(f => !f.segs || f.segs.length);
         const sig = reaching.map(signature).sort().join("|") + "|" + Reactor3D.rockGroundSignature(floor, box);
         chunks.push({ key, box, reaching, sig });
     }
@@ -3787,6 +4036,8 @@ Reactor3D.rockLook = function(frame, capped) {
     const piece = frame.piece, cap = capped ? piece.cap : null;
     const surface = cap ? null : this.pieceSurface(piece);
     const shine = this.surfaceKey(surface);
+    // Seen from inside only (addRockChunk), so a look of its own beside a rock of the same material.
+    if (piece.solid) return { look: "\u0004" + piece.material, name: piece.material, surface: null, cap: false, solid: true };
     return { look: cap ? "\u0003" + cap : shine ? piece.material + "\u0001" + shine : piece.material, name: cap || piece.material, surface, cap: !!cap };
 };
 
@@ -3814,11 +4065,11 @@ Reactor3D.rockChunkBuckets = function(reaching, box, floor) {
         const looks = frame.looks || (frame.looks = [this.rockLook(frame, false), this.rockLook(frame, true)]);
         const look = looks[capped ? 1 : 0];
         let bucket = made.get(look.look);
-        if (!bucket) made.set(look.look, bucket = { positions: [], uvs: [], colors: [], normals: [], name: look.name, surface: look.surface, cap: look.cap });
+        if (!bucket) made.set(look.look, bucket = { positions: [], uvs: [], colors: [], normals: [], name: look.name, surface: look.surface, cap: look.cap, solid: look.solid });
         return bucket;
     };
     this.rockMesh(reaching, box, bucketFor, floor);
-    return [...made.values()].filter(b => b.positions.length).map(b => ({ name: b.name, surface: b.surface, cap: b.cap,
+    return [...made.values()].filter(b => b.positions.length).map(b => ({ name: b.name, surface: b.surface, cap: b.cap, solid: b.solid,
         positions: new Float32Array(b.positions), uvs: new Float32Array(b.uvs), colors: new Float32Array(b.colors), normals: new Float32Array(b.normals) }));
 };
 
@@ -3851,7 +4102,7 @@ Reactor3D.MapScene.prototype.addRockChunk = function(key, buckets, load) {
         geometry.setAttribute("normal", new THREE.BufferAttribute(bucket.normals, 3));
         geometry.computeBoundingSphere();
         const ground = bucket.cap && bucket.name === Reactor3D.ROCK_GROUND;
-        this.addPieceChunkMesh(key, ground ? Reactor3D.ROCK_GROUND : bucket.name, bucket.surface, geometry, ground ? this.groundLoader() : load, bucket.cap ? "both" : "rock").userData.rocks = true;
+        this.addPieceChunkMesh(key, ground ? Reactor3D.ROCK_GROUND : bucket.name, bucket.surface, geometry, ground ? this.groundLoader() : load, bucket.cap ? "both" : bucket.solid ? "solid" : "rock").userData.rocks = true;
     }
 };
 
@@ -3861,7 +4112,7 @@ Reactor3D.rockChunkJob = function(job, floor) {
     const frames = job.reaching.map(f => {
         const pair = f.looks || (f.looks = [Reactor3D.rockLook(f, false), Reactor3D.rockLook(f, true)]);
         for (const look of pair) looks.set(look.look, look);
-        return { piece: { cap: f.piece.cap || "" }, c: f.c, axes: f.axes, half: f.half, round: f.round, rough: f.rough, amp: f.amp, tint: f.tint, capTint: f.capTint || null, warp: f.warp, top: f.top, min: f.min, max: f.max, lookKeys: [pair[0].look, pair[1].look] };
+        return { piece: { cap: f.piece.cap || "" }, c: f.c, axes: f.axes, half: f.half, round: f.round, rough: f.rough, amp: f.amp, tint: f.tint, capTint: f.capTint || null, warp: f.warp, top: f.top, segs: f.segs, min: f.min, max: f.max, lookKeys: [pair[0].look, pair[1].look] };
     });
     // The ground the faces are judged against, over the chunk and two tiles round it.
     const g = { x0: job.box.x0 - 2, z0: job.box.z0 - 2, w: job.box.x1 - job.box.x0 + 4, h: job.box.z1 - job.box.z0 + 4, values: null };
@@ -3871,7 +4122,7 @@ Reactor3D.rockChunkJob = function(job, floor) {
         // A worker's buckets name their look; one meshed here already carries it.
         const buckets = (data.buckets || []).map(b => {
             const look = b.look ? looks.get(b.look) : b;
-            return { name: look.name, surface: look.surface, cap: look.cap, positions: b.positions, uvs: b.uvs, colors: b.colors, normals: b.normals };
+            return { name: look.name, surface: look.surface, cap: look.cap, solid: look.solid, positions: b.positions, uvs: b.uvs, colors: b.colors, normals: b.normals };
         });
         buckets.sig = job.sig;
         return buckets;
@@ -3952,6 +4203,8 @@ Reactor3D.rockWorkerSource = function() {
         "R.rockMeshStep = function() { return R.ROCK_MESH_STEP; };",
         "R.rockNoise = " + this.rockNoise.toString() + ";",
         "R.rockField = " + this.rockField.toString() + ";",
+        "R.rockPiecesField = " + this.rockPiecesField.toString() + ";",
+        "R.solidRockField = " + this.solidRockField.toString() + ";",
         "R.rockMesh = " + this.rockMesh.toString() + ";",
         "R.rockChunkColumns = " + this.rockChunkColumns.toString() + ";",
         "self.onmessage = function(event) {",
@@ -4079,6 +4332,8 @@ Reactor3D.MapScene.prototype.addPieceChunkMesh = function(key, name, surface, ge
     // Glass draws after everything solid, so what is behind it shows through.
     mesh.renderOrder = Reactor3D.materialLook(name).glass ? 5 : -5;
     group.add(mesh);
+    group.__rrBundleDirty = true;
+    if (this._scene) this._scene.__rrBundleDirty = true;
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
     this._meshes.push(mesh);
@@ -4196,7 +4451,8 @@ Reactor3D.LayeredPieces = {
 
     modeOf(mesh) {
         const m = this.own(mesh.material);
-        if (m.__reactorTriplanar) return 2;
+        // Solid rock (4) is laid as a rock is, and seen from inside its tunnels only.
+        if (m.__reactorTriplanar) return m.side === THREE.DoubleSide ? 2 : 4;
         if (m.side === THREE.DoubleSide) return m.__reactorRock ? 3 : 1;
         return 0;
     },
@@ -4558,9 +4814,9 @@ self.onmessage = async (ev) => {
     materialFor(mapScene, mode) {
         const lp = this.stateOf(mapScene);
         if (lp.materials[mode]) return lp.materials[mode];
-        const triplanar = mode === 2;
-        const doubleSide = mode !== 0;
-        const rock = mode === 2 || mode === 3;
+        const triplanar = mode === 2 || mode === 4;
+        const doubleSide = mode !== 0 && mode !== 4;
+        const rock = mode >= 2;
         const max = this.MAX_LAYERS;
         const u = lp.uniforms;
         const mat = new THREE.MeshBasicMaterial({
@@ -5547,6 +5803,8 @@ Reactor3D.MapScene.prototype.updatePieces = function(mapData, load, region) {
         if (Reactor3D.Shadows && Reactor3D.Shadows._static) Reactor3D.Shadows._static.delete(mesh);
     }
     this._pieceMeshes = kept;
+    if (this._piecesGroup) this._piecesGroup.__rrBundleDirty = true;
+    if (this._scene) this._scene.__rrBundleDirty = true;
     const before = kept.length;
     if (Reactor3D.hasPieces(mapData)) this.layPieceChunks(mapData, load, keys);
     if (Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate();

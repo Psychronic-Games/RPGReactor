@@ -52,7 +52,7 @@
 
         /** Whether we are inside the RPG Reactor Editor (which keeps WebGL2 unless opted in). */
         isEditor() {
-            return typeof window !== "undefined" && !!(window.reactor && window.reactor.projectController);
+            return typeof window !== "undefined" && !!(window.reactor && (window.reactor.projectController || window.reactor.mapEditor3D));
         },
 
         /** Resolve explicit user/CLI/query/project override, or R.preferredBackend ("auto"). */
@@ -206,7 +206,12 @@
             if (!adapter) {
                 return this.loadWebGLFallback(this._fallbackReason || "no hardware WebGPU adapter");
             }
-            // Load pinned Three.js r188 WebGPU + TSL bundle
+            // Load pinned Three.js r188 WebGPU + TSL bundle. (Not loaded to anyone else until its renderer runs: `R.isLoaded`.)
+            this._starting = true;
+            try { return await this.start(); } finally { this._starting = false; }
+        },
+
+        async start() {
             const loaded = await this.loadScript(R.WEBGPU_LIB_URL);
             if (!loaded || typeof root.THREE === "undefined" || typeof root.THREE.WebGPURenderer !== "function" || !root.THREE.TSL) {
                 try { delete root.THREE; delete root.THREE_TSL; } catch (e) { root.THREE = undefined; }
@@ -214,6 +219,23 @@
             }
             // Pre-create and async-initialize the WebGPURenderer now while still async
             // so Viewport construction and MapScene building remain 100% synchronous!
+            try {
+                this._preinit = await this.makeRenderer();
+                this._deviceLost = false;
+                R._activeBackend = "webgpu";
+                this.installGuards();
+                const label = [this._adapterInfo.vendor, this._adapterInfo.architecture, this._adapterInfo.description]
+                    .filter(Boolean).join(" ") || "hardware GPU";
+                console.info("RPG Reactor 3D backend: WebGPU (" + label + ", " + this._adapterInfo.preferredFormat + ")");
+                return true;
+            } catch (error) {
+                try { delete root.THREE; delete root.THREE_TSL; } catch (e) { root.THREE = undefined; }
+                return this.loadWebGLFallback("WebGPURenderer init failed: " + (error && error.message ? error.message : error));
+            }
+        },
+
+        /** A canvas on the page and a WebGPU renderer ready to draw into it: { canvas, renderer, device }. Throws, leaving nothing behind. */
+        async makeRenderer() {
             let canvas = null, renderer = null;
             try {
                 canvas = document.createElement("canvas");
@@ -236,31 +258,158 @@
                     ...(isWin ? {} : { powerPreference: "high-performance" })
                 });
                 await renderer.init();
-
-                const isNativeWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
-                if (!isNativeWebGPU) {
+                if (!(renderer.backend && renderer.backend.isWebGPUBackend)) {
                     throw new Error("Three WebGPURenderer fell back to internal WebGL backend");
                 }
                 const device = renderer.backend.device || null;
-                if (device && device.lost && typeof device.lost.then === "function") {
-                    device.lost.then(info => {
-                        this._deviceLost = true;
-                        console.warn("RPG Reactor WebGPU device lost:", info && info.message ? info.message : info);
-                    });
-                }
-                this._preinit = { canvas, renderer, device };
-                this._deviceLost = false;
-                R._activeBackend = "webgpu";
-                this.installGuards();
-                const label = [this._adapterInfo.vendor, this._adapterInfo.architecture, this._adapterInfo.description]
-                    .filter(Boolean).join(" ") || "hardware GPU";
-                console.info("RPG Reactor 3D backend: WebGPU (" + label + ", " + this._adapterInfo.preferredFormat + ")");
-                return true;
+                this.watchDevice(renderer, device, () => this.recover());
+                return { canvas, renderer, device };
             } catch (error) {
-                try { if (renderer && renderer.dispose) renderer.dispose(); } catch (e) { /* ignore */ }
+                this.retire(renderer);
                 try { if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas); } catch (e) { /* ignore */ }
-                try { delete root.THREE; delete root.THREE_TSL; } catch (e) { root.THREE = undefined; }
-                return this.loadWebGLFallback("WebGPURenderer init failed: " + (error && error.message ? error.message : error));
+                throw error;
+            }
+        },
+
+        //---------------------------------------------------------------------
+        // Device Loss (a driver reset or update, a crashed GPU process, sometimes sleep)
+        //
+        // A lost WebGPU device never comes back, unlike a WebGL context: everything on the card is made again on a new
+        // one. three keeps what it sent by renderer, so a new renderer sends the same scene again by itself. What it
+        // cannot send is what was let go of once uploaded (`resetDevice`, and the handlers a restored WebGL context
+        // has) and what was drawn once and kept (shadow maps, the reflection cube).
+        //---------------------------------------------------------------------
+        /** Waits before each try at a new device (ms), the last repeated: a driver being replaced is away for seconds. */
+        RECOVER_WAITS: [0, 250, 500, 1000, 2000, 5000],
+        /** Devices lost this often within LOSS_WINDOW_MS are waited for at the longest wait: something on the map may be what kills them. */
+        LOSS_MANY: 3,
+        LOSS_WINDOW_MS: 60000,
+        _losses: [],
+        _recovering: null,
+        _lostAgain: false,
+        _starting: false,
+        /** Pictures of models asked for while there was no device, drawn on the next one (`paintBattler`). */
+        _owedPaints: new Set(),
+        /** Devices replaced this session. */
+        _recoveries: 0,
+
+        /** Tell of `renderer`'s device going, unless it is let go of on purpose (`retire`). */
+        watchDevice(renderer, device, lost) {
+            if (!device || !device.lost || typeof device.lost.then !== "function") return;
+            device.lost.then(info => {
+                if (renderer.__rrRetired) return;
+                this._deviceLost = true;
+                console.warn("RPG Reactor WebGPU device lost:", info && info.message ? info.message : info);
+                lost();
+            });
+        },
+
+        /** A renderer done with: its device ending is no loss. */
+        retire(renderer) {
+            if (!renderer) return;
+            renderer.__rrRetired = true;
+            try { if (renderer.dispose) renderer.dispose(); } catch (e) { /* its device is gone already */ }
+        },
+
+        /** The wait before try number `attempt` (from 0) at a new device, by the losses noted at `now`. */
+        recoverWait(attempt, now) {
+            const waits = this.RECOVER_WAITS, last = waits.length - 1;
+            const often = this._losses.filter(at => now - at < this.LOSS_WINDOW_MS).length > this.LOSS_MANY;
+            return waits[often ? last : Math.min(attempt, last)];
+        },
+
+        /** Try for a hardware adapter until there is one and `make(attempt)` gives something; null when `wanted` says stop. */
+        async nextDevice(make, wanted) {
+            this._losses = this._losses.concat(performance.now()).slice(-10);
+            for (let attempt = 0; wanted(); attempt++) {
+                const wait = this.recoverWait(attempt, performance.now());
+                if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+                if (!wanted()) break;
+                if (!await this.probeAdapter()) continue;
+                try {
+                    const made = await make(attempt);
+                    if (made) return made;
+                } catch (error) {
+                    console.warn("RPG Reactor WebGPU: no new device yet:", error && error.message ? error.message : error);
+                }
+            }
+            return null;
+        },
+
+        /** The game's device was lost: a new one, and the view goes on with it. The game itself never stops for this. */
+        recover() {
+            // (The new device went as well, before it was in place.)
+            if (this._recovering) { this._lostAgain = true; return this._recovering; }
+            const run = async () => {
+                this._lostAgain = false;
+                const made = await this.nextDevice(() => this.makeRenderer(), () => this._deviceLost);
+                if (made) this.adopt(made);
+            };
+            return (this._recovering = run()
+                .catch(error => console.error("RPG Reactor WebGPU: the 3D view could not be brought back:", error))
+                .then(() => {
+                    this._recovering = null;
+                    if (this._lostAgain) return this.recover();
+                }));
+        },
+
+        /** Put a new renderer where the lost one was. */
+        adopt(made) {
+            const old = this._preinit, viewport = R._viewport;
+            this._preinit = made;
+            this._deviceLost = this._lostAgain;
+            made.renderer.__rrRecovered = true;
+            if (viewport && viewport._webgpu) {
+                const from = viewport._canvas;
+                if (from) {
+                    made.canvas.style.cssText = from.style.cssText;
+                    if (from.parentNode) from.parentNode.replaceChild(made.canvas, from);
+                }
+                this.resetDevice();
+                viewport._useWebGPU(made);
+            } else if (old && old.canvas && old.canvas.parentNode) {
+                old.canvas.parentNode.removeChild(old.canvas);
+            }
+            if (old) this.retire(old.renderer);
+            this._recoveries++;
+            for (const handler of R.contextRestoredHandlers || []) {
+                try { handler(); } catch (error) { console.error("Reactor3D: device restore handler failed:", error); }
+            }
+            const owed = Array.from(this._owedPaints);
+            this._owedPaints.clear();
+            if (viewport && viewport._webgpu) for (const state of owed) this.paintBattler(viewport, state);
+            // The stop is no measure of the machine: Auto quality looks again after a rest.
+            if (R.Quality && typeof R.Quality.rest === "function") R.Quality.rest();
+            console.info("RPG Reactor 3D backend: WebGPU is back on a new device");
+        },
+
+        /** What was drawn or compiled on the old device and kept is owed again; pictures let go of once sent are packed again. */
+        resetDevice() {
+            this._lastPrepFrame = -1;
+            this._lastPrepScene = null;
+            if (this.SceneNodes) this.SceneNodes._lastSyncFrame = -1;
+            const shadows = this.Shadows;
+            if (shadows) {
+                shadows._lastScene = shadows._spotLastScene = null;
+                shadows._spotLastSig = "";
+                shadows._lastShadowLogicFrame = -1;
+                shadows._staticX = shadows._staticY = shadows._staticZ = 1e9;
+                shadows._lastDynOk = false;
+            }
+            if (this.EnvProbe) { this.EnvProbe._lastScene = null; this.EnvProbe._capturedCount = 0; }
+            const warm = this.Warmup;
+            if (warm) {
+                // Compiles in flight never finish: whatever waits for one is let through and compiled as it is drawn.
+                for (const waiting of warm._waitingByPipe.values()) for (const object of waiting) object.__rrWaitPipe = null;
+                warm._waitingByPipe.clear();
+                warm._compilingPipes.clear();
+                warm._inFlight = 0;
+                warm._shadowPreWarmed = warm._rtPreWarmed = false;
+            }
+            const batches = R.DrawBatches;
+            if (batches && batches._scenes) for (const mapScene of batches._scenes) {
+                const layered = mapScene._layeredPieces;
+                if (layered) { layered.albedoCount = 0; layered.detailDirty = true; }
             }
         },
 
@@ -831,6 +980,14 @@
                 // Cutaway roof/box & level sky window cuts (for multi-level maps like Reactor Room)
                 this.cutTop = gUni(1e9);
                 this.cutBox = gUni(new T.Vector4(-1e9, -1e9, 1e9, 1e9));
+                this.cutGround = gUni(new T.Vector4(0, 0, 0, 0));
+                const cgDummy = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+                cgDummy.minFilter = T.LinearFilter;
+                cgDummy.magFilter = T.LinearFilter;
+                cgDummy.generateMipmaps = false;
+                cgDummy.needsUpdate = true;
+                this._cutGroundTex = cgDummy;
+                this.cutGroundTex = TSL.texture(cgDummy);
                 // What stands between the eye and the party, and what a Tactical battle has opened (Reactor3D.cutawayUniforms)
                 // One array for the lot, as a stage has twelve uniform buffers and each array takes one: who must not be
                 // hidden (CUTAWAY_FOCI), the openings' boxes, then their heights four to a value (CUTAWAY_OPENINGS).
@@ -1197,7 +1354,7 @@
                         this.fogLinear.value.set(0, 1, 0, 0);
                     }
                 }
-                // Cutaway roof box
+                // Cutaway roof box (flat storey cut OR terrain-following editor "Open Roof" cut)
                 const cut = R._cutawayUniforms;
                 if (cut && cut.rrCutTop && cut.rrCutBox) {
                     this.cutTop.value = cut.rrCutTop.value;
@@ -1206,8 +1363,19 @@
                         if (b.isVector4) this.cutBox.value.copy(b);
                         else this.cutBox.value.set(b[0], b[1], b[2], b[3]);
                     }
+                    if (cut.rrCutGround && cut.rrCutGround.value) {
+                        const g = cut.rrCutGround.value;
+                        this.cutGround.value.set(g[0] || 0, g[1] || 0, g[2] || 0, g[3] || 0);
+                        const gt = cut.rrCutGroundTex && cut.rrCutGroundTex.value && cut.rrCutGroundTex.value.isTexture ? cut.rrCutGroundTex.value : this._cutGroundTex;
+                        if (this.cutGroundTex && this.cutGroundTex.value !== gt) this.cutGroundTex.value = gt;
+                    } else {
+                        this.cutGround.value.set(0, 0, 0, 0);
+                        if (this.cutGroundTex && this.cutGroundTex.value !== this._cutGroundTex) this.cutGroundTex.value = this._cutGroundTex;
+                    }
                 } else {
                     this.cutTop.value = 1e9;
+                    this.cutGround.value.set(0, 0, 0, 0);
+                    if (this.cutGroundTex && this.cutGroundTex.value !== this._cutGroundTex) this.cutGroundTex.value = this._cutGroundTex;
                 }
                 this._updateCutaway(cut);
                 // Multi-level opening & sky window cuts (Reactor3D.Levels.cutUniforms)
@@ -2317,7 +2485,7 @@
                         minFilter: T.LinearFilter,
                         magFilter: T.LinearFilter,
                         generateMipmaps: false,
-                        colorSpace: T.SRGBColorSpace
+                        colorSpace: T.NoColorSpace
                     });
                     this._sample[slot] = rt;
                 }
@@ -2334,7 +2502,7 @@
                         minFilter: T.LinearFilter,
                         magFilter: T.LinearFilter,
                         generateMipmaps: false,
-                        colorSpace: T.SRGBColorSpace
+                        colorSpace: T.NoColorSpace
                     });
                 }
                 if (!this._sample[slot]) this.sampleTexture(slot);
@@ -2355,7 +2523,8 @@
                     return;
                 }
                 const ss = typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._spriteset;
-                const ms = ss && ss._reactor3d && ss._reactor3d.scene;
+                let ms = ss && ss._reactor3d && ss._reactor3d.scene;
+                if (!ms && root.reactor && root.reactor.mapEditor3D) ms = root.reactor.mapEditor3D.mapScene;
                 if (!ms || typeof ms.scene !== "function" || ms.scene() !== scene || typeof ms.mirrorCandidates !== "function") {
                     sn.mirrorOn0.value = 0.0;
                     sn.mirrorOn1.value = 0.0;
@@ -2381,9 +2550,43 @@
                 S.frustum.setFromProjectionMatrix(S.vp);
 
                 const planes = [];
+                let hasWaterMirror = false;
                 for (let i = 0; i < raw.length; i++) {
                     const obj = raw[i];
-                    if (!obj || !obj.visible || (obj.userData && (obj.userData.water || obj.userData.rrMirrorPlane))) continue;
+                    if (!obj || !obj.visible) continue;
+                    // Level reflective water sheets carry a precomputed world-space horizontal plane (`rrMirrorPlane`).
+                    if (obj.userData && obj.userData.rrMirrorPlane) {
+                        const mp = obj.userData.rrMirrorPlane;
+                        const n = mp.normal.clone().normalize();
+                        const p = mp.point.clone();
+                        if (obj.userData.water && obj.matrixWorld) {
+                            const lvl = Number(obj.userData.water.level);
+                            if (Number.isFinite(lvl)) p.set(0, lvl, 0).applyMatrix4(obj.matrixWorld);
+                        }
+                        const side = S.camPos.clone().sub(p).dot(n);
+                        if (side <= 0.05) continue;
+                        let wb = null;
+                        if (obj.geometry) {
+                            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                            if (obj.geometry.boundingBox) wb = S.box.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+                        }
+                        if (wb && !S.frustum.intersectsBox(wb)) continue;
+                        const d = n.dot(p);
+                        const sz = wb ? wb.getSize(S.look) : null;
+                        const area = sz ? Math.max(1, sz.x * sz.z) : 100;
+                        let dup = false;
+                        for (let k = 0; k < planes.length; k++) {
+                            if (planes[k].n.dot(n) > 0.995 && Math.abs(planes[k].d - d) < 0.25) {
+                                planes[k].area += area;
+                                if (wb) planes[k].box.union(wb);
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) planes.push({ n, p, d, side, box: wb ? wb.clone() : new T.Box3(), area, isWater: !!obj.userData.water, score: area / Math.max(1.0, side) });
+                        if (obj.userData.water) hasWaterMirror = true;
+                        continue;
+                    }
                     const panels = typeof R.mirrorPanels === "function" ? R.mirrorPanels(obj) : null;
                     if (!panels || !panels.length) continue;
                     if (obj.userData.pieceChunk === undefined && panels.flatShare < (R.MIRROR_FLAT_SHARE || 0.5)) continue;
@@ -2428,6 +2631,7 @@
                 // first-person eye is in its mirrors, a crowd past the nearest few is not, and no head leans through.
                 const shown = typeof ms.mirrorOnlyHidden === "function" ? ms.mirrorOnlyHidden() : [];
                 const crowd = [];
+                const waterHidden = [];
                 let moved = null;
                 for (const object of shown) object.visible = true;
                 try {
@@ -2436,8 +2640,21 @@
                         object.visible = false;
                         crowd.push(object);
                     }
+                    if (hasWaterMirror) {
+                        for (const wm of ms._waterMeshes || []) {
+                            if (wm && wm.visible) { wm.visible = false; waterHidden.push(wm); }
+                        }
+                        for (let ci = 0, ch = scene.children; ci < ch.length; ci++) {
+                            const c = ch[ci];
+                            if (c && c.visible && (c.name === "water" || c.name === "foliage" || (c.userData && (c.userData.water || c.userData.rrWater || c.userData.rrFoliageGroup)))) {
+                                c.visible = false;
+                                waterHidden.push(c);
+                            }
+                        }
+                    }
                     if (R.Mirrors && typeof R.Mirrors.clearOfGlass === "function" && typeof ms.mirrorBodies === "function") {
-                        moved = R.Mirrors.clearOfGlass(planes.slice(0, count).map(pl => ({ normal: pl.n, d: pl.d, box: pl.box })), ms.mirrorBodies());
+                        const wallPlanes = planes.slice(0, count).filter(pl => !pl.isWater);
+                        if (wallPlanes.length) moved = R.Mirrors.clearOfGlass(wallPlanes.map(pl => ({ normal: pl.n, d: pl.d, box: pl.box })), ms.mirrorBodies());
                     }
                     sn.mirrorOn0.value = 0.0;
                     sn.mirrorOn1.value = 0.0;
@@ -2447,6 +2664,9 @@
                         if (!this._ensureSlot(slot)) continue;
                         const pl = planes[slot];
                         const cam = this._cams[slot];
+                        if (renderer.coordinateSystem && cam.coordinateSystem !== renderer.coordinateSystem) {
+                            cam.coordinateSystem = renderer.coordinateSystem;
+                        }
                         S.rot.extractRotation(camera.matrixWorld);
                         S.view.subVectors(pl.p, S.camPos).reflect(pl.n).negate().add(pl.p);
                         S.look.set(0, 0, -1).applyMatrix4(S.rot).add(S.camPos);
@@ -2462,7 +2682,7 @@
                         cam.updateMatrixWorld(true);
                         const matU = slot === 0 ? sn.mirrorMat0.value : sn.mirrorMat1.value;
                         matU.copy(S.bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-                        // Oblique near-plane clipping in WebGPU [0, 1] NDC so geometry behind the mirror plane is hardware-clipped
+                        // Oblique near-plane clipping in WebGPU [0, 1] NDC so geometry behind the mirror plane (e.g. lakebed) is hardware-clipped
                         S.plane.setFromNormalAndCoplanarPoint(pl.n, pl.p).applyMatrix4(cam.matrixWorldInverse);
                         S.clip.set(S.plane.normal.x, S.plane.normal.y, S.plane.normal.z, S.plane.constant);
                         const e = cam.projectionMatrix.elements;
@@ -2474,7 +2694,6 @@
                         );
                         const dotQ = S.clip.dot(S.q);
                         if (Math.abs(dotQ) > 1e-5) {
-                            // Map mirror plane to z_ndc = 0 (WebGPU near) and far corner q to z_ndc = 1 (WebGPU far)
                             const sc = 1.0 / dotQ;
                             e[2] = S.clip.x * sc;
                             e[6] = S.clip.y * sc;
@@ -2513,6 +2732,7 @@
                     console.warn("RPG Reactor WebGPU PlanarMirror disabled:", err);
                 } finally {
                     if (moved) R.Mirrors.restoreBodies(moved);
+                    for (const object of waterHidden) object.visible = true;
                     for (const object of crowd) object.visible = true;
                     for (const object of shown) object.visible = false;
                     if (typeof renderer.setRenderObjectFunction === "function") renderer.setRenderObjectFunction(prevRenderObjFn);
@@ -3880,7 +4100,7 @@
                 const isOpeningSparks = !!(src.isShaderMaterial && src.uniforms && src.uniforms.rrHalf && src.uniforms.rrShape && src.uniforms.rrFlare && !src.uniforms.rrView);
                 const isOpening = !!(src.isShaderMaterial && src.uniforms && !isOpeningSparks && (src.uniforms.rrFlare || src.uniforms.rrView));
                 const isFallSpray = !!(src.isShaderMaterial && src.uniforms && src.uniforms.rrFoot && src.uniforms.rrAcross && src.uniforms.rrDrop);
-                const isWaterFall = !!(src.__reactorWater && !isFallSpray && ((geomAttrs && geomAttrs.rrCurtain && geomAttrs.rrFallUv) || ud.rrFallTint));
+                const isWaterFall = !!(src.__reactorWater && !isFallSpray && !!(geomAttrs && geomAttrs.rrCurtain && geomAttrs.rrFallUv));
                 const isWaterFoam = !!(src.__reactorWater && !isFallSpray && !isWaterFall && (geomAttrs && geomAttrs.rrFoamUv));
                 const isBattleFrag = !!(src.isShaderMaterial && src.uniforms && src.uniforms.uLife && src.uniforms.uWave && src.uniforms.uHold && src.uniforms.uSettle);
                 const isBattleShard = !!(src.isShaderMaterial && src.uniforms && src.uniforms.uLife && src.uniforms.uBuoyancy && src.uniforms.uCurl && src.uniforms.uCurlFrequency);
@@ -4695,13 +4915,37 @@
                             const refDir = TSL.reflect(viewDir.negate(), waveN);
                             const refUp = clamp(refDir.y, float(0.0), float(1.0));
                             const skyCol = mix(vec3(0.42, 0.56, 0.70), vec3(0.15, 0.30, 0.52), pow(refUp, float(0.75))).toVar();
+                            const hasLiveRefl = float(0.0).toVar();
                             const wEnvTex = WGPU.EnvProbe.texture();
                             if (wEnvTex) {
                                 If(sn.envProbeActive.greaterThan(float(0.5)), () => {
                                     const probeDir = vec3(refDir.x, max(refDir.y, float(0.01)), refDir.z);
                                     skyCol.assign(TSL.cubeTexture(wEnvTex, probeDir, clamp(uWLook.y.mul(4.0), float(0.0), float(5.0))).rgb);
+                                    hasLiveRefl.assign(float(1.0));
                                 });
                             }
+                            // Sharp real-world planar mirror reflection (trees, hills, vehicles, characters, sky) rippled by wave normals
+                            const wMirTex0 = WGPU.PlanarMirror.sampleTexture(0);
+                            const wMirTex1 = WGPU.PlanarMirror.sampleTexture(1);
+                            const ripUv = waveN.xz.mul(float(0.035).add(uWLook.y.mul(0.1)));
+                            If(uWLook.x.greaterThan(float(0.001)).and(viewDir.y.greaterThan(float(0.0))), () => {
+                                If(sn.mirrorOn0.greaterThan(float(0.5)).and(sn.mirrorPlane0.y.greaterThan(float(0.9)))
+                                    .and(TSL.abs(wp.y.sub(sn.mirrorPlane0.w)).lessThan(float(0.4))), () => {
+                                    const p0 = sn.mirrorMat0.mul(vec4(wp, float(1.0)));
+                                    const uv0 = p0.xy.div(max(p0.w, float(0.0001)));
+                                    const mUv0 = clamp(vec2(uv0.x, float(1.0).sub(uv0.y)).add(ripUv), vec2(0.002), vec2(0.998));
+                                    skyCol.assign(texture(wMirTex0, mUv0).rgb);
+                                    hasLiveRefl.assign(float(1.0));
+                                });
+                                If(sn.mirrorOn1.greaterThan(float(0.5)).and(sn.mirrorPlane1.y.greaterThan(float(0.9)))
+                                    .and(TSL.abs(wp.y.sub(sn.mirrorPlane1.w)).lessThan(float(0.4))), () => {
+                                    const p1 = sn.mirrorMat1.mul(vec4(wp, float(1.0)));
+                                    const uv1 = p1.xy.div(max(p1.w, float(0.0001)));
+                                    const mUv1 = clamp(vec2(uv1.x, float(1.0).sub(uv1.y)).add(ripUv), vec2(0.002), vec2(0.998));
+                                    skyCol.assign(texture(wMirTex1, mUv1).rgb);
+                                    hasLiveRefl.assign(float(1.0));
+                                });
+                            });
                             const reflCol = skyCol.mul(vec3(uWTint.r, uWTint.g, uWTint.b));
 
                             const baseMir = min(uWLook.x.div(0.45), float(1.0)).mul(fresnel).mul(0.88);
@@ -4720,7 +4964,7 @@
                             const wSunVis = shadowFnW(wp, vec3(0.0, 1.0, 0.0), float(0.0));
                             const litTerm = lightFnW(wp, vec3(0.0, 1.0, 0.0), float(0.0), float(0.0), wSunVis);
                             const litBody = bodyCol.mul(litTerm);
-                            const reflFinal = sn.envProbeActive.greaterThan(float(0.5)).select(reflCol, reflCol.mul(litTerm));
+                            const reflFinal = hasLiveRefl.greaterThan(float(0.5)).select(reflCol, reflCol.mul(litTerm));
                             const lit = mix(litBody, reflFinal, clamp(mirShare.add(0.22), float(0.0), float(0.90)).mul(float(1.0).sub(foam.mul(0.85)))).toVar();
                             lit.addAssign(vec3(glint.mul(0.65).mul(wSunVis)).mul(float(1.0).sub(uWForm.z)));
                             If(uWGlow.w.greaterThan(float(0.001)), () => {
@@ -4920,13 +5164,20 @@
                                     If(lvlCutFnS(positionWorld, normalWorld, mLvlClip).greaterThan(float(0.5)), () => { Discard(); });
                                 }
                                 const wp = positionWorld;
-                                const cutHit = mFlags.y.greaterThan(float(0.25))
-                                    .and(wp.y.greaterThan(sn.cutTop))
+                                const inCutBox = mFlags.y.greaterThan(float(0.25))
                                     .and(wp.x.greaterThanEqual(sn.cutBox.x))
                                     .and(wp.z.greaterThanEqual(sn.cutBox.y))
                                     .and(wp.x.lessThanEqual(sn.cutBox.z))
                                     .and(wp.z.lessThanEqual(sn.cutBox.w));
-                                If(cutHit, () => { Discard(); });
+                                If(inCutBox, () => {
+                                    const cutLim = sn.cutTop.toVar();
+                                    If(sn.cutGround.w.greaterThan(float(0.0)), () => {
+                                        const gUv = clamp(wp.xz.mul(sn.cutGround.xy), vec2(0.0), vec2(1.0));
+                                        const gRg = sn.cutGroundTex.sample(gUv).rg;
+                                        cutLim.addAssign(sn.cutGround.z.add(gRg.x.add(gRg.y.div(float(255.0))).mul(sn.cutGround.w)));
+                                    });
+                                    If(wp.y.greaterThan(cutLim), () => { Discard(); });
+                                });
                             }
                             if (mCut) this._cutSeen(mCut, hasCutaway);
                             const base = vec4(mCol.r, mCol.g, mCol.b, mOp).toVar();
@@ -5538,13 +5789,20 @@
                             }
                             if (hasCutawayP) {
                                 const wp = positionWorld;
-                                const cutHit = mFlags.y.greaterThan(float(0.5))
-                                    .and(wp.y.greaterThan(sn.cutTop))
+                                const inCutBoxP = mFlags.y.greaterThan(float(0.5))
                                     .and(wp.x.greaterThanEqual(sn.cutBox.x))
                                     .and(wp.z.greaterThanEqual(sn.cutBox.y))
                                     .and(wp.x.lessThanEqual(sn.cutBox.z))
                                     .and(wp.z.lessThanEqual(sn.cutBox.w));
-                                If(cutHit, () => { Discard(); });
+                                If(inCutBoxP, () => {
+                                    const cutLimP = sn.cutTop.toVar();
+                                    If(sn.cutGround.w.greaterThan(float(0.0)), () => {
+                                        const gUvP = clamp(wp.xz.mul(sn.cutGround.xy), vec2(0.0), vec2(1.0));
+                                        const gRgP = sn.cutGroundTex.sample(gUvP).rg;
+                                        cutLimP.addAssign(sn.cutGround.z.add(gRgP.x.add(gRgP.y.div(float(255.0))).mul(sn.cutGround.w)));
+                                    });
+                                    If(wp.y.greaterThan(cutLimP), () => { Discard(); });
+                                });
                                 this._cutSeen(mCutP, true);
                             }
                             const base = vec4(mCol.r, mCol.g, mCol.b, mOp).toVar();
@@ -5643,20 +5901,27 @@
                 const uLvlClip = isLit ? uniform(initClip ? new T.Vector3(initClip[0], initClip[1], initClip[2]) : new T.Vector3(0, 0, 0)) : null;
                 mat.__rrUniforms = { uColor, uOpacity, uBlendColor, uEmissive, uSkyWindow, uLvlClip };
 
-                // Shared Foliage Archetype Fast-Path (All Instanced Grass/Foliage Chunks across maps share ONE pipeline + 1-tap shadow)
+                // Shared Foliage Archetype Fast-Path (All Instanced Grass/Foliage/Crystal Chunks across maps share ONE pipeline + 1-tap shadow)
                 if (isFoliage && object && object.geometry && object.geometry.attributes && object.geometry.attributes.aFolBase) {
                     const fOwn = ud.rrFoliage;
                     mat._rrFolRoot = fOwn.rrFolRoot && fOwn.rrFolRoot.value ? fOwn.rrFolRoot.value.clone() : new T.Color(0.15, 0.35, 0.12);
                     mat._rrFolTip = fOwn.rrFolTip && fOwn.rrFolTip.value ? fOwn.rrFolTip.value.clone() : new T.Color(0.35, 0.62, 0.22);
+                    mat._rrFolGlow = fOwn.rrFolGlow ? (Number(fOwn.rrFolGlow.value) || 0) : 0;
+                    mat._rrFolMix = fOwn.rrFolMix ? (Number(fOwn.rrFolMix.value) || 0) : 0;
+                    const cacheKey = typeof src.customProgramCacheKey === "function" ? String(src.customProgramCacheKey() || "") : "";
+                    mat._rrFolCrystal = cacheKey.indexOf("crystals") >= 0 ? 1.0 : 0.0;
                     if (!this._foliagePosNode) {
                         const pg = TSL.positionGeometry;
+                        const mFolCrystalPos = TSL.materialReference("_rrFolCrystal", "float");
                         this._foliagePosNode = Fn(() => {
                             const aBase = attribute("aFolBase", "vec4");
                             const aShape = attribute("aFolShape", "vec4");
                             const aTint = attribute("aFolTint", "vec4");
                             const t = clamp(pg.y, float(0.0), float(1.0));
                             const side = pg.x;
-                            const which = pg.z;
+                            const isCryst = mFolCrystalPos.greaterThan(float(0.5));
+                            const which = isCryst.select(TSL.floor(pg.z.mul(0.5)), pg.z);
+                            const cross = isCryst.select(TSL.mod(pg.z, float(2.0)), float(0.0));
                             const wBase = TSL.modelWorldMatrix.mul(vec4(aBase.xyz, float(1.0))).xyz;
                             const dist = TSL.length(wBase.sub(TSL.cameraPosition));
                             // Match WebGL2 rank-based distance thinning (aShape.w is sorted thinning rank in [0, 1])
@@ -5681,36 +5946,67 @@
                                 const dirX = cos(yaw), dirZ = sin(yaw);
                                 const acrossX = dirZ.negate(), acrossZ = dirX;
                                 const h = aShape.x.mul(grow).mul(float(0.7).add(jit.mul(0.6)));
-                                const w = aShape.y.mul(grow).mul(pow(max(float(1.0).sub(t), float(0.001)), float(0.75)));
                                 const lean = aShape.z.mul(float(0.75).add(jit.mul(0.5)));
                                 const spread = float(0.05).add(jit.mul(0.07));
-                                const sway = sin(sn.time.mul(2.3).add(aTint.w).add(aBase.x.mul(0.37)).add(aBase.z.mul(0.29)))
-                                    .mul(0.18).mul(t).mul(t).mul(h);
-                                const px = aBase.x.add(dirX.mul(spread)).add(acrossX.mul(side.mul(w).mul(0.5)))
-                                    .add(dirX.mul(lean.mul(t).mul(t).mul(h))).add(sway);
-                                const py = aBase.y.add(t.mul(h).mul(float(1.0).sub(lean.mul(t).mul(0.25))));
-                                const pz = aBase.z.add(dirZ.mul(spread)).add(acrossZ.mul(side.mul(w).mul(0.5)))
-                                    .add(dirZ.mul(lean.mul(t).mul(t).mul(h)));
-                                outP.assign(vec3(px, py, pz));
+                                If(isCryst, () => {
+                                    // Crystal shard: crossed cards wide at the shoulder, pointed at the tip, never swaying in wind
+                                    const shoulder = t.lessThan(float(0.55))
+                                        .select(float(0.5).add(t.mul(0.5 / 0.55)), float(1.0).sub(t).div(float(0.45)));
+                                    const cw = aShape.y.mul(grow).mul(shoulder).mul(float(0.55).add(jit.mul(0.9)));
+                                    const cardX = cross.lessThan(float(0.5)).select(acrossX, dirX);
+                                    const cardZ = cross.lessThan(float(0.5)).select(acrossZ, dirZ);
+                                    const off = spread.mul(which.greaterThan(float(0.5)).select(float(1.0), float(0.3))).add(which.mul(0.17));
+                                    const px = aBase.x.add(dirX.mul(off)).add(cardX.mul(side.mul(cw).mul(0.5))).add(dirX.mul(lean.mul(t).mul(h).mul(0.6)));
+                                    const py = aBase.y.add(t.mul(h));
+                                    const pz = aBase.z.add(dirZ.mul(off)).add(cardZ.mul(side.mul(cw).mul(0.5))).add(dirZ.mul(lean.mul(t).mul(h).mul(0.6)));
+                                    outP.assign(vec3(px, py, pz));
+                                }).Else(() => {
+                                    const w = aShape.y.mul(grow).mul(pow(max(float(1.0).sub(t), float(0.001)), float(0.75)));
+                                    const sway = sin(sn.time.mul(2.3).add(aTint.w).add(aBase.x.mul(0.37)).add(aBase.z.mul(0.29)))
+                                        .mul(0.18).mul(t).mul(t).mul(h);
+                                    const px = aBase.x.add(dirX.mul(spread)).add(acrossX.mul(side.mul(w).mul(0.5)))
+                                        .add(dirX.mul(lean.mul(t).mul(t).mul(h))).add(sway);
+                                    const py = aBase.y.add(t.mul(h).mul(float(1.0).sub(lean.mul(t).mul(0.25))));
+                                    const pz = aBase.z.add(dirZ.mul(spread)).add(acrossZ.mul(side.mul(w).mul(0.5)))
+                                        .add(dirZ.mul(lean.mul(t).mul(t).mul(h)));
+                                    outP.assign(vec3(px, py, pz));
+                                });
                             });
                             return outP;
                         })();
-                        const folLight = float(R.FOLIAGE_LIGHT || 1.15);
+                        const folLight = float(R.FOLIAGE_LIGHT || 0.4);
+                        const folGlowGain = float(R.FOLIAGE_GLOW || 1.1);
                         const lightFnFol = this._lightFn;
                         const shadowFnFol = this._shadowFnFast || this._shadowFn;
                         const toneFnFol = this._toneFn;
                         const mFolRoot = TSL.materialReference("_rrFolRoot", "color");
                         const mFolTip = TSL.materialReference("_rrFolTip", "color");
+                        const mFolGlow = TSL.materialReference("_rrFolGlow", "float");
+                        const mFolMix = TSL.materialReference("_rrFolMix", "float");
+                        const mFolCrystal = TSL.materialReference("_rrFolCrystal", "float");
                         const vFolT = TSL.varying(clamp(pg.y, float(0.0), float(1.0)));
                         const vFolSide = TSL.varying(clamp(abs(pg.x), float(0.0), float(1.0)));
+                        const vFolCross = TSL.varying(TSL.mod(pg.z, float(2.0)));
                         const vFolTint = TSL.varying(attribute("aFolTint", "vec4").rgb);
                         this._foliageColorNode = Fn(() => {
                             const t = vFolT;
                             const sideShade = float(0.8).add(float(0.2).mul(float(1.0).sub(vFolSide)));
-                            const col = mix(vec3(mFolRoot.r, mFolRoot.g, mFolRoot.b), vec3(mFolTip.r, mFolTip.g, mFolTip.b), t)
-                                .mul(vFolTint).mul(float(0.32).add(t.mul(0.68))).mul(folLight).mul(sideShade);
+                            const baseMix = mix(vec3(mFolRoot.r, mFolRoot.g, mFolRoot.b), vec3(mFolTip.r, mFolTip.g, mFolTip.b), t).mul(vFolTint);
+                            const col = baseMix.toVar();
+                            If(mFolCrystal.greaterThan(float(0.5)), () => {
+                                const shard = pow(max(vFolTint, vec3(0.0001)), vec3(2.2));
+                                const mixedShard = mix(shard.mul(0.45), mix(shard, vec3(1.0), float(0.4)), t);
+                                const cBase = mFolMix.greaterThan(float(0.5)).select(mixedShard, baseMix);
+                                const faceGain = vFolCross.lessThan(float(0.5)).select(float(1.0), float(0.6)).mul(float(1.25).add(t.mul(0.5)));
+                                col.assign(cBase.mul(faceGain));
+                            });
+                            col.mulAssign(float(0.32).add(t.mul(0.68)).mul(folLight).mul(sideShade));
                             const folVis = shadowFnFol(positionWorld, vec3(0.0, 1.0, 0.0), float(0.0));
-                            const lit = col.mul(lightFnFol(positionWorld, vec3(0.0, 1.0, 0.0), float(0.0), float(0.0), folVis));
+                            const lit = col.mul(lightFnFol(positionWorld, vec3(0.0, 1.0, 0.0), float(0.0), float(0.0), folVis)).toVar();
+                            If(mFolGlow.greaterThan(float(0.001)), () => {
+                                const gAmt = clamp(mFolGlow.mul(t).mul(t), float(0.0), float(1.0));
+                                lit.assign(mix(lit, max(lit, col.mul(folGlowGain)), gAmt));
+                            });
                             return vec4(toneFnFol(lit, positionWorld), float(1.0));
                         })();
                     }
@@ -6843,7 +7139,7 @@
                 const isParty = this._isPartyMesh(obj);
                 const isStillInst = !!(obj.isInstancedMesh && obj.userData && obj.userData.rrStillInstances);
                 const isMorphSpeech = !!(obj.__rrNoWaitPipe || (obj.geometry && obj.geometry.__rrMorphActive));
-                const exemptLiveGate = isOpeningWorld || isParty || isMorphSpeech
+                const exemptLiveGate = WGPU.isEditor() || isOpeningWorld || isParty || isMorphSpeech
                     || !!(m0 && ((m0.__rrIsSky && !isSubWorld)
                     || m0.__rrEffectQuadUniforms || m0.__rrFxStreakUniforms || m0.__rrOpeningUniforms
                     || m0.__rrHazeShared || m0.__rrHazeUniforms))
@@ -7636,7 +7932,7 @@
                 // Ultra-fast O(1) intermediate 144 Hz refresh reuse (same logic frame, same disposeVersion, not dirty):
                 // re-enables both static scene bundles AND per-character bundles in 2 tiny flat loops!
                 if (gFrame > 0 && scene._rrBundleFastFrame === gFrame && scene._rrBundleDispVer === dispVer
-                    && !scene.__rrMatDirty && scene._rrBundleCached) {
+                    && !scene.__rrMatDirty && !scene.__rrBundleDirty && scene._rrBundleCached) {
                     const cached = scene._rrBundleCached;
                     let anyFastDirty = false;
                     for (let i = 0, n = cached.length; i < n; i++) {
@@ -7673,7 +7969,7 @@
                 const bGen = ((R.DrawBatches && R.DrawBatches._buildGen) | 0) ^ (((R.StillInstances && R.StillInstances._buildGen) | 0) << 8) ^ (scene.children.length << 16) ^ (dispVer << 20);
                 const effFrame = gFrame >= 0 ? gFrame : ((R.cullFrame | 0) || -1);
                 // O(1) fast reuse across steady logic ticks (re-scan only every 60 ticks or on buildGen/disposeVersion change!)
-                if (!dispChanged && scene._rrBundleCached && scene._rrBundleGen === bGen && !scene.__rrMatDirty
+                if (!dispChanged && scene._rrBundleCached && scene._rrBundleGen === bGen && !scene.__rrMatDirty && !scene.__rrBundleDirty
                     && (effFrame >= 0 && (effFrame - (scene._rrBundleFrame | 0)) < 60 && effFrame >= (scene._rrBundleFrame | 0))) {
                     const cached = scene._rrBundleCached;
                     let anyDirty = false;
@@ -7694,6 +7990,7 @@
                         return;
                     }
                 }
+                scene.__rrBundleDirty = false;
                 scene._rrBundleDispVer = dispVer;
                 scene._rrBundleGen = bGen;
                 scene._rrBundleFrame = effFrame;
@@ -8651,6 +8948,13 @@
                             recSh.uploaded = true;
                             return rSh;
                         }
+                        // On a device made after a loss: pixels let go of once sent are on their way again
+                        // (LayeredParts.restored, LayeredPieces), with nothing to send until then; and a picture's first
+                        // time here is the whole of it, whichever layers changed last.
+                        if (renderer.__rrRecovered && texture && texture.isDataArrayTexture && tdSh) {
+                            if (options && options.image && !options.image.data) { tdSh.version = texture.version; return; }
+                            if (!tdSh.__rrWhole) { tdSh.__rrWhole = true; if (texture.clearLayerUpdates) texture.clearLayerUpdates(); }
+                        }
                         if (texture && (texture.isDataArrayTexture || texture.isData3DTexture) && !texture.flipY
                             && options && options.image && options.image.data && options.image.depth > 1
                             && !(texture.mipmaps && texture.mipmaps.length > 0)) {
@@ -8700,7 +9004,7 @@
         /** Offscreen WebGPU paint for 3D UI battler/model/face portraits (replaces _paintBattlerCanvas & WebGLRenderer fallback). */
         paintBattler(viewport, state) {
             if (!viewport || !viewport._renderer || !state || !state.scene || !state.camera) return false;
-            if (this._deviceLost) return false;
+            if (this._deviceLost) { this._owedPaints.add(state); return false; }
             try {
                 const renderer = viewport._renderer;
                 const canvas = viewport._canvas;
@@ -8848,10 +9152,15 @@
         }
         this._webgpu = true;
         this._shared = false;
-        this._canvas = pre.canvas;
-        this._renderer = pre.renderer;
         this._scale = Math.min(1, Math.max(0.25, R.renderScale || 1));
         this._generation = 1;
+        this._useWebGPU(pre);
+    };
+
+    /** Draw with this renderer into this canvas (WebGPU.makeRenderer) from now on. */
+    R.Viewport.prototype._useWebGPU = function(made) {
+        this._canvas = made.canvas;
+        this._renderer = made.renderer;
         this._width = 0;
         this._height = 0;
         this._renderer.setPixelRatio(1);

@@ -11,7 +11,7 @@
  */
 'use strict';
 
-const VOID = new Set(['input', 'img', 'br', 'hr', 'meta', 'link']);
+const VOID = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse']);
 const decode = text => String(text).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&');
 const camel = name => name.replace(/-([a-z])/g, (all, letter) => letter.toUpperCase());
 const dashed = name => name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());

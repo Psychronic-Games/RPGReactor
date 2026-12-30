@@ -151,6 +151,46 @@
      * the layer those settings paint, a new one if none), as dense as it was. Other places keep their own look.
      * Returns the cells touched, or null.
      */
+    /**
+     * Single-pass hard erase across all foliage kinds and bushes within `radius` (1 clone instead of 7x per dab,
+     * and crisp full-radius clearing so no fuzzy halo of straggler blades stays behind).
+     */
+    const eraseAll = (mapData, cx, cy, radius) => {
+        if (!mapData) return null;
+        const r = Math.max(0.5, Number(radius) || 3);
+        const W = mapData.width, H = mapData.height, size = W * H;
+        const data = foliage(mapData);
+        let touched = null;
+        if (Array.isArray(data.layers)) {
+            for (const target of data.layers) {
+                if (!target || !target.density) continue;
+                const levels = decode(target.density, size);
+                let changed = false;
+                for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(H - 1, Math.floor(cy + r)); y++) {
+                    for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(W - 1, Math.floor(cx + r)); x++) {
+                        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > r) continue;
+                        const i = y * W + x;
+                        if (levels[i] === 0) continue;
+                        levels[i] = 0; changed = true;
+                        touched = touched ? { x0: Math.min(touched.x0, x), y0: Math.min(touched.y0, y), x1: Math.max(touched.x1, x), y1: Math.max(touched.y1, y) } : { x0: x, y0: y, x1: x, y1: y };
+                    }
+                }
+                if (changed) target.density = encode(levels);
+            }
+        }
+        if (Array.isArray(data.bushes) && data.bushes.length) {
+            const kept = data.bushes.filter(b => Math.hypot((b.x || 0) - cx, (b.y || 0) - cy) > r);
+            if (kept.length !== data.bushes.length) {
+                data.bushes = kept;
+                const bReg = { x0: Math.floor(cx - r), y0: Math.floor(cy - r), x1: Math.ceil(cx + r), y1: Math.ceil(cy + r) };
+                touched = touched ? { x0: Math.min(touched.x0, bReg.x0), y0: Math.min(touched.y0, bReg.y0), x1: Math.max(touched.x1, bReg.x1), y1: Math.max(touched.y1, bReg.y1) } : bReg;
+            }
+        }
+        if (!touched) return null;
+        write(mapData, data);
+        return touched;
+    };
+
     const recolor = (mapData, kind, cx, cy, options = {}) => {
         if (!mapData || !KINDS.includes(kind)) return null;
         const W = mapData.width, H = mapData.height, size = W * H;
@@ -451,7 +491,7 @@
         return box;
     };
 
-    const api = { KINDS, PALETTE_KINDS, MIXED_KINDS, decode, encode, foliage, hasFoliage, snapshot, restore, layerSettings, paint, recolor, lookAt, fill, bushes, addBush, removeBushes, recolorBushes, bushAt, wind, setWind, stats, resize, coveredCells, clearCells, clearUnderPieces, uncover, recover, clearedRegion };
+    const api = { KINDS, PALETTE_KINDS, MIXED_KINDS, decode, encode, foliage, hasFoliage, snapshot, restore, layerSettings, paint, eraseAll, recolor, lookAt, fill, bushes, addBush, removeBushes, recolorBushes, bushAt, wind, setWind, stats, resize, coveredCells, clearCells, clearUnderPieces, uncover, recover, clearedRegion };
     root.RRMapFoliage = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -102,6 +102,18 @@ class TerrainManager {
         this.riverFlow = 1;
         this.riverDepth = 1;
         this._river = null;
+        // Tunnel: how a drag digs, the size, slope, twists and roughness in hand, the tunnel picked, and a Curve being clicked out.
+        this.tunnelDraw = 'free';
+        this.tunnelWidth = 5;
+        this.tunnelHeight = 5;
+        this.tunnelSlope = 0;
+        this.tunnelFloorAuto = true;
+        this.tunnelFloor = 0;
+        this.tunnelTwists = 0.4;
+        this.tunnelRough = 0.45;
+        this.tunnelSelected = -1;
+        this._tunnelStroke = null;
+        this._tunnelCourse = null;
         // Foliage: what a click does (paint, recolor what grows there, pick its look, erase), how thick, and each kind's look in hand.
         this.foliageAction = 'paint';
         this.foliageLevel = 7;
@@ -225,7 +237,8 @@ class TerrainManager {
     }
 
     setMode(mode) {
-        if (!this.elevation()?.TERRAIN_MODES.includes(mode) && !['drain', 'fill', 'look', 'river', 'ground', 'path', 'dunes', 'biome', 'surround', 'sky'].includes(mode) && !this.isFoliageMode(mode)) return;
+        if (!this.elevation()?.TERRAIN_MODES.includes(mode) && !['drain', 'fill', 'look', 'river', 'ground', 'path', 'tunnel', 'dunes', 'biome', 'surround', 'sky'].includes(mode) && !this.isFoliageMode(mode)) return;
+        if (mode !== 'tunnel') { this.cancelTunnel(); this.tunnelSelected = -1; }
         if (mode !== 'river') this.cancelRiver();
         if (mode !== 'flatten') this._pickHeight = false;
         if (mode !== 'path') this.cancelPath();
@@ -295,7 +308,10 @@ class TerrainManager {
         this._foliageStroke = null;
         this._groundStroke = null;
         this.groundType = 0;
+        this.biome = null;
+        this._pickHeight = false;
         this.cancelRiver();
+        this.cancelTunnel();
         // (Another map is open: the curve's saved paint was the last map's, and is not put back here.)
         this._pathCurve = null;
         this._groundSnapshot = null;
@@ -316,8 +332,10 @@ class TerrainManager {
         // Another tool taken up mid-stroke: the stroke so far is a step, its ponds and pieces follow the ground.
         if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke();
         this.active = false;
+        this._pickHeight = false;
         this.cancelRiver();
         this.cancelPath();
+        this.cancelTunnel();
         this.selectedWater = null;
         window.reactor?.mapEditor3D?.showWaterSelection?.(null);
         // Pour's preview goes with the tool; picked up again, it shows at once.
@@ -346,6 +364,7 @@ class TerrainManager {
         if (this.isFoliageMode()) return this.beginFoliage(point);
         if (this.mode === 'ground') return this.beginGround(point);
         if (this.mode === 'path') return this.beginPath(point);
+        if (this.mode === 'tunnel') return this.beginTunnel(point);
         // The biome, the border and the room panels have no brush.
         if (this.mode === 'biome' || this.mode === 'surround' || this.mode === 'sky') return false;
         if (this.mode === 'drain') {
@@ -592,12 +611,397 @@ class TerrainManager {
         const view = window.reactor?.mapEditor3D;
         if (this.mode === 'river') { if (this.riverPending()) this._showRiver(point ? [point.x + 0.5, point.y + 0.5] : null); return; }
         if (this.mode === 'path') { this.pathHover(point); return; }
+        if (this.mode === 'tunnel') { this.tunnelHover(point); return; }
         if (this.mode !== 'fill' || !point) { if (this._preview) { view?.hideWaterGhost?.(); this._preview = null; } return; }
         const cell = { x: Math.floor(point.x + 0.5), y: Math.floor(point.y + 0.5) };
         if (this._preview && this._preview.x === cell.x && this._preview.y === cell.y) return;
         this._preview = cell;
         const basin = this.basinAt(cell.x, cell.y);
         if (basin) view?.showWaterGhost?.(basin); else view?.hideWaterGhost?.();
+    }
+
+    // ---- Tunnels ------------------------------------------------------------
+    // The map filled with rock, and tunnels and rooms dug through it (RRMapTunnels holds the data and lays the floors).
+
+    tunnels() { return typeof RRMapTunnels !== 'undefined' ? RRMapTunnels : null; }
+    solidRock() { return this.tunnels()?.get(this.currentMap()) || null; }
+    tunnelRuns() { return this.tunnels()?.runs(this.currentMap()) || []; }
+    tunnelPending() { return !!(this._tunnelCourse && this._tunnelCourse.points.length); }
+    /** Adjust picks what is dug already, and before the fill nothing is dug: no ring under the pointer. */
+    tunnelRingless() { return this.tunnelDraw === 'adjust' || !this.solidRock(); }
+
+    /** The view lays the rock again: the cells of `region`, or the whole map. */
+    announceTunnels(region = null) {
+        const map = this.currentMap();
+        if (map && typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('rr-map-edited', { detail: { mapId: map.id, pieces: true, region } }));
+        if (typeof window !== 'undefined') window.reactor?.tilemapManager?.renderCaveBlueprint?.();
+    }
+
+    /** One undo step over `edit`, which changes the rock and returns { region, moved } (or null for nothing done). */
+    _tunnelStep(edit) {
+        const map = this.currentMap(), tunnels = this.tunnels(), elevation = this.elevation();
+        if (!map || !tunnels || !elevation) return null;
+        const solid = tunnels.get(map), ground = this.groundSnapshot(map);
+        const done = edit(map, tunnels, elevation);
+        if (!done) return null;
+        this._seal(ground);
+        this.undoStack.push({ steps: [{ solidSet: true, solid }, ground] }); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
+        if (done.moved) { this.announce(done.moved); this.refitWater(); }
+        this.announceTunnels(done.region || null);
+        if (done.run && !done.run.room && tunnels.steep(done.run)) this._flashText(this._tt('Too steep to walk in places: make it longer, or its slope less.'));
+        this.refreshStatus(); this.syncHistoryButtons();
+        window.reactor?.buildHotbar?.renderTerrainPanel?.();
+        return done;
+    }
+
+    fillWithRock(profile = 'cave') {
+        const map = this.currentMap(), elevation = this.elevation(), tunnels = this.tunnels();
+        if (!map || !elevation || !tunnels || tunnels.get(map)) return;
+        const style = profile === 'hall' || profile === 'vault' ? profile : 'cave';
+        this.tunnelProfile = style;
+        if (style === 'hall') { this.tunnelRough = 0; this.tunnelTwists = 0; }
+        else if (style === 'vault') { this.tunnelRough = 0.1; this.tunnelTwists = 0; }
+        const bar = typeof window !== 'undefined' ? window.reactor?.buildHotbar : null;
+        // On a fresh map with no base floor yet, also assign a sensible floor so carved tunnels/hallways
+        // immediately have visible ground underneath and Ground/Path painting works right away.
+        let floorName = '';
+        if (!this.hasGroundFloor() && elevation.hasNote(map) && bar && typeof bar.groundFloors === 'function') {
+            const candidates = bar.groundFloors(style === 'cave');
+            if (candidates && candidates.length) floorName = candidates[0];
+        }
+        const mats = bar?.manager?.()?.materials?.() || [];
+        const pickMat = names => names.find(n => mats.some(m => m.name === n)) || '';
+        const wallMat = style === 'cave' ? 'Rock' : (pickMat(['Stone', 'Brick', 'Concrete', 'Plaster', 'Wall', 'Metal']) || 'Rock');
+        const wallTint = style === 'cave' ? '#8a8074' : '#b8b2a8';
+        const prevRoom = floorName ? (map.reactor3d && map.reactor3d.room ? JSON.parse(JSON.stringify(map.reactor3d.room)) : null) : null;
+        const done = this._tunnelStep((m, t) => {
+            if (t.get(m)) return null;
+            t.set(m, Object.assign({ material: wallMat, tint: wallTint, runs: [] }, style !== 'cave' ? { profile: style } : {}));
+            if (floorName) elevation.setRoom(m, Object.assign({}, elevation.room(m), { floor: floorName }));
+            return {};
+        });
+        if (done && floorName) {
+            const top = this.undoStack[this.undoStack.length - 1];
+            if (top && Array.isArray(top.steps)) {
+                top.steps.push({ biome: true, label: 'Ground', ground: this.ground()?.snapshot?.(map) || null, foliage: this.foliage()?.snapshot?.(map) || null, room: prevRoom, water: elevation.waterSnapshot(map) });
+            }
+            this._announceAll();
+        }
+    }
+
+    /** Take the rock and every tunnel away; the floors dug stay as the map's ground. */
+    removeRock() {
+        this.cancelTunnel(); this.tunnelSelected = -1;
+        this._tunnelStep((map, tunnels) => { if (!tunnels.get(map)) return null; tunnels.set(map, null); return {}; });
+    }
+
+    setRockLook(patch) { this._tunnelStep((map, tunnels) => { if (!tunnels.get(map)) return null; tunnels.change(map, patch); return {}; }); }
+
+    /** Starting floor elevation for a new tunnel or room at [x, y]. */
+    _tunnelStartFloor(at) {
+        if (!this.tunnelFloorAuto && Number.isFinite(Number(this.tunnelFloor))) return Number(this.tunnelFloor);
+        const map = this.currentMap(), tunnels = this.tunnels(), elevation = this.elevation();
+        if (!map || !at) return 0;
+        if (tunnels) {
+            let best = null;
+            for (const run of tunnels.runs(map)) {
+                const n = tunnels.nearest(run, at[0], at[1]);
+                if (n && n.d <= n.half + 0.75 && (!best || n.d < best.d)) best = n;
+            }
+            if (best && Number.isFinite(best.floor)) return Math.round(best.floor * 100) / 100;
+        }
+        if (elevation) {
+            const cx = Math.max(0, Math.min(map.width - 1, Math.floor(at[0])));
+            const cy = Math.max(0, Math.min(map.height - 1, Math.floor(at[1])));
+            return Math.round(((Number(elevation.at(map, cx, cy)) || 0) + elevation.terrainHeightAt(map, at[0], at[1])) * 100) / 100;
+        }
+        return 0;
+    }
+
+    /** Project 2D or 3D preview points with the current tunnel slope for live 3D ghost feedback. */
+    _tunnelPreviewPoints(points) {
+        if (!Array.isArray(points) || !points.length) return [];
+        const has3d = points.every(p => Number.isFinite(Number(p[2])));
+        if (has3d) return points.map(p => [p[0], p[1], Number(p[2])]);
+        const start = this._tunnelStartFloor(points[0]);
+        let dist = 0;
+        const slope = Number(this.tunnelSlope) || 0;
+        return points.map((p, i) => {
+            if (i > 0) dist += Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]);
+            return [p[0], p[1], Math.max(-58, Math.min(58, start + slope * dist))];
+        });
+    }
+
+    /** Dig along `line` ([x, y] or [x, y, floor] points in tiles) with the settings in hand. */
+    digTunnel(line, twists = 0, extra = null) {
+        const solid = this.solidRock();
+        const profile = this.tunnelProfile || (solid && (solid.profile === 'hall' || solid.profile === 'vault') ? solid.profile : 'cave');
+        const startFloor = !this.tunnelFloorAuto && Number.isFinite(Number(this.tunnelFloor)) ? Number(this.tunnelFloor) : undefined;
+        this._tunnelStep((map, tunnels, elevation) => tunnels.dig(map, elevation, line, Object.assign({
+            width: this.tunnelWidth, height: this.tunnelHeight, slope: this.tunnelSlope, twists, rough: this.tunnelRough, profile, seed: Math.random() * 100
+        }, startFloor !== undefined ? { startFloor } : {}, extra || {})));
+    }
+
+    /** Connect a Custom Opening on the current map to the nearest dug tunnel/room (or dig straight inward). */
+    connectTunnelToOpening(openingId) {
+        const map = this.currentMap();
+        const openings = map?.reactor3d?.surround?.openings;
+        const opening = Array.isArray(openings) ? openings.find(o => o && o.id === openingId) : null;
+        if (!opening || !this.solidRock()) return null;
+        const solid = this.solidRock();
+        const profile = this.tunnelProfile || (solid && (solid.profile === 'hall' || solid.profile === 'vault') ? solid.profile : 'cave');
+        const done = this._tunnelStep((m, tunnels, elevation) => tunnels.connectOpening(m, elevation, opening, {
+            width: this.tunnelWidth, height: this.tunnelHeight, twists: this.tunnelTwists, rough: this.tunnelRough, profile, seed: Math.random() * 100
+        }));
+        if (done) this.pickTunnel(done.index);
+        return done;
+    }
+
+    pickTunnel(index) {
+        this.tunnelSelected = index;
+        const run = this.tunnelRuns()[index];
+        if (run) {
+            this.tunnelWidth = run.width;
+            this.tunnelHeight = run.height;
+            this.tunnelRough = run.rough;
+            this.tunnelSlope = run.slope || 0;
+            this.tunnelProfile = run.profile || (this.solidRock()?.profile) || 'cave';
+            if (run.points && run.points[0] && Number.isFinite(Number(run.points[0][2]))) {
+                this.tunnelFloor = Math.round(Number(run.points[0][2]) * 100) / 100;
+            }
+        }
+        this._showTunnel(run ? run.points : [], run ? run.width : 0);
+        window.reactor?.buildHotbar?.renderTerrainPanel?.();
+    }
+
+    /** A setting moved: the tunnel picked takes it, and it is in hand for the next one dug. */
+    setTunnel(patch) {
+        const names = { width: 'tunnelWidth', height: 'tunnelHeight', rough: 'tunnelRough', slope: 'tunnelSlope', startFloor: 'tunnelFloor', profile: 'tunnelProfile' };
+        for (const key of Object.keys(patch)) if (names[key]) this[names[key]] = patch[key];
+        if (patch.profile === 'hall') this.tunnelRough = 0;
+        if (this.tunnelSelected < 0) return;
+        const index = this.tunnelSelected;
+        const apply = Object.assign({}, patch, patch.profile === 'hall' ? { rough: 0 } : {});
+        const done = this._tunnelStep((map, tunnels, elevation) => tunnels.update(map, elevation, index, apply));
+        if (done) this._showTunnel(done.run.points, done.run.width);
+    }
+
+    /** Nudge the tunnel slope up or down (works live while dragging, clicking a curve, or editing a selected tunnel). */
+    nudgeTunnelSlope(delta) {
+        const next = Math.max(-0.55, Math.min(0.55, Math.round(((Number(this.tunnelSlope) || 0) + delta) * 100) / 100));
+        this.tunnelSlope = next;
+        const pct = Math.round(next * 100);
+        const dir = pct > 0 ? this._tt('uphill') : pct < 0 ? this._tt('downhill') : this._tt('level');
+        this._flashText(`${this._tt('Slope')} ${pct > 0 ? '+' : ''}${pct}% (${dir})`);
+        if (this.tunnelSelected >= 0 && !this._tunnelStroke && !this.tunnelPending()) {
+            this.setTunnel({ slope: next });
+        } else {
+            if (this._tunnelStroke && this.tunnelDraw === 'line' && this._tunnelStroke.points?.length >= 2) {
+                this._showTunnel(this._tunnelPreviewPoints(this._tunnelStroke.points), this.tunnelWidth);
+            }
+            window.reactor?.buildHotbar?.renderTerrainPanel?.();
+        }
+    }
+
+    removeTunnel(index = this.tunnelSelected) {
+        this.tunnelSelected = -1;
+        this._showTunnel([], 0);
+        this._tunnelStep((map, tunnels) => tunnels.remove(map, index));
+    }
+
+    _showTunnel(points, width) {
+        const view = window.reactor?.mapEditor3D;
+        if (points.length) view?.showRiverGhost?.(points.map(p => (Number.isFinite(Number(p[2])) ? [p[0], p[1], Number(p[2])] : [p[0], p[1]])), width); else view?.hideRiverGhost?.();
+    }
+
+    beginTunnel(point) {
+        const at = [point.x + 0.5, point.y + 0.5];
+        if (!this.solidRock()) { this._flashText(this._tt('Fill the map with rock first.')); return false; }
+        if (this.tunnelDraw === 'adjust') {
+            const index = this.tunnels().at(this.currentMap(), at[0], at[1]);
+            this.pickTunnel(index);
+            if (index >= 0) this._tunnelStroke = { bend: index, start: at, last: at };
+            return true;
+        }
+        const startFloor = this._tunnelStartFloor(at);
+        if (this.tunnelDraw === 'room') { this._tunnelStroke = { room: true, start: [at[0], at[1], startFloor], last: [at[0], at[1], startFloor] }; return true; }
+        if (this.tunnelDraw === 'curve') return this.tunnelCoursePoint(at);
+        const first3d = [at[0], at[1], startFloor];
+        this._tunnelStroke = { points: [first3d], last: first3d, variedSlope: false, initialSlope: this.tunnelSlope };
+        return true;
+    }
+
+    dragTunnel(point) {
+        const stroke = this._tunnelStroke;
+        if (!stroke || !point) return false;
+        const at = [point.x + 0.5, point.y + 0.5];
+        const stepDist = Math.hypot(at[0] - stroke.last[0], at[1] - stroke.last[1]);
+        if (stepDist < 0.25) return false;
+        if (stroke.room) {
+            const next = [at[0], at[1], stroke.start[2]];
+            stroke.last = next;
+            this._showTunnel([stroke.start, next], this.tunnelWidth);
+            return true;
+        }
+        if (stroke.bend !== undefined) {
+            stroke.last = at;
+            const run = this.tunnelRuns()[stroke.bend];
+            if (run) this._showTunnel(this.tunnels().bend(run, stroke.start, at[0] - stroke.start[0], at[1] - stroke.start[1]), run.width);
+            return true;
+        }
+        if (this.tunnelDraw === 'line') {
+            const totalDist = Math.hypot(at[0] - stroke.points[0][0], at[1] - stroke.points[0][1]);
+            const endFloor = Math.max(-58, Math.min(58, (stroke.points[0][2] || 0) + (Number(this.tunnelSlope) || 0) * totalDist));
+            const next = [at[0], at[1], endFloor];
+            stroke.last = next;
+            stroke.points = [stroke.points[0], next];
+            this._showTunnel(stroke.points, this.tunnelWidth);
+            return true;
+        }
+        // Free dig: advance height continuously with the live slope so tilting mid-drag climbs/descends smoothly!
+        const end = stroke.points[stroke.points.length - 1];
+        const segDist = Math.hypot(at[0] - end[0], at[1] - end[1]);
+        const liveSlope = Number(this.tunnelSlope) || 0;
+        if (Math.abs(liveSlope - (stroke.initialSlope || 0)) > 1e-4) stroke.variedSlope = true;
+        const nextFloor = Math.max(-58, Math.min(58, (end[2] || 0) + liveSlope * segDist));
+        const next = [at[0], at[1], Math.round(nextFloor * 100) / 100];
+        stroke.last = next;
+        if (segDist >= 1.5) stroke.points.push(next);
+        this._showTunnel(stroke.points.concat([next]), this.tunnelWidth);
+        return true;
+    }
+
+    endTunnel() {
+        const stroke = this._tunnelStroke;
+        this._tunnelStroke = null;
+        if (stroke.room) {
+            this._showTunnel([], 0);
+            const dist = Math.hypot(stroke.last[0] - stroke.start[0], stroke.last[1] - stroke.start[1]);
+            const extra = { room: true, slope: 0, startFloor: stroke.start[2] };
+            if (dist >= 1.5) this.digTunnel([stroke.start.slice(0, 2), stroke.last.slice(0, 2)], 0, extra);
+            else this.digTunnel([stroke.start.slice(0, 2)], 0, extra);
+            return;
+        }
+        if (stroke.bend !== undefined) {
+            const run = this.tunnelRuns()[stroke.bend], dx = stroke.last[0] - stroke.start[0], dy = stroke.last[1] - stroke.start[1];
+            if (!run || Math.hypot(dx, dy) < 0.5) return;
+            const done = this._tunnelStep((map, tunnels, elevation) => tunnels.update(map, elevation, stroke.bend, { points: tunnels.bend(run, stroke.start, dx, dy) }));
+            if (done) this._showTunnel(done.run.points, done.run.width);
+            return;
+        }
+        this._showTunnel([], 0);
+        const line = stroke.points.slice(), end = line[line.length - 1];
+        if (stroke.last !== end) line.push(stroke.last);
+        const length = this.tunnels().resample(line).length;
+        if (length < 3) { this._flashText(this._tt('Drag to dig: a click alone is too short for a tunnel.')); return; }
+        if (this.tunnelDraw === 'line') {
+            this.digTunnel(line.map(p => [p[0], p[1]]), this.tunnelTwists, { startFloor: line[0][2] });
+        } else if (stroke.variedSlope) {
+            // Mid-stroke slope changes: preserve each point's 3D climb/descent profile along the free-dig spline.
+            const spline = this._tunnelSpline3d(line, 0.8);
+            this.digTunnel(spline, 0, { followHeights: true, startFloor: line[0][2] });
+        } else {
+            this.digTunnel(TerrainManager.splinePoints(line.map(([x, y]) => ({ x, y })), 0.8), 0, { startFloor: line[0][2] });
+        }
+    }
+
+    /** 3D Catmull-Rom spline over [x, y, floor] points so multi-grade tunnels rise and dip smoothly. */
+    _tunnelSpline3d(points, spacing = 0.8) {
+        if (!points.length) return [];
+        if (points.length === 1) return [[points[0][0], points[0][1], Number(points[0][2]) || 0]];
+        const out = [[points[0][0], points[0][1], Number(points[0][2]) || 0]];
+        for (let i = 0; i < points.length - 1; i++) {
+            const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(points.length - 1, i + 2)];
+            const steps = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / Math.max(0.1, spacing)));
+            const z1 = Number(p1[2]) || 0, z2 = Number(p2[2]) || 0;
+            for (let k = 1; k <= steps; k++) {
+                const t = k / steps, t2 = t * t, t3 = t2 * t;
+                const at = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+                out.push([at(p0[0], p1[0], p2[0], p3[0]), at(p0[1], p1[1], p2[1], p3[1]), z1 + (z2 - z1) * t]);
+            }
+        }
+        return out;
+    }
+
+    /** Curve: the next point of the tunnel. Two clicks on one spot dig it, as a road's lay it. */
+    tunnelCoursePoint(at) {
+        const course = this._tunnelCourse || (this._tunnelCourse = { points: [], clickedAt: 0, variedSlope: false, initialSlope: this.tunnelSlope });
+        const now = Date.now(), last = course.points[course.points.length - 1], near = last && Math.hypot(at[0] - last[0], at[1] - last[1]);
+        if (last && now - course.clickedAt < 400 && near < 0.75) return this.finishTunnel();
+        course.clickedAt = now;
+        if (!last || near >= 0.5) {
+            const liveSlope = Number(this.tunnelSlope) || 0;
+            if (last && Math.abs(liveSlope - (course.initialSlope || 0)) > 1e-4) course.variedSlope = true;
+            const z = last
+                ? Math.max(-58, Math.min(58, (last[2] || 0) + liveSlope * Math.hypot(at[0] - last[0], at[1] - last[1])))
+                : this._tunnelStartFloor(at);
+            course.points.push([at[0], at[1], Math.round(z * 100) / 100]);
+        }
+        this._showTunnel(this._tunnelCurve(course.points), this.tunnelWidth);
+        this.syncHistoryButtons();
+        window.reactor?.buildHotbar?.renderTerrainPanel?.();
+        return true;
+    }
+
+    _tunnelCurve(points) { return points.length > 1 ? this._tunnelSpline3d(points, 0.8) : points; }
+
+    tunnelHover(point) {
+        if (this.tunnelPending() && point) {
+            const pts = this._tunnelCourse.points, last = pts[pts.length - 1];
+            const ax = point.x + 0.5, ay = point.y + 0.5;
+            const z = last ? Math.max(-58, Math.min(58, (last[2] || 0) + (Number(this.tunnelSlope) || 0) * Math.hypot(ax - last[0], ay - last[1]))) : 0;
+            this._showTunnel(this._tunnelCurve(pts.concat([[ax, ay, z]])), this.tunnelWidth);
+        }
+    }
+
+    finishTunnel() {
+        const course = this._tunnelCourse;
+        if (!course) return false;
+        if (course.points.length < 2) { this._flashText(this._tt('Click at least two points.')); return false; }
+        this._tunnelCourse = null;
+        this._showTunnel([], 0);
+        if (course.variedSlope) {
+            this.digTunnel(this._tunnelCurve(course.points), this.tunnelTwists, { followHeights: true, startFloor: course.points[0][2] });
+        } else {
+            this.digTunnel(TerrainManager.splinePoints(course.points.map(([x, y]) => ({ x, y })), 0.8), this.tunnelTwists, { startFloor: course.points[0][2] });
+        }
+        return true;
+    }
+
+    cancelTunnel() {
+        const had = !!this._tunnelCourse;
+        this._tunnelCourse = null; this._tunnelStroke = null;
+        if (had || this.tunnelSelected >= 0) this._showTunnel([], 0);
+        if (had) { this.syncHistoryButtons(); window.reactor?.buildHotbar?.renderTerrainPanel?.(); }
+        return had;
+    }
+
+    undoTunnelPoint() {
+        if (!this._tunnelCourse) return false;
+        this._tunnelCourse.points.pop();
+        if (!this._tunnelCourse.points.length) return this.cancelTunnel();
+        this._showTunnel(this._tunnelCurve(this._tunnelCourse.points), this.tunnelWidth);
+        window.reactor?.buildHotbar?.renderTerrainPanel?.();
+        return true;
+    }
+
+    /** A curve: Enter digs it, Escape drops it, Backspace takes off its last point. `[` / `]` or PageDown / PageUp tilt the slope down/up live. */
+    handleTunnelKey(event) {
+        if (this.mode !== 'tunnel') return false;
+        if (this.solidRock() && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            if (event.key === ']' || event.key === 'PageUp') { this.nudgeTunnelSlope(0.1); return true; }
+            if (event.key === '[' || event.key === 'PageDown') { this.nudgeTunnelSlope(-0.1); return true; }
+            if (event.key === '0' && (this._tunnelStroke || this.tunnelPending())) { this.nudgeTunnelSlope(-(Number(this.tunnelSlope) || 0)); return true; }
+        }
+        if (this.tunnelPending()) {
+            if (event.key === 'Enter') { this.finishTunnel(); return true; }
+            if (event.key === 'Escape') { this.cancelTunnel(); return true; }
+            if (event.key === 'Backspace') { this.undoTunnelPoint(); return true; }
+        } else if (this.tunnelSelected >= 0) {
+            if (event.key === 'Delete' || event.key === 'Backspace') { this.removeTunnel(); return true; }
+            if (event.key === 'Escape') { this.pickTunnel(-1); return true; }
+        }
+        return false;
     }
 
     // ---- Foliage ------------------------------------------------------------
@@ -647,14 +1051,12 @@ class TerrainManager {
         const cx = point.x + 0.5, cy = point.y + 0.5;
         let changed = null;
         if (this.mode === TerrainManager.FOLIAGE_ERASER) {
-            // Every kind under the brush, and the bushes that stand in it.
+            // Single-pass crisp erase across every foliage layer and bush inside the brush radius.
             const last = stroke.last, spacing = Math.max(0.35, this.radius * 0.3);
             if (!first && last && Math.hypot(cx - last.x, cy - last.y) < spacing) return false;
-            const join = region => { if (region) changed = changed ? { x0: Math.min(changed.x0, region.x0), y0: Math.min(changed.y0, region.y0), x1: Math.max(changed.x1, region.x1), y1: Math.max(changed.y1, region.y1) } : region; };
-            for (const kind of TerrainManager.FOLIAGE_MODES) {
-                if (kind !== 'bush') join(foliage.paint(map, kind, cx, cy, { radius: this.radius, strength: 1, level: this.foliageLevel, erase: true, settings: this.foliageLook[kind] || {} }));
-            }
-            if (foliage.removeBushes(map, cx, cy, this.radius)) join({ x0: Math.floor(cx - this.radius), y0: Math.floor(cy - this.radius), x1: Math.ceil(cx + this.radius), y1: Math.ceil(cy + this.radius) });
+            changed = typeof foliage.eraseAll === 'function'
+                ? foliage.eraseAll(map, cx, cy, this.radius)
+                : null;
             stroke.last = { x: cx, y: cy };
         } else if (this.mode === 'bush' && this.foliageAction === 'recolor') {
             // The bushes the brush passes over take the leaves and blossom in hand.
@@ -664,10 +1066,13 @@ class TerrainManager {
             stroke.last = { x: cx, y: cy };
         } else if (this.mode === 'bush') {
             if (this.foliageErase) {
-                if (foliage.removeBushes(map, cx, cy, this.radius * 0.5)) changed = { x0: Math.floor(cx - this.radius), y0: Math.floor(cy - this.radius), x1: Math.ceil(cx + this.radius), y1: Math.ceil(cy + this.radius) };
+                // Match the displayed brush ring truthfully (full this.radius, not half).
+                if (foliage.removeBushes(map, cx, cy, this.radius)) changed = { x0: Math.floor(cx - this.radius), y0: Math.floor(cy - this.radius), x1: Math.ceil(cx + this.radius), y1: Math.ceil(cy + this.radius) };
             } else {
-                // Not on a ground where nothing grows (a script may still stand one there by its place).
-                if (typeof Reactor3D !== 'undefined' && Reactor3D.groundBareAt && Reactor3D.groundBareAt(map, Math.floor(cx), Math.floor(cy))) { if (first) this._flashText(this._tt('Nothing grows on this ground.')); return false; }
+                const R = typeof Reactor3D !== 'undefined' ? Reactor3D : null;
+                const cellX = Math.floor(cx), cellY = Math.floor(cy);
+                if (R?.groundBareAt?.(map, cellX, cellY)) { if (first) this._flashText(this._tt('Nothing grows on this bare ground — allow plants in the panel or Ground settings.')); return false; }
+                if (R?.pieceOnGround?.(map, cellX, cellY)) { if (first) this._flashText(this._tt('A building piece is covering the ground there.')); return false; }
                 // A click stands one bush; a drag one every bush's width of travel, scattered over the brush when they vary.
                 const last = stroke.last, step = Math.max(0.8, this.bushSize * 1.1);
                 if (!first && last && Math.hypot(cx - last.x, cy - last.y) < step) return false;
@@ -680,6 +1085,30 @@ class TerrainManager {
         } else {
             const last = stroke.last, spacing = Math.max(0.35, this.radius * 0.3);
             if (!first && last && Math.hypot(cx - last.x, cy - last.y) < spacing) return false;
+            const R = typeof Reactor3D !== 'undefined' ? Reactor3D : null;
+            // On the first dab of Paint, check if ANY cell under the brush can actually grow this plant;
+            // if every cell is blocked (bare ground, underwater, steep cliff, or building piece), tell the author why!
+            if (first && this.foliageAction === 'paint' && !this.foliageErase && R?.foliageCellOpen) {
+                const rad = Math.max(0.5, this.radius);
+                let anyOpen = false, sawBare = false, sawPiece = false;
+                for (let y = Math.max(0, Math.floor(cy - rad)); y <= Math.min(map.height - 1, Math.floor(cy + rad)) && !anyOpen; y++) {
+                    for (let x = Math.max(0, Math.floor(cx - rad)); x <= Math.min(map.width - 1, Math.floor(cx + rad)); x++) {
+                        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > rad) continue;
+                        if (R.foliageCellOpen(map, x, y, this.mode) >= 0) { anyOpen = true; break; }
+                        if (R.groundBareAt?.(map, x, y)) sawBare = true;
+                        if (R.pieceOnGround?.(map, x, y)) sawPiece = true;
+                    }
+                }
+                if (!anyOpen) {
+                    const reason = sawBare
+                        ? this._tt('Nothing grows on this bare ground — click "Allow plants" in the panel.')
+                        : sawPiece
+                            ? this._tt('Plants cannot grow under building pieces there.')
+                            : this._tt('Cannot grow here (too steep or underwater).');
+                    this._flashText(reason);
+                    return false;
+                }
+            }
             const look = this.foliageLook[this.mode] || {};
             // Recolor moves what already grows under the brush to the look in hand; Paint and Erase change how thick it grows.
             changed = this.foliageAction === 'recolor'
@@ -917,9 +1346,14 @@ class TerrainManager {
         const map = this.currentMap(), ground = this.ground();
         if (!map || !ground || !point) return false;
         if (!this._pathCurve) {
-            const index = this.pathTypeIndex();
-            if (index < 0) return false;
-            this._pathCurve = { saved: ground.snapshot(map), points: [], index, region: null };
+            // Snapshot BEFORE silently creating a new road ground type so Esc cancels cleanly with zero orphaned type
+            // and Ctrl+Z undoes both road paint + auto-created type in one step.
+            const beforeTypes = ground.snapshot(map);
+            const res = this.pathTypeIndex(true);
+            if (res.index < 0) return false;
+            const afterTypes = ground.snapshot(map);
+            if (res.created) this.announceGround(null, true);
+            this._pathCurve = { saved: afterTypes, undoSaved: beforeTypes, typesChanged: res.created, points: [], index: res.index, region: null };
         }
         // Two clicks on one spot lay it, as a river's do.
         const at = { x: point.x + 0.5, y: point.y + 0.5 }, now = Date.now(), last = this._pathCurve.points[this._pathCurve.points.length - 1];
@@ -963,7 +1397,7 @@ class TerrainManager {
         this._pathCurve = null;
         if (!curve.points.length) return false;
         this._pathCurve = curve; this._drawPathCurve(null); this._pathCurve = null;
-        const paintStep = { groundPaint: curve.saved, groundSet: true };
+        const paintStep = curve.typesChanged ? { ground: curve.undoSaved, groundSet: true } : { groundPaint: curve.saved, groundSet: true };
         const levelStep = this.pathLevel ? this.levelUnderPath(TerrainManager.splinePoints(curve.points, 0.5).map(([x, y]) => ({ x, y })), this.pathWidth) : null;
         this.undoStack.push(levelStep ? { steps: [paintStep, levelStep] } : paintStep); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this.announceFoliage(curve.region);
@@ -973,13 +1407,16 @@ class TerrainManager {
         return true;
     }
 
-    /** Drop the curve being clicked out: the ground's paint as it was. */
+    /** Drop the curve being clicked out: the ground's paint (and any auto-added road type) as it was. */
     cancelPath() {
         const curve = this._pathCurve;
         if (!curve) return false;
         this._pathCurve = null;
         const map = this.currentMap(), ground = this.ground();
-        if (map && ground) { ground.restore(map, curve.saved); this.announceGround(curve.region || null, false); }
+        if (map && ground) {
+            ground.restore(map, curve.typesChanged ? curve.undoSaved : curve.saved);
+            this.announceGround(curve.typesChanged ? null : (curve.region || null), !!curve.typesChanged);
+        }
         window.reactor?.buildHotbar?.renderTerrainPanel?.();
         return true;
     }
@@ -1168,22 +1605,30 @@ class TerrainManager {
         return this.pathLook;
     }
 
-    /**
-     * The ground type the Path tool paints the road in hand as: a ground of the map that looks the same, else one made
-     * now (bare). Roads already laid keep their own look. -1 when it cannot be (the map holds as many grounds as it may).
-     */
-    pathTypeIndex() {
+    /** Ensure a ground type for the current Path surface exists (silently, without pushing a separate undo step). */
+    pathTypeIndex(silent = false) {
         const look = this.pathLook || TerrainManager.pathLookOf(TerrainManager.PATH_SURFACES[0]);
         const found = this.groundTypes().findIndex(type => TerrainManager.samePathLook(type, look));
-        if (found >= 0) return found;
+        if (found >= 0) return { index: found, created: false };
         const preset = TerrainManager.PATH_SURFACES.find(surface => TerrainManager.samePathLook(surface, look));
         const taken = new Set(this.groundTypes().map(type => type.name || type.material));
         let name = look.name || (preset ? preset.name : look.material + ' road');
         for (let n = 2; taken.has(name); n++) name = (look.name || (preset ? preset.name : look.material + ' road')) + ' ' + n;
+        if (silent) {
+            const map = this.currentMap(), ground = this.ground();
+            if (!map || !ground) return { index: -1, created: false };
+            const types = ground.types(map);
+            if (types.length >= ground.MAX) { this._flashText(this._tt('This map already has the most grounds allowed.')); return { index: -1, created: false }; }
+            const record = ground.typeRecord({ name, material: look.material, tint: look.tint, scale: look.scale, bare: true, paint: '' });
+            if (!record) return { index: -1, created: false };
+            map.reactor3d = map.reactor3d || { version: 1, mode: '3d' };
+            map.reactor3d.ground = { types: types.map(t => ground.typeRecord(t)).filter(Boolean).concat([record]) };
+            return { index: map.reactor3d.ground.types.length - 1, created: true };
+        }
         const before = this.groundType;
         const index = this.addGroundType({ name, material: look.material, tint: look.tint, scale: look.scale, bare: true });
         if (index < 0) this.groundType = before;
-        return index;
+        return { index, created: index >= 0 };
     }
 
     /** The Path tool's brush: half its width, a whole road (full strength and coverage), a crisp or a soft edge. */
@@ -1198,10 +1643,13 @@ class TerrainManager {
         if (!map || !ground || !point) return false;
         if (!this.hasGroundFloor()) { this._flashText(this._tt('This map has no floor to paint over.')); return false; }
         if (this.pathShape === 'curve') return this.pathCurvePoint(point);
-        const index = this.pathTypeIndex();
-        if (index < 0) return false;
+        // Snapshot BEFORE creating a new road ground type so Ctrl+Z undoes both the road AND its auto-created type in one step.
+        const saved = ground.snapshot(map);
+        const res = this.pathTypeIndex(true);
+        if (res.index < 0) return false;
         const at = { x: point.x + 0.5, y: point.y + 0.5 };
-        this._groundStroke = { saved: ground.snapshot(map), region: null, last: null, path: { index, start: this.pathShape === 'line' ? at : null, trail: [at] } };
+        this._groundStroke = { saved, typesChanged: res.created, region: null, last: null, path: { index: res.index, start: this.pathShape === 'line' ? at : null, trail: [at] } };
+        if (res.created) this.announceGround(null, true);
         return this.pathDab(point, true);
     }
 
@@ -1272,7 +1720,7 @@ class TerrainManager {
         const stroke = this._groundStroke;
         this._groundStroke = null;
         if (!stroke || !stroke.region) return;
-        const paintStep = { groundPaint: stroke.saved, groundSet: true };
+        const paintStep = stroke.typesChanged ? { ground: stroke.saved, groundSet: true } : { groundPaint: stroke.saved, groundSet: true };
         // A road levels the ground under it, the same undo step as its paint.
         const levelStep = stroke.path ? (this.pathLevel ? this.levelUnderPath(stroke.path.trail, this.pathWidth) : null)
             : this.groundLevelUnder && !this.groundErase ? this.levelUnderGround(stroke) : null;
@@ -1324,7 +1772,12 @@ class TerrainManager {
         types = types.filter(type => !type.biome);
         const size = map.width * map.height;
         const wanted = [];
-        if (biome.base) wanted.push(Object.assign({}, preset(biome.base), { paint: ground.encode(new Uint8Array(size).fill(9)), biome: true }));
+        const plantsNeedSoil = Array.isArray(biome.plants) && biome.plants.some(([kind]) => kind !== 'crystals');
+        if (biome.base) {
+            const baseEntry = Object.assign({}, preset(biome.base), { paint: ground.encode(new Uint8Array(size).fill(9)), biome: true });
+            if (plantsNeedSoil) baseEntry.bare = false;
+            wanted.push(baseEntry);
+        }
         const list = wanted.concat(types);
         for (const name of biome.grounds || []) {
             const entry = preset(name);
@@ -1338,8 +1791,8 @@ class TerrainManager {
             if (biome.cliffTint) map.reactor3d.room.cliffTint = biome.cliffTint; else delete map.reactor3d.room.cliffTint;
         }
         this.applyFoliagePalette(biome.palette, false, also.plants);
-        // An alien biome's own plants, in patches, where that kind does not grow yet.
-        if (foliage && biome.plants) {
+        // An alien biome's own plants, in patches, where that kind does not grow yet (respecting 'Plants already planted').
+        if (foliage && biome.plants && also.plants) {
             const hash = (x, y, seed) => { const v = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453; return v - Math.floor(v); };
             const noise = (x, y, seed) => { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
                 return (hash(ix, iy, seed) * (1 - sx) + hash(ix + 1, iy, seed) * sx) * (1 - sy) + (hash(ix, iy + 1, seed) * (1 - sx) + hash(ix + 1, iy + 1, seed) * sx) * sy; };
@@ -1352,7 +1805,10 @@ class TerrainManager {
                 }, level, this.foliageLook[kind] || {});
             });
         }
-        if (also.water && biome.water && elevation.hasWater?.(map)) for (const sheet of elevation.water(map)) elevation.styleWaterRegion(map, sheet, Object.assign(this.lookOf(sheet), { colour: biome.water }));
+        // Reset water colour back to depth blue ('') too when switching from Volcanic/Alien back to Temperate!
+        if (also.water && biome.water !== undefined && elevation.hasWater?.(map)) {
+            for (const sheet of elevation.water(map)) elevation.styleWaterRegion(map, sheet, Object.assign(this.lookOf(sheet), { colour: biome.water || '' }));
+        }
         this.groundType = 0;
         this.undoStack.push(saved); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this._announceAll();
@@ -1680,6 +2136,7 @@ class TerrainManager {
     }
 
     paintAt(point) {
+        if (this._tunnelStroke) return this.dragTunnel(point);
         if (this._groundStroke && this._groundStroke.path) return point ? this.pathDab(point, false) : false;
         if (this._groundStroke) return point ? this.groundDab(point, false) : false;
         if (this._foliageStroke) return point ? this.foliageDab(point, false) : false;
@@ -1712,6 +2169,7 @@ class TerrainManager {
     }
 
     endStroke() {
+        if (this._tunnelStroke) { this.endTunnel(); return; }
         if (this._groundStroke) { this.endGround(); return; }
         if (this._foliageStroke) { this.endFoliage(); return; }
         // A Line or Rectangle ends where the pointer last was, even a step too small to have laid it again.
@@ -1734,10 +2192,44 @@ class TerrainManager {
     // A stroke still being drawn closes first: it is the step undone. So does anything still gathering (a water look too).
     // A curved road being clicked out is drawn from the ground as it was before it, again on every move: Ctrl+Z takes
     // off its last point (as Backspace does), and Ctrl+Y waits, since a step undone under it would be painted back over.
-    undo() { if (this._pathCurve) { this.undoPathPoint(); return; } this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.undoStack, this.redoStack); }
-    redo() { if (this._pathCurve) return; this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.redoStack, this.undoStack); }
-    canUndo() { return this.undoStack.length > 0 || this.pathPending(); }
-    canRedo() { return this.redoStack.length > 0 && !this._pathCurve; }
+    /** Step the active brush radius/width with `[` / `]` across Terrain and Foliage tools. */
+    adjustBrushSize(dir) {
+        const step = dir > 0 ? 1 : -1;
+        if (this.mode === 'path') {
+            this.pathWidth = Math.max(1, Math.min(12, Math.round((this.pathWidth + step * 0.5) * 2) / 2));
+            this._flashText(`${this._tt('Width')}: ${this.pathWidth}`);
+        } else if (this.mode === 'river') {
+            this.riverWidth = Math.max(1, Math.min(8, Math.round((this.riverWidth + step * 0.5) * 2) / 2));
+            if (this._river?.points?.length) this._showRiver?.(null);
+            this._flashText(`${this._tt('Width')}: ${this.riverWidth}`);
+        } else if (this.mode === 'bush' && this.foliageAction === 'paint') {
+            this.bushSize = Math.max(0.5, Math.min(8, Math.round((this.bushSize + step * 0.3) * 10) / 10));
+            this._flashText(`${this._tt('Bush size')}: ${this.bushSize}`);
+        } else {
+            const max = this.isFoliageMode() ? 12 : 32;
+            const delta = this.radius >= 8 ? step * 2 : step * 0.5;
+            this.radius = Math.max(1, Math.min(max, Math.round((this.radius + delta) * 2) / 2));
+            this._flashText(`${this._tt('Radius')}: ${this.radius}`);
+        }
+        const bar = window.reactor?.buildHotbar;
+        if (bar?.visible) {
+            if (this.isFoliageMode()) bar.renderFoliagePanel?.();
+            else bar.renderTerrainPanel?.();
+        }
+        const m3d = window.reactor?.mapEditor3D;
+        if (m3d?._lastPointerClient) {
+            const pt = m3d.groundPointAt?.(m3d._lastPointerClient.x, m3d._lastPointerClient.y);
+            if (pt) m3d.updateTerrainRing?.(pt);
+        }
+        return true;
+    }
+
+    riverPending() { return !!(this._river && this._river.points && this._river.points.length); }
+
+    undo() { if (this._river && this._river.points?.length) { this.undoRiverPoint(); return; } if (this._pathCurve) { this.undoPathPoint(); return; } if (this._tunnelCourse) { this.undoTunnelPoint(); return; } this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.undoStack, this.redoStack); }
+    redo() { if ((this._river && this._river.points?.length) || this._pathCurve || this._tunnelCourse) return; this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.redoStack, this.undoStack); }
+    canUndo() { return this.undoStack.length > 0 || this.riverPending() || this.pathPending() || this.tunnelPending(); }
+    canRedo() { return this.redoStack.length > 0 && !this.riverPending() && !this._pathCurve && !this._tunnelCourse; }
     syncHistoryButtons() {
         const ui = window.reactor?.uiManager;
         if (this.active && ui?.updateUndoRedoButtons) ui.updateUndoRedoButtons(this.canUndo(), this.canRedo());
@@ -1846,6 +2338,15 @@ class TerrainManager {
                 done.push(back[0]);
             }
             to.push({ steps: undoing ? done.reverse() : done });
+            return;
+        }
+        if (entry && entry.solidSet) {
+            const tunnels = this.tunnels(), now = tunnels.get(map);
+            to.push({ solidSet: true, solid: now });
+            tunnels.set(map, entry.solid);
+            this.tunnelSelected = -1;
+            this.announceTunnels(tunnels.changedRegion(now, entry.solid));
+            window.reactor?.buildHotbar?.render?.();
             return;
         }
         if (entry && entry.biome) {

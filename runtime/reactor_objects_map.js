@@ -5352,6 +5352,8 @@ let steppingOnEvents = false;
 const _Game_Event_isTriggerIn_range = Game_Event.prototype.isTriggerIn;
 Game_Event.prototype.isTriggerIn = function(triggers) {
     if (steppingOnEvents && this._rrTouchRange > 0 && (this._trigger === 1 || this._trigger === 2)) return false;
+    if (steppingOnEvents && this._reactorLift > 0 && typeof Reactor3D !== "undefined" && Reactor3D.eventOnFloorAbove
+        && Reactor3D.eventOnFloorAbove($gamePlayer, this)) return false;
     return _Game_Event_isTriggerIn_range.call(this, triggers);
 };
 const _Game_Player_startMapEvent_range = Game_Player.prototype.startMapEvent;

@@ -389,7 +389,7 @@ test('building happens in the world: the hammer in the toolbar opens a bar over 
     for (const key of ['build.selectedMany', 'build.manyHint', 'build.boxHint']) assert.equal((read('editor/src/I18nManager.js').match(new RegExp('"' + key.replace(/\./g, '\\.') + '":', 'g')) || []).length, 18, key + ' in 18 locales');
     assert.match(viewSource, /if \(event\?\.detail\?\.pieces && this\.updatePiecesInPlace\(event\.detail\.region \|\| null\)\) return;/, 'a piece edit never rebuilds the scene');
     assert.match(viewSource, /loadMaterial: name => materials\[name\] \|\| null/);
-    assert.match(viewSource, /const target = \{ x, y, z: Math\.min\(max, z\), side: sideName, faceCell, height: Math\.max\(0, rel\), top, point: \{ x: point\.x, z: point\.z \} \};/, 'a target knows the face it points at');
+    assert.match(viewSource, /const target = \{ x, y, z: Math\.min\(max, z\), side: sideName, faceCell, height: Math\.max\(0, rel\), top, pointY: point\.y, point: \{ x: point\.x, z: point\.z \} \};/, 'a target knows the face it points at, and how high');
     const i18n = read('editor/src/I18nManager.js');
     for (const key of ['pieces.hint', 'pieces.piece', 'pieces.kind.wall', 'pieces.kind.block', 'pieces.kind.fence', 'pieces.material', 'pieces.plain', 'pieces.materialsHint', 'pieces.turn', 'pieces.level', 'pieces.place', 'pieces.erase', 'pieces.undo', 'pieces.redo', 'pieces.clear', 'pieces.keys', 'pieces.needs3D', 'pieces.count']) {
         assert.equal((i18n.match(new RegExp('"' + key.replace(/\./g, '\\.') + '": "', 'g')) || []).length, 18, key + ' in 18 locales');
@@ -626,7 +626,9 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     const R = require(path.resolve(__dirname, '..', '..', 'runtime/reactor_3d.js'));
     const runtime = source3D();
     assert.match(runtime, /Reactor3D\.injectCutaway\(this, shader\);/, 'every lit material asks; only piece materials answer');
-    assert.match(runtime, /if \(vRRWorldPos\.y > rrCutTop && vRRWorldPos\.x >= rrCutBox\.x/);
+    assert.match(runtime, /"if \(vRRWorldPos\.x >= rrCutBox\.x && vRRWorldPos\.z >= rrCutBox\.y && vRRWorldPos\.x <= rrCutBox\.z && vRRWorldPos\.z <= rrCutBox\.w\) \{ float rrCutLim = rrCutTop;[^\n]*if \(vRRWorldPos\.y > rrCutLim\) discard; \}"/, 'pieces over the cut are left out, inside its box only');
+    assert.match(runtime, /if \(rrCutGround\.w > 0\.0\) \{[^\n]*rrCutLim \+= rrCutGround\.z/, 'the editor\'s Open Roof cut follows the ground');
+    assert.deepEqual([...R.cutawayUniforms().rrCutGround.value], [0, 0, 0, 0], 'and is off unless asked for');
     // Faces between touching walls are not emitted: a row of three walls has no inner faces.
     const row = mapWith([1, 2, 3].map(i => ({ id: i, kind: 'wall', x: i, y: 1, z: 0, rot: 0, material: '' })));
     const rowTris = R.pieceGeometry(R.piecesOf(row), row).attributes.position.count / 3;
@@ -688,7 +690,7 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     const overWall = mapWith([{ id: 1, kind: 'wall', x: 1, y: 1, z: 0, rot: 0, material: '' }, { id: 2, kind: 'floor', x: 1, y: 1, z: 5, rot: 0, material: '' }]);
     assert.equal(tris(R.piecesOf(overWall).filter(q => q.kind === 'floor'), overWall), 10, 'a slab resting on a wall has no underside to show');
     assert.match(runtime, /!\(material\.__reactorPieces \|\| material\.__reactorModel\)/, 'placed models thin in the sight line too');
-    assert.match(runtime, /material\.__reactorPieces \? "if \(vRRWorldPos\.y > rrCutTop/, 'but only pieces lose their storey');
+    assert.match(runtime, /material\.__reactorPieces \? "if \(vRRWorldPos\.x >= rrCutBox\.x[^\n]*float rrCutLim = rrCutTop;/, 'but only pieces lose their storey');
     assert.match(runtime, /rrAlong < rrSightLength - rrStop && vRRWorldPos\.y >= rrLineY - 0\.6\) \{"/, 'a model stops thinning well before the party, so the party never dissolves');
     assert.match(runtime, /vRRWorldPos\.y > rrCutFocus\.y - 0\.85/, 'floors under the player are never thinned');
     assert.match(read('runtime/reactor_sprites.js'), /state\.scene\.updateCutaway\(state\.viewport\.camera \? state\.viewport\.camera\(\) : null, \$dataMap, \$gamePlayer, this\.reactor3DCompany\(\)\);/);

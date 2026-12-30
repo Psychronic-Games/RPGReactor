@@ -61,12 +61,13 @@ test('the Build hint names the keys Build binds, and a right-drag turns the view
     const view = read('editor/src/MapEditor3D.js');
     // Q and E taken for the level do not also fly the camera up and down.
     assert.match(view, /if \(event\.defaultPrevented && this\.canEditPieces\(\)\) return;/);
-    // The right button turns (orbits) instead of moving the view; Shift or the middle button still moves it.
-    assert.match(view, /const turn = event\.button === 2 && !event\.shiftKey && !event\.ctrlKey && !event\.altKey && this\.canEditPieces\(\);/);
+    // The right button turns (orbits) instead of moving the view across Build and Terrain/Objects; Shift or middle still pans.
+    assert.match(view, /const rightOrbitTool = this\.canEditPieces\(\) \|\| this\.canEditTerrain\(\)/);
+    assert.match(view, /const turn = event\.button === 2 && !event\.shiftKey && !event\.ctrlKey && !event\.altKey && rightOrbitTool;/);
     assert.match(view, /pan: \(event\.button !== 0 \|\| event\.shiftKey\) && !turn,/);
     // A right-click still takes a piece off (or opens Select's menu), once the button is let go without a drag.
     assert.match(view, /if \(drag && drag\.turn\) \{ drag\.rightClick = \{ x: event\.clientX, y: event\.clientY \}; return; \}/);
-    assert.match(view, /if \(drag\.rightClick && still\) this\.pieceRightClick\(drag\.rightClick\.x, drag\.rightClick\.y\);/);
+    assert.match(view, /if \(drag\.rightClick && still && this\.canEditPieces\(\)\) this\.pieceRightClick\(drag\.rightClick\.x, drag\.rightClick\.y\);/);
 });
 
 test('a stair laid or turned with its foot against a wall is said; one with room in front is not', () => {
