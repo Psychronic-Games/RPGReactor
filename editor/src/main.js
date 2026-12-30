@@ -897,12 +897,11 @@ class RPGReactor {
             if (owner !== 'terrain') this.terrainManager?.deactivate();
             if (owner !== 'pieces') {
                 this.pieceBuilderManager?.deactivate();
-                // Lighting and Media Surfaces are part of building: opened from the bar (or over it), the bar stays and shows which is in hand.
-                if (this.buildHotbar?.visible && (owner === 'lighting' || owner === 'media' || owner === 'terrain' || owner === 'models')) this.buildHotbar.render();
+                // Lighting, Particles and Media Surfaces are part of building: opened from the bar (or over it), the bar stays and shows which is in hand.
+                if (this.buildHotbar?.visible && owner === 'particles') this.buildHotbar.render();
+                else if (this.buildHotbar?.visible && (owner === 'lighting' || owner === 'media' || owner === 'terrain' || owner === 'models')) this.buildHotbar.render();
                 // Image Layers opened over the bar leaves the bar up too, and gives the map back to it when its panel closes.
                 else if (this.buildHotbar?.visible && owner === 'imageLayers') this.buildHotbar.render();
-                // Particles is an Objects slot, as Lighting is.
-                else if (this.buildHotbar?.visible && owner === 'particles') this.buildHotbar.render();
                 else this.buildHotbar?.hide(false);
             }
             if (owner !== 'events') window.RRBattleSetup?.close?.();
