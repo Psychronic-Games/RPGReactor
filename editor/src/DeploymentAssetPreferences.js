@@ -23,6 +23,7 @@ class DeploymentAssetPreferences {
         return {
             images: !!(value && value.images),
             audio: !!(value && value.audio),
+            files: !!(value && value.files),
             keyText: value && typeof value.keyText === 'string' ? value.keyText.trim().slice(0, 256) : '',
         };
     }
@@ -35,8 +36,8 @@ class DeploymentAssetPreferences {
     static saveEncryption(value, storage = localStorage) {
         try {
             // The key is a game's own: it is never carried over to another project's deploy.
-            const { images, audio } = this.normalizeEncryption(value);
-            storage.setItem(this.ENCRYPTION_KEY, JSON.stringify({ images, audio }));
+            const { images, audio, files } = this.normalizeEncryption(value);
+            storage.setItem(this.ENCRYPTION_KEY, JSON.stringify({ images, audio, files }));
             return true;
         } catch {
             return false;
