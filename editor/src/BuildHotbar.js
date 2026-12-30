@@ -53,9 +53,9 @@ class BuildHotbar {
     /**
      * The Objects group ('models' inside: the things set into the world whole, not the building pieces): the Library
      * first (a model is placed from it; the bar keeps no picture of each model, a row that would run out of room),
-     * then Light (Lighting) and Screen (Media Surfaces), Select and Remove (owner, 2026-11-21 and 2026-11-22).
+     * then Light (Lighting), Particles and Screen (Media Surfaces), Select and Remove (owner, 2026-11-21 and 2026-11-22).
      */
-    static MODELS = ['library', 'light', 'screen', 'mselect', 'mremove'];
+    static MODELS = ['library', 'light', 'particles', 'screen', 'mselect', 'mremove'];
     /** The Foliage group: four kinds painted as a density, then bushes. Each is a TerrainManager mode of the same name. */
     static FOLIAGE = ['grass', 'flowers', 'fern', 'reeds', 'bulbs', 'tendrils', 'crystals', 'bush', 'ferase'];
     /** Each group's eraser: the Build group's takes pieces away, the Terrain group's the painted ground, the Foliage group's every plant, the Models group's a model. */
@@ -192,7 +192,7 @@ class BuildHotbar {
      */
     openTool(target) {
         if (!this.root || !this.manager()) return false;
-        const docks = target === 'light' || target === 'screen';
+        const docks = target === 'light' || target === 'screen' || target === 'particles';
         const inHand = this.visible && (docks ? this.docked() === target : !this.docked() && this.group() === target);
         if (inHand) { this.hide(); return true; }
         if (!this.visible) this.show();
@@ -211,7 +211,7 @@ class BuildHotbar {
     }
 
     /** Whether Lighting or Media Surfaces holds the map while the bar is up. */
-    docked() { const owner = window.reactor?.mapTool; return owner === 'lighting' ? 'light' : owner === 'media' ? 'screen' : null; }
+    docked() { const owner = window.reactor?.mapTool; return owner === 'lighting' ? 'light' : owner === 'media' ? 'screen' : owner === 'particles' ? 'particles' : null; }
 
     /** The slot the manager's state names. */
     activeSlot() {
@@ -306,6 +306,11 @@ class BuildHotbar {
         // Lights have their own editor too: the builder takes the map back from another tool, then Lighting docks.
         if (slot === 'light') {
             if (this.docked() !== 'light') { if (this.tool() !== 'build') this.manager().activate(); window.reactor?.lightingManager?.setActive?.(true); }
+            return;
+        }
+        // Particles, the same way.
+        if (slot === 'particles') {
+            if (this.docked() !== 'particles') { if (this.tool() !== 'build') this.manager().activate(); window.reactor?.particlesManager?.setActive?.(true); }
             return;
         }
         // An Objects slot: the Library opens the picker (the model chosen there is placed), Select picks up, Remove takes away.
@@ -410,6 +415,7 @@ class BuildHotbar {
             shape: 'M4 17a8 8 0 0 1 16 0 M4 17h16v3H4z',
             screen: 'M3 5h18v11H3z M9 20h6 M10 9l5 2.5-5 2.5z',
             light: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+            particles: 'M7 7v.01M16 5v3M14.5 6.5h3M12 12v4M10 14h4M5 15v.01M18.5 13v.01M8 20v.01M17 19v.01',
             // The eraser, the same in every group.
             hammer: 'M4 15l9-9 6 6-7 7H7z M9 10l6 6 M13 19h7',
             terase: 'M4 15l9-9 6 6-7 7H7z M9 10l6 6 M13 19h7',
@@ -469,6 +475,7 @@ class BuildHotbar {
         if (slot === 'library') return this._t('build.library');
         // Media Surfaces by the name it has everywhere else (the Tools menu, its panel), not "Screen" (owner, 2026-11-22).
         if (slot === 'screen') return this._t('menu.mediaSurfaces');
+        if (slot === 'particles') return this._t('part.title');
         if (slot === 'dunes' || slot === 'ground' || slot === 'path' || slot === 'biome' || slot === 'sky' || slot === 'surround') return this._tt({ dunes: 'Dunes', ground: 'Ground', path: 'Path', biome: 'Biome', sky: 'Room and Sky', surround: 'Beyond the Border' }[slot]);
         if (BuildHotbar.TERRAIN.includes(slot)) return this._t({ pour: 'terrain.waterPour', drain: 'terrain.drain', look: 'terrain.lookShort' }[slot] || 'terrain.' + slot);
         if (BuildHotbar.ALIEN_FOLIAGE[slot]) return this._tt(BuildHotbar.ALIEN_FOLIAGE[slot]);

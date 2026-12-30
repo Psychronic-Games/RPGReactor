@@ -1925,6 +1925,9 @@
             }).filter(light => (light.attach && (light.attach.player || Number(light.attach.event) > 0)) || light.type === 'sun' || inside(Math.floor(light.x), Math.floor(light.y)));
             if (!sidecar.lights.length) delete sidecar.lights;
         }
+        // Fireflies and smoke move with the cells (MapParticles.resize).
+        const particles = root.RRMapParticles || (typeof require === 'function' && typeof module !== 'undefined' ? (() => { try { return require('./MapParticles.js'); } catch (_) { return null; } })() : null);
+        if (sidecar.particles && particles) particles.resize(mapData, dx, dy);
         if (Array.isArray(sidecar.mediaSurfaces)) {
             sidecar.mediaSurfaces = sidecar.mediaSurfaces.filter(row => row && typeof row === 'object')
                 .map(row => row.target && row.target !== 'map' ? row : Object.assign({}, row, { x: Number(row.x) + dx, y: Number(row.y) + dy }))

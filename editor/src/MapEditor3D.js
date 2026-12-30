@@ -7169,6 +7169,7 @@ class MapEditor3D {
         if (this.projectController?.mediaSurfacePreviewManager?.previewActive?.()) return true;
         if (this.effectsAnimate()) return true;
         if (this.modelsAnimate()) return true;
+        if (typeof Reactor3D !== 'undefined' && Reactor3D.Particles?.moving?.(this.mapScene)) return true;
         // The sun's cascades laid again round a moved view, drawn over the next frames.
         if (typeof Reactor3D !== 'undefined' && Reactor3D.Shadows?.sunPending?.()) return true;
         return typeof Reactor3D !== 'undefined' && !!Reactor3D.LightVolume?.baking?.();
@@ -7289,6 +7290,9 @@ class MapEditor3D {
         this.mapScene.updateWater?.(now / (1000 / 60), this.view && this.view.target ? this.view.target : null);
         this.pickPropLods();
         this.projectController?.mediaSurfacePreviewManager?.updateThree?.();
+        // The map's fireflies and smoke, on the game's clock.
+        this.mapScene.updateParticles?.(this.currentMap(), this.camera, now / (1000 / 60), Infinity);
+        window.reactor?.particlesManager?.sync3D?.(this.mapScene);
         // Lights are map content: feed the compositor on every drawn frame,
         // whether or not the Lighting panel is open.
         window.reactor?.lightingManager?.feed3D?.(now);
