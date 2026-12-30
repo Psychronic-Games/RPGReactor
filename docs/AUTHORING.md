@@ -340,6 +340,16 @@ A sun is directional: its position and radius set how far its light reaches, and
 
 Pictures and the timer are under the filter. Windows, messages and menus are not. While **Screen Layers** is open, the editor's 2D and 3D map views preview the filter live (use the eye button on **Screen Filter** to toggle the preview). A battle on its own screen is drawn without it, and a battle fought on the map keeps it.
 
+## Fireflies and smoke
+
+**Tools > Particles** (also a slot of the Build bar's Objects group) puts fireflies and smoke on a 3D map. Turn on the 3D view, pick **Fireflies** or **Smoke**, then click the map. A click on a roof or a model places it there, so smoke can stand on a chimney.
+
+- Every emitter wears a ring while the tool is open. Click a ring to select it, drag it to move it, press Delete to remove it. Hold Shift while placing to place several.
+- **Amount**, **Size**, **Spread**, **Rise**, **Speed**, **Opacity**, **Color** and **Height** change it while it plays. Untick **On** to keep it without showing it.
+- Fireflies glow in the dark by themselves. Smoke is lit by the map's ambient light, its sun and nearby point lights.
+
+Particles are drawn on 3D maps only, and are kept in the map's `MapNNN.r3d.json` file.
+
 ## Trigger range
 
 **Action Button**, **Player Touch** and **Event Touch** have a **Range (tiles)** under the trigger. At 0, they work as in RPG Maker. Above 0:

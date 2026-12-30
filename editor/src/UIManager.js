@@ -300,6 +300,9 @@ class UIManager {
             case 'media-surfaces':
                 this.handleToolbarAction(action);
                 break;
+            case 'particles-tool':
+                this.handleToolbarAction(action);
+                break;
             case 'image-layers':
                 this.handleToolbarAction(action);
                 break;
@@ -679,7 +682,8 @@ class UIManager {
             const commandModifier = e.ctrlKey || e.metaKey;
             const propsManager = window.reactor?.projectController?.modelPropsManager || window.reactor?.modelPropsManager;
             const lightsManager = window.reactor?.projectController?.lightingManager || window.reactor?.lightingManager;
-            const objectTool = lightsManager?.active ? lightsManager : (propsManager?.active ? propsManager : null);
+            const particlesManager = window.reactor?.particlesManager;
+            const objectTool = lightsManager?.active ? lightsManager : particlesManager?.active ? particlesManager : (propsManager?.active ? propsManager : null);
             // Copy, paste and duplicate of models and built pieces, when one of those tools holds the map.
             if (commandModifier && !e.altKey && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase()) && !isTextInput && !eventEditorOpen) {
                 const map3d = window.reactor?.mapEditor3D;
@@ -710,7 +714,7 @@ class UIManager {
                 e.preventDefault();
                 e.stopPropagation();
                 if (objectTool.selectedId) {
-                    if (objectTool === lightsManager) lightsManager.removeSelected();
+                    if (objectTool === lightsManager || objectTool === particlesManager) objectTool.removeSelected();
                     else propsManager.remove(propsManager.selectedId);
                 }
                 return;
@@ -1663,6 +1667,9 @@ class UIManager {
                 if (typeof window !== 'undefined' && !window.reactor?.buildHotbar?.openTool('light') && window.reactor?.lightingManager) {
                     window.reactor.lightingManager.toggle();
                 }
+                break;
+            case 'particles-tool':
+                if (!window.reactor?.buildHotbar?.openTool('particles')) window.reactor?.particlesManager?.toggle();
                 break;
             case 'build-tool':
                 window.reactor?.buildHotbar?.toggle();

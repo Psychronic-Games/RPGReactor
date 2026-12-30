@@ -291,7 +291,7 @@ test('building happens in the world: the hammer in the toolbar opens a bar over 
     // Rock is laid from the Terrain group (ground-types.test.cjs).
     assert.match(barSource, /static EXTRA = \['shape', 'hammer', 'blueprint'\]/);
     // Lighting and Media Surfaces (the Light and Screen slots) are in the Objects group, with the other things set into the world whole (owner, 2026-11-21, 2026-11-22).
-    assert.match(barSource, /static MODELS = \['library', 'light', 'screen', 'mselect', 'mremove'\]/);
+    assert.match(barSource, /static MODELS = \['library', 'light', 'particles', 'screen', 'mselect', 'mremove'\]/);
     assert.match(barSource, /if \(\/\^\[0-9\]\$\/\.test\(event\.key\)\)/, 'number keys pick slots');
     const managerSrc = read('editor/src/PieceBuilderManager.js');
     assert.doesNotMatch(managerSrc, /placeEffectAt/, 'the builder places no screens or lights of its own');

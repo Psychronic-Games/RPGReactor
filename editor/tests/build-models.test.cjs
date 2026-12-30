@@ -39,7 +39,7 @@ test('the Objects group: the Library, Light, Screen, Select and Remove; no slot 
     const { context, props, bar } = load();
     context.reactor.mapTool = 'models';
     assert.equal(bar.group(), 'models');
-    assert.deepEqual([...bar.slots()], ['library', 'light', 'screen', 'mselect', 'mremove'], 'the Library at the far left; Lighting and Media Surfaces beside it (owner, 2026-11-22)');
+    assert.deepEqual([...bar.slots()], ['library', 'light', 'particles', 'screen', 'mselect', 'mremove'], 'the Library at the far left; Lighting, Particles and Media Surfaces beside it (owner, 2026-11-22)');
     props.chooseModel({ name: 'Actors/Fleagus', ext: 'glb' });
     assert.equal(bar.activeSlot(), 'library', 'a model in hand came from the Library');
     assert.equal(bar.label('library'), 'build.library');
