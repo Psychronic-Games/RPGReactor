@@ -1,0 +1,34 @@
+{
+  "effects": [
+    {
+      "name": "Lock Glow",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          2.925,
+          8.836,
+          1.4
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#ff6a10",
+        "radius": 2.2,
+        "intensity": 0.3,
+        "occlude": false,
+        "shadow": false,
+        "body": false
+      }
+    }
+  ]
+}

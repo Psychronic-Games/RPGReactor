@@ -1,0 +1,76 @@
+{
+  "effects": [
+    {
+      "name": "Left Beam",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          -0.83,
+          2.823,
+          0.621
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "spot",
+        "color": "#ffeccb",
+        "radius": 28,
+        "intensity": 2.8,
+        "angle": 56,
+        "width": 0.08,
+        "yaw": -30,
+        "pitch": 2,
+        "flicker": 0,
+        "duration": 0,
+        "occlude": true,
+        "shadow": true,
+        "body": false
+      }
+    },
+    {
+      "name": "Right Beam",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0.873,
+          2.982,
+          0.563
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "spot",
+        "color": "#ffeccb",
+        "radius": 26,
+        "intensity": 2.4,
+        "angle": 52,
+        "width": 0.08,
+        "yaw": 36,
+        "pitch": 16,
+        "flicker": 0,
+        "duration": 0,
+        "occlude": true,
+        "shadow": true,
+        "body": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "effects": [
+    {
+      "name": "Beam",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          2.354,
+          0.852
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "spot",
+        "color": "#ffeccb",
+        "radius": 24,
+        "intensity": 2.2,
+        "angle": 58,
+        "width": 0.08,
+        "yaw": 0,
+        "pitch": -8,
+        "flicker": 0,
+        "duration": 0,
+        "occlude": true,
+        "shadow": true,
+        "body": false
+      }
+    }
+  ]
+}
