@@ -251,12 +251,16 @@ class BuildManager {
                                         <input id="build-encrypt-audio" type="checkbox" class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 0;">
                                         <span style="color: var(--color-text); font-weight: 600; font-size: 12px;">${tt('Encrypt audio files')}</span>
                                     </label>
+                                    <label style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
+                                        <input id="build-encrypt-files" type="checkbox" class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 0;">
+                                        <span style="color: var(--color-text); font-weight: 600; font-size: 12px;">${tt('Encrypt data, 3D models and effects')}</span>
+                                    </label>
                                 </div>
                                 <div style="margin-top: 8px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; align-items: center;">
                                     <label for="build-encryption-key" style="color: var(--color-text-muted); font-size: 11px;">${tt('Encryption key')}</label>
                                     <input id="build-encryption-key" class="rr-input" type="text" autocomplete="off" spellcheck="false" placeholder="${tt('Automatic')}" style="font-size: 12px; padding: 5px 7px;">
                                 </div>
-                                <div style="color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 6px;">${tt("Images and audio ship as .png_ and .ogg_ files in RPG Maker MZ's encrypted format.")}</div>
+                                <div style="color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 6px;">${tt("Images and audio ship as .png_ and .ogg_ files in RPG Maker MZ's encrypted format.")} ${tt('Encryption stops casual copying, not a determined person.')}</div>
                             </div>
                         </div>
 
@@ -417,9 +421,12 @@ class BuildManager {
         const audio = document.getElementById('build-encrypt-audio');
         images.checked = preference.images;
         audio.checked = preference.audio;
+        const files = document.getElementById('build-encrypt-files');
+        files.checked = preference.files;
         const save = () => DeploymentAssetPreferences.saveEncryption(this.encryptionSettings());
         images.addEventListener('change', save);
         audio.addEventListener('change', save);
+        files.addEventListener('change', save);
     }
 
     /** Don't bundle unused files: every platform of the build, remembered between deployments. */
@@ -510,6 +517,7 @@ class BuildManager {
         return DeploymentAssetPreferences.normalizeEncryption({
             images: document.getElementById('build-encrypt-images').checked,
             audio: document.getElementById('build-encrypt-audio').checked,
+            files: document.getElementById('build-encrypt-files').checked,
             keyText: document.getElementById('build-encryption-key').value,
         });
     }

@@ -247,5 +247,5 @@ test('the deploy dialog offers encryption and hands it to the build', () => {
     const store = new Map();
     const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
     prefs.saveEncryption({ images: true, audio: false, keyText: 'secret' }, storage);
-    assert.deepEqual({ ...prefs.loadEncryption(storage) }, { images: true, audio: false, keyText: '' }, 'the key is never remembered across projects');
+    assert.deepEqual({ ...prefs.loadEncryption(storage) }, { images: true, audio: false, files: false, keyText: '' }, 'the key is never remembered across projects');
 });
