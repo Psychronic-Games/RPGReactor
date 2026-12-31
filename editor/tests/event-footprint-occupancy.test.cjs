@@ -1,8 +1,9 @@
 /**
  * A sized event (reactor3d.eventSize) owns every cell of its footprint in the
  * editor as in the game: a click there picks it (the 3D box already did), a
- * double-click there edits it instead of making a second event inside it, and
- * no drag or paste stacks two events on one cell.
+ * double-click there edits it instead of making a second event inside it.
+ * Battle Setup asks for a unit's cells to be free; events may share a tile
+ * (events-share-tile.test.cjs).
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -34,7 +35,7 @@ test('a footprint cell answers with its event, the anchor first', () => {
     assert.equal(m.getEventAt(0, 8).id, 2);
 });
 
-test('no drag or paste puts two events on one cell', () => {
+test('a place is free when no other event is on a cell of the footprint', () => {
     const m = manager();
     const small = m.currentMap.events[2], big = m.currentMap.events[1];
     assert.equal(m.canPlaceEvent(small, 6, 6), false, 'into the footprint');
@@ -47,11 +48,4 @@ test('no drag or paste puts two events on one cell', () => {
     assert.equal(m.canPlaceEvent(big, 5, 5), true, 'its own cells are free to it');
     assert.equal(m.canPlaceEvent({ id: null }, 3, 4, [3, 2]), false, 'a pasted 3 by 2 overlapping the footprint');
     assert.equal(m.canPlaceEvent({ id: null }, 1, 1, [3, 2]), true);
-});
-
-test('both views ask the same footprint rule while dragging', () => {
-    const events = fs.readFileSync(path.join(editorRoot, 'src', 'EventManager.js'), 'utf8');
-    const view3D = fs.readFileSync(path.join(editorRoot, 'src', 'MapEditor3D.js'), 'utf8');
-    assert.match(events, /if \(this\.canPlaceEvent\(this\.draggedEvent, newTileX, newTileY\)\)/);
-    assert.match(view3D, /if \(manager\?\.canPlaceEvent && !manager\.canPlaceEvent\(event, tile\.x, tile\.y\)\) return;/);
 });

@@ -127,7 +127,6 @@ test('Quick event commit validates and creates one undo step', () => {
     manager.saveState = () => { saves++; };
     manager.renderEvents = () => { renders++; };
     manager.selectEvent = event => { selected = event; };
-    manager.getEventAt = (x, y) => manager.currentMap.events.find(event => event?.x === x && event?.y === y) || null;
     const event = manager.buildQuickEvent('transfer', 2, 3, {
         destination: { mapId: 2, x: 4, y: 5 }
     });
@@ -136,9 +135,11 @@ test('Quick event commit validates and creates one undo step', () => {
     assert.equal(saves, 1);
     assert.equal(renders, 1);
     assert.equal(selected, event);
-    assert.equal(manager.commitQuickEvent(manager.buildQuickEvent('inn', 2, 3)), false,
-        'an occupied target is rejected without another undo state');
+    assert.equal(manager.commitQuickEvent(manager.buildQuickEvent('inn', 99, 3)), false,
+        'a target off the map is rejected without another undo state');
     assert.equal(saves, 1);
+    assert.equal(manager.commitQuickEvent(manager.buildQuickEvent('inn', 2, 3)), true, 'a tile with an event takes another');
+    assert.equal(saves, 2);
 });
 
 test('Event context menu exposes all four MZ quick-event generators', () => {
