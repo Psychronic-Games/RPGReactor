@@ -27,6 +27,13 @@
     'use strict';
 
     const blank = (w, h) => ({ width: w, height: h, data: new Uint8Array(w * h * 4) });
+    /** An image at another size, each pixel taken from the nearest one: art drawn at twice its size comes back exactly. */
+    function shrink(img, width, height) {
+        const out = blank(width, height);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) blit(out, img, Math.floor(x * img.width / width), Math.floor(y * img.height / height), 1, 1, x, y);
+        return out;
+    }
+
     function blit(dst, src, sx, sy, w, h, dx, dy) {
         for (let y = 0; y < h; y++) {
             const syy = sy + y, dyy = dy + y;
@@ -393,6 +400,13 @@
                         push(355, indent, [translated[0]]);
                         for (const t of translated.slice(1)) push(655, indent, [t]);
                         tag(notes, 'rubyTranslated');
+                        break;
+                    }
+                    // One statement written over several lines (a shop's list of goods) only reads whole.
+                    const whole = ruby && lines.length > 1 ? ruby(lines.join('\n'), 'statement', {}) : null;
+                    if (whole !== null) {
+                        whole.split('\n').forEach((line, at) => push(at ? 655 : 355, indent, [line]));
+                        tag(notes, 'rubyTranslated');
                     } else {
                         push(108, indent, ['Ruby script (did not carry over):']);
                         for (const l of lines) push(408, indent, [l]);
@@ -559,7 +573,7 @@
         return out;
     }
 
-    const api = { eventPage, map, troops, commonEvents, tilesetRecord, windowSkin, FRAMES, characterName, commands, moveRoute, blank, blit, autotileBlock, frameCount, a1Origin, tilesetSheets, imageTiles, imageSheet, usedTiles, tileCuts, tilePlaces, IMAGE_SHEETS, IMAGE_TILES, tileId, tilesetFlags, mapData, A1_ANIMATED_KINDS };
+    const api = { eventPage, map, troops, commonEvents, tilesetRecord, windowSkin, FRAMES, characterName, commands, moveRoute, blank, blit, shrink, autotileBlock, frameCount, a1Origin, tilesetSheets, imageTiles, imageSheet, usedTiles, tileCuts, tilePlaces, IMAGE_SHEETS, IMAGE_TILES, tileId, tilesetFlags, mapData, A1_ANIMATED_KINDS };
     root.RRXpConvert = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

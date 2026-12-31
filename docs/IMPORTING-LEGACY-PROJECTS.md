@@ -332,6 +332,32 @@ A map that shows tiles from too many parts of the image gets a tileset of its ow
 
 **RR_XpCompat** is installed with every XP game. It keeps XP's rules where MZ's differ: fog, event opacity, blend and hue (set by a comment on the page's first line), Prepare/Execute Transition, Button Input, Wait for Move's Completion, Change Windowskin, XP damage formulas and the 40 fps walking pace. Its settings are in the Plugin Manager.
 
+### Pokémon Essentials
+
+An Essentials game (version 19 or later) keeps its real data outside XP's database, in `Data/*.dat`. The import reads those files from your copy of the game and adds them to the database, after XP's own records:
+
+| Essentials | Becomes |
+| --- | --- |
+| Types | Elements; weaknesses, resistances and immunities as Element Rate traits |
+| Moves | Skills of the type *Moves*, with a damage formula, accuracy, priority and PP |
+| Items | Items with their icons; healing amounts come from the game's own item script |
+| Species | Classes with stats for every level, moves learned, the level they evolve at and the machines they can use |
+| Trainers | Troops |
+| Wild Pokémon | Troops and map encounters; region 1 is painted on grass, region 2 on water |
+| Each Pokémon a trainer or a map uses | An enemy with a level and its front picture |
+
+**RR_PokemonEssentials** runs the events: trainer and wild battles, catching, the bag and marts, receiving Pokémon, storage, badges, coins, the Pokémon Center, temporary and `s:` switches, ledges and the message codes. Battles are one against one in Reactor's own battle screen. Records keep the game's name for them in their note (`<rrKey: POTION>`), which is how events find them: leave it there when you edit one.
+
+What it does not have:
+
+- the Battle Frontier, contests, Safari Zone, Day Care, phone, Pokédex, mini-games, surfing, bridges and fishing; their calls stay in the events as comments
+- abilities, held items, natures, effort values, genders and forms that change in play
+- moves with effects of their own: they do their damage, or nothing. The Import Report counts them (`movesSimplified`)
+- a choice of which move to forget: a new one is added to those a Pokémon knows
+- switching Pokémon during a battle, other than when one faints
+
+Games made with version 18 or earlier import as other XP games do.
+
 ## RPG Maker VX
 
 Import a project folder (`Data/*.rvdata`) or a released game (`Game.rgss2a`). VX Ace grew out of VX, so once VX's commands are reshaped into VX Ace's, maps, events, tiles and animations convert the VX Ace way.
