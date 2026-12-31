@@ -185,10 +185,9 @@ test('undo is captured on the first cell crossed, not on the press', () => {
     assert.match(body, /if \(!this\._eventDragSaved\) \{[\s\S]*?saveState\?\.\(\)/);
 });
 
-test('an event cannot be dragged off the map or onto another', () => {
+test('an event cannot be dragged off the map', () => {
     const body = methodBody('dragEventTo');
     assert.match(body, /tile\.x >= mapData\.width \|\| tile\.y >= mapData\.height/);
-    assert.match(body, /manager\?\.canPlaceEvent && !manager\.canPlaceEvent\(event, tile\.x, tile\.y\)/, 'no other event under its footprint');
     assert.match(body, /tile\.x === event\.x && tile\.y === event\.y/,
         'and moving onto its own cell is not a move');
 });

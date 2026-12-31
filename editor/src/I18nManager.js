@@ -27382,3 +27382,22 @@ Object.assign(RR_TEXT_TRANSLATIONS["tr"], {
   "Video overlay": "Video katmanı",
   "When on, clicking UI buttons runs their actions without moving the player. Clicks outside buttons pass through to the map.": "Açıkken arayüz düğmelerine tıklamak oyuncuyu hareket ettirmeden eylemlerini çalıştırır. Düğme dışındaki tıklamalar haritaya geçer."
 });
+
+// Events that share a tile.
+Object.assign(RR_TEXT_TRANSLATIONS["ja"], {"Events Here":"ここにあるイベント"});
+Object.assign(RR_TEXT_TRANSLATIONS["es"], {"Events Here":"Eventos aquí"});
+Object.assign(RR_TEXT_TRANSLATIONS["zh-Hant"], {"Events Here":"此處的事件"});
+Object.assign(RR_TEXT_TRANSLATIONS["zh-Hans"], {"Events Here":"此处的事件"});
+Object.assign(RR_TEXT_TRANSLATIONS["ru"], {"Events Here":"События здесь"});
+Object.assign(RR_TEXT_TRANSLATIONS["pt"], {"Events Here":"Eventos aqui"});
+Object.assign(RR_TEXT_TRANSLATIONS["de"], {"Events Here":"Ereignisse hier"});
+Object.assign(RR_TEXT_TRANSLATIONS["fr"], {"Events Here":"Événements ici"});
+Object.assign(RR_TEXT_TRANSLATIONS["el"], {"Events Here":"Συμβάντα εδώ"});
+Object.assign(RR_TEXT_TRANSLATIONS["ko"], {"Events Here":"여기 있는 이벤트"});
+Object.assign(RR_TEXT_TRANSLATIONS["ar"], {"Events Here":"الأحداث هنا"});
+Object.assign(RR_TEXT_TRANSLATIONS["it"], {"Events Here":"Eventi qui"});
+Object.assign(RR_TEXT_TRANSLATIONS["pl"], {"Events Here":"Zdarzenia tutaj"});
+Object.assign(RR_TEXT_TRANSLATIONS["id"], {"Events Here":"Event di sini"});
+Object.assign(RR_TEXT_TRANSLATIONS["vi"], {"Events Here":"Sự kiện ở đây"});
+Object.assign(RR_TEXT_TRANSLATIONS["th"], {"Events Here":"อีเวนต์ที่นี่"});
+Object.assign(RR_TEXT_TRANSLATIONS["tr"], {"Events Here":"Buradaki olaylar"});

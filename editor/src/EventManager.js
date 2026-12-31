@@ -967,11 +967,13 @@ class EventManager {
         const folderSubmenu = eventAtPos && typeof globalThis.RREditorFolders !== 'undefined'
             ? this._buildEventFolderSubmenu(eventAtPos)
             : null;
+        const sharedSubmenu = eventAtPos ? this._buildSharedTileSubmenu(x, y, tileX, tileY, eventAtPos) : null;
         const menuItems = [
-            { label: this._t('eventCtx.newEvent'), shortcut: 'Enter', action: createEventAction, enabled: !eventAtPos },
+            ...(sharedSubmenu ? [{ label: window.I18n ? window.I18n.tText('Events Here') : 'Events Here', submenu: sharedSubmenu }, { separator: true }] : []),
+            { label: this._t('eventCtx.newEvent'), shortcut: eventAtPos ? '' : 'Enter', action: createEventAction, enabled: true },
             { label: this._t('eventCtx.editEvent'), shortcut: 'Enter', action: () => this.editEvent(eventAtPos), enabled: !!eventAtPos },
             { label: this._t('eventCtx.previewEvent'), enabled: !!eventAtPos, submenu: this._eventPreviewMenu(eventAtPos) },
-            { label: this._t('quickEvent.title'), enabled: !eventAtPos, submenu: this._buildQuickEventSubmenu(tileX, tileY) },
+            { label: this._t('quickEvent.title'), submenu: this._buildQuickEventSubmenu(tileX, tileY) },
             { label: window.I18n ? window.I18n.tText('Save as Quick Event...') : 'Save as Quick Event...', action: () => this.saveEventAsQuickEvent(eventAtPos), enabled: !!eventAtPos && typeof window !== 'undefined' && !!window.RRCustomQuickEvents },
             folderSubmenu
                 ? { label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...', enabled: true, submenu: folderSubmenu }
@@ -1192,18 +1194,78 @@ class EventManager {
         }
     }
 
-    // Get event at position
+    /** The events of a tile: `on` it, and the sized ones that `cover` it from beside (the 3D view's box answers there too). */
+    eventsAt(x, y) {
+        const events = (this.currentMap?.events || []).filter(Boolean);
+        return {
+            on: events.filter(event => event.x === x && event.y === y),
+            cover: events.filter(event => {
+                if (event.x === x && event.y === y) return false;
+                const [x0, y0, w, h] = this._eventRect(event);
+                return (w > 1 || h > 1) && x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
+            })
+        };
+    }
+
+    /**
+     * The event a tile answers with: of several standing on it the selected one, else the last, which is drawn
+     * over the others (_syncSharedTiles). With none on it, a sized event whose footprint covers it.
+     */
     getEventAt(x, y) {
         if (!this.currentMap || !this.currentMap.events) return null;
+        const { on, cover } = this.eventsAt(x, y);
+        const selected = list => list.find(event => event.id === this.selectedEvent?.id);
+        return selected(on) || on[on.length - 1] || selected(cover) || cover[0];
+    }
 
-        // An event on the cell, else a sized event whose footprint covers it (the 3D view's box answers there too).
-        return this.currentMap.events.find(event =>
-            event && event.x === x && event.y === y
-        ) || this.currentMap.events.find(event => {
-            if (!event) return false;
-            const [x0, y0, w, h] = this._eventRect(event);
-            return (w > 1 || h > 1) && x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
-        });
+    /** The events of a shared tile, for its menu: picking one selects it and opens the menu on it. Null for a tile with one. */
+    _buildSharedTileSubmenu(x, y, tileX, tileY, current) {
+        const { on, cover } = this.eventsAt(tileX, tileY);
+        const here = [...on, ...cover];
+        if (here.length < 2) return null;
+        return here.map(event => ({
+            label: `${event === current ? '✓ ' : ''}${String(event.id).padStart(3, '0')}: ${event.name || ''}`,
+            action: () => {
+                this.selectEvent(event);
+                // After this menu has closed.
+                setTimeout(() => this.showContextMenu(x, y, tileX, tileY, event), 0);
+            }
+        }));
+    }
+
+    /** Of the events whose squares lie on one another only the one a click picks shows its square, with how many there are. */
+    _syncSharedTiles() {
+        const places = new Map();
+        for (const event of this.currentMap?.events || []) {
+            const sprite = event && this.eventSprites?.get(event.id), marker = sprite?._rrMarker;
+            if (!marker) continue;
+            const key = `${sprite.x + marker.x},${sprite.y + marker.y}`;
+            if (!places.has(key)) places.set(key, []);
+            places.get(key).push({ event, marker });
+        }
+        for (const here of places.values()) {
+            const shown = here.find(entry => entry.event.id === this.selectedEvent?.id) || here[here.length - 1];
+            for (const entry of here) {
+                const { marker } = entry, count = entry === shown && here.length > 1 ? here.length : 0;
+                marker.visible = entry === shown;
+                if ((marker._rrCount || 0) === count) continue;
+                marker._rrCount = count;
+                marker._rrCountText?.destroy();
+                marker._rrCountText = count ? this._sharedTileCount(count) : null;
+                if (count) marker.addChild(marker._rrCountText);
+            }
+        }
+    }
+
+    /** "×2" in the top right corner of an event's square. */
+    _sharedTileCount(count) {
+        const tw = this.tilemapManager.TILE_WIDTH;
+        const text = new PIXI.Text({ text: `×${count}`, resolution: this.labelResolution(), style: { ...EventManager.nameStyle(Math.max(8, Math.round(tw * 0.29))), fontWeight: 'bold', fill: 0xffd700 } });
+        text.anchor.set(1, 0);
+        text.x = tw - EventManager.NAME_MARGIN * 2;
+        text.y = EventManager.NAME_BOTTOM;
+        text.eventMode = 'none';
+        return text;
     }
 
     /**
@@ -1229,7 +1291,7 @@ class EventManager {
         return E && E.eventMarkerOffset && this.currentMap ? E.eventMarkerOffset(this.currentMap, eventId) : [0, 0];
     }
 
-    /** Whether `event` can stand at (x, y): no other event on any cell of its footprint. */
+    /** Whether `event` would have every cell of its footprint at (x, y) to itself: Battle Setup asks it for a unit. */
     canPlaceEvent(event, x, y, size = null) {
         const [x0, y0, w, h] = this._eventRect(event, { x, y }, size);
         return !(this.currentMap?.events || []).some(other => {
@@ -1273,6 +1335,7 @@ class EventManager {
             this.updateEventSpriteBorder(event.id, true);
         }
 
+        this._syncSharedTiles();
         this.updateEventListSelection(); // Update sidebar list selection
     }
 
@@ -1394,39 +1457,37 @@ class EventManager {
                     }
                     return;
                 }
-                // No other event on any cell the dragged one's footprint would cover
-                if (this.canPlaceEvent(this.draggedEvent, newTileX, newTileY)) {
-                    // First real movement: capture the pre-drag state for
-                    // undo (the event still holds its original position here)
-                    if (!this._dragStateSaved) {
-                        this._dragStateSaved = true;
-                        this.resetMapClickTracking();
-                        this.saveState();
-                    }
-                    // Update event position
-                    this.draggedEvent.x = newTileX;
-                    this.draggedEvent.y = newTileY;
+                // First real movement: capture the pre-drag state for
+                // undo (the event still holds its original position here)
+                if (!this._dragStateSaved) {
+                    this._dragStateSaved = true;
+                    this.resetMapClickTracking();
+                    this.saveState();
+                }
+                // Update event position
+                this.draggedEvent.x = newTileX;
+                this.draggedEvent.y = newTileY;
 
-                    // Update selection to follow the dragged event
-                    this.selectTile(newTileX, newTileY);
+                // Update selection to follow the dragged event
+                this.selectTile(newTileX, newTileY);
 
-                    // Move just the dragged sprite. A full renderEvents()
-                    // per tile step rebuilt every event sprite and the
-                    // sidebar list (resetting its scroll); the final
-                    // renderEvents() happens once in finishDragging.
-                    const sprite = this.eventSprites.get(this.draggedEvent.id);
-                    if (sprite) {
-                        sprite.x = newTileX * this.tilemapManager.TILE_WIDTH;
-                        sprite.y = newTileY * this.tilemapManager.TILE_HEIGHT;
-                        const outline = this.eventOutlines?.get(this.draggedEvent.id);
-                        if (outline) { outline.x = sprite.x; outline.y = sprite.y; }
-                        // What is drawn of the event at real size (its picture or model, its name, its ring) goes with it.
-                        this.movePreviewWith(this.draggedEvent);
-                        this.updateSelectionHighlight();
-                        this.updateEditingHighlight();
-                    } else {
-                        this.renderEvents();
-                    }
+                // Move just the dragged sprite. A full renderEvents()
+                // per tile step rebuilt every event sprite and the
+                // sidebar list (resetting its scroll); the final
+                // renderEvents() happens once in finishDragging.
+                const sprite = this.eventSprites.get(this.draggedEvent.id);
+                if (sprite) {
+                    sprite.x = newTileX * this.tilemapManager.TILE_WIDTH;
+                    sprite.y = newTileY * this.tilemapManager.TILE_HEIGHT;
+                    const outline = this.eventOutlines?.get(this.draggedEvent.id);
+                    if (outline) { outline.x = sprite.x; outline.y = sprite.y; }
+                    // What is drawn of the event at real size (its picture or model, its name, its ring) goes with it.
+                    this.movePreviewWith(this.draggedEvent);
+                    this._syncSharedTiles();
+                    this.updateSelectionHighlight();
+                    this.updateEditingHighlight();
+                } else {
+                    this.renderEvents();
                 }
             }
         }
@@ -1611,7 +1672,7 @@ class EventManager {
             items.push({
                 label: tt('Manage Quick Events...'),
                 action: () => customApi.showManagerDialog({
-                    canPlace: !this.getEventAt(tileX, tileY),
+                    canPlace: true,
                     onPlace: tpl => this.placeCustomQuickEvent(tpl, tileX, tileY)
                 })
             });
@@ -1626,7 +1687,7 @@ class EventManager {
     }
 
     placeCustomQuickEvent(template, x, y, values = null) {
-        if (!this.currentMap || this.getEventAt(x, y)) return false;
+        if (!this.currentMap) return false;
         const customApi = typeof window !== 'undefined' && window.RRCustomQuickEvents
             ? window.RRCustomQuickEvents
             : (typeof require === 'function' ? require('./event/CustomQuickEvents.js') : null);
@@ -1802,7 +1863,6 @@ class EventManager {
         if (!event || !targetMap || this.currentMap !== targetMap) return false;
         if (!(event.id > 0)) { this._noEventNumber(); return false; }
         if (event.x < 0 || event.x >= targetMap.width || event.y < 0 || event.y >= targetMap.height) return false;
-        if (this.getEventAt(event.x, event.y)) return false;
         const events = targetMap.events || (targetMap.events = []);
         if (events[event.id] || events.some(entry => entry && entry.id === event.id)) return false;
         this.saveState();
@@ -1839,7 +1899,7 @@ class EventManager {
     }
 
     showQuickEventDialog(kind, x, y) {
-        if (!this.currentMap || this.getEventAt(x, y)) return;
+        if (!this.currentMap) return;
         // A battle start asks nothing: Start Battle on Map as its dialog writes a new one, on Player Touch, once.
         if (kind === 'battleStart') {
             const made = typeof window !== 'undefined' ? window.RRBattleSetup?.battleStartEvent?.(this, x, y) : null;
@@ -2052,7 +2112,7 @@ class EventManager {
             console.warn('No map loaded');
             return null;
         }
-        if (x < 0 || x >= this.currentMap.width || y < 0 || y >= this.currentMap.height || this.getEventAt(x, y)) {
+        if (x < 0 || x >= this.currentMap.width || y < 0 || y >= this.currentMap.height) {
             return null;
         }
 
@@ -2125,7 +2185,7 @@ class EventManager {
             console.warn('No map loaded');
             return null;
         }
-        if (x < 0 || x >= this.currentMap.width || y < 0 || y >= this.currentMap.height || this.getEventAt(x, y)) {
+        if (x < 0 || x >= this.currentMap.width || y < 0 || y >= this.currentMap.height) {
             return null;
         }
 
@@ -2274,15 +2334,6 @@ class EventManager {
                 // An undo took the open event off the map (and no other holds its number): it is placed as a new one.
                 if (!isNew && !events.includes(sourceEvent) && !events.some(entry => entry && entry.id === sourceEvent.id)) isNew = true;
 
-                // The X and Y fields can name a tile another event stands on (as can a paste made under a new
-                // event's window): refused with the reason, as a drag or a paste there is.
-                const moved = isNew || committedEvent.x !== sourceEvent.x || committedEvent.y !== sourceEvent.y;
-                if (moved && !this.canPlaceEvent(isNew ? { id: null } : sourceEvent, committedEvent.x, committedEvent.y)) {
-                    const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
-                    RRDialog.alert(tt('There is already an event at this position.'), { title: tt('Event Editor'), kind: 'warning' });
-                    return false;
-                }
-
                 if (isNew) {
                     if (events[sourceEvent.id] || events.some(entry => entry && entry.id === sourceEvent.id)) {
                         // Its number went to an event pasted or made while the window was open: it takes the
@@ -2404,13 +2455,6 @@ class EventManager {
 
         if (!eventData) {
             RRDialog.alert(tt('No event in clipboard to paste.'), { title: this._t('eventCtx.pasteEvent'), kind: 'warning' });
-            return;
-        }
-
-        // Check if there's already an event at this position, or under the pasted one's footprint
-        const pastedSize = Array.isArray(eventPlacement?.size) ? eventPlacement.size : [1, 1];
-        if (!this.canPlaceEvent({ id: null }, x, y, pastedSize)) {
-            RRDialog.alert(tt('There is already an event at this position.'), { title: this._t('eventCtx.pasteEvent'), kind: 'warning' });
             return;
         }
 
@@ -4008,6 +4052,8 @@ class EventManager {
                 }
             });
         }
+
+        this._syncSharedTiles();
 
         // Update selection highlight in case event status changed
         this.updateSelectionHighlight();

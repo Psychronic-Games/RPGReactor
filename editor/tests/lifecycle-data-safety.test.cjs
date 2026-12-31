@@ -532,15 +532,16 @@ test('a new event whose number was taken while its window was open is placed und
     assert.equal(manager.currentMap.reactor3d.events?.[takenId], undefined);
 });
 
-test('OK is refused when the X and Y fields name a tile another event stands on', () => {
+test('OK accepts X and Y fields that name a tile another event stands on, and leaves that event where it is', () => {
     const { manager, editor, elements } = eventCommitHarness();
     const first = manager.createNewEvent(4, 5); editor.saveAndClose();
     const second = manager.createNewEvent(6, 7); editor.saveAndClose();
     manager.editEvent(second);
     elements['event-position-x'].value = '4'; elements['event-position-y'].value = '5';
     editor.saveAndClose();
-    assert.equal(elements['event-editor-modal'].style.display, 'flex');
-    assert.deepEqual([second.x, second.y, first.x, first.y], [6, 7, 4, 5]);
+    assert.equal(elements['event-editor-modal'].style.display, 'none');
+    assert.deepEqual([second.x, second.y, first.x, first.y], [4, 5, 4, 5]);
+    assert.equal(manager.currentMap.events[first.id], first);
 });
 
 test('reusing a deleted event ID starts without orphaned model or elevation settings', () => {

@@ -1102,9 +1102,9 @@ test('2D: a dragged event\'s picture or model, its name and its ring go with it 
     assert.deepEqual([own.x, own.y], [1.5 * 48, 3 * 48 - 6]);
     assert.equal(ringsAt().length, rings);
     assert.ok(m.tilemapManager.renders > renders, 'and the map is drawn');
-    // Over a tile another event stands on, nothing moves.
+    // Onto a tile another event stands on: they share it.
     drag(nobody, 7, 6);
-    assert.deepEqual([nobody.x, nobody.y, figure.y], [7, 5, 6 * 48 - 6]);
+    assert.deepEqual([nobody.x, nobody.y, figure.y], [7, 6, 7 * 48 - 6]);
     // A sized unit's picture stays in the middle of its tiles.
     RRMapElevation.setEventSize(map, 11, [2, 2]);
     m.renderEventPreviews();

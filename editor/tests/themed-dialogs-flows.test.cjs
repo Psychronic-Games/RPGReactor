@@ -946,7 +946,7 @@ test('Find Event tells when nothing matches, and selects what does without a wor
     assert.deepEqual(manager.selected, ['Rhea Voss']);
 });
 
-test('Paste Event with nothing copied, or onto a taken tile, tells and pastes nothing', async () => {
+test('Paste Event with nothing copied tells and pastes nothing; onto a tile with an event it pastes', async () => {
     const RRDialog = dialog();
     const manager = eventManager(RRDialog);
     await manager.pasteEvent(4, 4);
@@ -955,9 +955,9 @@ test('Paste Event with nothing copied, or onto a taken tile, tells and pastes no
 
     manager.copyEvent(manager.currentMap.events[1]);
     await manager.pasteEvent(1, 1);
-    assert.deepEqual(RRDialog.asked.at(-1), { type: 'alert', message: 'There is already an event at this position.', options: { title: 'eventCtx.pasteEvent', kind: 'warning' } });
-    assert.equal(manager.currentMap.events.filter(Boolean).length, 1);
-    assert.equal(manager.undoStack.length, 0, 'a refused paste leaves no undo step');
+    assert.equal(RRDialog.asked.length, 1);
+    assert.deepEqual(manager.currentMap.events.filter(Boolean).map(event => [event.id, event.x, event.y]), [[1, 1, 1], [2, 1, 1]]);
+    assert.equal(manager.undoStack.length, 1);
 });
 
 test('Set Starting Position saves the place and says where it is', async () => {

@@ -67,7 +67,6 @@ test('Event mode double-click creates only on an empty in-bounds map tile', () =
 
     manager.currentMap.events[created.id] = created;
 
-    assert.equal(manager.createNewEvent(3, 4), null, 'an occupied tile cannot gain a duplicate event');
     assert.equal(manager.createNewEvent(-1, 4), null, 'an out-of-bounds tile cannot gain an event');
     assert.equal(manager.undoStack.length, 0, 'rejected creation does not add undo history');
 

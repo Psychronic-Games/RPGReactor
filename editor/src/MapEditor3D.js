@@ -1898,6 +1898,9 @@ class MapEditor3D {
 
         const label = this.eventLabel(event);
         if (label) {
+            // Events on one tile: their names one above the other.
+            const below = (mapData.events || []).filter(other => other && other.id < event.id && other.x === event.x && other.y === event.y).length;
+            if (below && !event._rrDatabaseVehicle) label.geometry.translate(0, below * label.geometry.parameters.height * 1.1, 0);
             label.userData.event = event;
             mesh.userData.label = label;
             this.eventGroup.add(label);
@@ -5360,7 +5363,15 @@ class MapEditor3D {
                 if (event && (event.x !== at.x || event.y !== at.y)) return this.eventMarker(event);
             }
         }
-        return best ? best.object : null;
+        return best ? this.sharedMarker(best.object) : null;
+    }
+
+    /** Events in one place lie in one another: there the selected one answers, as on the 2D map. One on a floor above or below is its own. */
+    sharedMarker(mesh) {
+        const event = mesh.userData.event, selected = this.eventManager()?.selectedEvent;
+        if (!event || !selected || event._rrDatabaseVehicle || event.id === selected.id || event.x !== selected.x || event.y !== selected.y) return mesh;
+        const from = this.eventMarker(event), to = this.eventMarker(selected);
+        return from && to && Math.abs(from.userData.box.position.y - to.userData.box.position.y) < 0.5 ? to : mesh;
     }
 
     /**
@@ -6743,8 +6754,6 @@ class MapEditor3D {
             manager.selectTile?.(tile.x, tile.y);
             return;
         }
-        // Two events cannot share a cell (a sized event's footprint counts), and the 2D drag refuses the same way.
-        if (manager?.canPlaceEvent && !manager.canPlaceEvent(event, tile.x, tile.y)) return;
 
         if (!this._eventDragSaved) {
             this._eventDragSaved = true;
