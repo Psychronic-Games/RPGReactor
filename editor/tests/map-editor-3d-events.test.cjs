@@ -140,7 +140,7 @@ test('the outline is not cut by what it lies on', () => {
 });
 
 test('the outline leaves with the cursor', () => {
-    assert.match(source, /_onPointerLeave = \(\) => this\.updateHoverCell\(null\)/);
+    assert.match(source, /_onPointerLeave = \(\) => \{\s*this\.updateHoverCell\(null\);/);
     assert.match(source, /addEventListener\('pointerleave', this\._onPointerLeave\)/);
     assert.match(source, /removeEventListener\('pointerleave', this\._onPointerLeave\)/);
 });
@@ -171,7 +171,7 @@ test('dragging an event needs the event tool and an empty hand', () => {
 test('a drag only starts on an event', () => {
     // Starting anywhere else has to keep orbiting, or the camera is lost. A Database vehicle's placement is
     // dragged too: dragEventTo moves its start in the Database (vehicles-starting-position.test.cjs).
-    assert.match(source, /const mesh = this\.eventAt\(event\.clientX, event\.clientY\);\n\s*if \(mesh\) \{\n\s*this\.pointer\.drag = mesh;/);
+    assert.match(source, /const mesh = this\.eventAt\(event\.clientX, event\.clientY[^;]*\);\n\s*if \(mesh\) \{\n\s*this\.pointer\.drag = mesh;/);
     assert.match(source, /!this\.pointer\.paint && !this\.pointer\.propHold && this\.canDragEvents\(\)/,
         'and never while a stroke is being painted or a prop is being held');
 });
@@ -319,7 +319,7 @@ test('the keys stand down for typing, dialogs and shortcuts', () => {
     // camera across the map. Nor should typing a name into a field.
     const body = methodBody('acceptsFlyKey');
     assert.match(body, /event\.ctrlKey \|\| event\.altKey \|\| event\.metaKey/);
-    assert.match(body, /tagName === 'INPUT' \|\| target\.tagName === 'TEXTAREA'/);
+    assert.match(body, /UIManager\.isTextEntry\(target\)[\s\S]*if \(isTyping\) return false;/);
     assert.match(body, /modal-overlay/);
     assert.match(body, /!this\.isEnabled\(\)/, 'and they do nothing outside the 3D view');
 });
