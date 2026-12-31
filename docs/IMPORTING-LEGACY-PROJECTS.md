@@ -309,8 +309,8 @@ Import a project folder (`Data/*.rxdata`) or a released game (`Game.rgssad`).
 
 | XP | Becomes |
 | --- | --- |
-| Tileset image (8 tiles wide) | MZ B–E sheets, cut into their two 8-wide columns; tile ids shift by 384 |
-| Autotiles (96×128, or 3 frames when animated) | MZ A2 kinds; animated ones become A1 water kinds. The 48 shapes are shared. |
+| Tileset image (8 tiles wide) | Sheets B–G, cut into their two 8-wide columns; tile ids shift by 384. See [Tall tilesets](#tall-tilesets) |
+| Autotiles (96×128, or 3 frames when animated) | MZ A2 kinds; animated ones become A1 water kinds. The 48 shapes are shared. An image one tile high is one tile a frame. |
 | Passages, priorities, terrain tags | MZ flags; a priority above 0 is ☆ |
 | Panorama, fog, battleback (on the tileset) | Map parallax, a `<rrFog: …>` map note, map battleback |
 | Character sheets (one character, 4 frames) | `$Name[f4]` with `rrMultiFrames` |
@@ -323,6 +323,12 @@ Import a project folder (`Data/*.rxdata`) or a released game (`Game.rgssad`).
 | Durations (40 frames a second) | ×1.5 |
 
 Images in JPEG and BMP are decoded before they are cut.
+
+### Tall tilesets
+
+One tileset holds 1536 tiles of an XP image (192 rows, 6144 pixels). A taller image becomes several tilesets, named after the first: `Outside`, `Outside (2)`, and so on. Each map uses one that has all its tiles. Sheet B is the top of the image in all of them, and together they hold the whole image.
+
+A map that shows tiles from too many parts of the image gets a tileset of its own, named after the map: `Outside (Map012)`. If it shows more than 1535 different tiles, the rest are left blank and the Import Report says how many.
 
 **RR_XpCompat** is installed with every XP game. It keeps XP's rules where MZ's differ: fog, event opacity, blend and hue (set by a comment on the page's first line), Prepare/Execute Transition, Button Input, Wait for Move's Completion, Change Windowskin, XP damage formulas and the 40 fps walking pace. Its settings are in the Plugin Manager.
 

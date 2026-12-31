@@ -177,6 +177,23 @@ function open(folder, destination, options) {
         const bases = [];
         const cutSheets = new Map();
         const tilesetList = xp.tilesets.filter(Boolean);
+        // An image taller than MZ's ids reach becomes several tilesets, chosen by what each map shows.
+        const mapCuts = new Map();
+        let nextTileset = tilesetList.reduce((n, ts) => Math.max(n, ts.id), 0) + 1;
+        let usage = null;
+        const tileUsage = async (tilesetId) => {
+            if (!usage) {
+                usage = new Map();
+                for (const id of mapIds) {
+                    await maybeBreathe();
+                    const raw = data(`Map${String(id).padStart(3, '0')}`);
+                    if (!raw) continue;
+                    if (!usage.has(raw.tileset_id)) usage.set(raw.tileset_id, new Map());
+                    usage.get(raw.tileset_id).set(id, X.usedTiles(raw));
+                }
+            }
+            return usage.get(tilesetId);
+        };
         for (const [index, ts] of tilesetList.entries()) {
             await breathe();
             tilesetProgress(index, tilesetList.length, ts.name ? phrase('Tileset {id}: {name}', { id: ts.id, name: ts.name }) : phrase('Tileset {id}', { id: ts.id }));
@@ -187,22 +204,37 @@ function open(folder, destination, options) {
                 if (n && !f) skipped.push(`Graphics/Autotiles/${n}: not shipped (RTP?)`);
                 return f ? readPng('Graphics/Autotiles/' + f) : null;
             });
-            const { sheets, autotiles: b } = X.tilesetSheets(image ? readPng('Graphics/Tilesets/' + image) : null, autotiles);
+            const picture = image ? readPng('Graphics/Tilesets/' + image) : null;
+            const { sheets, autotiles: b } = X.tilesetSheets(null, autotiles);
             bases[ts.id] = b;
-            const names = {};
             const stem = `XP${String(ts.id).padStart(3, '0')}`;
-            for (const [key, img] of Object.entries(sheets)) {
-                if (!img) continue;
-                // B–E only depend on the tileset image, so tilesets sharing one share the sheets.
-                const shared = /^[B-E]$/.test(key) ? `${ts.tileset_name}_${key}` : null;
-                if (shared && cutSheets.has(shared)) { names[key] = cutSheets.get(shared); continue; }
-                const name = shared ? `${String(ts.tileset_name).replace(/[\\/:*?"<>|]/g, '_')}_${key}` : `${stem}_${key}`;
-                writePng(path.join(dest, 'img', 'tilesets', name + '.png'), img);
-                if (shared) cutSheets.set(shared, name);
-                names[key] = name;
-                add(images, 'Tilesets');
+            const writeSheet = (name, img) => { writePng(path.join(dest, 'img', 'tilesets', name + '.png'), img); add(images, 'Tilesets'); return name; };
+            const autotileNames = {};
+            for (const key of ['A1', 'A2']) if (sheets[key]) autotileNames[key] = writeSheet(`${stem}_${key}`, sheets[key]);
+            const count = X.imageTiles(picture);
+            // The passages count the image's tiles too, for one that is not shipped.
+            const tall = Math.max(count, (ts.passages && ts.passages.data ? ts.passages.data.length : 0) - 384) > X.IMAGE_TILES;
+            const cuts = X.tileCuts(count, tall ? await tileUsage(ts.id) : null);
+            for (const [at, cut] of cuts.entries()) {
+                const id = at ? nextTileset++ : ts.id, names = Object.assign({}, autotileNames);
+                const mapName = cut.pages ? '' : `Map${String(cut.maps[0]).padStart(3, '0')}`;
+                for (const [slot, key] of X.IMAGE_SHEETS.entries()) {
+                    // A page only depends on the tileset image, so tilesets sharing one share the sheets.
+                    const page = cut.pages ? cut.pages[slot] : undefined;
+                    if (cut.pages && page === undefined) continue;
+                    const shared = cut.pages ? `${ts.tileset_name}_${X.IMAGE_SHEETS[page] || page + 1}` : null;
+                    if (shared && cutSheets.has(shared)) { names[key] = cutSheets.get(shared); continue; }
+                    const img = X.imageSheet(picture, cut.tiles, slot);
+                    if (!img) continue;
+                    names[key] = writeSheet((shared || `${stem}_${mapName}_${key}`).replace(/[\\/:*?"<>|]/g, '_'), img);
+                    if (shared) cutSheets.set(shared, names[key]);
+                }
+                const record = at ? Object.assign({}, ts, { id, name: `${ts.name || ''} (${mapName || at + 1})`.trim() }) : ts;
+                tilesets[id] = X.tilesetRecord(record, names, X.tilesetFlags(ts, b, cut.tiles));
+                if (at) { const places = X.tilePlaces(cut.tiles); for (const map of cut.maps) mapCuts.set(map, { id, places }); }
+                if (cut.lost) skipped.push(`${mapName}: shows ${cut.lost + X.IMAGE_TILES - 1} tiles of Graphics/Tilesets/${ts.tileset_name}; the last ${cut.lost} do not fit in one tileset and were left blank`);
             }
-            tilesets[ts.id] = X.tilesetRecord(ts, names, X.tilesetFlags(ts, b));
+            if (cuts.length > 1) add(notes, 'tilesetSplit', cuts.length - 1);
         }
         for (let i = 1; i < tilesets.length; i++) if (tilesets[i] === undefined) tilesets[i] = null;
 
@@ -255,7 +287,7 @@ function open(folder, destination, options) {
             const raw = data(file);
             if (!raw) { skipped.push(`Data/${file}.rxdata: missing`); continue; }
             const ts = xp.tilesets[raw.tileset_id] || null;
-            const json = aliased(X.map(raw, ts, bases[raw.tileset_id] || [], notes, ruby));
+            const json = aliased(X.map(raw, ts, bases[raw.tileset_id] || [], notes, ruby, mapCuts.get(id)));
             // XP names a map in MapInfos only; MZ shows displayName on entry, which XP never did.
             writeJson(path.join(dest, 'data', `${file}.json`), json);
         }
