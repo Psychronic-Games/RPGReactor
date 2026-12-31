@@ -8,13 +8,16 @@
  * tileset image read left to right. MZ's B–E sheets hold 256 tiles each as two
  * eight-wide columns, and B–E ids run 0..1023 in that same order, so an XP id
  * n ≥ 384 is MZ id n − 384 once the image is re-cut into those columns.
+ * RPG Reactor's sheets F and G carry that on to 1535. A taller image becomes
+ * several tilesets (tileCuts), and each map uses the one that holds its tiles.
  *
  * Autotiles become MZ autotiles: an animated one takes an A1 slot that MZ
  * animates in three frames across (kinds 0, 1, 4, 6, 8, 10, 12, 14), a still
  * one an A2 kind. XP's block is a 3×3 of edges under a row holding the
  * isolated tile and the inner corners; MZ's is the same row over a 2×2, which
  * is XP's 3×3 with the middle 32 px cut out both ways (16 px quarter columns
- * and rows 0, 1, 4, 5). Both engines share the 48-shape numbering.
+ * and rows 0, 1, 4, 5). Both engines share the 48-shape numbering. An autotile
+ * image one tile high is one tile a frame, whatever its neighbours.
  *
  * Passage bits are MZ's own (1 down, 2 left, 4 right, 8 up, 0x40 bush,
  * 0x80 counter); an XP priority above 0 is MZ's star (drawn over characters);
@@ -37,9 +40,17 @@
         }
     }
 
-    /** One XP autotile frame (96×128 at `frameX`) as an MZ autotile block (64×96). `t` is the tile size. */
+    /** An autotile image one tile high: every shape shows the same tile, and each frame is one tile wide. */
+    const isStrip = (img, t = 32) => !!img && img.height < t * 2;
+    const frameWidth = (img, t = 32) => (isStrip(img, t) ? t : t * 3);
+
+    /** One XP autotile frame (96×128 at `frameX`, or one tile of a strip) as an MZ autotile block (64×96). `t` is the tile size. */
     function autotileBlock(img, frameX = 0, t = 32) {
         const q = t / 2, out = blank(t * 2, t * 3);
+        if (isStrip(img, t)) {
+            for (let i = 0; i < 6; i++) blit(out, img, frameX, 0, t, t, (i % 2) * t, Math.floor(i / 2) * t);
+            return out;
+        }
         blit(out, img, frameX, 0, t, t, 0, 0);                 // the isolated tile
         blit(out, img, frameX + t * 2, 0, t, t, t, 0);         // the inner corners
         const keep = [0, 1, 4, 5];                             // quarter columns and rows of XP's 3×3 that MZ's 2×2 keeps
@@ -49,8 +60,12 @@
         return out;
     }
 
-    /** An autotile image is animated when it holds more than one 96 px frame. */
-    const frameCount = (img, t = 32) => Math.max(1, Math.floor((img ? img.width : 0) / (t * 3)));
+    /** An autotile image is animated when it holds more than one frame. */
+    const frameCount = (img, t = 32) => Math.max(1, Math.floor((img ? img.width : 0) / frameWidth(img, t)));
+
+    /** The sheets an XP tileset image is cut into, 256 tiles (a page of the image) each; F and G are RPG Reactor's own. */
+    const IMAGE_SHEETS = ['B', 'C', 'D', 'E', 'F', 'G'];
+    const PAGE = 256, IMAGE_TILES = IMAGE_SHEETS.length * PAGE;
 
     const A1_ANIMATED_KINDS = [0, 1, 4, 6, 8, 10, 12, 14];
     /** Where MZ reads an A1 kind's first frame, in tiles (Tilemap._addAutotile). */
@@ -62,12 +77,12 @@
     }
 
     /**
-     * The MZ sheets for one XP tileset: { A1, A2, B, C, D, E } (RGBA images, or
+     * The MZ sheets for one XP tileset: { A1, A2, B … G } (RGBA images, or
      * null when nothing goes there) and `autotiles`: per XP autotile index, the
      * MZ tile id base (2048 + kind × 48 for A1, 2816 + kind × 48 for A2).
      */
     function tilesetSheets(tileset, autotiles, t = 32) {
-        const sheets = { A1: null, A2: null, B: null, C: null, D: null, E: null };
+        const sheets = { A1: null, A2: null };
         const bases = [];
         let a1 = 0, a2 = 0;
         (autotiles || []).forEach((img, index) => {
@@ -78,7 +93,7 @@
                 if (!sheets.A1) sheets.A1 = blank(t * 16, t * 12);
                 const [ox, oy] = a1Origin(kind);
                 // MZ plays frames 0, 1, 2, 1 two tiles apart; XP's frames fill the three slots.
-                for (let f = 0; f < 3; f++) blit(sheets.A1, autotileBlock(img, Math.min(f, frames - 1) * t * 3, t), 0, 0, t * 2, t * 3, (ox + f * 2) * t, oy * t);
+                for (let f = 0; f < 3; f++) blit(sheets.A1, autotileBlock(img, Math.min(f, frames - 1) * frameWidth(img, t), t), 0, 0, t * 2, t * 3, (ox + f * 2) * t, oy * t);
                 bases[index] = 2048 + kind * 48;
             } else if (a2 < 32) {
                 const kind = a2++;
@@ -87,23 +102,84 @@
                 bases[index] = 2816 + kind * 48;
             } else bases[index] = null;
         });
-        if (tileset) {
-            const tiles = Math.floor(tileset.width / t) * Math.floor(tileset.height / t);
-            const perRow = Math.floor(tileset.width / t);
-            for (let i = 0; i < Math.min(tiles, 1024); i++) {
-                const key = ['B', 'C', 'D', 'E'][Math.floor(i / 256)];
-                if (!sheets[key]) sheets[key] = blank(t * 16, t * 16);
-                const j = i % 256, col = (j % 8) + (j >= 128 ? 8 : 0), row = Math.floor((j % 128) / 8);
-                blit(sheets[key], tileset, (i % perRow) * t, Math.floor(i / perRow) * t, t, t, col * t, row * t);
-            }
-        }
+        IMAGE_SHEETS.forEach((key, slot) => { sheets[key] = imageSheet(tileset, pageTiles([slot]), 0, t); });
         return { sheets, autotiles: bases };
     }
 
-    /** An XP tile id as an MZ tile id (0 when it has no counterpart). */
-    function tileId(id, autotileBases) {
+    /** How many tiles a tileset image holds. */
+    const imageTiles = (img, t = 32) => (img ? Math.floor(img.width / t) * Math.floor(img.height / t) : 0);
+    /** Pages of a tileset image, one a sheet, as the image tile each MZ id shows. */
+    const pageTiles = (pages) => pages.flatMap(page => Array.from({ length: PAGE }, (_, i) => page * PAGE + i));
+
+    /** Sheet `slot` (0 is B) of a tileset whose MZ id n shows tile `tiles[n]` of the image; null when the image has none of them. */
+    function imageSheet(img, tiles, slot, t = 32) {
+        const count = imageTiles(img, t), perRow = img ? Math.floor(img.width / t) : 0;
+        let sheet = null;
+        for (let j = 0; j < PAGE; j++) {
+            const tile = tiles[slot * PAGE + j];
+            if (!(tile < count)) continue;
+            if (!sheet) sheet = blank(t * 16, t * 16);
+            const col = (j % 8) + (j >= 128 ? 8 : 0), row = Math.floor((j % 128) / 8);
+            blit(sheet, img, (tile % perRow) * t, Math.floor(tile / perRow) * t, t, t, col * t, row * t);
+        }
+        return sheet;
+    }
+
+    /** The tiles of the tileset image a map shows, in its layers and as its events' graphics. */
+    function usedTiles(m) {
+        const used = new Set();
+        const use = (id) => { if (id >= 384) used.add(id - 384); };
+        if (m.data && m.data.data) for (const id of m.data.data) use(id & 0xffff);
+        for (const e of m.events instanceof Map ? m.events.values() : Object.values(m.events || {})) {
+            for (const pg of list(e && e.pages)) use(num(pg.graphic && pg.graphic.tile_id));
+        }
+        return used;
+    }
+
+    /**
+     * The tilesets one XP tileset becomes: XP's image can be any height, and MZ
+     * ids reach IMAGE_TILES of its tiles. `count` is the tiles the image holds,
+     * `usage` the tiles each map on it shows (map id → Set, see usedTiles).
+     * Returns cuts of { tiles, pages, maps, lost }: `tiles[n]` is the image tile MZ
+     * id n shows, `maps` the maps that take the cut. The first cut is the image's
+     * first six pages, every tile at its usual id, and takes every map it can.
+     *
+     * A cut holds whole pages, so the palette looks as it did; page 0 is always
+     * sheet B, whose first id is MZ's empty tile. The cuts hold every page of the
+     * image between them. A map that shows more pages than fit gets a cut of its
+     * own with only the tiles it shows (`pages` null); `lost` counts those that
+     * do not fit even so.
+     */
+    function tileCuts(count, usage) {
+        const room = IMAGE_SHEETS.length - 1;
+        const groups = [{ pages: new Set([1, 2, 3, 4, 5]), maps: [] }], packed = [];
+        const holds = (group, pages) => new Set([...group.pages, ...pages]).size <= room;
+        const put = (pages) => {
+            let group = groups.find(g => pages.every(p => g.pages.has(p))) || groups.find(g => holds(g, pages));
+            if (!group) groups.push(group = { pages: new Set(), maps: [] });
+            pages.forEach(p => group.pages.add(p));
+            return group;
+        };
+        const shown = Array.from(usage || [], ([id, tiles]) => ({ id, tiles, pages: Array.from(new Set(Array.from(tiles, n => Math.floor(n / PAGE)))).filter(p => p > 0) }));
+        for (const map of shown.sort((a, b) => b.pages.length - a.pages.length || a.id - b.id)) {
+            if (map.pages.length <= room) { put(map.pages).maps.push(map.id); continue; }
+            const tiles = Array.from(map.tiles).filter(n => n > 0).sort((a, b) => a - b);
+            packed.push({ tiles: [0, ...tiles.slice(0, IMAGE_TILES - 1)], pages: null, maps: [map.id], lost: Math.max(0, tiles.length - (IMAGE_TILES - 1)) });
+        }
+        for (let page = 1; page * PAGE < count; page++) put([page]);
+        return groups.map(g => {
+            const pages = [0, ...Array.from(g.pages).sort((a, b) => a - b)];
+            return { tiles: pageTiles(pages), pages, maps: g.maps, lost: 0 };
+        }).concat(packed);
+    }
+
+    /** Where a cut puts each tile of the image: image tile → MZ id. */
+    const tilePlaces = (tiles) => new Map(tiles.map((tile, id) => [tile, id]));
+
+    /** An XP tile id as an MZ tile id (0 when it has no counterpart). `places` is the tileset's tilePlaces when it is not the image's first pages. */
+    function tileId(id, autotileBases, places) {
         if (!id) return 0;
-        if (id >= 384) return id - 384 < 1024 ? id - 384 : 0;
+        if (id >= 384) return places ? places.get(id - 384) || 0 : id - 384 < IMAGE_TILES ? id - 384 : 0;
         if (id >= 48) {
             const base = autotileBases[Math.floor(id / 48) - 1];
             return base === null || base === undefined ? 0 : base + (id % 48);
@@ -113,11 +189,11 @@
 
     const flagOf = (passage, priority, terrain) => (passage & 0xcf) | (priority > 0 ? 0x10 : 0) | ((terrain & 0x0f) << 12);
 
-    /** MZ Tilesets.json flags (8192) from XP's passages, priorities and terrain tags (Tables indexed by XP id). */
-    function tilesetFlags(xp, autotileBases) {
+    /** MZ Tilesets.json flags (8192) from XP's passages, priorities and terrain tags (Tables indexed by XP id). `tiles` is a cut's (tileCuts). */
+    function tilesetFlags(xp, autotileBases, tiles = pageTiles([0, 1, 2, 3, 4, 5])) {
         const flags = new Array(8192).fill(0);
         const at = (table, i) => (table && table.data && i < table.data.length ? table.data[i] & 0xffff : 0);
-        for (let id = 384; id < 384 + 1024; id++) flags[id - 384] = flagOf(at(xp.passages, id), at(xp.priorities, id), at(xp.terrain_tags, id));
+        tiles.forEach((tile, id) => { flags[id] = flagOf(at(xp.passages, 384 + tile), at(xp.priorities, 384 + tile), at(xp.terrain_tags, 384 + tile)); });
         flags[0] = 0x10;   // MZ's tile 0 is "nothing here"
         (autotileBases || []).forEach((base, index) => {
             if (base === null || base === undefined) return;
@@ -130,11 +206,11 @@
     }
 
     /** MZ map data (six layers) from an XP map's three-layer Table. */
-    function mapData(table, width, height, autotileBases) {
+    function mapData(table, width, height, autotileBases, places) {
         const data = new Array(width * height * 6).fill(0);
         if (!table) return data;
         for (let z = 0; z < Math.min(3, table.zsize); z++) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-            data[(z * height + y) * width + x] = tileId(table.data[x + y * table.xsize + z * table.xsize * table.ysize] & 0xffff, autotileBases);
+            data[(z * height + y) * width + x] = tileId(table.data[x + y * table.xsize + z * table.xsize * table.ysize] & 0xffff, autotileBases, places);
         }
         return data;
     }
@@ -342,7 +418,7 @@
      * own, which MZ pages lack: a first-line comment <rrOpacity: n> <rrBlend: n>
      * carries them (RR_XpCompat reads it), visible and editable in the event.
      */
-    function eventPage(pg, bases, notes, ruby, walkable) {
+    function eventPage(pg, bases, notes, ruby, walkable, places) {
         const c = pg.condition || {}, g = pg.graphic || {};
         // XP starts an event from the square itself, and lets the player walk onto it, when its page has no
         // character graphic and the square can be walked on (Game_Event#over_trigger?, Game_Character#passable?):
@@ -360,7 +436,7 @@
                 switch1Id: num(c.switch1_id, 1), switch1Valid: !!c.switch1_valid, switch2Id: num(c.switch2_id, 1), switch2Valid: !!c.switch2_valid,
                 variableId: num(c.variable_id, 1), variableValid: !!c.variable_valid, variableValue: num(c.variable_value) },
             directionFix: !!pg.direction_fix,
-            image: { characterIndex: 0, characterName: g.tile_id ? '' : characterName(str(g.character_name)), direction: num(g.direction, 2), pattern: num(g.pattern), tileId: tileId(num(g.tile_id), bases) },
+            image: { characterIndex: 0, characterName: g.tile_id ? '' : characterName(str(g.character_name)), direction: num(g.direction, 2), pattern: num(g.pattern), tileId: tileId(num(g.tile_id), bases, places) },
             list: body, moveFrequency: num(pg.move_frequency, 3), moveRoute: pg.move_route ? moveRoute(pg.move_route, notes, ruby) : EMPTY_ROUTE,
             moveSpeed: num(pg.move_speed, 3), moveType: num(pg.move_type),
             // XP events share the characters' level; "always on top" is MZ's above-characters.
@@ -369,8 +445,9 @@
         };
     }
 
-    /** An XP map as MZ's. `tileset` is the XP tileset record (panorama, fog and battleback live there). */
-    function map(m, tileset, bases, notes, ruby) {
+    /** An XP map as MZ's. `tileset` is the XP tileset record (panorama, fog and battleback live there); `cut` the { id, places } of the tileset cut from it that the map takes, when not the first. */
+    function map(m, tileset, bases, notes, ruby, cut) {
+        const places = cut ? cut.places : undefined;
         const w = num(m.width), h = num(m.height);
         const events = [null];
         const entries = m.events instanceof Map ? Array.from(m.events.values()) : Object.values(m.events || {});
@@ -389,7 +466,7 @@
         };
         for (const e of entries) {
             if (!e || !e.id) continue;
-            events[e.id] = { id: e.id, name: str(e.name), note: '', x: num(e.x), y: num(e.y), pages: list(e.pages).map(pg => eventPage(pg, bases, notes, ruby, walkable(num(e.x), num(e.y)))) };
+            events[e.id] = { id: e.id, name: str(e.name), note: '', x: num(e.x), y: num(e.y), pages: list(e.pages).map(pg => eventPage(pg, bases, notes, ruby, walkable(num(e.x), num(e.y)), places)) };
         }
         for (let i = 1; i < events.length; i++) if (events[i] === undefined) events[i] = null;
         const ts = tileset || {};
@@ -403,7 +480,7 @@
             encounterStep: num(m.encounter_step, 30), height: h, note,
             // The panorama is MZ's parallax, which scrolls at half the map's speed like XP's.
             parallaxLoopX: false, parallaxLoopY: false, parallaxName: str(ts.panorama_name), parallaxShow: true, parallaxSx: 0, parallaxSy: 0,
-            scrollType: 0, specifyBattleback: !!ts.battleback_name, tilesetId: num(m.tileset_id, 1), width: w, data: mapData(m.data, w, h, bases), events
+            scrollType: 0, specifyBattleback: !!ts.battleback_name, tilesetId: cut ? cut.id : num(m.tileset_id, 1), width: w, data: mapData(m.data, w, h, bases, places), events
         };
     }
 
@@ -434,10 +511,10 @@
         return out;
     }
 
-    /** The MZ tileset record; `names` are the sheet file names the importer wrote ({ A1, A2, B … E }). */
+    /** The MZ tileset record; `names` are the sheet file names the importer wrote ({ A1, A2, B … G }). F and G are listed only when used. */
     const tilesetRecord = (ts, names, flags) => ({
         id: ts.id, flags, mode: 1, name: str(ts.name), note: '',
-        tilesetNames: ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E'].map(k => names[k] || '')
+        tilesetNames: ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E'].concat(names.G ? ['F', 'G'] : names.F ? ['F'] : []).map(k => names[k] || '')
     });
 
     // ---- the window skin ---------------------------------------------------------
@@ -482,7 +559,7 @@
         return out;
     }
 
-    const api = { eventPage, map, troops, commonEvents, tilesetRecord, windowSkin, FRAMES, characterName, commands, moveRoute, blank, blit, autotileBlock, frameCount, a1Origin, tilesetSheets, tileId, tilesetFlags, mapData, A1_ANIMATED_KINDS };
+    const api = { eventPage, map, troops, commonEvents, tilesetRecord, windowSkin, FRAMES, characterName, commands, moveRoute, blank, blit, autotileBlock, frameCount, a1Origin, tilesetSheets, imageTiles, imageSheet, usedTiles, tileCuts, tilePlaces, IMAGE_SHEETS, IMAGE_TILES, tileId, tilesetFlags, mapData, A1_ANIMATED_KINDS };
     root.RRXpConvert = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

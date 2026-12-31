@@ -297,6 +297,100 @@ test('XP tilesets re-cut into MZ sheets; tile ids, flags and map layers follow',
     assert.deepEqual(data.slice(0, 6), [0, 2817, 0, 0, 0, 6]);
 });
 
+test('an XP autotile one tile high shows that tile whatever its neighbours, one tile a frame', () => {
+    // Four frames, each pixel its frame and its place in the tile.
+    const strip = X.blank(128, 32);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 128; x++) strip.data.set([(x >> 5) + 1, x % 32, y, 255], (y * 128 + x) * 4);
+    const { sheets, autotiles } = X.tilesetSheets(null, [strip]);
+    assert.deepEqual(autotiles, [2048]);
+    // MZ builds a shape from quarter tiles: left ones from even columns of the block, upper ones from even rows.
+    for (let frame = 0; frame < 3; frame++) for (let y = 0; y < 96; y++) for (let x = 0; x < 64; x++) {
+        const at = (y * sheets.A1.width + frame * 64 + x) * 4;
+        assert.deepEqual(Array.from(sheets.A1.data.slice(at, at + 4)), [frame + 1, x % 32, y % 32, 255]);
+    }
+    // A single tile is a still autotile.
+    assert.deepEqual(X.tilesetSheets(null, [X.blank(32, 32)]).autotiles, [2816]);
+});
+
+test('XP tilesets taller than the MZ ids reach are cut into several, each holding whole pages of the image', () => {
+    const on = (...pages) => new Set(pages.map(p => p * 256 + 5));
+    // Up to six pages stay one tileset, on sheets B to G.
+    assert.deepEqual(X.tileCuts(1536, null).map(c => c.pages), [[0, 1, 2, 3, 4, 5]]);
+    assert.equal(X.tileId(384 + 1535, []), 1535);
+    assert.equal(X.tileId(384 + 1536, []), 0);
+    // Ten pages: map 1 fits the first six, 2 and 3 share a cut, and the page no map shows is still in one.
+    const cuts = X.tileCuts(2560, new Map([[1, on(0, 1, 5)], [2, on(0, 1, 7)], [3, on(6, 7)]]));
+    assert.deepEqual(cuts.map(c => c.maps), [[1], [2, 3]]);
+    assert.deepEqual(cuts.map(c => c.pages), [[0, 1, 2, 3, 4, 5], [0, 1, 6, 7, 8, 9]]);
+    const places = X.tilePlaces(cuts[1].tiles);
+    assert.equal(X.tileId(384 + 7 * 256 + 5, [], places), 3 * 256 + 5);
+    assert.equal(X.tileId(384 + 2 * 256, [], places), 0);
+    // A map that shows more pages than fit keeps only its own tiles, and says what is left out.
+    const [, , own] = X.tileCuts(2560, new Map([[4, on(1, 2, 3, 4, 6, 7)]]));
+    assert.deepEqual([own.pages, own.maps, own.tiles, own.lost], [null, [4], [0, 261, 517, 773, 1029, 1541, 1797], 0]);
+    const full = X.tileCuts(2560, new Map([[4, new Set(Array.from({ length: 2000 }, (_, i) => i))]])).find(c => !c.pages);
+    assert.deepEqual([full.tiles.length, full.lost], [1536, 1999 - 1535]);
+});
+
+test('an XP game with a tall tileset imports with every tile, passage and event graphic in place', async () => {
+    const { PNG } = require('pngjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-xp-tall-'));
+    try {
+        const source = path.join(dir, 'source'), game = path.join(dir, 'game');
+        const write = (rel, bytes) => { const file = path.join(source, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); };
+        // 400 rows of eight tiles, each filled with a colour that is its number.
+        const tiles = 3200, image = new PNG({ width: 256, height: tiles / 8 * 32 });
+        for (let y = 0; y < image.height; y++) for (let x = 0; x < 256; x++) {
+            const n = (y >> 5) * 8 + (x >> 5), at = (y * 256 + x) * 4;
+            image.data[at] = n & 0xff; image.data[at + 1] = n >> 8; image.data[at + 3] = 255;
+        }
+        write('Graphics/Tilesets/Tall.png', PNG.sync.write(image, { deflateLevel: 1 }));
+        const perTile = (value) => ({ __table: { xsize: 384 + tiles, data: Array.from({ length: 384 + tiles }, (_, id) => (id < 384 ? 0 : value(id - 384))) } });
+        const tileset = (id, name) => ({ __class: 'RPG::Tileset', id, name, tileset_name: 'Tall', autotile_names: ['', '', '', '', '', '', ''], passages: perTile(n => n % 16), priorities: perTile(() => 0), terrain_tags: perTile(n => n % 7) });
+        write('Data/Tilesets.rxdata', marshal([null, tileset(1, 'Outside'), tileset(2, 'Unused')]));
+        // Map 1 stays in the first pages, map 2 is far down the image, map 3 shows every page.
+        const cells = { 1: [1, 300, 1535, 900], 2: [2, 1600, 3199, 1537], 3: [3, 260, 520, 780, 1030, 1290, 1540, 1800, 2060, 2320, 2580, 2840, 3100, 3199, 8, 9] };
+        const eventTile = { 1: 700, 2: 2100, 3: 2999 };
+        for (const [id, shown] of Object.entries(cells)) {
+            const page = { __class: 'RPG::Event::Page', graphic: { __class: 'RPG::Event::Page::Graphic', tile_id: 384 + eventTile[id], character_name: '' }, list: [] };
+            write(`Data/Map00${id}.rxdata`, marshal({ __class: 'RPG::Map', tileset_id: 1, width: shown.length, height: 1, encounter_list: [],
+                data: { __table: { xsize: shown.length, ysize: 1, zsize: 3, data: [...shown.map(n => 384 + n), ...new Array(shown.length * 2).fill(0)] } },
+                events: { __hash: [[1, { __class: 'RPG::Event', id: 1, name: 'Tile', x: 0, y: 0, pages: [page] }]] } }));
+        }
+        write('Data/MapInfos.rxdata', marshal({ __hash: [1, 2, 3].map(id => [id, { __class: 'RPG::MapInfo', name: 'Map ' + id, parent_id: 0, order: id }]) }));
+        write('Data/System.rxdata', marshal({ __class: 'RPG::System' }));
+
+        const summary = await I.importProject(source, game, {});
+        assert.equal(summary.approximations.tilesetSplit, 5);
+        assert.deepEqual(summary.skipped.filter(s => /Tall|Map00/.test(s)), []);
+        const read = (name) => JSON.parse(fs.readFileSync(path.join(game, 'data', name + '.json'), 'utf8'));
+        const tilesets = read('Tilesets'), sheets = new Map();
+        const colour = (ts, id) => {
+            const name = ts.tilesetNames[5 + (id >> 8)];
+            if (!sheets.has(name)) sheets.set(name, PNG.sync.read(fs.readFileSync(path.join(game, 'img', 'tilesets', name + '.png'))));
+            const png = sheets.get(name), j = id % 256, at = (((j % 128 >> 3) * 32 + 7) * png.width + ((j % 8) + (j >= 128 ? 8 : 0)) * 32 + 7) * 4;
+            return png.data[at] + (png.data[at + 1] << 8);
+        };
+        for (const id of [1, 2, 3]) {
+            const map = read('Map00' + id), ts = tilesets[map.tilesetId];
+            assert.equal(ts.id, map.tilesetId);
+            const placed = [...map.data.slice(0, cells[id].length), map.events[1].pages[0].image.tileId];
+            [...cells[id], eventTile[id]].forEach((n, i) => {
+                assert.equal(colour(ts, placed[i]), n, `map ${id}, tile ${n}`);
+                assert.equal(ts.flags[placed[i]], (n % 16) | ((n % 7) << 12), `map ${id}, flags of tile ${n}`);
+            });
+        }
+        assert.equal(read('Map001').tilesetId, 1);
+        assert.equal(tilesets[read('Map003').tilesetId].name, 'Outside (Map003)');
+        // The author keeps the whole image: every tile is in some tileset, for each of the two.
+        for (const name of ['Outside', 'Unused']) {
+            const found = new Set();
+            for (const ts of tilesets.filter(t => t && t.name.startsWith(name))) ts.tilesetNames.slice(5).forEach((sheet, slot) => { if (sheet) for (let i = 0; i < 256; i++) found.add(colour(ts, slot * 256 + i)); });
+            for (let n = 0; n < tiles; n++) assert.ok(found.has(n), `${name}: tile ${n}`);
+        }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('XP event commands become MZ commands at 60 frames a second', () => {
     const notes = {};
     const out = X.commands([
