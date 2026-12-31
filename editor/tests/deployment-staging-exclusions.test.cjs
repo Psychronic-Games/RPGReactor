@@ -55,6 +55,12 @@ for (const scriptName of scripts) {
         assert.equal(isStagingExcluded(nodePath.join('js', 'plugins', 'forge.js')), false);
     });
 
+    test(`${scriptName}: a plugin's TypeScript stays out, the JavaScript built from it goes in`, () => {
+        for (const name of ['ts', 'tsconfig.json', nodePath.join('js', 'types')]) assert.equal(isStagingExcluded(name), true, name);
+        assert.equal(isStagingExcluded(nodePath.join('js', 'plugins', 'MyPlugin.js')), false);
+        assert.equal(isStagingExcluded(nodePath.join('movies', 'ts')), false, 'only the folder at the project root');
+    });
+
     test(`${scriptName}: the Character Generator's recipes stay out, the sheets go in`, () => {
         assert.equal(isStagingExcluded(nodePath.join('img', 'characters', '$Hero.character.json')), true);
         assert.equal(isStagingExcluded(nodePath.join('img', 'characters', '$Hero.png')), false);

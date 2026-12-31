@@ -837,6 +837,9 @@ class ProjectManager {
             }
 
             await this.copyRuntimeIntoProject(runtimePath, this.path.join(projectPath, 'js'), true);
+            // A project set up for TypeScript keeps its types in step with the runtime.
+            try { if (typeof RRPluginTypes !== 'undefined') RRPluginTypes.refresh(this.fs, this.path, projectPath); }
+            catch (error) { console.warn('Could not update js/types/reactor.d.ts:', error); }
             projectData.version = engineVersion;
             projectData.engine = 'RPG Reactor';
             projectData.engineVersion = engineVersion;

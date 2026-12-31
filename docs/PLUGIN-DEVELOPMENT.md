@@ -2,7 +2,7 @@
 
 RPG Reactor runs two kinds of plugin: game plugins, which change the game, and editor plugins, which add to the editor. This page covers both, with an example of each from the Demo.
 
-New to plugins? Start with [Your First Plugin](PLUGIN-FIRST-PLUGIN.md), then read [Parameters & Plugin Commands](PLUGIN-PARAMETERS-AND-COMMANDS.md), [Reactor Globals](PLUGIN-GLOBALS.md) and the [Plugin API Reference](PLUGIN-API.md).
+New to plugins? Start with [Your First Plugin](PLUGIN-FIRST-PLUGIN.md), then read [Parameters & Plugin Commands](PLUGIN-PARAMETERS-AND-COMMANDS.md), [Reactor Globals](PLUGIN-GLOBALS.md) and the [Plugin API Reference](PLUGIN-API.md). To write in TypeScript, see [Plugins in TypeScript](#plugins-in-typescript).
 
 ## The two kinds
 
@@ -16,7 +16,7 @@ The Plugin Manager has a tab for each kind:
 | When they run | Each time the game starts, and in playtests | Each time the project opens in the editor, and again when the list is saved |
 | In a game build | Yes | Never |
 
-Both kinds are plain JavaScript files with the same header (`@plugindesc`, `@author`, `@param`, `@command`, `@help`). The Plugin Manager shows their descriptions, help and parameters the same way. There is no build step.
+Both kinds are plain JavaScript files with the same header (`@plugindesc`, `@author`, `@param`, `@command`, `@help`). The Plugin Manager shows their descriptions, help and parameters the same way. There is no build step, unless you choose to write in TypeScript.
 
 ## Game plugins
 
@@ -90,6 +90,51 @@ The Demo includes `template/Demo/js/plugins/RR_DayNight.js` (`@target Reactor`),
 - Copied into an RPG Maker project, it says it needs RPG Reactor and does nothing.
 
 To try it, turn it on in **Plugin Manager › Game Plugins** and playtest a 3D map. North Haven's lamps are tagged `village`.
+
+## Plugins in TypeScript
+
+You can write game plugins in TypeScript. It is optional. The game still loads plain JavaScript: TypeScript's own compiler makes it from your files. You need [Node.js](https://nodejs.org).
+
+1. In **Plugin Manager › Game Plugins**, press **TypeScript**. The project gets:
+   - `ts/`: write your plugins here.
+   - `js/types/reactor.d.ts`: the types of the engine, RPG Reactor's globals and the database.
+   - `tsconfig.json`: builds `ts/Name.ts` into `js/plugins/Name.js`. One you already have is kept.
+2. In the project folder, run `npx -p typescript tsc --watch`. It builds again each time you save.
+3. Add the plugin in the Plugin Manager, like any other.
+
+```ts
+/*:
+ * @target Reactor
+ * @plugindesc A dash speed for each actor.
+ * @param speed
+ * @type number
+ * @default 2
+ */
+
+interface Game_Actor { _dash?: number; dash(): number }
+
+(() => {
+    const speed = Number(PluginManager.parameters("Dash").speed || 2);
+
+    Game_Actor.prototype.dash = function() { return this._dash ?? speed; };
+
+    const _gainExp = Game_Actor.prototype.gainExp;
+    Game_Actor.prototype.gainExp = function(exp) {
+        _gainExp.call(this, Math.round(exp * 1.5));
+    };
+})();
+```
+
+- **Leave a blank line under the header.** TypeScript drops a comment that touches an `interface`, and the plugin then has no description or parameters.
+- **To add a method or a property to an engine class**, declare it in an `interface` of the same name, as above.
+- **Database records** are in `RPG`: `const item: RPG.Item = $dataItems[1]`.
+- **Do not use `import` or `export`.** A plugin is a plain script.
+- **Two classes have another name here**, because the browser has its own: `RuntimeWindow` is the engine's `Window`, and `RuntimeStorageManager` is its `StorageManager`. In the code, write `Window_Base` and the other window classes as usual.
+- Where the engine's code does not say what a value is, its type is `any`.
+
+A plugin in JavaScript can have the same completion in an editor such as Visual Studio Code: start it with `/// <reference path="../types/reactor.d.ts" />`.
+
+The types follow the runtime: when RPG Reactor updates the project, it updates `js/types/reactor.d.ts`. A game build leaves out `ts/`, `js/types/` and `tsconfig.json`.
 
 ## Editor plugins
 

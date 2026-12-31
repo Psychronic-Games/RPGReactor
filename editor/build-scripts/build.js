@@ -90,6 +90,10 @@ const EXCLUDED = new Set([
     '.rpgreactor.lock',
     'import-report.json',
     path.join('legacy', 'Scripts'),
+    // Plugins' TypeScript, its settings and the runtime's types (PluginTypes.js): the game loads the JavaScript built from them.
+    'ts',
+    'tsconfig.json',
+    path.join('js', 'types'),
     // The Forge tools' own project data (generator settings, character part sources): the game never reads it.
     'forge',
     // Unused files: the project's Always include list and what its playtests loaded (unused-assets.cjs).

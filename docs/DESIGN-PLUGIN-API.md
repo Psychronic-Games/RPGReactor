@@ -7,7 +7,7 @@ This page lists what RPG Reactor's plugin API offers now and what is proposed ne
 1. A plugin says it is written for RPG Reactor and which engine version it needs.
 2. A plugin changes engine behavior through named, ordered, removable hooks, and the editor and the runtime can say which plugin changed what.
 3. Plugin authors get a reference that always matches the code.
-4. Plugins stay plain JavaScript loaded by script tags, with no TypeScript toolchain, compile step or bundler. MZ and MV plugins run unchanged, and aliasing keeps working.
+4. Plugins stay plain JavaScript loaded by script tags, with no TypeScript toolchain, compile step or bundler in the engine. An author may write in TypeScript and build with its own compiler: `editor/types/reactor.d.ts` is generated from the runtime (see [Plugins in TypeScript](PLUGIN-DEVELOPMENT.md#plugins-in-typescript)). MZ and MV plugins run unchanged, and aliasing keeps working.
 
 Plugins are trusted code with full access, as in MZ: there is no sandbox. `Utils.RPGMAKER_NAME` stays `"MZ"`, because plugins written for several engines branch on it.
 
@@ -120,4 +120,3 @@ Some extension points suit registering something better than hooking a method. E
 
 - Whether an `after` hook may replace the result, or only `around` can.
 - Whether hooks cover the MV compatibility layer's classes at first.
-- Whether to publish a `.d.ts` type file, or stop at JSDoc and the generated reference.

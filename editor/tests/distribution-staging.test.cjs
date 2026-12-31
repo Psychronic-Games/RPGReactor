@@ -41,7 +41,8 @@ async function stageEditor(appRoot, outputDir) {
 // load the already-vendored libraries and never regenerate them with esbuild.
 const PACKAGING_ONLY = new Set([
     'build-scripts/build.js', 'build-scripts/convert-icon.js',
-    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs', 'build-scripts/vendor-onnx.cjs'
+    'build-scripts/vendor-three.js', 'build-scripts/vendor-pixi.cjs', 'build-scripts/vendor-onnx.cjs',
+    'build-scripts/plugin-types.cjs'
 ]);
 
 function unresolvedPackages(stageRoot) {
@@ -120,6 +121,7 @@ test('editor distribution staging includes runtime asset dependencies', async ()
             'template/Demo/js/reactor_media_surfaces.js',
             'template/Demo/js/reactor_plugins.js',
             'src/event/commands/MediaSurfaceEditor.js',
+            'types/reactor.d.ts',
             'template/Demo/audio/bgm/Psychronic - Acoustic Circuits.ogg',
             'template/Demo/effects/RR-Absorb.efkefc',
             'template/Demo/img/system/Window.png'

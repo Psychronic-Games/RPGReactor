@@ -40,7 +40,7 @@ Headings name what the reader wants to do or know: "Placing a door", "Door setti
 
 - **Accuracy over polish.** Do not add a fact you have not found in the existing text or confirmed in the code. When the old text is unclear, read the code (`editor/src`, `runtime/`) before you rewrite it.
 - **Links.** Link to other guides with relative paths (`[Battle modes](BATTLE-MODES.md#choosing-the-mode)`). Other files link to some headings: keep those headings, or update every link to them.
-- **Generated pages.** `PLUGIN-API.md` is written by `editor/build-scripts/plugin-api-reference.cjs`: change the script, not the page, then run it.
+- **Generated pages.** `PLUGIN-API.md` is written by `editor/build-scripts/plugin-api-reference.cjs`: change the script, not the page, then run it. The types in `editor/types/reactor.d.ts` are written the same way, by `editor/build-scripts/plugin-types.cjs`: run it after a change to the runtime.
 - **Tests read some pages.** `doors.test.cjs` (AUTHORING), `editor-plugins.test.cjs` (PLUGIN-DEVELOPMENT) and `runtime-events.test.cjs` (RUNTIME-EVENTS, one `### \`event\`` heading per event) check for exact text. `docs.test.cjs` checks that links point to real files.
 
 ## The published pages

@@ -1975,6 +1975,21 @@ class PluginManager {
             font-size: 13px;
         `;
         listHeader.textContent = this._tt('Plugins (Load Order)');
+        // The browser version has nowhere to run TypeScript's compiler.
+        if (typeof RRPluginTypes !== 'undefined' && !(typeof window !== 'undefined' && window.RPGReactorHost?.mode === 'web')) {
+            listHeader.style.display = 'flex';
+            listHeader.style.alignItems = 'center';
+            listHeader.style.justifyContent = 'space-between';
+            const typesButton = document.createElement('button');
+            typesButton.type = 'button';
+            typesButton.className = 'rr-btn-chip rr-plugin-types';
+            typesButton.textContent = 'TypeScript';
+            typesButton.title = this._tt('Set up this project for plugins in TypeScript');
+            typesButton.addEventListener('click', () => this.setUpTypeScript());
+            listHeader.appendChild(typesButton);
+            this._typesButton = typesButton;
+            this._syncScopeTabs();
+        }
         listContainer.appendChild(listHeader);
 
         const searchBar = document.createElement('div');
@@ -2114,6 +2129,21 @@ class PluginManager {
             tab.setAttribute('aria-selected', String(on));
         });
         if (this._scopeNote) this._scopeNote.hidden = this.scope !== 'editor';
+        if (this._typesButton) this._typesButton.hidden = this.scope === 'editor';   // the types are the game's
+    }
+
+    /** The runtime's types, a tsconfig.json and the ts/ folder (PluginTypes.js), then how to build. */
+    async setUpTypeScript() {
+        const project = this.projectController.getCurrentProject();
+        if (!project?.path) return;
+        try {
+            const { kept } = RRPluginTypes.setUp(this.fs, this.path, project.path);
+            const lines = [this._tt('Write plugins in the ts folder. Then run this in the project folder:'), RRPluginTypes.COMMAND];
+            if (kept) lines.push(this._tt('Your tsconfig.json was kept.'));
+            await RRDialog.alert(lines.join('\n\n'), { title: 'TypeScript' });
+        } catch (error) {
+            await RRDialog.alert(this._tt('Could not set up TypeScript.') + '\n\n' + (error.message || error), { title: 'TypeScript', kind: 'error' });
+        }
     }
 
     /** Show the other list. Unsaved edits to this one are saved first, or dropped, as the person says. */

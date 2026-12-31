@@ -81,7 +81,8 @@
   "devDependencies": {
     "esbuild": "0.28.2",
     "nw-builder": "^4.28.2",
-    "png-to-ico": "^3.0.2"
+    "png-to-ico": "^3.0.2",
+    "typescript": "5.9.3"
   },
   "overrides": {
     "tar": "^8.0.5"
