@@ -162,6 +162,8 @@ function installPlugins(dest, families, constants, scriptTexts, skipped, log, re
             try { parameters = Object.assign(parameters, require(extractor).extract({ scripts: scriptTexts, constants, read, list })); }
             catch (error) { skipped.push(`${family.name}: settings could not be read from the game's script (${error.message}); defaults used`); }
         }
+        // Settings the importer worked out itself, from the game's data rather than its scripts.
+        Object.assign(parameters, (families.settings || {})[family.name]);
         installed.push({ name: family.name, status: true, description, parameters });
     }
     if (installed.length) {

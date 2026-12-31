@@ -133,7 +133,7 @@ function open(folder, destination, options) {
         const scriptText = custom.map(s => s.text).join('\n');
         const families = C.scriptFamilies(custom.map(s => s.text));
         C.setContext({ constants, messageCodes: {}, families, names: {}, engine: 'xp' });
-        const ruby = (source, kind, context) => C.ruby(source, kind, Object.assign({ constants, engine: 'xp' }, context));
+        const ruby = (source, kind, context) => C.ruby(source, kind, Object.assign({ constants, families, engine: 'xp' }, context));
 
         // JPEG cannot be decoded synchronously. Prepare the art that must be re-cut before
         // the synchronous tile/skin constructors run; ordinary copied art converts in the media pass.
@@ -169,6 +169,30 @@ function open(folder, destination, options) {
         const db = D.database(xp, notes, icons);
         const troops = X.troops(xp.troops, notes, ruby);
         const commonEvents = X.commonEvents(xp.commonEvents, notes, ruby);
+        // Pokémon Essentials keeps its game data in files of its own: they become database records too.
+        const essentials = families.has('pokemonEssentials') ? require('./EssentialsData.js').open({ read: (rel) => src.read(rel), scripts: custom.map(s => s.text), constants, skipped, characterName: X.characterName }) : null;
+        if (essentials) {
+            const first = Math.max(essentials.FIRST_ICON, iconFiles.length + 1), itemIcons = new Map(), drawnAt = new Map(), pictures = [];
+            const itemFiles = new Map(graphicFiles('Items').filter(f => /\.png$/i.test(f)).map(f => [f.slice(0, -4).toLowerCase(), f]));
+            for (const [key, names] of essentials.itemPictures()) {
+                await maybeBreathe();
+                const file = names.map(n => itemFiles.get(n.toLowerCase())).find(Boolean);
+                if (file && !drawnAt.has(file)) {
+                    const img = readPng('Graphics/Items/' + file);
+                    if (img) { drawnAt.set(file, first + pictures.length); pictures.push(img); }
+                }
+                if (drawnAt.has(file)) itemIcons.set(key, drawnAt.get(file));
+            }
+            essentials.apply(db, troops, system, (key) => itemIcons.get(key) || 0);
+            if (pictures.length) {
+                const perRow = 16, size = 24, sheet = X.blank(perRow * size, Math.ceil((first + pictures.length) / perRow) * size);
+                const drawn = iconFiles.length ? rgba(PNG.sync.read(fs.readFileSync(path.join(dest, 'img', 'system', 'IconSet.png')))) : null;
+                if (drawn) X.blit(sheet, drawn, 0, 0, drawn.width, drawn.height, 0, 0);
+                pictures.forEach((img, i) => X.blit(sheet, X.shrink(img, size, size), 0, 0, size, size, ((first + i) % perRow) * size, Math.floor((first + i) / perRow) * size));
+                writePng(path.join(dest, 'img', 'system', 'IconSet.png'), sheet);
+                add(images, 'Items', pictures.length);
+            }
+        }
 
         // ---- tilesets ----------------------------------------------------------
         log(phrase('Re-cutting tilesets into MZ sheets…'), 'stage');
@@ -231,6 +255,7 @@ function open(folder, destination, options) {
                 }
                 const record = at ? Object.assign({}, ts, { id, name: `${ts.name || ''} (${mapName || at + 1})`.trim() }) : ts;
                 tilesets[id] = X.tilesetRecord(record, names, X.tilesetFlags(ts, b, cut.tiles));
+                if (essentials) essentials.applyTileset(tilesets[id].flags);
                 if (at) { const places = X.tilePlaces(cut.tiles); for (const map of cut.maps) mapCuts.set(map, { id, places }); }
                 if (cut.lost) skipped.push(`${mapName}: shows ${cut.lost + X.IMAGE_TILES - 1} tiles of Graphics/Tilesets/${ts.tileset_name}; the last ${cut.lost} do not fit in one tileset and were left blank`);
             }
@@ -243,7 +268,9 @@ function open(folder, destination, options) {
         const aliased = (value) => { const n = C.applyAudioAliases(value, aliases); if (n) add(notes, 'audioAliased', n); return value; };
         aliased(troops); aliased(commonEvents);
         const files = { Actors: db.actors, Classes: db.classes, Skills: db.skills, Items: db.items, Weapons: db.weapons, Armors: db.armors, Enemies: db.enemies, Troops: troops, States: db.states, Animations: db.animations, CommonEvents: commonEvents, Tilesets: tilesets };
-        for (const [file, records] of Object.entries(files)) writeJson(path.join(dest, 'data', `${file}.json`), records);
+        // An Essentials map asks for its wild Pokémon as it is written: enemies and troops wait for the last map.
+        const later = essentials ? ['Enemies', 'Troops'] : [];
+        for (const [file, records] of Object.entries(files)) if (!later.includes(file)) writeJson(path.join(dest, 'data', `${file}.json`), records);
         const base = JSON.parse(fs.readFileSync(EditorPaths.skeletonFile('data/System.json'), 'utf8'));
         const sys = aliased(D.system(base, system, title, notes));
         sys.rrGuardSkillId = db.guardSkillId;
@@ -254,8 +281,12 @@ function open(folder, destination, options) {
         sys.rrBalloonSize = 32;
         const fontSettings = C.fontDefaults(settingsScripts, constants);
         if (typeof fontSettings.size === 'number') sys.advanced.fontSize = fontSettings.size;
-        const screen = C.screenSize(settingsScripts, constants);
+        const screen = essentials ? essentials.screen : C.screenSize(settingsScripts, constants);
         if (screen) Object.assign(sys.advanced, { screenWidth: screen[0], screenHeight: screen[1], uiAreaWidth: screen[0], uiAreaHeight: screen[1] });
+        if (essentials) {
+            essentials.applySystem(sys);
+            families.settings = { RR_PokemonEssentials: essentials.settings(system.switches, (text) => ruby(text, 'expression', {})) };
+        }
         if (system.windowskin_name) sys.rrWindowskin = String(system.windowskin_name);
         // XP's own message codes take one number; lists belong to the game's message script, which is not here.
         if (custom.some(s => /gsub!?\(\/\\\\\[?[A-Za-z]/.test(s.text))) sys.advanced.rrCodeLists = true;
@@ -288,10 +319,18 @@ function open(folder, destination, options) {
             if (!raw) { skipped.push(`Data/${file}.rxdata: missing`); continue; }
             const ts = xp.tilesets[raw.tileset_id] || null;
             const json = aliased(X.map(raw, ts, bases[raw.tileset_id] || [], notes, ruby, mapCuts.get(id)));
+            if (essentials) {
+                essentials.applyMap(json, id, (tilesets[json.tilesetId] || { flags: [] }).flags);
+                essentials.scan(json.events);
+            }
             // XP names a map in MapInfos only; MZ shows displayName on entry, which XP never did.
             writeJson(path.join(dest, 'data', `${file}.json`), json);
         }
         writeJson(path.join(dest, 'data', 'MapInfos.json'), mapInfos);
+        if (essentials) {
+            essentials.scan(commonEvents);
+            for (const file of later) writeJson(path.join(dest, 'data', `${file}.json`), files[file]);
+        }
 
         // ---- graphics, audio ---------------------------------------------------
         log(phrase('Copying graphics and audio…'), 'stage');
@@ -308,6 +347,7 @@ function open(folder, destination, options) {
         }
         for (const f of graphicFiles('Characters')) plan.push(['Graphics/Characters/' + f, path.join('img/characters', path.dirname(f), X.characterName(path.basename(f).replace(/\.(png|bmp|jpe?g)$/i, '')) + path.extname(f).toLowerCase()), 'Characters']);
         for (const [folderName, target] of Object.entries(R.AUDIO)) for (const f of src.files('Audio/' + folderName)) plan.push(['Audio/' + folderName + '/' + f, path.join(target, lowerExt(f)), folderName]);
+        if (essentials) for (const name of essentials.sprites()) plan.push([`Graphics/Pokemon/Front/${name}.png`, `img/enemies/${name}.png`, 'Battlers']);
         require('./ProjectFiles.js').refreshConvertedMedia(dest, plan.map(([, to]) => R.repairPath(to)));
         const assetProgress = span(0.45, 0.95);
         for (const [index, [from, to, bucket]] of plan.entries()) {
@@ -388,6 +428,7 @@ function open(folder, destination, options) {
         // Files the game names that are nowhere: listed for the author (MIDI and movies converting later still count as present).
         summary.missingFiles = require('./ProjectFiles.js').missingList(dest);
         summary.missingMapReferences = options.maps && options.maps.length ? [] : require('./ProjectFiles.js').missingMapReferences(dest);
+        if (essentials) summary.essentials = essentials.counts;
         if (summary.missingMapReferences.length) {
             summary.skipped.push(...summary.missingMapReferences);
             log(phrase('  {count} map references need attention (listed in the import report).', { count: summary.missingMapReferences.length }), 'warn');

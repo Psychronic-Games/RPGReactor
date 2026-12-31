@@ -642,9 +642,10 @@
                 const mod = /^\s*(module|class)\s+([A-Z][A-Za-z0-9_:]*)/.exec(line);
                 if (mod) { stack.push(mod[2]); continue; }
                 if (/^\s*end\b/.test(line) && stack.length && /^\s{0,2}end\b/.test(line)) stack.pop();
-                const m = /^\s*([A-Z][A-Za-z0-9_]*)\s*=\s*(-?\d+|true|false|"[^"]*"|'[^']*'|\[\s*(?:(?:"[^"]*"|'[^']*')\s*,?\s*)*\])\s*(#.*)?$/.exec(line);
+                const m = /^\s*([A-Z][A-Za-z0-9_]*)\s*=\s*(-?\d[\d_]*|true|false|"[^"]*"|'[^']*'|\[\s*(?:(?:"[^"]*"|'[^']*')\s*,?\s*)*\])\s*(#.*)?$/.exec(line);
                 if (!m) continue;
-                const value = literal(m[2]);
+                // Ruby lets a number be written 99_999.
+                const value = literal(/^-?\d/.test(m[2]) ? m[2].replace(/_/g, '') : m[2]);
                 out[m[1]] = value;
                 for (let i = 0; i < stack.length; i++) out[stack.slice(i).concat(m[1]).join('::')] = value;
             }
