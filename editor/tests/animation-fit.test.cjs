@@ -119,7 +119,10 @@ test('every draw of an effect uses the fit: in the scene, and on the overlay wit
         const draw = fit => { const s = new Sprite_Animation(); s._reactorFit = fit; s.setProjectionMatrix({}); s.setViewport({}); return [port, sent]; };
     `, context);
     const plain = JSON.parse(JSON.stringify(vm.runInContext('draw(0)', context)));
-    assert.deepEqual(plain[0], [164, -500, 1600, 1600]);
+    // An effect that is not fitted keeps its size, and its square slides over the screen too: nothing is cut at x 164.
+    assert.deepEqual(plain[0], [0, -500, 1600, 1600]);
+    assert.equal(plain[1][0], 4096 / 1600);
+    assert.ok(Math.abs((-10 * plain[1][8] + plain[1][12]) / (-10 * plain[1][11] + plain[1][15]) - 164 / 800) < 1e-12, 'its middle still on the target');
     const [port, matrix] = JSON.parse(JSON.stringify(vm.runInContext('draw(2)', context)));
     assert.deepEqual(port, [0, -500, 1600, 1600]);
     assert.equal(matrix[0], plain[1][0] * 2);

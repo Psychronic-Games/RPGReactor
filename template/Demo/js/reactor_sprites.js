@@ -3771,8 +3771,9 @@ Sprite_Animation.SceneLayer = {
             const projection = Sprite_Animation.effekseerProjection(height, rect.side, sprite._mirror).slice();
             // A target stored upside down: the effect is drawn upside down into it (its winding with it).
             if (view.flipped) for (const i of [1, 5, 9, 13]) projection[i] = -projection[i];
-            if (sprite._reactorFit > 0) {
-                ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
+            // Also unfitted (0), at its own size: the square slides over the screen, so an effect on a target at the side is not cut.
+            if (sprite._reactorFit >= 0) {
+                ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit || 1, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
             }
             // The scene beneath the effect, for its distortion layers: what this target holds now.
             if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer, view.vp);
@@ -3990,9 +3991,10 @@ Sprite_Animation.prototype.effekseerViewportRect = function(renderer, projection
         y: Math.round((canvas.height - pos.y) - side / 2),
         side
     };
-    if (this._reactorFit > 0) {
+    // Also unfitted (0), at its own size: the square slides over the screen, so an effect on a target at the side is not cut.
+    if (this._reactorFit >= 0) {
         const matrix = projection || Sprite_Animation.effekseerProjection(canvas.height, side, this._mirror);
-        ReactorBattleData.effekseerFit(matrix, rect, this._reactorFit, { x: 0, y: 0, w: canvas.width, h: canvas.height });
+        ReactorBattleData.effekseerFit(matrix, rect, this._reactorFit || 1, { x: 0, y: 0, w: canvas.width, h: canvas.height });
     }
     return rect;
 };
