@@ -43,7 +43,11 @@ const EXPECTED_EMITS = {
     turnStart: 1,
     turnEnd: 1,
     actionStart: 1,
-    actionEnd: 2,
+    // The third is reactor_battle_feed.js, when a plugin's own endAction sent none.
+    actionEnd: 3,
+    battlerTurnStart: 1,
+    battlerTurnEnd: 1,
+    costPaid: 1,
     actionApplied: 1,
     hpChanged: 1,
     mpChanged: 1,
@@ -229,6 +233,25 @@ test('subscribing or unsubscribing mid-dispatch takes effect for the next emit, 
     assert.deepEqual(seen, ['a', 'late'], 'next emit reflects both changes');
 });
 
+test('during names the cause while the work runs, nests, and puts it back even when the work throws', () => {
+    const { bus } = loadBus();
+    assert.equal(bus.cause, null);
+    const answer = bus.during({ kind: 'action', subject: 'hero' }, () => {
+        const outer = bus.cause;
+        assert.equal(outer.kind, 'action');
+        assert.equal(outer.subject, 'hero');
+        assert.equal(outer.item, null);
+        assert.throws(() => bus.during({ kind: 'cost' }, () => {
+            assert.equal(bus.cause.parent, outer);
+            throw new Error('a plugin has a bug');
+        }), /a plugin has a bug/);
+        assert.equal(bus.cause, outer);
+        return 7;
+    });
+    assert.equal(answer, 7);
+    assert.equal(bus.cause, null);
+});
+
 test('emitting with no listener is a silent no-op', () => {
     const { bus, errors } = loadBus();
     assert.doesNotThrow(() => bus.emit('hpChanged', { delta: 1 }));
@@ -293,7 +316,7 @@ test('stateAdded reports renewed from the same check that decides whether to add
     const emit = src.indexOf('ReactorEvents.emit("stateAdded"');
     assert.ok(renewed >= 0 && branch > renewed && addNew > branch && emit > addNew,
         'renewed is computed once, gates addNewState, and is what the event reports');
-    assert.match(src, /\{ battler: this, stateId, renewed \}/);
+    assert.match(src, /\{ battler: this, stateId, renewed, source: ReactorEvents\.cause \}/);
 });
 
 test('actionEnd is emitted before the engine may release the subject', () => {
@@ -337,7 +360,7 @@ test('battlerDied is the last thing die does, after states and buffs are cleared
 // --- the bundled copies -----------------------------------------------------
 
 test('the bundled Demo carries the same runtime as runtime/ for every file that emits', () => {
-    for (const file of [...runtimeParts('reactor_core.js'), 'reactor_managers.js', ...runtimeParts('reactor_objects.js')]) {
+    for (const file of [...runtimeParts('reactor_core.js'), 'reactor_managers.js', 'reactor_battle_feed.js', ...runtimeParts('reactor_objects.js')]) {
         const canonical = read(path.join(runtimeDir, file));
         const bundled = read(path.join(repoRoot, 'template', 'Demo', 'js', file));
         assert.equal(bundled, canonical,

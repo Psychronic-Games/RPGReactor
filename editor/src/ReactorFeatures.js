@@ -91,6 +91,12 @@
             }
         },
         {
+            id: 'damageBreakdown', tier: 'basic', flag: 'rrFeatures.damageBreakdown', default: false,
+            label: 'Damage Breakdown',
+            description: 'In a playtest, a panel lists the steps each hit went through. Ctrl+F10 shows or hides it.',
+            plugins: []
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',

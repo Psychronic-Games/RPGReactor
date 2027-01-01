@@ -36,6 +36,7 @@
         enemyForesight: ["rrFeatures.enemyForesight", false],
         hitAnimations: ["rrFeatures.hitAnimations", false],
         hitFrames: ["rrFeatures.hitFrames", false],
+        damageBreakdown: ["rrFeatures.damageBreakdown", false],
         higherLimits: ["rrHigherLimits", false],
         multiFrames: ["rrMultiFrames", true],
         skipTitle: ["rrSkipTitle", false]

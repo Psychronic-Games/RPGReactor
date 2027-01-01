@@ -5555,6 +5555,7 @@
                 ReactorCommonEventHooks.run("postAction", { subject: this._subject, action: this._action });
             }
             ReactorEvents.emit("actionEnd", { subject: this._subject });
+            if (typeof ReactorBattleFeed !== "undefined") ReactorBattleFeed.actionEndSent = true;
             this._logWindow.endAction(this._subject);
             this._phase = "turn";
         };

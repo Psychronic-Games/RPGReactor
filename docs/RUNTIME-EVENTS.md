@@ -34,9 +34,46 @@ Each event is sent from the one engine method that every route to it passes thro
 | `ReactorEvents.off(name, listener)` | Removes one subscription. Does nothing for a listener that is not subscribed. |
 | `ReactorEvents.emit(name, payload)` | Sends `payload` to every listener of `name`. The engine calls this. A plugin can send its own events: prefix their names (`myPlugin:thing`) so they can't collide with the engine's. |
 | `ReactorEvents.listenerCount(name)` | How many listeners `name` has. |
+| `ReactorEvents.cause` | Why things are changing right now: see [Why something changed](#why-something-changed). `null` when nothing known is going on. |
+| `ReactorEvents.during(cause, work)` | Runs `work` at once and returns its answer. What changes in the meantime carries this cause. |
 | `ReactorEvents.clear([name])` | Removes every listener of `name`, or of every event. For tests and reload tools; the engine never calls it. |
 
 Every listener receives **one argument, a payload object**. New fields can be added to a payload later without breaking any listener.
+
+## Why something changed
+
+`hpChanged`, `mpChanged`, `tpChanged`, `battlerDied`, `battlerRevived`, `stateAdded` and `stateRemoved` carry a `source`: what the engine was doing when it happened, or `null` when it can't tell.
+
+| Field | |
+|---|---|
+| `kind` | `string`: one of the kinds below, or a plugin's own |
+| `subject` | `Game_Battler` or `null`: who did it |
+| `action` | `Game_Action` or `null` |
+| `item` | the skill or item, or `null` |
+| `parent` | the source this one happened inside of, or `null` |
+
+| `kind` | When |
+|---|---|
+| `action` | An action is applied to a target, with everything plugins do around it. `subject` is the user: for a counterattack the one who counters, for a reflected spell its caster. |
+| `cost` | `subject` pays for the skill in `item` |
+| `regeneration` | HP, MP or TP regeneration, and damage over time such as poison |
+| `turnEnd` | A turn ends for the battler, and states and buffs wear off |
+| `floor` | Damage floors |
+| `event` | An event command: Change HP, MP, TP or State, for the party or the enemies, Script, and Plugin Command |
+
+```js
+ReactorEvents.on("battlerDied", ({ battler, source }) => {
+    if (source && source.subject) credit(source.subject, battler);
+});
+```
+
+- Damage over time names nobody. Remember `source.subject` from `stateAdded` to know who poisoned whom.
+- `source` covers what happens at once. Something a plugin delays until later frames has its own source, or none.
+- A plugin can name its own cause. Prefix its kind:
+
+```js
+ReactorEvents.during({ kind: "myPlugin:thorns", subject: wearer }, () => attacker.gainHp(-5));
+```
 
 ## Events
 
@@ -88,6 +125,32 @@ Sent at the end of `BattleManager.startAction`: after the subject has paid the a
 | `action` | `Game_Action`: the engine's own instance |
 | `targets` | `Game_Battler[]`: a **copy** of the target list. The engine empties its own list as it applies the action, so keep this copy if you need to know who was targeted. |
 
+### `battlerTurnStart`
+
+Sent when one battler's own turn begins, before it thinks or acts. In a battle system where the player picks the command when the actor's turn comes (Order Turn Battle), it is sent before the command window opens. A battler who can't act, or is made to act by *Force Action*, has a turn too.
+
+| Field | |
+|---|---|
+| `battler` | `Game_Battler` |
+| `turn` | `number`: `$gameTroop.turnCount()` |
+
+### `battlerTurnEnd`
+
+Sent when that turn is over: after the last of the battler's actions, and its states and buffs for the end of an action. Every `battlerTurnStart` is followed by one, also when the battle ends in the middle; then it comes before `battleEnd`. The fields are the same.
+
+### `costPaid`
+
+Sent after a battler paid for a skill, in and out of battle, when it cost anything. The amounts are what the battler really has less, whichever plugin decides the cost.
+
+| Field | |
+|---|---|
+| `battler` | `Game_Battler`: who paid |
+| `item` | the skill |
+| `hp`, `mp`, `tp` | `number`: how much less of each. Negative if paying gave some back. |
+| `pools` | `object`: how much less of each custom resource pool, by its id. Pools that did not change are left out. |
+
+The engine takes MP and TP for a cost directly, so `mpChanged` and `tpChanged` are not sent for it. A plugin may pay through `gainHp`, `gainMp` or `gainTp`: then those are sent as well, with the source `cost`. Count one or the other.
+
 ### `actionEnd`
 
 Sent at the start of `BattleManager.endAction`, before the engine may release the subject. For games made in MV, RPG Reactor replaces this method with MV's version, which sends the event too; a game gets one or the other, never both.
@@ -96,7 +159,7 @@ Sent at the start of `BattleManager.endAction`, before the engine may release th
 |---|---|
 | `subject` | `Game_Battler`: who just finished acting |
 
-`VisuMZ_0_CoreEngine` replaces `BattleManager.endAction` without calling the original, so **`actionEnd` never fires in a project that uses it**. `actionStart` and `actionApplied` still fire, and cover most of what an observer needs from an action.
+`VisuMZ_0_CoreEngine` and some other plugins replace `BattleManager.endAction` without calling the original. Then the event is sent once their version has finished, so the subject may already have been released.
 
 ### `actionApplied`
 
@@ -121,6 +184,7 @@ Sent at the end of `Game_Battler.prototype.gainHp`, after `setHp` has clamped th
 | `delta` | `number`: the change that was **asked for**, signed. Negative is damage. |
 | `before` | `number`: HP before |
 | `after` | `number`: HP after, clamped to `[0, mhp]` |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 Every route that changes HP reaches `gainHp`: damage formulas (`executeHpDamage`), the *Recover HP* effect (`itemEffectRecoverHp`), regeneration (`regenerateHp`), drain (`gainDrainedHp`), the *Change HP* event command and `actor.gainHp(n)` in scripts. So this event sees all of them, for actors and enemies, in and out of battle.
 
@@ -130,7 +194,7 @@ Every route that changes HP reaches `gainHp`: damage formulas (`executeHpDamage`
 
 ### `mpChanged`
 
-Sent at the end of `Game_Battler.prototype.gainMp`. The same fields as `hpChanged`: `battler`, `delta`, `before`, `after`.
+Sent at the end of `Game_Battler.prototype.gainMp`. The same fields as `hpChanged`: `battler`, `delta`, `before`, `after`, `source`. Paying for a skill does not send it: see `costPaid`.
 
 ### `tpChanged`
 
@@ -146,6 +210,7 @@ Sent from two methods, told apart by the `silent` field:
 | `before` | `number` |
 | `after` | `number`: clamped to `[0, maxTp()]` |
 | `silent` | `boolean`: which of the two methods sent it |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 ### `battlerDied`
 
@@ -154,6 +219,7 @@ Sent at the end of `Game_BattlerBase.prototype.die`, after HP is `0` and states 
 | Field | |
 |---|---|
 | `battler` | `Game_Battler` |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 - `die` is called while the death state is being added, so this event comes **before** the death state's `stateAdded`.
 - `die` clears the state list directly, so the states a death wipes do **not** send `stateRemoved`.
@@ -165,6 +231,7 @@ Sent at the end of `Game_BattlerBase.prototype.revive`. The engine calls `revive
 | Field | |
 |---|---|
 | `battler` | `Game_Battler` |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 ### `stateAdded`
 
@@ -175,6 +242,7 @@ Sent from `Game_Battler.prototype.addState` when the state was added: after the 
 | `battler` | `Game_Battler` |
 | `stateId` | `number` |
 | `renewed` | `boolean`: `true` when the battler already had the state and only its turn count was reset; `false` when it was newly added |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 It does **not** fire when `isStateAddable` refuses (a dead battler, a resisted or restricted state, an unknown id), or when `addNewState` does not add the state after all. Plugins turn a state away there, for example an auto-life skill refusing death.
 
@@ -192,6 +260,7 @@ Sent from `Game_Battler.prototype.removeState` when the state was present, after
 |---|---|
 | `battler` | `Game_Battler` |
 | `stateId` | `number` |
+| `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 It does **not** fire for `clearStates()` (death, `recoverAll`, `escape`) or for a direct `eraseState`. Those bypass `removeState` in the engine.
 
@@ -527,7 +596,7 @@ Healing from the *Recover HP* effect and a whole-party escape are counted too, b
 
 ## Limits
 
-- **A plugin that replaces an event's method silences the event.** The event is sent inside the engine's method. A plugin that wraps the method and calls the original still reaches it; one that rewrites the method without calling the original does not. `VisuMZ_0_CoreEngine` does this to `BattleManager.endAction`, which silences `actionEnd`. To see which events your plugin list silences, listen to each one during a battle.
+- **A plugin that replaces an event's method silences the event.** Most events are sent inside the engine's method. A plugin that wraps the method and calls the original still reaches it; one that rewrites the method without calling the original does not. `source`, `costPaid`, `battlerTurnStart`, `battlerTurnEnd` and `actionEnd` don't depend on that: `runtime/reactor_battle_feed.js` watches them from outside, once every plugin has loaded. To see which events your plugin list silences, listen to each one during a battle.
 - **No priorities.** Listeners run in subscription order only. This is a notification feed, not a chain of filters.
 - **No waiting.** A listener cannot hold a turn open while it plays an animation.
 - **Not saved.** Subscriptions last as long as the game runs, like prototype changes. A listener added when the plugin loads stays for the whole session, through New Game and loading a save.

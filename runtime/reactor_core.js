@@ -3423,6 +3423,37 @@ ReactorEvents.emit = function(name, payload) {
 };
 
 /**
+ * What the engine is doing right now, for the `source` field of the events
+ * that say a battler changed: an object { kind, subject, action, item, parent },
+ * or null when nothing that is known is going on. `parent` is the cause this
+ * one happens inside of, or null.
+ */
+ReactorEvents.cause = null;
+
+/**
+ * Runs `work` and returns what it returns. Until it is done, `cause` says why
+ * things change. Always put back, also when `work` throws.
+ *
+ * @param {object} cause kind, and the subject, action and item where there are any.
+ * @param {function()} work Runs at once; what it starts for later is not covered.
+ */
+ReactorEvents.during = function(cause, work) {
+    const parent = this.cause;
+    this.cause = {
+        kind: cause.kind,
+        subject: cause.subject || null,
+        action: cause.action || null,
+        item: cause.item || null,
+        parent
+    };
+    try {
+        return work();
+    } finally {
+        this.cause = parent;
+    }
+};
+
+/**
  * How many listeners `name` has right now.
  *
  * @param {string} name
