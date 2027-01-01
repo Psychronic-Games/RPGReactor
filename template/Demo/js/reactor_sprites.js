@@ -6539,6 +6539,25 @@ Spriteset_Map.prototype.createLowerLayer = function() {
     this.createWeather();
 };
 
+/**
+ * Keep the sprites that carry an animation or a balloon in place on a 3D map.
+ *
+ * A character whose own sprite is never shown (an event without a graphic, or one drawn by its model) has it updated
+ * only every few updates (`Sprite_Character.throttleModelSprites`). An animation or balloon playing on it is shown,
+ * and takes its place from that sprite: while the map scrolled it stood still for three frames and jumped on the
+ * fourth. Only those sprites are placed here, with the camera just aimed and before the effects read them, so a map
+ * full of such events still costs nothing. A shown sprite is placed by its own update.
+ */
+Spriteset_Map.prototype.updateReactor3DEffectTargets = function() {
+    const place = sprite => {
+        if (sprite && sprite._character && !sprite.visible && sprite.updatePosition) sprite.updatePosition();
+    };
+    for (const animation of this._animationSprites || []) {
+        for (const target of animation._targets || []) place(target);
+    }
+    for (const balloon of this._balloonSprites || []) place(balloon._target);
+};
+
 Spriteset_Map.prototype.update = function() {
     this.updateReactor2DCamera();
     // Aim the camera before anything projects through it.
@@ -6553,6 +6572,7 @@ Spriteset_Map.prototype.update = function() {
     // moves a distant point further per unit of camera travel than a near one.
     // A sign over a shopfront drifted against its own building.
     if (this._reactor3d) this.updateReactor3DCamera();
+    if (this._reactor3d) this.updateReactor3DEffectTargets();
     // Tilemap.update() drives its PIXI 8 transform and mesh synchronization.
     // Give it this frame's camera before the child cascade; assigning the
     // origin afterwards made the update path process the previous frame and
