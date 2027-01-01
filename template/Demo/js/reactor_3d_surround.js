@@ -2142,7 +2142,10 @@
                 if (!event || event.id >= R.PROP_EVENT_BASE || N.sideDistance(map, event.x, event.y, facing) > N.EVENTS_AHEAD) continue;
                 let character = null;
                 try { character = new root.Game_Event(body.mapId, event.id); } catch (error) { continue; }
-                if (character && R.characterModelSpec(character)) out.push(character);
+                if (character && R.characterModelSpec(character)) {
+                    character._rrAhead = true;
+                    out.push(character);
+                }
             }
             return out;
         });
@@ -2219,7 +2222,7 @@
         if (pq && (pq.active || (pq.chunks && pq.chunks.length > 0) || (pq.rocks && pq.rocks.length > 0))) return true;
         if (scene._waterQueue) return true;
         if (R.ModelJoins && R.ModelJoins.queue && R.ModelJoins.queue.length > 0) return true;
-        if (R.DrawBatches && typeof R.DrawBatches.hasMore === "function" && R.DrawBatches.hasMore()) return true;
+        if (R.DrawBatches && typeof R.DrawBatches.hasMore === "function" && R.DrawBatches.hasMore(scene._scene)) return true;
         if (R.WebGPU && R.WebGPU.Warmup && R.WebGPU.Warmup._busy) return true;
         // When riding/driving/flying a vehicle, never let background fade/shader warmup/LOD starve
         // neighboring-map staging so fast border crossings stay seamless.
@@ -2276,6 +2279,40 @@
     N.keep = function(body, depth, frame) {
         if (body.scene._sky && body.scene._sky.visible) body.scene._sky.visible = false;
         if (!body.record) { const record = N.request(body.mapId); if (record.state === "ready") body.record = record; }
+        // Beside the map played: stand border events (bosses, guards, parked vehicles within EVENTS_AHEAD)
+        // as soon as the neighbor's ground is ready — never wait for distant rocks/water/pieces across the
+        // entire neighbor map to finish staging, otherwise border NPCs blink in only after crossing!
+        if (depth === 1 && !body.ahead && body.record && body.record.state === "ready"
+            && (!body.scene || !body.scene._deferredRoom) && N.upkeep(frame)) {
+            body.ahead = N.aheadEvents(body);
+            if (body.ahead.length) {
+                if (body.props) {
+                    for (const character of body.ahead) body.props.push(character);
+                    body._aheadInProps = true;
+                }
+                body._aheadSettle = N.SETTLE;
+                body.settle = Math.max(body.settle, N.SETTLE);
+                if (body.stilled) N.still(body, false);
+            }
+        }
+        // Sync border-ahead events immediately even while distant pieces/water are still staging.
+        if (depth === 1 && body.stage && body.ahead && body.ahead.length && (body._aheadSettle | 0) > 0
+            && body.record && body.record.map && body.scene && body.scene.syncCharacterModels
+            && (!body.scene._deferredRoom) && (N._dark || N.spend(frame, true))) {
+            N.within(body.record.map, body.scene._neighborGlobals, () => {
+                body.scene._neighborAt = body.at || null;
+                body.scene.syncCharacterModels(body.ahead);
+                const heldA = body.scene._modelInstances;
+                let waitA = 0;
+                if (heldA) {
+                    for (const character of body.ahead) {
+                        const hA = heldA.get(R.modelInstanceKey(character));
+                        if (hA) { hA.ahead = true; if (!hA.object) waitA++; } else waitA++;
+                    }
+                }
+                body._aheadSettle = waitA ? body._aheadSettle - 1 : Math.min(body._aheadSettle - 1, 2);
+            });
+        }
         if (body.stage) { if ((N._dark || !N.mainBusy(N.live && N.live.scene)) && N.spend(frame, depth === 1)) N.stage(body); return; }
         // Beside the map played: what its own combine of the light draws with is compiled ahead (Reactor3D.HalfLight),
         // so crossing into it compiles nothing.
@@ -2287,14 +2324,21 @@
             if (R.WaterLight && R.WaterLight.prepare) R.WaterLight.prepare(map, root.$dataMap);
             if (R.HalfHaze && R.HalfHaze.expect && ((Array.isArray(sidecar.lights) && sidecar.lights.length) || (Array.isArray(sidecar.water) && sidecar.water.length))) R.HalfHaze.expect();
         }
-        // Beside the map played: its events by the shared side are stood too, once (a world that came nearer by a crossing
-        // included). Only those within reach are made, and their models join as the others do (Reactor3D.ModelJoins).
-        if (depth === 1 && !body.ahead && body.record && body.record.state === "ready" && N.upkeep(frame)) {
-            body.ahead = N.aheadEvents(body);
-            if (body.ahead.length) {
-                if (!body.props) N.settle(body);
-                if (body.props) for (const character of body.ahead) body.props.push(character);
-                body.settle = Math.max(body.settle, N.SETTLE);
+        if (depth === 1 && body.ahead && body.ahead.length && !body._aheadInProps) {
+            if (!body.props) { body.props = []; body._propScan = 0; }
+            for (const character of body.ahead) body.props.push(character);
+            body._aheadInProps = true;
+            body.settle = Math.max(body.settle, N.SETTLE);
+            if (body.stilled) N.still(body, false);
+        }
+        // If a neighbor map had small props deferred while the player was far away on the opposite side of the
+        // current map, wake settle periodically once the player approaches within 68 tiles of its border so
+        // border props stream in smoothly ahead of crossing instead of popping in after transfer.
+        if (depth === 1 && body.settle <= 0 && body.scene && body.scene._hasDeferredFar
+            && body.props && body.props.length && (((frame + (body.mapId | 0)) & 15) === 0)) {
+            const pN = root.$gamePlayer, mN = root.$dataMap;
+            if (pN && mN && N.sideDistance(mN, pN._realX, pN._realY, body.side) <= 68) {
+                body.settle = 2;
                 if (body.stilled) N.still(body, false);
             }
         }

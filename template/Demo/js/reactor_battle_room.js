@@ -17,7 +17,9 @@
             const parallaxes = new Map();
             const names = new Set([this.map.parallaxName, ...R.parallaxGroundLayers(this.map).map(p => p.name)]);
             const room = R.roomFor(this.map);
-            if (room) for (const value of [room.floor, room.walls, room.ceiling]) if (typeof value === 'string') names.add(value);
+            if (room) for (const value of [room.floor, room.walls, room.ceiling, room.sky]) if (typeof value === 'string') names.add(value);
+            const skySpec = R.skyFor ? R.skyFor(this.map) : null;
+            if (skySpec && typeof skySpec.name === 'string') names.add(skySpec.name);
             await Promise.all([...names].filter(Boolean).map(async name => parallaxes.set(name, await this.assets.image('parallaxes', name))));
             // The material images of the map's ground and pieces: the game reads them itself; the editor, which has no
             // image manager, hands them over (without them a painted road and a built wall stood bare).
@@ -124,15 +126,18 @@
             const R = root.Reactor3D, uniforms = this.uniforms, view = this;
             if (this.view && R.lightUniforms) {
                 object.traverse(node => {
+                    if (node.userData && node.userData.rrSkyDome) return;
                     for (const material of [node.material].flat().filter(Boolean)) {
+                        if (material.userData && material.userData.rrSkyDome) continue;
                         R.litMaterial(material);
                     }
                 });
                 return;
             }
             object.traverse(node => {
+                if (node.userData && node.userData.rrSkyDome) return;
                 for (const material of [node.material].flat().filter(Boolean)) {
-                    if (material.__battleRoomLight) continue;
+                    if (material.__battleRoomLight || (material.userData && material.userData.rrSkyDome)) continue;
                     R.litMaterial(material);
                     const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
                     material.onBeforeCompile = function(shader, renderer) { compile.call(this, shader, renderer); Object.assign(shader.uniforms, uniforms); };
@@ -1627,6 +1632,7 @@
             for(const update of this.sequenceVisualUpdates||[])update();
             // Hands close on, and let go of, what they hold (Reactor3D.HandGrip), once the held things are placed for this frame.
             R.HandGrip?.update();
+            if(this.world&&typeof this.world.updateSky==='function')this.world.updateSky(this.camera,this.frame);
             if(this.scene){
                 if(!this._staticWorldUpdated){this.scene.updateMatrixWorld();this._staticWorldUpdated=true;}
                 else{for(const r of this.models.values())if(r.object&&!r.matricesHeld)r.object.updateMatrixWorld(false);for(const r of this.billboards.values())if(r.object)r.object.updateMatrixWorld(false);for(const r of this.models.values())if(r.shadow)r.shadow.updateMatrixWorld(false);}

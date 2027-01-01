@@ -442,7 +442,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     // WebGPU TSL Cloth anti-clipping (packed vec4 rrCloth4 <=7 vertex buffers, 37x1 DataTexture, fast re-attach skip),
     // and zero-hitch streaming/caching (shared GPUTexture pool, off-thread ImageBitmap fetch, per-bundle ref invalidation)
     assert.match(wgpuSrc, /_aimSnapped\(cam, tx, ty, tz, dx, dy, dz, pull, texel\)/, 'Shadows snap static and dynamic cameras in light-space texels to prevent diagonal crawling and back-and-forth jutting');
-    assert.match(wgpuSrc, /polygonOffset = true;[\s\S]*?polygonOffsetFactor = 2\.0;[\s\S]*?polygonOffsetUnits = 3\.0;/, 'Shadow depth material uses hardware polygonOffset and BackSide culling to eliminate blocky head/back shadow acne');
+    assert.match(wgpuSrc, /polygonOffset = true;[\s\S]*?polygonOffsetFactor = side === T\.DoubleSide \? 1\.5 : 0\.5;[\s\S]*?polygonOffsetUnits = side === T\.DoubleSide \? 2\.0 : 0\.75;/, 'Shadow depth material uses hardware polygonOffset and BackSide culling without detaching character shadows from feet');
     assert.match(wgpuSrc, /this\._depthMat = makeDepthMat\(T\.BackSide, "RRSunShadowMaterial"\);/, 'Shadow depth material uses THREE.BackSide on closed meshes and SkinnedMeshes (matching WebGL2)');
     assert.match(wgpuSrc, /rrBack\.assign\(smoothstep\(float\(0\.0\), float\(0\.22\), rrNdl\)\);/, 'WebGPU shadowFn applies RR_SUN_SMOOTH_BACK rolloff and slope-scaled outward normal bias on curved character/model surfaces');
     assert.match(wgpuSrc, /_getClothPosNode\(\)/, 'WebGPU TSL implements GPU cloth capsule push + vehicle plane push via _getClothPosNode');

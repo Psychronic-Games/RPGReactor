@@ -16311,6 +16311,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     const group = this.modelsGroup();
     Reactor3D.ModelJoins.drain();
     if (!this._modelInstances) this._modelInstances = new Map();
+    this._hasDeferredFar = false;
     const syncStamp = (this._liveSyncStamp = ((this._liveSyncStamp || 0) + 1) | 0) || (this._liveSyncStamp = 1);
     let seenCount = 0;
     const markLive = h => { if (h._rrLiveStamp !== syncStamp) { h._rrLiveStamp = syncStamp; seenCount++; } };
@@ -16503,9 +16504,10 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             const dzF = focusPos ? (character._realY + 0.5 + nOffZ - focusPos.z) : 0;
             const d2F = dxF * dxF + dzF * dzF;
             const isSmallNonKey = !!(focusPos && !Reactor3D.partyCharacter(character) && !(character._rrVehicle > 0)
-                && !((spec.size || 2) * (spec.scale || 1) >= 10));
+                && !character._rrAhead && !((spec.size || 2) * (spec.scale || 1) >= 10));
             const isFarSmall = isSmallNonKey && d2F > 56 * 56;
             if (isFarSmall) {
+                this._hasDeferredFar = true;
                 if (!inArrivalSync && !fadingInSync && d2F <= 68 * 68 && (this._distantLoading | 0) < 1 && (!this._distantNextAt || nowSync >= this._distantNextAt) && d2F < bestFarD2) {
                     bestFarD2 = d2F;
                     bestFarChar = character;

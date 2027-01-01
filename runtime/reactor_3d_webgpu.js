@@ -1512,9 +1512,9 @@
                 this.sunDynMatrix = gUni(new T.Matrix4());
                 this.sunDynEnabled = gUni(0.0);
                 this.sunShade = gUni(0.0);
-                this.sunShadowBias = gUni(0.0008);
-                this.sunShadowNormalOffset = gUni(0.09);
-                this.sunDynNormalOffset = gUni(0.05);
+                this.sunShadowBias = gUni(0.00025);
+                this.sunShadowNormalOffset = gUni(0.07);
+                this.sunDynNormalOffset = gUni(0.035);
                 // Local spotlight shadows: 2x2 atlas (up to 4 casting spotlights — moving monitor arms, torches, headlights)
                 this.MAX_SPOT_SHADOWS = 4;
                 this.spotShadowCount = gUni(0);
@@ -2183,8 +2183,10 @@
                     dm.blending = T.NoBlending;
                     dm.fog = false;
                     dm.polygonOffset = true;
-                    dm.polygonOffsetFactor = 2.0;
-                    dm.polygonOffsetUnits = 3.0;
+                    // BackSide already shifts shadow depth to the rear surface of thin feet/ankles; use a gentle
+                    // polygonOffset (0.5 / 0.75) so shadows meet character feet cleanly without Peter Panning.
+                    dm.polygonOffsetFactor = side === T.DoubleSide ? 1.5 : 0.5;
+                    dm.polygonOffsetUnits = side === T.DoubleSide ? 2.0 : 0.75;
                     if (WGPU.Materials && WGPU.Materials._attachFastObserver) WGPU.Materials._attachFastObserver(dm);
                     return dm;
                 };
@@ -2729,7 +2731,7 @@
                     ? (((ed.propGroup && ed.propGroup.children.length) | 0) * 1009 + ((ed.eventGroup && ed.eventGroup.children.length) | 0))
                     : 0;
                 const staticTexel = effSpan / this._size;
-                sn.sunShadowNormalOffset.value = staticTexel * 1.45;
+                sn.sunShadowNormalOffset.value = staticTexel * 1.15;
                 const moveThresh = inEditor ? (effSpan * 0.25) : (effSpan * 0.22);
                 const staticMoved = Math.hypot(targetX - this._staticX, targetZ - this._staticZ) > moveThresh
                     || Math.abs(fy - this._staticY) > 24.0
@@ -2814,7 +2816,7 @@
                 const tacFight = !!(typeof root.$gameFight !== "undefined" && root.$gameFight && root.$gameFight.isActive && root.$gameFight.isActive() && root.$gameFight.isTactical && root.$gameFight.isTactical());
                 const effDynSpan = ridingAir ? Math.max(this._dynSpan, 64) : (tacFight ? Math.max(this._dynSpan, 40) : this._dynSpan);
                 const dynTexel = effDynSpan / this._dynSize;
-                sn.sunDynNormalOffset.value = dynTexel * 1.5;
+                sn.sunDynNormalOffset.value = dynTexel * 1.15;
                 const shadowRayLen = ridingAir ? Math.min(altAbove / dy, 260) : 0;
                 const dynFocusX = fx - dx * shadowRayLen;
                 const dynFocusZ = fz - dz * shadowRayLen;
@@ -4130,9 +4132,12 @@
                                     visOut.assign(mix(float(1.0), vis, fade));
                                 });
                                 // 2. Dynamic shadow map (skinned characters & moving vehicles, crisp 32-tile frustum)
+                                // Static ground/walls are never rendered into dynDepthTex, so ground pixels (useFace < 0.5)
+                                // need zero normal offset and minimal depth bias — grounding shadows directly at feet!
                                 if (dynDepthTex) {
                                     If(sn.sunDynEnabled.greaterThan(float(0.5)).and(visOut.greaterThan(float(0.01))), () => {
-                                        const dqPos = worldPos.add(nOff.mul(sn.sunDynNormalOffset.mul(nSlope)));
+                                        const isCharD = useFace.greaterThan(float(0.5));
+                                        const dqPos = isCharD.select(worldPos.add(nOff.mul(sn.sunDynNormalOffset.mul(nSlope))), worldPos);
                                         const dClip = sn.sunDynMatrix.mul(vec4(dqPos, 1.0));
                                         const dNdc = dClip.xyz.div(max(dClip.w, float(1e-5)));
                                         const dUv = vec2(dNdc.x.mul(0.5).add(0.5), float(0.5).sub(dNdc.y.mul(0.5)));
@@ -4143,7 +4148,7 @@
                                         If(dIn, () => {
                                             const o2 = float(1.25 / WGPU.Shadows._dynSize);
                                             const d2 = float(0.95 / WGPU.Shadows._dynSize);
-                                            const dzRef = dNdc.z.sub(sn.sunShadowBias);
+                                            const dzRef = dNdc.z.sub(isCharD.select(float(0.00018), float(0.00004)));
                                             const dcC = texture(dynDepthTex, dUv).compare(dzRef).mul(0.20);
                                             const dcN = texture(dynDepthTex, dUv.add(vec2(float(0.0), o2.negate()))).compare(dzRef)
                                                 .add(texture(dynDepthTex, dUv.add(vec2(float(0.0), o2))).compare(dzRef))
@@ -4187,7 +4192,8 @@
                             });
                             if (dynDepthTex) {
                                 If(sn.sunDynEnabled.greaterThan(float(0.5)).and(visOut.greaterThan(float(0.01))), () => {
-                                    const dqPos = worldPos.add(sn.keyDir.mul(sn.sunDynNormalOffset));
+                                    const isCharF = useFace.greaterThan(float(0.5));
+                                    const dqPos = isCharF.select(worldPos.add(sn.keyDir.mul(sn.sunDynNormalOffset)), worldPos);
                                     const dClip = sn.sunDynMatrix.mul(vec4(dqPos, 1.0));
                                     const dNdc = dClip.xyz.div(max(dClip.w, float(1e-5)));
                                     const dUv = vec2(dNdc.x.mul(0.5).add(0.5), float(0.5).sub(dNdc.y.mul(0.5)));
@@ -4196,7 +4202,7 @@
                                         .and(dNdc.z.greaterThan(float(0.0)))
                                         .and(dNdc.z.lessThan(float(1.0)));
                                     If(dIn, () => {
-                                        const dzRef = dNdc.z.sub(sn.sunShadowBias);
+                                        const dzRef = dNdc.z.sub(isCharF.select(float(0.00018), float(0.00004)));
                                         const dVis = texture(dynDepthTex, dUv).compare(dzRef);
                                         const dFade = smoothstep(float(0.005), float(0.14), dEdge);
                                         visOut.assign(min(visOut, mix(float(1.0), dVis, dFade)));
