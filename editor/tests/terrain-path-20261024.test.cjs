@@ -36,7 +36,7 @@ test('a road dragged fast is one road, as wide as asked, with nothing missing be
     for (let x = 3; x <= 34; x++) assert.ok(levels[9 * 40 + x] >= 8, 'painted at ' + x);
     assert.ok(levels[8 * 40 + 20] >= 8 && levels[10 * 40 + 20] >= 8, 'three tiles wide');
     assert.equal(levels[5 * 40 + 20], 0, 'and no wider');
-    assert.equal(terrain.undoStack.length, 2, 'the new ground, then the stroke: each an undo step');
+    assert.equal(terrain.undoStack.length, 1, 'the road and the ground made for it: one undo step');
     // The same road again: no second ground of that name.
     terrain.beginStroke({ x: 2, y: 15 }); terrain.paintAt({ x: 10, y: 15 }); terrain.endStroke();
     assert.equal(G.types(map).length, 1);
@@ -78,7 +78,7 @@ test('a road levels the ground under it: flat across, still climbing the hill, s
     assert.equal(steps.length, 1);
     terrain.undo();
     assert.deepEqual(map.reactor3d.terrain.slice(), before, 'the ground as it was');
-    assert.equal(G.levelsOf(map, 0)[10 * 40 + 20], 0, 'and no road');
+    assert.equal(G.types(map).length, 0, 'and no road, nor the ground made for it');
     terrain.redo();
     assert.ok(Math.abs(h(15, 9) - h(15, 11)) < 0.05, 'redo levels it again');
     assert.ok(G.levelsOf(map, 0)[10 * 40 + 20] >= 8, 'and paints it again');

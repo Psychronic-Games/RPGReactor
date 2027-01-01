@@ -1101,7 +1101,7 @@ test('the new titles, buttons and sentences are translated in every language, wi
     assert.deepEqual(problems, []);
     // "Close anyway?" asks about closing the window: it once read "Near?" where the word for close was taken as nearby.
     const close = 'A build is in progress. Close anyway?';
-    assert.equal(tables.text.pl[close], 'Trwa build. Zamknąć mimo to?');
+    assert.equal(tables.text.pl[close], 'Trwa kompilacja. Zamknąć mimo to?');
     for (const [locale, wrong] of [['pl', /Blisko/], ['ru', /близко/], ['de', /Nah dran/], ['ar', /قريب/], ['tr', /yakın/]]) {
         assert.doesNotMatch(tables.text[locale][close], wrong, `${locale}: ${tables.text[locale][close]}`);
     }

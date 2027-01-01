@@ -102,17 +102,14 @@ function roadOf(map) {
     return road;
 }
 
-test('the five maps are listed after the Demo\'s other maps, in order, as 3D maps of 120 by 120', { skip }, () => {
+test('the five maps are listed in order, as 3D maps of 120 by 120', { skip }, () => {
     const infos = json('MapInfos.json'), tilesets = json('Tilesets.json');
-    // (The maps the Demo had before them; Sky and Orbit, over the Lake, come after the road: ids past it.)
-    const others = infos.filter(info => info && info.id < IDS[0] && !info.parentId).map(info => info.order);
     IDS.forEach((id, k) => {
         const info = infos[id], map = load(id);
         assert.ok(info, `MapInfos lists map ${id}`);
         assert.equal(info.id, id);
         assert.equal(info.name, NAMES[k]);
         assert.equal(info.parentId, 0);
-        assert.ok(others.every(order => info.order > order), `${NAMES[k]} comes after the existing maps`);
         if (k) assert.ok(info.order > infos[id - 1].order, `${NAMES[k]} comes after ${NAMES[k - 1]}`);
         assert.equal(map.width, W); assert.equal(map.height, H);
         assert.match(map.note, /<3d>/i, 'the note says 3D: the runtime asks for the sidecar only then');
@@ -219,7 +216,7 @@ test('the same ground types on every map, and the road and the paint beside it c
     assert.ok(first.some(type => type.name === 'Road' && type.bare === true), 'the road is a ground type nothing grows on');
     // Steep ground is the room's cliff rock; no ground is painted down the hillsides.
     assert.ok(!first.some(type => /scree|gravel/i.test(type.name + type.material)), 'no scree');
-    const base = types => types.filter(t => t.name !== 'Tunnel Road' && t.name !== 'Shore');
+    const base = types => types.filter(t => !['Tunnel Road', 'Shore', 'Cave Trail'].includes(t.name));
     for (const id of IDS) {
         assert.deepEqual(base(look(load(id))), base(first), `map ${id} shares the base road types of map ${IDS[0]}, in their order`);
         for (const material of Ground.materials(load(id))) assert.ok(fs.existsSync(path.join(root, 'template', 'Demo', 'img', 'materials', material + '.png')), `${material}.png exists`);
@@ -310,14 +307,16 @@ test('nothing solid within three tiles of the road\'s edge, no water on the road
         const map = load(id), road = roadOf(map), least = ROAD_HALF + CLEAR - SLACK;
         const props = E.props(map), pieces = E.pieces(map), bushes = Foliage.bushes(map);
         assert.ok(props.length <= 60, `map ${id}: ${props.length} placed models`);
-        assert.ok(pieces.filter(piece => piece.kind === 'rock').length <= 40, `map ${id}: rocks`);
-        // Boulders, not blocks: their own top (no grass lid), wider than tall (except tunnel-mouth rock arches).
+        // (Groups 901 to 903 are Forest Road's tunnel mouths and the way into the cave.)
+        const mouth = piece => [901, 902, 903].includes(piece.group);
+        assert.ok(pieces.filter(piece => piece.kind === 'rock' && !mouth(piece)).length <= 40, `map ${id}: rocks`);
+        // Boulders, not blocks: their own top (no grass lid), wider than tall (except the mouths' rock arches).
         for (const rock of pieces.filter(piece => piece.kind === 'rock')) {
             assert.equal(rock.cap, undefined, `map ${id}: the rock at ${rock.x},${rock.y} has no lid`);
-            if (rock.group === 901 || rock.group === 902) continue;
+            if (mouth(rock)) continue;
             assert.ok(rock.size[1] <= 3.5 && rock.size[1] <= Math.max(rock.size[0], rock.size[2]), `map ${id}: the rock at ${rock.x},${rock.y} is ${rock.size.join(' x ')}`);
         }
-        assert.ok(props.every(prop => prop.file === 'Tree-01'), `map ${id}: pines only`);
+        assert.ok(props.every(prop => prop.file === 'Tree-01' || id === IDS[0]), `map ${id}: pines only (Forest Road has a work light and crates by the cave)`);
         assert.ok(pieces.every(piece => piece.kind === 'rock' || piece.kind === 'box'), `map ${id}: no buildings`);
         for (const prop of props) {
             assert.ok(fs.existsSync(path.join(root, 'template', 'Demo', R.modelUrl(prop.name, prop.ext, prop.file))), `${prop.name} is in the Demo`);

@@ -109,7 +109,7 @@ test('a casting sun lights only the side of a face turned to it, and draws build
     assert.match(glsl, /#ifdef RR_SUN_FACING\n[^#]*rrSF = smoothstep/, 'the facing only where the switch is set');
     // Nor rocks: their facets straddled the turn as a hillside's did (the owner saw triangles on them).
     const worldSource = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_world.js'), 'utf8');
-    assert.match(worldSource, /if \(both === "rock" \|\| both === "both"\) material\.__reactorRock = true;/);
+    assert.match(worldSource, /if \(both === "rock" \|\| both === "both" \|\| both === "solid"\) material\.__reactorRock = true;/);
     assert.match(lightingSource, /this\.__reactorRock \? "\|cutaway\|rock" : "\|cutaway"/, 'a program of their own');
     // A neighboring map's rocks are meshed in the background, the near ones too (a quarter-second frame mid-ride).
     assert.match(worldSource, /if \(pool && \(this\._staged \|\| distance > Reactor3D\.ROCK_NEAR\)\)/);

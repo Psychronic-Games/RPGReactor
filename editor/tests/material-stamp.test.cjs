@@ -135,6 +135,7 @@ const EXEMPT = [
     ['reactor_3d_webgpu.js', 'mat.blending = src.blending !== undefined ? src.blending : T.NormalBlending;', 'initial WebGPU NodeMaterial conversion'],
     ['reactor_3d_webgpu.js', 'mat.vertexColors = false;', 'initial WebGPU NodeMaterial conversion'],
     ['reactor_3d_webgpu.js', 'if (src.color && mat.color) mat.color.copy(src.color);', 'initial WebGPU NodeMaterial conversion'],
+    ['reactor_3d_effects.js', 'material.blending = THREE.CustomBlending;', 'a floor animation\'s quad: set as the material is made, before its first draw'],
     ['reactor_3d_webgpu.js', 'if (src.map) mat.map = src.map;', 'initial WebGPU NodeMaterial conversion'],
     ['reactor_3d_webgpu.js', 'mat.polygonOffset = true;', 'initial WebGPU NodeMaterial conversion'],
     ['reactor_3d_webgpu.js', 'mat.blending = T.AdditiveBlending;', 'initial WebGPU NodeMaterial conversion'],

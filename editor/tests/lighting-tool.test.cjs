@@ -150,7 +150,8 @@ test('the 3D view places and drags lights too', () => {
     assert.match(manager, /m3d\.inputSurface \|\| m3d\.canvas/);
     assert.match(manager, /m3d\.groundPointAt\(event\.clientX, event\.clientY, 1\)/);
     assert.match(manager, /addEventListener\('pointerdown', this\._on3DDown, true\)/);
-    assert.match(manager, /Not ours: the orbit and the props keep the click/);
+    // (A press on no light is left alone: the orbit and the props keep it.)
+    assert.match(manager, /const hit = this\._lightAt3DClient\(event\.clientX, event\.clientY, 18\);\n\s*if \(!hit\) \{/);
     assert.match(manager, /stopImmediatePropagation/);
     // And the binding follows the 3D canvas through toggles and rebuilds.
     assert.match(manager, /this\._surface3D\(\) !== this\._bound3D/);
@@ -201,7 +202,7 @@ test('the tray drags whole lights onto the map, presets and compounds alike', ()
     assert.match(manager, /_moveGhost\(at\)/);
     assert.match(manager, /static BUILD = /);
     const flashes = manager.match(/_flashStatus\(this\._k\('lit\.pickFirst'\)\)/g) || [];
-    assert.equal(flashes.length, 2, 'the hint fires from the 2D and the 3D click paths');
+    assert.equal(flashes.length, 1, 'the flat map says it; a 3D press on nothing turns the view');
 });
 
 test('a stale session is told the disk has newer lights, and can load them', () => {
@@ -469,7 +470,7 @@ test('a click on a light that only selects it leaves no undo step, in 2D and in 
     // The 3D view: a press on the light, then a release with no move.
     const before = manager._undo.length;
     Object.assign(manager, { placing: null, _pickGizmo3D: () => null, _tileFromClient: () => ({ x: 6, y: 5 }),
-        _lightNear: () => MapLights.get(map, 'light1'), _lightAnchor: () => ({ x: 6, y: 5 }),
+        _lightAt3DClient: () => MapLights.get(map, 'light1'), _lightWorld: () => ({ x: 6, y: 1, z: 5 }), _lightAnchor: () => ({ x: 6, y: 5 }),
         mapEditor3D: () => ({ groundPointAt: () => ({ x: 6, y: 5 }) }) });
     manager._pointer3DDown({ button: 0, clientX: 1, clientY: 1, preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(manager._undo.length, before + 1);

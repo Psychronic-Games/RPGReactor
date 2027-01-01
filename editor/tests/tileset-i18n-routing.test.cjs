@@ -47,7 +47,7 @@ test('tileset flag keys and 3D palette text cannot bypass exact-text translation
         'Lies flat within its object',
         'Wall capped with a roof (Roof tool)',
         'The roof another wall is capped with',
-        'Key',
+        'Key¦legend',
         '3D tool',
         'Drag a rectangle to apply the tool. A click is a single tile. Select changes nothing.'
     ]);

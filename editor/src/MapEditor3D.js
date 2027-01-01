@@ -7182,7 +7182,7 @@ class MapEditor3D {
         const target = event.target;
         // Only block fly/walk keys while typing in text/number inputs or selects — NEVER after dragging a slider or clicking a checkbox!
         const isTyping = typeof UIManager !== 'undefined' && UIManager.isTextEntry
-            ? UIManager.isTextEntry(target)
+            ? UIManager.isTextEntry(target) || target?.tagName === 'SELECT'
             : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
                 || (target.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(target.type || ''))));
         if (isTyping) return false;

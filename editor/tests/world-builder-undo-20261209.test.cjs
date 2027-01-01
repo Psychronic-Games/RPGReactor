@@ -129,7 +129,7 @@ test('Ctrl+Z while a curved road is clicked out takes off its last point and nev
     assert.equal(terrain.pathPending(), false, 'the last point taken: the curve goes');
     assert.equal(G.levelsOf(map, 0)[30 * 40 + 15], 0, 'and nothing of it stays');
     terrain.undo();
-    assert.equal(firstRoad(), 0, 'with no curve out, Ctrl+Z undoes the road');
+    assert.equal(G.types(map).length, 0, 'with no curve out, Ctrl+Z undoes the road and the ground made for it');
 });
 
 test('Flatten\'s Rectangle and Line reach where the pointer let go, however short its last moves', () => {

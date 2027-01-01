@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const { runtimeSource } = require('./helpers/runtime-source.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
+const { english } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const vm = require('node:vm');
 
@@ -137,7 +138,7 @@ const meets = (action, state = {}) =>
 
 function loadEnemyEditor(states = [], switches = []) {
     const context = {
-        window: {},
+        window: { I18n: english },
         console,
         require,
         rrEscapeHtml: value => String(value ?? '')

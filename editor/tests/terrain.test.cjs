@@ -8,6 +8,7 @@ const { runtimeSource } = require('./helpers/runtime-source.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { missingKey } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const vm = require('node:vm');
 const read = p => fs.readFileSync(path.resolve(__dirname, '..', '..', p), 'utf8');
@@ -91,7 +92,7 @@ test('every ground surface and every stander goes through the terrain', () => {
     assert.match(runtime, /this\._terrainMap = Reactor3D\.terrainOf\(mapData\) \? mapData : null;/);
     assert.match(runtime, /const geometry = this\.groundPlane\(width, height, lift\);/);
     assert.match(runtime, /const geometry = this\.groundPlane\(width, height, y\);/);
-    assert.equal((runtime.match(/Reactor3D\.characterGround\(/g) || []).length, 3, 'both model placements, and the cutaway (one helper for the player and each of the company)');
+    assert.equal((runtime.match(/Reactor3D\.characterGround\(/g) || []).length, 4, 'both model placements, a floor animation, and the cutaway (one helper for the player and each of the company)');
     assert.match(runtime, /const floor = this\.characterGround \? this\.characterGround\(map, character\)/, 'and a flat sprite\'s standing place');
     assert.match(runtime, /Reactor3D\.viewGroundAt\(\$dataMap, x \+ 0\.5, y \+ 0\.5, near\)/, 'the camera module, which never looks at a wall stack\'s top');
     assert.match(read('runtime/reactor_sprites.js'), /Reactor3D\.viewGroundAt\(\$dataMap, focus\.x \+ 0\.5, focus\.y \+ 0\.5, near\)/);
@@ -100,7 +101,7 @@ test('every ground surface and every stander goes through the terrain', () => {
     assert.match(objects, /Reactor3D\.terrainBlocks\(\$dataMap, x, y, x2, y2, this\._reactorGround\)\) return false;/);
     const editor3d = read('editor/src/MapEditor3D.js');
     assert.match(editor3d, /Reactor3D\.groundHeightAt\(mapData, prop\.x \+ 0\.5, prop\.y \+ 0\.5\)/);
-    assert.match(editor3d, /this\.terrainManager\(\)\.beginStroke\(point\);/);
+    assert.match(editor3d, /if \(this\.terrainManager\(\)\.beginStroke\(point\)\) \{\s*this\.pointer\.terrain = true;/);
     assert.match(editor3d, /if \(point\) \{ this\.terrainManager\(\)\?\.paintAt\(point\); this\.updateTerrainRing\(point\); \}/);
     assert.match(editor3d, /updateTerrainRing\(point\) \{/);
     assert.match(read('editor/src/main.js'), /owner==='terrain'&&tab\.dataset\.layer==='T'/);
@@ -114,13 +115,12 @@ test('every ground surface and every stander goes through the terrain', () => {
     assert.doesNotMatch(read('editor/src/TilesetPaletteViewer.js'), /createLayerTab\('T'/);
     const bar = read('editor/src/BuildHotbar.js');
     // The ground's brushes, dunes, the painted grounds and rock, then the water, then the map's biome and the land past its border.
-    assert.match(bar, /static TERRAIN = \['raise', 'lower', 'smooth', 'flatten', 'dunes', 'ground', 'terase', 'path', 'rock', 'pour', 'river', 'drain', 'look', 'biome', 'sky', 'surround'\];/);
+    assert.match(bar, /static TERRAIN = \['raise', 'lower', 'smooth', 'flatten', 'dunes', 'ground', 'terase', 'path', 'rock', 'tunnel', 'pour', 'river', 'drain', 'look', 'biome', 'sky', 'surround'\];/);
     assert.match(bar, /if \(!terrain\.active\) terrain\.activate\(\);\n\s*terrain\.setMode\(BuildHotbar\.TERRAIN_MODE\[slot\]\);/);
     assert.match(read('editor/src/main.js'), /onTerrainTabSelected = \(\) => \{/);
     assert.match(read('editor/index.html'), /src\/TerrainManager\.js/);
-    const manager = read('editor/src/I18nManager.js');
     for (const key of ['terrain.hint', 'terrain.raise', 'terrain.flatten', 'terrain.clear', 'terrain.needs3D', 'terrain.undo']) {
-        assert.equal((manager.match(new RegExp(`'${key.replace('.', '\\.')}': `, 'g')) || []).length, 18, key);
+        assert.deepEqual(missingKey(key), [], key);
     }
 });
 

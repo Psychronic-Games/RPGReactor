@@ -9,7 +9,7 @@ const hash = a => crypto.createHash('sha256').update(new Uint8Array(a.buffer,a.b
 
 test('aquatic type selectors persist, reject unknown values, retain custom controls and randomize deterministically', () => {
     for(const [key,def] of Object.entries(Forms.MARINE_TYPES))for(const [type]of def.choices){
-        const r=variant(def.kind,key,type);assert.equal(r[key],type);assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),r);
+        const r=variant(def.kind,key,type);assert.equal(r[key],type);assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),{...r,shading:'standard'});
         const custom=Q.Model.normalize({...r,colors:{...r.colors,coat:'#123456'},jawOpen:.8,toothSize:1.4});assert.equal(custom.colors.coat,'#123456');assert.equal(custom.jawOpen,.8);
         assert.equal(Q.Creature.normalizeRecipe({...r,[key]:'unknown'})[key],def.choices[0][0]);
     }

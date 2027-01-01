@@ -7,6 +7,7 @@ const { runtimeSource } = require('./helpers/runtime-source.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { english } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const url = require('node:url');
 const vm = require('node:vm');
@@ -176,7 +177,7 @@ test('the list offers Preview, refuses a sequence with a fault, and swaps in Sto
     };
     const handlers = {};
     const container = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, contains: () => true };
-    const editor = new E({ container, tt: text => text, t: () => 'levels', preview, projectPath: () => '/project' });
+    const editor = new E({ container, tt: english.tText, t: () => 'levels', preview, projectPath: () => '/project' });
     const click = action => handlers.click({ preventDefault() {}, target: { closest: () => ({ dataset: { action, path: '' } }) } });
 
     editor.load({ enabled: false, entries: [{ type: 'track', name: '' }] });

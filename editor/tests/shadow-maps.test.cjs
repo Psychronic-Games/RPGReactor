@@ -515,7 +515,7 @@ test('both viewports render the maps once a frame before the first pass, and the
     assert.match(three, /Reactor3D\.SHADOW_LAYER_STATIC, this\._static, tile\.candidate && tile\.candidate\.carrier\);/, 'a light never shadows from the model it rides');
     assert.match(three, /Reactor3D\.SHADOW_LAYER_DYNAMIC, roots, tile\.candidate && tile\.candidate\.carrier\);/);
     assert.match(three, /const hide = exclude && exclude\.parent && exclude\.visible \? exclude : null;\s*if \(hide\) hide\.visible = false;/);
-    assert.match(three, /body: spec\.body,\n[\s\S]{0,300}?carrier: object\n\s*\};/, 'a model effect light names its carrier');
+    assert.match(three, /body: spec\.body,[\s\S]{0,300}?carrier: object\n\s*\};/, 'a model effect light names its carrier');
     assert.match(three, /carrier: light\.carrier \|\| null\n\s*\}\);/, 'and the candidate carries it to the rows');
     // A nested render must not walk the scene's matrices six times a row, nor paint a background into the atlas.
     assert.match(three, /renderer\.autoClear = false;\s*scene\.matrixWorldAutoUpdate = false;\s*scene\.background = null;/);

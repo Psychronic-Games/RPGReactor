@@ -70,7 +70,7 @@ test('a flat map keeps its painted ground, the land past its border and its batt
 //-----------------------------------------------------------------------------
 // Pieces
 
-test('a piece laid over the same piece with another finish, surface, frame or size takes it', () => {
+test('a piece laid over the same piece with another finish, surface or frame takes it, and a shape of another size stands with it', () => {
     // "The same piece again changes nothing" compared the kind, the turn and the material only, as
     // pieces had nothing else when it was written: a click with another finish in hand did nothing.
     const map = mapOf(8, 8, 1);
@@ -96,8 +96,11 @@ test('a piece laid over the same piece with another finish, surface, frame or si
     assert.equal(elevation.pieceAt(map, 4, 2, 0).frame.style, 'arched');
 
     const box = elevation.setPiece(map, { kind: 'box', x: 6, y: 6, z: 0, material: 'Stone', size: [1, 1, 1] });
-    assert.equal(elevation.setPiece(map, { kind: 'box', x: 6, y: 6, z: 0, material: 'Stone', size: [2, 1, 2] }), box);
-    assert.deepEqual(elevation.pieceAt(map, 6, 6, 0).size, [2, 1, 2]);
+    assert.equal(elevation.setPiece(map, { kind: 'box', x: 6, y: 6, z: 0, material: 'Stone', size: [1, 1, 1] }), box, 'the same shape again writes nothing');
+    // Shapes overlap freely: one of another size stands beside the first and takes nothing away.
+    const larger = elevation.setPiece(map, { kind: 'box', x: 6, y: 6, z: 0, material: 'Stone', size: [2, 1, 2] });
+    assert.notEqual(larger, box);
+    assert.deepEqual(elevation.pieces(map).filter(piece => piece.kind === 'box').map(piece => piece.size), [[1, 1, 1], [2, 1, 2]]);
 });
 
 //-----------------------------------------------------------------------------

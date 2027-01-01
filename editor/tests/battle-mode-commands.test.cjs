@@ -6,6 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { english } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const { fightWorld, event, page } = require('./helpers/fight-world.cjs');
 
@@ -13,6 +14,9 @@ const FightCommandEditor = require('../src/event/commands/FightCommandEditor.js'
 const EventCommandList = require('../src/event/EventCommandList.js');
 const EventEditor = require('../src/event/EventEditor.js');
 const BattleProcessingEditor = require('../src/event/commands/BattleProcessingEditor.js');
+// With no translator loaded the words are English as written, less the mark that picks a meaning ("Action¦battle").
+const plainWords = FightCommandEditor._t;
+FightCommandEditor._t = (text, params) => plainWords(english.tText(text), params);
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const end = { code: 0, indent: 0, parameters: [] };
 

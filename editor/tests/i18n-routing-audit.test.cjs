@@ -161,7 +161,8 @@ test('the map info bar lays its halves out in one row instead of overlapping', (
     const css = read('css/styles.css');
     const rule = selector => (css.match(new RegExp(`\\n\\s*${selector.replace(/[#-]/g, '\\$&')} \\{([^}]*)\\}`)) || [])[1] || '';
     assert.match(rule('#map-info-content'), /justify-content: space-between/);
-    assert.match(rule('#map-info-left'), /min-width: 0/);
+    assert.match(rule('#map-info-content'), /flex-wrap: wrap/);
+    assert.match(rule('#map-info-left'), /max-width: 100%/);
     assert.doesNotMatch(rule('#map-info-left') + rule('#map-info-right'), /position: absolute/);
     assert.match(read('src/main.js'), /mapInfoContent\.style\.display = 'flex'/);
 });

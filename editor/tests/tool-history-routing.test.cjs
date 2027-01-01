@@ -101,9 +101,9 @@ test('a map switch keeps the Build bar up with the tool in hand', () => {
     assert.match(main, /else if \(this\.lightingManager\?\.active\) this\.claimMapTool\('lighting'\);\s*\/\/[^\n]*\n\s*else if \(this\.buildHotbar\?\.visible && \['pieces', 'terrain', 'models'\]\.includes\(this\.mapTool\)\) this\.claimMapTool\(this\.mapTool\);\s*else if \(this\.buildHotbar\?\.visible\) this\.buildHotbar\.show\(\);/);
 });
 
-test('Escape in Lighting claims the key only when the tool let go of something', () => {
+test('Escape in Lighting lets go of one thing at a time, then closes the tool', () => {
     withWindow({ uiManager: { isEditorModalOpenForGlobalShortcuts: () => false } }, () => {
-        global.document = { activeElement: { tagName: 'BODY' } };
+        global.document = { activeElement: { tagName: 'BODY' }, removeEventListener() {} };
         try {
             const manager = new LightingManager({ tilemapManager: { currentMap: { id: 1, width: 5, height: 5 } } });
             manager.render = manager._syncPanel = manager._sync3D = manager._syncAddButtons = () => {};
@@ -112,10 +112,14 @@ test('Escape in Lighting claims the key only when the tool let go of something',
             manager.selectedId = 'light1';
             assert.equal(escape(), true, 'a selected light goes first');
             assert.equal(manager.selectedId, null);
-            assert.equal(escape(), false, 'nothing held: the map\'s own selection is next');
             manager.armPlacement('point');
             assert.equal(escape(), true);
             assert.equal(manager.placing, null);
+            assert.equal(manager.active, true);
+            manager._destroyPanel = manager._clear3D = manager._unbindPointer = manager._unbind3DPointer = () => {};
+            assert.equal(escape(), true, 'nothing held: the tool closes');
+            assert.equal(manager.active, false);
+            assert.equal(escape(), false, 'closed, the key is the map\'s');
         } finally { delete global.document; }
     });
 });

@@ -91,7 +91,7 @@ test('the list shows a stored 0 as 0, and a missing Wait as no wait', () => {
     for (const stale of ['params[2] || 60', 'params[10] || 60', 'params[1] || 60', 'params[0] || 60']) {
         assert.ok(!list.includes(stale), stale);
     }
-    assert.match(list, /tt\(itemTypes\[params\[1\]\] \|\| 'Key'\)/, 'Select Item with no type is a key item, as in the game');
+    assert.match(list, /tt\(itemTypes\[params\[1\]\] \|\| 'Key Item'\)/, 'Select Item with no type is a key item, as in the game');
     for (const [file, index] of [['ShowBalloonIconEditor', 2], ['TintScreenEditor', 2], ['FlashScreenEditor', 2], ['ShakeScreenEditor', 3],
         ['SetWeatherEffectEditor', 3], ['TintPictureEditor', 3], ['MovePictureEditor', 11]]) {
         const source = fs.readFileSync(src('event', 'commands', file + '.js'), 'utf8');

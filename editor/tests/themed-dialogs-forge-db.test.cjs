@@ -704,7 +704,7 @@ test('the new titles and buttons are translated in every language', () => {
     // The Animations page says one word for a frame: in its list, in its counter and in the question.
     for (const locale of locales) {
         const word = text[locale].Frame;
-        assert.equal(`${word}:`, text[locale]['Frame:'], `${locale}: the frame list and the counter`);
+        assert.equal(`${word}:`, text[locale]['Frame:'].replace('：', ':'), `${locale}: the frame list and the counter`);
         assert.ok(text[locale]['Remove frame {number}?'].toLowerCase().includes(word.slice(0, 5).toLowerCase()), `${locale}: the question says "${word}"`);
         // The heading over the list says it too.
         const counted = text[locale]['Frames:'].replace(/\s*[:：]\s*$/, '');

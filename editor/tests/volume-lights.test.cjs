@@ -125,7 +125,7 @@ test('in volume mode syncLights writes uniforms and bodies, never quads or a pas
     assert.match(volume, /cosHalf = Math\.cos\(\(Math\.min\(angle, 178\) \* Math\.PI\) \/ 360\);/);
     assert.match(volume, /gain = intensity \* Reactor3D\.VOLUME_LIGHT_GAIN/);
     assert.match(volume, /new THREE\.SphereGeometry\(1, 24, 16\)/, 'a point light has a sphere');
-    assert.match(volume, /new THREE\.ConeGeometry\(1, 1, 32, 1, true\)/, 'a spot has a cone');
+    assert.match(volume, /new THREE\.ConeGeometry\(1, 1, 96, 1, true\)/, 'a spot has a cone');
     assert.match(volume, /cone\.quaternion\.setFromUnitVectors\(down, aimVector\)/);
     assert.match(volume, /depthWrite: false,\n\s*depthTest: true,/, 'bodies are hidden by walls and never hide each other');
     assert.match(volume, /blending: THREE\.AdditiveBlending/);

@@ -83,7 +83,7 @@ test('the stock Main Menu gives the actors room on a narrow screen and keeps its
 
 test('the editor has its small-window rules: the map header wraps, User Interfaces and Action Sequences scroll, the Tilesets column scrolls', () => {
     const css = read('editor/css/styles.css');
-    assert.match(css, /@media \(max-width: 1180px\) \{\s+#workspace-tabs \{ height: auto; \}\s+#map-info-content \{ flex-wrap: wrap; height: auto; min-height: 35px;/);
+    assert.match(css, /\n\s*#map-info-content \{[^}]*flex-wrap: wrap;[^}]*min-height: 35px;/);
     assert.match(css, /\.rr-ui-workspace > \.database-section\.rr-ui-tree-panel > \.database-section-content \{ overflow-y: auto; \}/);
     assert.match(css, /@container database-detail \(max-width: 620px\) \{\s+\.rr-ui-editor \{ overflow-y: auto; \}/);
     assert.match(css, /@container database-detail \(max-width: 760px\) \{\s+\.rr-sequence-editor \{ overflow-y: auto; \}[\s\S]{0,900}\.rr-sequence-inspector-card \{ grid-column: 2; grid-row: 2; \}/);

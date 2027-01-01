@@ -1648,7 +1648,7 @@ class TerrainManager {
         const res = this.pathTypeIndex(true);
         if (res.index < 0) return false;
         const at = { x: point.x + 0.5, y: point.y + 0.5 };
-        this._groundStroke = { saved, typesChanged: res.created, region: null, last: null, path: { index: res.index, start: this.pathShape === 'line' ? at : null, trail: [at] } };
+        this._groundStroke = { saved, typesChanged: res.created, region: null, last: null, path: { index: res.index, base: ground.snapshot(map), start: this.pathShape === 'line' ? at : null, trail: [at] } };
         if (res.created) this.announceGround(null, true);
         return this.pathDab(point, true);
     }
@@ -1660,7 +1660,8 @@ class TerrainManager {
         let changed;
         if (stroke.path.start) {
             if (!first && stroke.last && Math.hypot(at.x - stroke.last.x, at.y - stroke.last.y) < 0.25) return false;
-            ground.restore(map, stroke.saved);
+            // (`saved` is from before the road's own type was added; the line is laid again over the ground that has it.)
+            ground.restore(map, stroke.path.base);
             const from = stroke.path.start;
             changed = ground.paintMany(map, stroke.path.index, [[from.x, from.y]].concat(TerrainManager.strokePoints(from, at, spacing)), brush);
             const reach = brush.radius + 1, line = { x0: Math.floor(Math.min(from.x, at.x, stroke.last ? stroke.last.x : at.x) - reach), y0: Math.floor(Math.min(from.y, at.y, stroke.last ? stroke.last.y : at.y) - reach),

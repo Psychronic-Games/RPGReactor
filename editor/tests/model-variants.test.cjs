@@ -148,7 +148,7 @@ test('an effect names the variants that wear it; with no list every one does', (
         const parade = R.readModelEffects(json, spec('Parade'));
         const holder = { variant: 'Parade', object: null, effects: parade,
             lights: { lamp: { effect: parade[1], until: 0 } }, anchored: [{ triggered: 'muzzle' }, { triggered: 'lamp-glow' }, {}] };
-        holder.object = {};
+        holder.object = { traverse() {} };
         const keep = [R.applyModelSurface, R.applyModelLook];
         R.applyModelSurface = R.applyModelLook = () => {};
         try { R.refreshModelVariant(holder, spec('Black')); } finally { [R.applyModelSurface, R.applyModelLook] = keep; }
@@ -262,7 +262,7 @@ test('the adjustment is placed round the texture read, once, leaving the chunk f
     R.applyModelLook(litObject, { color: { mode: 'adjust', hue: 30, saturation: 1, brightness: 1 }, texture: '', model: 'M' });
     R.litMaterial(lit);
     assert.equal((lit.customProgramCacheKey().match(/\|look/g) || []).length, 1, 'one key part, lit after the look or before');
-    assert.match(read('runtime/reactor_3d_lighting.js'), /Reactor3D\.injectShine\(this, shader\);\n\s+\/\/ A model variant's color adjustment, last[^\n]*\n\s+if \(Reactor3D\.injectLook\) Reactor3D\.injectLook\(this, shader\);/);
+    assert.match(read('runtime/reactor_3d_lighting.js'), /Reactor3D\.injectShine\(this, shader\);\n\s+Reactor3D\.injectStylizedShading\(this, shader\);\n\s+\/\/ A model variant's color adjustment, last[^\n]*\n\s+if \(Reactor3D\.injectLook\) Reactor3D\.injectLook\(this, shader\);/);
 });
 
 test('a script gives a live character another variant: its spec carries it, built once per change', () => {

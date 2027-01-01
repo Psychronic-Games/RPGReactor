@@ -14,14 +14,14 @@ const plain=r=>JSON.parse(JSON.stringify(r));
 test('catalog selections start from their own defaults across animals, variants and humanoids',()=>{
     const b=builder();click(b,{act:'kind',id:'bee'});range(b,'girth',1.8);range(b,'wingSize',2);
     b._set('colors.coat','#ff00ff');b._set('anatomy.detail',true);b._commit();
-    click(b,{act:'kind',id:'crab'});assert.deepEqual(plain(b.recipe),Q.Creature.kindRecipe('crab'));
+    click(b,{act:'kind',id:'crab'});assert.deepEqual(plain(b.recipe),{...Q.Creature.kindRecipe('crab'),shading:'standard'});
     range(b,'appendageLength',2);b._onInput({target:{tagName:'SELECT',dataset:{path:'crabType'},value:'fiddlerCrab'}},true);
-    assert.deepEqual(plain(b.recipe),Q.Creature.withVariant(Q.Creature.kindRecipe('crab'),'crabType','fiddlerCrab'));
+    assert.deepEqual(plain(b.recipe),{...Q.Creature.withVariant(Q.Creature.kindRecipe('crab'),'crabType','fiddlerCrab'),shading:'standard'});
     click(b,{act:'species',id:'elf'});range(b,'weight',1.5);b._set('shapes.noseWidth',1.5);b._commit();
     click(b,{act:'species',id:'dwarf'});assert.deepEqual(plain(b.recipe),Q.Model.withSpecies({},'dwarf'));
-    click(b,{act:'kind',id:'avian'});assert.deepEqual(plain(b.recipe),Q.Creature.kindRecipe('avian'));
+    click(b,{act:'kind',id:'avian'});assert.deepEqual(plain(b.recipe),{...Q.Creature.kindRecipe('avian'),shading:'standard'});
     click(b,{act:'plan',plan:'human'});assert.deepEqual(plain(b.recipe),Q.Model.normalize({plan:'human'}));
-    click(b,{act:'plan',plan:'quadruped'});assert.deepEqual(plain(b.recipe),Q.Creature.kindRecipe('dog'));
+    click(b,{act:'plan',plan:'quadruped'});assert.deepEqual(plain(b.recipe),{...Q.Creature.kindRecipe('dog'),shading:'standard'});
 });
 
 test('switching presets retires pending slider work, view caches and obsolete color callbacks',()=>{
@@ -36,7 +36,7 @@ test('switching presets retires pending slider work, view caches and obsolete co
     const fresh=plain(b.recipe);b._shapeDone({result:7});
     b._onInput({target:{isConnected:false,type:'range',dataset:{path:'girth'},value:'2'}},true);
     b._onInput({target:{tagName:'SELECT',dataset:{path:'morphology'},value:'avian'}},true);
-    assert.deepEqual(plain(b.recipe),fresh);assert.deepEqual(fresh,Q.Creature.kindRecipe('bee'));
+    assert.deepEqual(plain(b.recipe),fresh);assert.deepEqual(fresh,{...Q.Creature.kindRecipe('bee'),shading:'standard'});
     // The shaper itself stays (it holds only the body pack): its unfinished shape is dropped, not the worker.
     assert.equal(stopped,0);assert.equal(applied,0);assert.equal(rebuilt,0);assert.equal(b._view.structure,null);
     assert.equal(b._view.height,0);assert.equal(b.pose,'idle');assert.equal(b.extreme,false);assert.equal(b._heldName,'');
@@ -46,7 +46,7 @@ test('switching presets retires pending slider work, view caches and obsolete co
 test('cat breeds and paired humanoid heads start fresh and survive undo',()=>{
     const b=builder();click(b,{act:'kind',id:'cat'});range(b,'snoutLength',1.5);
     b._onInput({target:{tagName:'SELECT',dataset:{path:'catType'},value:'persian'}},true);
-    assert.deepEqual(plain(b.recipe),Q.Creature.withVariant(Q.Creature.kindRecipe('cat'),'catType','persian'));
+    assert.deepEqual(plain(b.recipe),{...Q.Creature.withVariant(Q.Creature.kindRecipe('cat'),'catType','persian'),shading:'standard'});
     const persian=plain(b.recipe);click(b,{act:'species',id:'hydrata'});assert.equal(b.recipe.head.heads,2);
     click(b,{act:'species',id:'dragonborn'});assert.equal(b.recipe.head.heads,undefined);
     b._history(-1);assert.equal(b.recipe.head.heads,2);b._history(-1);assert.deepEqual(plain(b.recipe),persian);

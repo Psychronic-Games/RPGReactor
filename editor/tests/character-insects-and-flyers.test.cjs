@@ -14,7 +14,7 @@ function build(kind) {
 test('new creature recipes round trip and every exposed variant has bounded preview/save geometry', () => {
     for (const kind of kinds) {
         const r = Q.Creature.kindRecipe(kind);
-        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))), r, kind);
+        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))), {...r,shading:'standard'}, kind);
         const variants = Forms.variantsFor(r);
         const recipes = variants.length ? variants[0].choices.map(([id]) => Q.Creature.withVariant(r, variants[0].key, id)) : [r];
         for (const recipe of recipes) for (const quality of ['preview', 'save']) {

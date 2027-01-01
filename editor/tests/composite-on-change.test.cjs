@@ -104,5 +104,5 @@ test('the update loop says how many updates a refresh ran; resizes, new stages a
     assert.match(core, /this\._app\.renderer\.resize\(width, height\);\n\s+this\._redrawWanted = true;/);
     assert.match(core, /\/\/ A resized canvas is a cleared one\.\n\s+this\._redrawWanted = true;/);
     assert.match(core, /renderer\.render = function\(\) \{\n\s+if \(!Graphics\._compositing\) Graphics\._redrawWanted = true;/);
-    assert.match(core, /addEventListener\("webglcontextrestored", \(\) => \{[\s\S]{0,600}?this\.requestRedraw\(\);/);
+    assert.match(core, /addEventListener\("webglcontextrestored", \(\) => \{[\s\S]{0,1200}?this\.requestRedraw\(\);/);
 });

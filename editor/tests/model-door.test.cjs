@@ -136,7 +136,7 @@ test('the door is a choice of the Animate chooser, its card and area wired into 
     assert.match(editor, /this\.doorPanel\.renderCard\(card\)/);
     assert.match(editor, /this\.doorPanel && this\.doorPanel\.press\(event\)/);
     assert.match(editor, /this\.doorPanel\?\.frame\(\);/);
-    assert.match(editor, /this\.rawSurface, this\.rawDoor\)\);/);
+    assert.match(editor, /this\.rawSurface, this\.rawDoor, this\.rawShading\)\);/);
     assert.match(read('index.html'), /src="src\/database\/ModelDoorPanel\.js"/);
     // The door's animations are held poses: open stays open until close.
     const panel = read('src/database/ModelDoorPanel.js');

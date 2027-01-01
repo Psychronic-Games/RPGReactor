@@ -2,6 +2,7 @@ const { source3D } = require('./helpers/runtime-3d-source.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { missingKey } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 
 const editorRoot = path.resolve(__dirname, '..');
@@ -130,9 +131,8 @@ test('placed models light the map view through their light effects', () => {
     assert.match(lighting, /if \(!this\.lit\(this\.map\(\), modelLights\.length, true\)\) \{/, 'a map lit only by its models still feeds');
     // A carried light that flickers or pulses keeps the view drawing; a steady one is drawn on change.
     assert.match(map3d, /const light = play\.light && play\.effect && play\.effect\.light;\s*if \(light && \(light\.flicker \|\| light\.pulse\)\) return true;/, 'and keeps the view drawing while it moves');
-    const i18n = fs.readFileSync(path.join(editorRoot, 'src', 'I18nManager.js'), 'utf8');
     for (const key of ['r3dfx.typeLight', 'r3dfx.lightDuration', 'r3dfx.lightBody']) {
-        assert.equal((i18n.match(new RegExp('"' + key.replace('.', '\\.') + '": "', 'g')) || []).length, 18, key + ' in every locale');
+        assert.deepEqual(missingKey(key), [], key + ' in every locale');
     }
 });
 

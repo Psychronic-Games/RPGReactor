@@ -3241,7 +3241,7 @@ class BuildHotbar {
         if (!this.visible) return;
         const target = event.target;
         const isTyping = typeof UIManager !== 'undefined' && UIManager.isTextEntry
-            ? UIManager.isTextEntry(target)
+            ? UIManager.isTextEntry(target) || target?.tagName === 'SELECT'
             : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
                 || (target.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(target.type || ''))));
         if (isTyping || event.ctrlKey || event.metaKey || event.altKey) return;

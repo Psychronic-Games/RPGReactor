@@ -6,7 +6,7 @@ const hash=a=>crypto.createHash('sha256').update(new Uint8Array(a.buffer,a.byteO
 
 test('worm type retains legacy defaults and persists editable Goa\'uld anatomy through UI choices and recipes',()=>{
     const earth=Q.Creature.kindRecipe('worm'),r=recipe();assert.equal(earth.wormType,'earthworm');assert.equal(earth.eyeCount,0);assert.equal(r.wormType,'goauld');assert.equal(r.eyeCount,2);assert.equal(r.jawOpen,.7);
-    assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),r);assert.deepEqual(Q.Creature.normalizeRecipe({kind:'worm',wormType:'goauld'}),r);
+    assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),{...r,shading:'standard'});assert.deepEqual(Q.Creature.normalizeRecipe({kind:'worm',wormType:'goauld'}),r);
     assert.equal(Q.Creature.normalizeRecipe({...r,wormType:'invalid'}).wormType,'earthworm');
     const custom=Q.Creature.normalizeRecipe({...r,eyeCount:6,finSize:1.7,jawOpen:.25,colors:{...r.colors,coat:'#123456',eye:'#abcdef'}});assert.equal(custom.eyeCount,6);assert.equal(custom.colors.eye,'#abcdef');assert.equal(custom.colors.coat,'#123456');assert.equal(custom.jawOpen,.25);
     for(const key of ['jawOpen','toothSize','finSize','appendageLength']){assert.ok(Q.Creature.slidersFor(r).some(s=>s.key===key));assert.ok(!Q.Creature.slidersFor(earth).some(s=>s.key===key));}
@@ -43,7 +43,7 @@ test('tapeworm, leech, roundworm and bristleworm have distinct bounded anatomy a
     const variants=new Map();
     for(const type of ['tapeworm','leech','roundworm','bristleworm'])for(const quality of ['preview','save'])for(const over of [{},{segments:32,girth:1.5,chestDepth:.8,appendageLength:1.6}]){
         const r={...Q.Creature.withVariant(Q.Creature.kindRecipe('worm'),'wormType',type),...over},b=Q.Model.build(null,r,{}, {quality}),report=Q.inspect(b,{recipe:r});assert.deepEqual(report.issues,[],type+'/'+quality);assert.ok(report.summary.triangles<65000,type+' budget');assert.ok(b.bones.length<128);
-        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),r);assert.ok(b.clips.some(c=>c.name==='Walk'));
+        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),{...r,shading:'standard'});assert.ok(b.clips.some(c=>c.name==='Walk'));
         const body=b.parts.find(p=>p.name==='Body'),extent=axis=>{let lo=Infinity,hi=-Infinity;for(let i=axis;i<body.positions.length;i+=3){lo=Math.min(lo,body.positions[i]);hi=Math.max(hi,body.positions[i]);}return hi-lo;};
         if(type==='tapeworm'){assert.ok(extent(0)>extent(1)*7,'flat ribbon');assert.equal(b.parts.filter(p=>p.name.startsWith('Scolex sucker')).length,4);assert.ok(b.parts.some(p=>p.name==='Scolex'));assert.ok(!b.parts.some(p=>p.name==='Mouth'));}
         if(type==='leech'){assert.ok(extent(0)>extent(1)*2);for(const n of ['Anterior sucker','Posterior sucker'])assert.ok(b.parts.some(p=>p.name===n));}

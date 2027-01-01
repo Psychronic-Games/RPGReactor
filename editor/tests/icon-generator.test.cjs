@@ -2,6 +2,7 @@
 // Forge › Icon Generator (owner, 2026-12-16): pixel-art icons from words with Solstice 62M, downloaded when wanted,
 // written into the project's IconSet without touching any other icon, or saved one by one.
 const test = require('node:test');
+const { missingKey } = require('./helpers/i18n-tables.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -65,8 +66,7 @@ test('putting an icon in the IconSet changes that cell alone: every other pixel,
 });
 
 test('its name and description are in every language', () => {
-    const strings = read('src/I18nManager.js');
-    for (const key of ['menu.iconGenerator', 'forge.iconGenerator.description']) assert.equal((strings.match(new RegExp(`"${key.replace('.', '\\.')}": "`, 'g')) || []).length, 18, key);
+    for (const key of ['menu.iconGenerator', 'forge.iconGenerator.description']) assert.deepEqual(missingKey(key), [], key);
 });
 
 test('the model is chosen from a list, and the IconSet is shown as large as fits', () => {

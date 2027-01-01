@@ -6,6 +6,7 @@ const { runtimeSource } = require('./helpers/runtime-source.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { missingKey } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const vm = require('node:vm');
 const read = p => fs.readFileSync(path.resolve(__dirname, '..', '..', p), 'utf8');
@@ -386,13 +387,13 @@ test('building happens in the world: the hammer in the toolbar opens a bar over 
     assert.ok(viewSource.includes("manager.moveSelectionBy(dx, dy, false)"), "dragging a selected piece moves the whole box");
     const barSrc2 = read('editor/src/BuildHotbar.js');
     assert.match(barSrc2, /build.selectedMany/);
-    for (const key of ['build.selectedMany', 'build.manyHint', 'build.boxHint']) assert.equal((read('editor/src/I18nManager.js').match(new RegExp('"' + key.replace(/\./g, '\\.') + '":', 'g')) || []).length, 18, key + ' in 18 locales');
+    for (const key of ['build.selectedMany', 'build.manyHint', 'build.boxHint']) assert.deepEqual(missingKey(key), [], key + ' in every language');
     assert.match(viewSource, /if \(event\?\.detail\?\.pieces && this\.updatePiecesInPlace\(event\.detail\.region \|\| null\)\) return;/, 'a piece edit never rebuilds the scene');
     assert.match(viewSource, /loadMaterial: name => materials\[name\] \|\| null/);
     assert.match(viewSource, /const target = \{ x, y, z: Math\.min\(max, z\), side: sideName, faceCell, height: Math\.max\(0, rel\), top, pointY: point\.y, point: \{ x: point\.x, z: point\.z \} \};/, 'a target knows the face it points at, and how high');
     const i18n = read('editor/src/I18nManager.js');
     for (const key of ['pieces.hint', 'pieces.piece', 'pieces.kind.wall', 'pieces.kind.block', 'pieces.kind.fence', 'pieces.material', 'pieces.plain', 'pieces.materialsHint', 'pieces.turn', 'pieces.level', 'pieces.place', 'pieces.erase', 'pieces.undo', 'pieces.redo', 'pieces.clear', 'pieces.keys', 'pieces.needs3D', 'pieces.count']) {
-        assert.equal((i18n.match(new RegExp('"' + key.replace(/\./g, '\\.') + '": "', 'g')) || []).length, 18, key + ' in 18 locales');
+        assert.deepEqual(missingKey(key), [], key + ' in every language');
     }
     // The manager's stroke: one piece per new cell or level, undo per stroke, a right-click outside a stroke.
     const context = { console, window: {}, document: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} }, CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } } };
@@ -617,7 +618,7 @@ test('a structure plan builds rooms, walls, doors on shared walls, a stairwell a
     assert.ok(demo.size[0] >= 40 && demo.size[1] >= 40, 'the Manor plan is building-sized: ' + demo.size);
     const i18n = read('editor/src/I18nManager.js');
     for (const key of ['pieces.structure', 'pieces.stamp', 'pieces.stampHint', 'pieces.structureNone', 'pieces.noStructures', 'pieces.move', 'pieces.moveHint', 'pieces.removeStructure', 'pieces.notStructure', 'pieces.structureSelected', 'pieces.rotate', 'pieces.scale', 'pieces.detached', 'pieces.grouped']) {
-        assert.equal((i18n.match(new RegExp('"' + key.replace(/\./g, '\\.') + '": "', 'g')) || []).length, 18, key + ' in 18 locales');
+        assert.deepEqual(missingKey(key), [], key + ' in every language');
     }
 });
 

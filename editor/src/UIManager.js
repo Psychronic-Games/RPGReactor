@@ -662,8 +662,9 @@ class UIManager {
 
             const activeElement = document.activeElement;
             // Only treat real text-entry controls as typing; sliders and checkboxes never swallow Delete/Ctrl+D!
+            // A focused dropdown keeps its keys: Delete there never takes the selected object.
             const isTextInput = UIManager.isTextEntry
-                ? UIManager.isTextEntry(activeElement)
+                ? UIManager.isTextEntry(activeElement) || activeElement?.tagName === 'SELECT'
                 : !!(activeElement && (
                     activeElement.tagName === 'TEXTAREA' ||
                     activeElement.tagName === 'SELECT' ||

@@ -146,7 +146,7 @@ test('a kind that is written and is not a name is a motorcycle, and the validato
 
 test('typeOf({ kind: "motorcycle" }) returns every field filled', () => {
     const type = V.typeOf({ kind: 'motorcycle' });
-    assert.deepEqual(Object.keys(type).sort(), ['arrives', 'bgm', 'body', 'camera', 'encounters', 'flight', 'passability', 'handling', 'id', 'k', 'kind', 'leans', 'leaveTerm', 'medium',
+    assert.deepEqual(Object.keys(type).sort(), ['arrives', 'bgm', 'body', 'camera', 'encounters', 'flight', 'passability', 'handling', 'id', 'interfaceId', 'k', 'kind', 'leans', 'leaveTerm', 'medium',
         'model', 'name', 'note', 'played', 'posture', 'prompt', 'promptTerm', 'rider', 'sheet', 'sounds', 'stance', 'turnsInPlace', 'walks'].sort());
     assert.deepEqual(plain(type.handling), plain(V.KINDS.motorcycle.handling));
     assert.deepEqual(plain(type.body), { height: 2.6, radius: 0.45 });

@@ -29,7 +29,7 @@ test('cat breeds round trip with distinct proportions, coat patterns and bounded
  const type=Q.Creature.variantsFor(Q.Creature.kindRecipe('cat'))[0];assert.equal(type.key,'catType');assert.equal(type.choices.length,7);
  const summaries={};
  for(const [id]of type.choices){
-  const r=Q.Creature.withVariant(Q.Creature.kindRecipe('cat'),'catType',id);assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),r);
+  const r=Q.Creature.withVariant(Q.Creature.kindRecipe('cat'),'catType',id);assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))),{...r,shading:'standard'});
   for(const quality of ['preview','save']){
    const b=Q.Creature.build(r,{quality}),checked=Q.inspect(b,{recipe:r});assert.deepEqual(checked.issues,[],id+'/'+quality);assert.ok(checked.summary.triangles<100000,id+' triangles '+checked.summary.triangles);assert.ok(b.parts.some(p=>p.name==='Whiskers'));summaries[id]=checked.summary;
   }

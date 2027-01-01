@@ -5,6 +5,7 @@ const { source3D } = require('./helpers/runtime-3d-source.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { missingKey } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 const vm = require('node:vm');
 const read = p => fs.readFileSync(path.resolve(__dirname, '..', '..', p), 'utf8');
@@ -160,7 +161,7 @@ test('the terrain tab pours into a hollow, previews it under the pointer, remove
     assert.match(view, /if \(mode === 'look'\) this\.pointer\.across = \{ from: 'terrain' \};/, 'Look picks with a click, settled on release');
     assert.match(view, /manager\.hoverAt\?\.\(point\);/, 'the pointer previews the hollow');
     for (const key of ['terrain.water', 'terrain.waterPour', 'terrain.waterErase', 'terrain.waterFull', 'terrain.waterHint', 'terrain.waterCount']) {
-        assert.equal((i18n.match(new RegExp('"' + key.replace(/\./g, '\\.') + '": "', 'g')) || []).length, 18, key + ' in 18 locales');
+        assert.deepEqual(missingKey(key), [], key + ' in every language');
     }
     assert.ok(fs.existsSync(path.resolve(__dirname, '..', '..', 'template/Demo/img/materials/Water.png')));
 });

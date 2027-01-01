@@ -112,7 +112,7 @@ test('community-reviewed Chinese wording wins in the complete editor load order'
     }
     assert.equal(manager.tDbType('actionSequences'), '动作序列');
     assert.equal(manager.t('sidebar.tilesetPalette'), '图块集面板');
-    assert.equal(manager.t('toolbar.title.videoPreviews'), '显示媒体界面预览');
+    assert.equal(manager.t('toolbar.title.videoPreviews'), '显示媒体表面预览');
     assert.equal(manager.t('about.version'), `RPG Reactor v${require('../package.json').version}`);
     assert.equal(manager.t('db.search', { title: '角色' }), '搜索角色...');
 });

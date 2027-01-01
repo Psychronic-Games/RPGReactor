@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { english } = require('./helpers/i18n-tables.cjs');
 const assert = require('node:assert/strict');
 const { boardWorld, motorcycle, bike, event } = require('./helpers/vehicles-board-world.cjs');
 const { runtimeRoot } = require('./helpers/runtime-source.cjs');
@@ -174,7 +175,7 @@ test('a placement is named by its Database entry and unit, covers its Length alo
     setup.addCopy(catalog[1]);Object.assign(catalog[1].copies[0],{startMapId:1,startX:30,startY:20,startDirection:2});
     const previous={window:global.window,Reactor3D:global.Reactor3D,EventManager:global.EventManager,RRVehicles:global.RRVehicles};
     const manager={data:{vehicles:catalog},saveJSON:async(dir,file,data)=>writes.push([file,JSON.parse(JSON.stringify(data))])};
-    global.window={reactor:{databaseManager:manager,projectController:{currentProject:{path:'/project'}}}};
+    global.window={I18n:english,reactor:{databaseManager:manager,projectController:{currentProject:{path:'/project'}}}};
     global.Reactor3D=R;global.EventManager=EventManager;global.RRVehicles=setup;
     try {
         const [first,second]=EventManager.startingVehicles(map);

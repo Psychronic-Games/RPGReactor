@@ -597,7 +597,7 @@ test('a model small in the view has its motion sampled less often: the same rule
     const start = source.indexOf('Reactor3D.ANIMATION_SMALL = ');
     const end = source.indexOf('Reactor3D.MapScene.prototype.syncCharacterModels = ');
     assert.ok(start > 0 && end > start);
-    const R = { instanceSpan: () => 3 };
+    const R = { instanceSpan: () => 3, Sight: { hides: () => false } };
     new Function('Reactor3D', 'Graphics', '$gamePlayer', source.slice(start, end))(R, { frameCount: 0 }, null);
     // A camera at the origin looking down -z (three's convention: the third column of its world matrix is +z).
     const camera = { position: { x: 0, y: 0, z: 0 }, fov: 50, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };

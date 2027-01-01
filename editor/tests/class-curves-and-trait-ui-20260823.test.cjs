@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { missingText } = require('./helpers/i18n-tables.cjs');
 const test = require('node:test');
 
 const srcDir = path.resolve(__dirname, '..', 'src');
@@ -358,8 +359,6 @@ test('the header notes when the target is past where the actors of the class sto
 });
 
 test('the target level tooltips are translated in every locale', () => {
-    const manager = source('I18nManager.js');
-    const locales = (manager.match(/^\s*"([a-zA-Z-]+)": \{$/gm) || []).length;
     for (const phrase of [
         'The level these curves are balanced for. Clear it to follow the actors of this class again.',
         'The highest Max Level among the actors of this class. Type a level to balance the curves for that instead.',
@@ -368,8 +367,7 @@ test('the target level tooltips are translated in every locale', () => {
         'Generate Curve...'
     ]) {
         assert.match(classEditorSource, new RegExp(`tt\\('${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'\\)`));
-        const count = (manager.match(new RegExp(`Object\\.assign\\(RR_TEXT_TRANSLATIONS\\["[a-zA-Z-]+"\\], \\{[^\\n]*"${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'g')) || []).length;
-        assert.equal(count, 17, `${phrase} is translated in ${count} locales, not 17`);
+        assert.deepEqual(missingText(phrase), [], `${phrase} is translated in every locale`);
     }
 });
 

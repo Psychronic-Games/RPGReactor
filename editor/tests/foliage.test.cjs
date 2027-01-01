@@ -377,20 +377,27 @@ test('the foliage eraser takes every kind under the brush, and the bushes in it'
     const tool = Object.create(TerrainManager.prototype);
     const calls = [];
     const foliage = {
-        paint(map, kind, x, y, options) { calls.push([kind, options.erase, options.radius]); return kind === 'grass' ? { x0: 1, y0: 1, x1: 4, y1: 4 } : null; },
-        removeBushes(map, x, y, radius) { calls.push(['bushes', radius]); return true; }
+        eraseAll(map, x, y, radius) { calls.push([x, y, radius]); return Foliage.eraseAll(map, x, y, radius); }
     };
     Object.assign(tool, { mode: 'ferase', radius: 3, strength: 0.5, foliageLevel: 5, foliageLook: {}, _foliageStroke: { saved: null, region: null, last: null, travelled: 0 } });
-    tool.currentMap = () => ({});
+    const Foliage = require(path.join(repoRoot, 'editor/src/utils/MapFoliage.js'));
+    const map = { width: 20, height: 20, reactor3d: { version: 1, mode: '3d' } };
+    for (const kind of ['grass', 'flowers']) Foliage.paint(map, kind, 10.5, 10.5, { radius: 6, strength: 1, level: 9 });
+    Foliage.addBush(map, { x: 11, y: 10, size: 1 });
+    Foliage.addBush(map, { x: 17, y: 17, size: 1 });
+    const planted = (x, y) => Foliage.foliage(map).layers.filter(layer => Foliage.decode(layer.density, 400)[y * 20 + x] > 0).length;
+    assert.equal(planted(10, 10), 2);
+    tool.currentMap = () => map;
     tool.foliage = () => foliage;
     let announced = null;
     tool.announceFoliage = region => { announced = region; };
     assert.equal(tool.isFoliageMode('ferase'), true);
     assert.equal(tool.foliageDab({ x: 10, y: 10 }, true), true);
-    assert.deepEqual(calls.filter(call => call[0] !== 'bushes').map(call => call[0]), TerrainManager.FOLIAGE_MODES.filter(kind => kind !== 'bush'));
-    assert.ok(calls.every(call => call[0] === 'bushes' || call[1] === true), 'every kind is erased');
-    assert.deepEqual(calls[calls.length - 1], ['bushes', 3]);
-    assert.ok(announced && announced.x0 <= 1 && announced.x1 >= 13, 'the map is told of all of it');
+    assert.deepEqual(calls, [[10.5, 10.5, 3]], 'one pass over every kind');
+    assert.equal(planted(10, 10), 0, 'every kind under the brush is gone');
+    assert.equal(planted(10, 15), 2, 'and nothing past it');
+    assert.deepEqual(Foliage.bushes(map).map(bush => bush.x), [17], 'the bush in it too');
+    assert.ok(announced && announced.x0 <= 8 && announced.x1 >= 12, 'the map is told of all of it');
 });
 
 test('a world past the border lays only the plants within reach of the eye, and all of them once it is the map played', () => {

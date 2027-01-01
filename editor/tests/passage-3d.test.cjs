@@ -449,7 +449,7 @@ test('the Edges tick is gone, the legend and the words are in every language, an
     for (const locale of locales) {
         for (const word of words) assert.ok((context.RR_DEEP_TEXT_TRANSLATIONS[locale] || {})[word] || ((context.__T || {})[locale] || {})[word], `${locale}: ${word}`);
         for (const key of ['workspace.passage', 'toolbar.title.showPassage']) assert.ok(context.__S[locale][key], `${locale}: ${key}`);
-        assert.match(context.__S[locale]['toolbar.title.showPassage'], /3D.*3D|ثلاثي الأبعاد.*ثلاثي الأبعاد/, `${locale}: the tooltip speaks of the 3D view`);
+        assert.match(context.__S[locale]['toolbar.title.showPassage'], /3D.*3D|3B.*3B|ثلاثي الأبعاد.*ثلاثي الأبعاد/, `${locale}: the tooltip speaks of the 3D view`);
         assert.notEqual(context.__S[locale]['toolbar.title.showPassage'], context.__S.en['toolbar.title.showPassage'], `${locale}: in its own language`);
     }
     assert.match(context.__S.en['toolbar.title.showPassage'], /^Show where a character can go\. Flat map: .* 3D view: /);

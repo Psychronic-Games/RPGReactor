@@ -736,7 +736,7 @@ test('Select finds water: the nearest thing under the pointer wins, and the bar 
         assert.deepEqual(turned, [['water', region], ['piece', 5, 6], ['model', 7]], 'a model is picked up by its id: the release runs no tool of its own');
     } finally { global.window.reactor = saved; }
     const hotbar = read('editor/src/BuildHotbar.js');
-    assert.match(hotbar, /if \(event\.key === 'Escape' && this\.group\(\) === 'terrain' && this\.terrain\(\)\?\.mode === 'look' && this\.terrain\(\)\.selectedWater\) \{[\s\S]{0,160}this\.terrain\(\)\.selectWater\(null\);/, 'Escape lets the sheet go');
+    assert.match(hotbar, /if \(event\.key === 'Escape' && grp === 'terrain' && ter\) \{[\s\S]{0,400}if \(ter\.mode === 'look' && ter\.selectedWater\) \{[\s\S]{0,160}ter\.selectWater\(null\);/, 'Escape lets the sheet go');
 });
 
 /**

@@ -10,8 +10,8 @@ test('non-humanoid presets normalize, serialize, randomize deterministically and
     for (const k of Forms.KINDS) {
         const r = Q.Creature.kindRecipe(k.kind);
         assert.equal(r.morphology, k.form);
-        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))), r);
-        assert.deepEqual(Q.Model.normalize({ plan: 'quadruped', kind: k.kind }), r);
+        assert.deepEqual(Q.Model.normalize(JSON.parse(JSON.stringify(r))), {...r,shading:'standard'});
+        assert.deepEqual(Q.Model.normalize({ plan: 'quadruped', kind: k.kind }), {...r,shading:'standard'});
         assert.deepEqual(Q.Creature.randomRecipe(123, k.kind), Q.Creature.randomRecipe(123, k.kind));
         for (const s of Forms.SLIDERS) {
             const n = Q.Creature.normalizeRecipe({ ...r, [s.key]: Infinity });

@@ -732,7 +732,7 @@ test('every sentence is in the editor\'s catalog, in English as the checker says
     }
     // "Starting Party" is the group that starts the game, in each language's own word for a party of adventurers.
     assert.deepEqual(['es', 'zh-Hant', 'pt', 'it', 'fr', 'ja', 'ko'].map(locale => RR_I18N_STRINGS[locale]['battleCheck.fix.party']),
-        ['Grupo inicial', '初始隊伍', 'Grupo inicial', 'Gruppo iniziale', 'Groupe de départ', '初期パーティー', '초기 파티']);
+        ['Grupo inicial', '初始隊伍', 'Grupo inicial', 'Gruppo iniziale', 'Équipe de départ', '初期パーティー', '초기 파티']);
     // A report read through the editor's translator.
     manager.setLanguage('de', { persist: false });
     const report = C.problems(flat([unit(1, 3, 3), unit(2, 4, 3), unit(3, 5, 3)]), L());

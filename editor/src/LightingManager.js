@@ -1469,7 +1469,7 @@ class LightingManager {
         if (!this.active || event.defaultPrevented || window.reactor?.uiManager?.isEditorModalOpenForGlobalShortcuts?.()) return;
         const el = document.activeElement;
         const editing = typeof UIManager !== 'undefined' && UIManager.isTextEntry
-            ? UIManager.isTextEntry(el)
+            ? UIManager.isTextEntry(el) || el?.tagName === 'SELECT'
             : (/^(TEXTAREA|SELECT)$/.test(el?.tagName || '') || (el?.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(el.type || '')) || el?.isContentEditable);
         if (event.key === 'Escape') {
             // One press lets go of one thing: active placement -> selected light -> undock Lighting back to Objects.

@@ -1207,6 +1207,7 @@ Reactor3D.SceneUniformBlock = {
             ["rrWaterFarMap", "vec4", 0, "light"],
             ["rrWaterFarBox", "vec4", 0, "light"],
             ["rrCutBox", "vec4", 0, "cut"],
+            ["rrCutGround", "vec4", 0, "cut"],
             ["rrOpenAll", "vec4", 0, "cut"],
             ["rrAmbient", "vec3", 0, "light"], ["rrLightCount", "int", 0, "light"],
             ["rrKeyColor", "vec3", 0, "light"], ["rrShadowBias", "float", 0, "light"],
