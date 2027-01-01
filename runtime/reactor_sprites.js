@@ -3702,18 +3702,19 @@ Sprite_Animation.SceneLayer = {
      * is blitted into an RGBA scratch target the size of the effect's square viewport (WebGL2's blit converts the
      * format) and copied from there. The square reaches past the screen (it is twice the screen's height), so the
      * scratch's off-screen margins repeat the screen's edge rows and columns, as UE clamps its distortion to the screen;
-     * read as zeros they showed as black bands where the layer pushed samples outwards. Filter targets are RGBA
-     * textures and copy as they are.
+     * read as zeros they showed as black bands where the layer pushed samples outwards. A canvas with an
+     * alpha channel (WebGPU 3D asks for one) and a filter's texture could be copied as they are, but not their margins,
+     * so they go the same way. `vp`: the part of the target the screen is drawn in.
      */
-    captureBackground(gl, context, rect, framebuffer) {
+    captureBackground(gl, context, rect, framebuffer, vp) {
         if (!context.captureBackground) return;
         const attrs = gl.getContextAttributes && gl.getContextAttributes();
-        if (framebuffer || typeof gl.blitFramebuffer !== "function" || !attrs || attrs.alpha) {
+        if (typeof gl.blitFramebuffer !== "function" || !attrs || !vp) {
             context.captureBackground(rect.x, rect.y, rect.side, rect.side);
             return;
         }
-        const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, S = rect.side;
-        const x0 = Math.max(rect.x, 0), y0 = Math.max(rect.y, 0), x1 = Math.min(rect.x + S, W), y1 = Math.min(rect.y + S, H);
+        const S = rect.side, vx0 = Math.round(vp.x), vy0 = Math.round(vp.y), vx1 = Math.round(vp.x + vp.w), vy1 = Math.round(vp.y + vp.h);
+        const x0 = Math.max(rect.x, vx0), y0 = Math.max(rect.y, vy0), x1 = Math.min(rect.x + S, vx1), y1 = Math.min(rect.y + S, vy1);
         if (x1 <= x0 || y1 <= y0) {
             context.captureBackground(rect.x, rect.y, S, S);
             return;
@@ -3728,7 +3729,7 @@ Sprite_Animation.SceneLayer = {
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy.fb);
             gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, copy.rb);
         }
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer || null);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy.fb);
         const ox = rect.x, oy = rect.y;
         // [source x0, y0, x1, y1] on the screen -> [destination] in the square, stretched with NEAREST
@@ -3745,10 +3746,10 @@ Sprite_Animation.SceneLayer = {
         blit(x1 - 1, y0, x1, y0 + 1, ix1, 0, S, iy0);
         blit(x0, y1 - 1, x0 + 1, y1, 0, iy1, ix0, S);
         blit(x1 - 1, y1 - 1, x1, y1, ix1, iy1, S, S);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer || null);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, copy.fb);
         context.captureBackground(0, 0, S, S);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer || null);
     },
     /**
      * Draw `sprites`' handles through `view`, into a buffer `scale` times
@@ -3774,7 +3775,7 @@ Sprite_Animation.SceneLayer = {
                 ReactorBattleData.effekseerFit(projection, rect, sprite._reactorFit, inTarget ? view.vp : { x: 0, y: 0, w: view.vp.w * scale, h: view.vp.h * scale });
             }
             // The scene beneath the effect, for its distortion layers: what this target holds now.
-            if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer);
+            if (inTarget) this.captureBackground(gl, context, rect, this.targetFramebuffer, view.vp);
             context.setProjectionMatrix(projection);
             context.setCameraMatrix(this.camera);
             gl.viewport(rect.x, rect.y, rect.side, rect.side);
