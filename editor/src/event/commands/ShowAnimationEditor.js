@@ -10,6 +10,43 @@ class ShowAnimationEditor {
         this.characterId = -1; // -1=Player, 0=This Event, >0=Event ID
         this.animationId = 1;
         this.waitForCompletion = false;
+        this.layer = null; // null: no layer of its own; else the tilemap's z
+    }
+
+    /** The layers the dropdown names, from the top of the map down: [z, option, explanation, name in the event list]. */
+    static LAYERS = [
+        [8, 'Over everything (layer 8)', 'Nothing on the map covers it.', 'Over everything'],
+        [3.5, 'Over characters, under overhead tiles (layer 3.5)', 'Treetops, roofs and other overhead tiles cover it.', 'Over characters'],
+        [2, 'On the floor, under characters (layer 2)', 'Characters stand on top of it. Good for magic circles and marks on the ground.', 'On the floor']
+    ];
+
+    /** What the picture of the layers shows, from the top down: [z, name]. */
+    static STACK = [[4, 'Overhead tiles'], [3, 'Characters'], [0, 'Ground']];
+
+    /** A stored layer: a number, or null for Automatic. */
+    static layerOf(value) {
+        return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    }
+
+    /** A layer as the event list says it; '' for Automatic. */
+    static layerName(value, tt = text => text) {
+        const z = ShowAnimationEditor.layerOf(value);
+        if (z === null) return '';
+        const named = ShowAnimationEditor.LAYERS.find(layer => layer[0] === z);
+        return named ? tt(named[3]) : tt('Layer {z}').replace('{z}', z);
+    }
+
+    /** The layer an event's note asks for, as the runtime reads it (Spriteset_Base.authoredAnimationZ), or null. */
+    static noteLayer(note) {
+        const text = String(note || '');
+        const stated = text.match(/<\s*anim(?:ation)?\s+z\s*:\s*(-?\d+(?:\.\d+)?)\s*>/i);
+        if (stated) return Number(stated[1]);
+        return /<\s*anim(?:ation)?\s+over\s*>/i.test(text) ? 8 : null;
+    }
+
+    /** Whether a 3D map can lay an animation on its ground: an Effekseer one, not HDR, not played over the whole screen. */
+    static liesOnGround(animation) {
+        return !animation || (!animation.frames && !!animation.effectName && !/-hdr$/i.test(animation.effectName) && animation.displayType !== 2);
     }
 
     /**
@@ -25,10 +62,12 @@ class ShowAnimationEditor {
             this.characterId = params[0] !== undefined ? params[0] : -1;
             this.animationId = params[1] || 1;
             this.waitForCompletion = params[2] || false;
+            this.layer = ShowAnimationEditor.layerOf(params[3]);
         } else {
             this.characterId = -1;
             this.animationId = 1;
             this.waitForCompletion = false;
+            this.layer = null;
         }
 
         if (!this.modal) {
@@ -60,7 +99,7 @@ class ShowAnimationEditor {
 
         const container = document.createElement('div');
         container.className = 'show-animation-container rr-modal';
-        container.style.cssText = `width: min(450px, calc(100vw - 24px)); max-height: 92vh;`;
+        container.style.cssText = `width: min(480px, calc(100vw - 24px)); max-height: 92vh;`;
 
         this.modal.appendChild(container);
 
@@ -163,6 +202,7 @@ class ShowAnimationEditor {
 
         characterSelect.addEventListener('change', (e) => {
             this.characterId = parseInt(e.target.value);
+            this.refreshLayer();
         });
 
         characterSection.appendChild(characterSelect);
@@ -197,6 +237,7 @@ class ShowAnimationEditor {
         `;
         animationInput.addEventListener('input', (e) => {
             this.animationId = Math.max(1, Math.min(animationLimit, parseInt(e.target.value) || 1));
+            this.refreshLayer();
         });
 
         const browseBtn = document.createElement('button');
@@ -209,6 +250,7 @@ class ShowAnimationEditor {
             this._animationPicker.show(this.animationId, (selectedId) => {
                 this.animationId = selectedId;
                 animationInput.value = selectedId;
+                this.refreshLayer();
             });
         });
 
@@ -216,6 +258,8 @@ class ShowAnimationEditor {
         animationRow.appendChild(browseBtn);
         animationSection.appendChild(animationRow);
         content.appendChild(animationSection);
+
+        content.appendChild(this.layerSection(tt));
 
         // Wait for completion checkbox
         const waitSection = document.createElement('div');
@@ -263,15 +307,121 @@ class ShowAnimationEditor {
      * Build command from current data
      */
     buildCommand() {
-        return {
-            code: 212,
-            indent: 0,
-            parameters: [
-                this.characterId,
-                this.animationId,
-                this.waitForCompletion
-            ]
+        const parameters = [this.characterId, this.animationId, this.waitForCompletion];
+        // Automatic is the command as RPG Maker writes it.
+        if (this.layer !== null) parameters.push(this.layer);
+        return { code: 212, indent: 0, parameters };
+    }
+
+    /** The Layer dropdown, a number field for a layer of one's own, and a picture of where the animation lands. */
+    layerSection(tt) {
+        const section = document.createElement('div');
+        section.className = 'rr-anim-layer';
+
+        const label = document.createElement('label');
+        label.htmlFor = 'show-animation-layer';
+        label.className = 'rr-anim-layer-label';
+        label.textContent = tt('Layer:');
+        section.appendChild(label);
+
+        const row = document.createElement('div');
+        row.className = 'rr-anim-layer-row';
+        const select = document.createElement('select');
+        select.id = 'show-animation-layer';
+        select.className = 'rr-anim-layer-select';
+        const add = (value, text) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text;
+            select.appendChild(option);
         };
+        add('auto', tt('Automatic'));
+        for (const [z, text] of ShowAnimationEditor.LAYERS) add(String(z), tt(text));
+        add('custom', tt('Another layer number'));
+        const named = z => ShowAnimationEditor.LAYERS.some(layer => layer[0] === z);
+        select.value = this.layer === null ? 'auto' : named(this.layer) ? String(this.layer) : 'custom';
+        row.appendChild(select);
+
+        const number = document.createElement('input');
+        number.type = 'number';
+        number.min = 0;
+        number.max = 9;
+        number.step = 0.5;
+        number.className = 'rr-anim-layer-number';
+        number.setAttribute('aria-label', tt('Another layer number'));
+        row.appendChild(number);
+        section.appendChild(row);
+
+        const hint = document.createElement('div');
+        hint.className = 'rr-anim-layer-hint';
+        const stack = document.createElement('div');
+        stack.className = 'rr-anim-layer-stack';
+        section.appendChild(stack);
+        section.appendChild(hint);
+        this._layerUi = { tt, select, number, hint, stack };
+
+        select.addEventListener('change', () => {
+            if (select.value === 'auto') this.layer = null;
+            else if (select.value !== 'custom') this.layer = Number(select.value);
+            else if (this.layer === null) this.layer = 8;
+            this.refreshLayer();
+        });
+        number.addEventListener('input', () => {
+            const z = number.value.trim() === '' ? NaN : Number(number.value);
+            if (Number.isFinite(z)) this.layer = z;
+            this.refreshLayer(true);
+        });
+        this.refreshLayer();
+        return section;
+    }
+
+    /** The event the animation plays on, where the open map or the open event window has it. */
+    targetEvent() {
+        if (this.characterId === 0) {
+            const editor = typeof window !== 'undefined' ? window.reactor?.eventManager?.eventEditor : null;
+            return editor?.isOpen?.() ? editor.currentEvent : null;
+        }
+        return this.characterId > 0 ? this.projectController?.tilemapManager?.currentMap?.events?.[this.characterId] || null : null;
+    }
+
+    /** The words and the picture under the dropdown, for what is chosen now. */
+    refreshLayer(typing = false) {
+        const ui = this._layerUi;
+        if (!ui) return;
+        const E = ShowAnimationEditor, { tt, select, number, hint, stack } = ui;
+        const custom = select.value === 'custom';
+        number.style.display = custom ? '' : 'none';
+        if (custom && !typing) number.value = this.layer;
+
+        const map = this.projectController?.tilemapManager?.currentMap;
+        const mode = typeof map?.reactor3d?.mode === 'string' ? map.reactor3d.mode : '3d';
+        const in3D = /<3d>/i.test(String(map?.note || '')) && mode === '3d';
+        const noted = this.layer === null ? E.noteLayer(this.targetEvent()?.note) : null;
+        const z = this.layer !== null ? this.layer : noted !== null ? noted : in3D ? 3.5 : 8;
+
+        const words = [];
+        if (custom) words.push(tt('0 is the ground, 3 the characters, 4 the overhead tiles and 8 over everything.'));
+        else if (this.layer !== null) words.push(tt(E.LAYERS.find(layer => layer[0] === this.layer)[2]));
+        else if (noted !== null) words.push(tt("The event's note tag puts it on layer {z}.").replace('{z}', noted));
+        else words.push(tt('Follows the note tag of the event it plays on. Without one, it plays over everything on a flat map and just in front of its target on a 3D map.'));
+        if (z > 0 && z < 3 && !E.liesOnGround(this.databaseManager?.getAnimations?.()?.[this.animationId])) {
+            words.push(tt('On a 3D map, this kind of animation still shows over characters that are 3D models.'));
+        }
+        hint.textContent = words.join(' ');
+
+        stack.replaceChildren();
+        const rows = E.STACK.map(([level, name]) => ({ level, name: tt(name) }));
+        const at = rows.findIndex(row => row.level <= z);
+        rows.splice(at < 0 ? rows.length : at, 0, { level: z, name: tt('Animation'), here: true });
+        for (const { level, name, here } of rows) {
+            const line = document.createElement('div');
+            line.className = here ? 'rr-anim-layer-line is-here' : 'rr-anim-layer-line';
+            const word = document.createElement('span'), value = document.createElement('span');
+            word.textContent = name;
+            value.textContent = level;
+            line.append(word, value);
+            stack.appendChild(line);
+        }
     }
 
     /**

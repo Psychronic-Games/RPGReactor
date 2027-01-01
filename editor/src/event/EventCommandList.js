@@ -2823,6 +2823,8 @@ class EventCommandList {
                 if (charId === 0) charName = tt('This Event');
                 else if (charId > 0) charName = this._fmtEvent(charId);
                 description = `${charName}, ${tt('Anim')} ${this._fmtAnim(animId)}`;
+                const layer = typeof ShowAnimationEditor !== 'undefined' ? ShowAnimationEditor.layerName(params[3], tt) : '';
+                if (layer) description += `, ${layer}`;
                 if (wait) description += ` (${tt('Wait')})`;
                 break;
             }

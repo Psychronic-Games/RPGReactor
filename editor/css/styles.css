@@ -11198,3 +11198,20 @@ body.rr-touch-ui .rr-modal { max-width: 96vw; max-height: 92vh; }
         min-width: 0; min-height: 0; resize: none;
     }
 }
+
+/* Show Animation: its Layer, and where that lands between the ground and the overhead tiles. */
+.rr-anim-layer { display: flex; flex-direction: column; gap: 8px; }
+.rr-anim-layer-label { color: var(--color-text); font-size: 13px; font-weight: bold; }
+.rr-anim-layer-row { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.rr-anim-layer-row > select {
+    padding: 6px 10px; font-size: 12px; color: var(--color-text);
+    background-color: var(--color-bg-input); border: 1px solid var(--color-border-input); border-radius: 3px;
+}
+.rr-anim-layer-select { flex: 1 1 220px; min-width: 0; }
+.rr-anim-layer-number { flex: 0 0 80px; width: 80px; }
+.rr-anim-layer-stack { border: 1px solid var(--color-border); border-radius: 4px; overflow: hidden; font-size: 12px; }
+.rr-anim-layer-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 10px; color: var(--color-text-muted); }
+.rr-anim-layer-line + .rr-anim-layer-line { border-top: 1px solid var(--color-border); }
+.rr-anim-layer-line.is-here { background: var(--color-accent-tint-15); color: var(--color-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--color-accent); }
+[dir="rtl"] .rr-anim-layer-line.is-here { box-shadow: inset -3px 0 0 var(--color-accent); }
+.rr-anim-layer-hint { font-size: 12px; line-height: 1.45; color: var(--color-text-muted); }

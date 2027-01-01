@@ -6276,13 +6276,19 @@ Spriteset_Base.prototype.createAnimation = function(request) {
     let delay = this.animationBaseDelay();
     const nextDelay = this.animationNextDelay();
     const first = this._animationSprites.length;
-    if (this.isAnimationForEach(animation)) {
-        for (const target of targets) {
-            this.createAnimationSprite([target], animation, mirror, delay);
-            delay += nextDelay;
+    // The layer Show Animation chose, while this request's sprites are made.
+    this._requestedAnimationZ = request.rrLayer;
+    try {
+        if (this.isAnimationForEach(animation)) {
+            for (const target of targets) {
+                this.createAnimationSprite([target], animation, mirror, delay);
+                delay += nextDelay;
+            }
+        } else {
+            this.createAnimationSprite(targets, animation, mirror, delay);
         }
-    } else {
-        this.createAnimationSprite(targets, animation, mirror, delay);
+    } finally {
+        this._requestedAnimationZ = undefined;
     }
     // One nothing waits for (reactor_hit_animations.js): isAnimationPlaying leaves it out.
     if (request.rrNoWait) for (const sprite of this._animationSprites.slice(first)) sprite._rrNoWait = true;
@@ -6420,6 +6426,8 @@ Spriteset_Base.prototype.createAnimationSprite = function(
  * following, which is exactly the case the default already suits.
  */
 Spriteset_Base.prototype.authoredAnimationZ = function(targets) {
+    // A Show Animation command that names its layer has the last word.
+    if (typeof this._requestedAnimationZ === "number") return this._requestedAnimationZ;
     if (!targets) return null;
     for (const target of targets) {
         // `event()` is the *data* record, which is where a note lives; the

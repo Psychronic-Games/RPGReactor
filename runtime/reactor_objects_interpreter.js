@@ -1195,7 +1195,12 @@ Game_Interpreter.prototype.command212 = function(params) {
     this._characterId = params[0];
     const character = this.character(this._characterId);
     if (character) {
+        const queue = $gameTemp._animationQueue, asked = queue ? queue.length : 0;
         $gameTemp.requestAnimation([character], params[1]);
+        // The command's own layer, over the event's note (Spriteset_Base.authoredAnimationZ).
+        if (typeof params[3] === "number" && Number.isFinite(params[3]) && queue && queue.length > asked) {
+            queue[queue.length - 1].rrLayer = params[3];
+        }
         if (params[2]) {
             this.setWaitMode("animation");
         }
