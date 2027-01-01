@@ -70,6 +70,9 @@
         seen = now;
     };
 
+    /** In place of a plugin's name, for what changed after they had all loaded. */
+    const AT_START = "the engine or a plugin, as the game started";
+
     /** A value cut to all nines was most likely cut by a damage limit. */
     const limited = (label, before, after) => Math.abs(after) < Math.abs(before) && /^-?9{3,}$/.test(String(after)) ? label + " (damage limit?)" : label;
 
@@ -152,7 +155,9 @@
      */
     function guardStep(call, target) {
         const guards = call.from > 0 && !!target && target.isGuard(), expected = guards ? call.from / (2 * target.grd) : call.from;
-        const explained = near(call.to, expected) || near(call.to, Math.round(expected));
+        // Plugins round before or after guarding, or both times.
+        const halved = guards ? Math.round(call.from) / (2 * target.grd) : expected;
+        const explained = [expected, Math.round(expected), halved, Math.round(halved)].some(value => near(call.to, value));
         if (explained) return guards ? null : { label: "Rounded", plain: true };
         return { label: guards ? "Guard, and plugins after it" : "Changed after the variance", by: by("applyGuard") };
     }
@@ -320,6 +325,7 @@
     /** One plugin is the one. Of several, which did it can't be told: the last loaded are named, the rest counted. */
     function credit(names) {
         if (names.length === 1) return "by " + names[0];
+        names = [...names].sort((a, b) => (b === AT_START) - (a === AT_START));
         const shown = names.slice(-B.NAMED).reverse(), more = names.length - shown.length;
         return "by one or more of: " + shown.join(", ") + (more ? " and " + more + " more" : "");
     }
@@ -423,7 +429,7 @@
         if (B._installed || !B.isPlaytest() || typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("damageBreakdown")) return;
         B._installed = true;
         // Some plugins change methods only once the database is there, and so do map battles and vehicles.
-        B.note("the engine or a plugin, as the game started");
+        B.note(AT_START);
         watchActions();
         watchChanges();
         // Drawn at most once a frame, however many targets one frame hits.

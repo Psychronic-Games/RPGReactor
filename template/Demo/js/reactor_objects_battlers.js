@@ -480,12 +480,23 @@ Game_BattlerBase.prototype.die = function() {
     // Killed by a state or a script, with HP left: this is the blow.
     ReactorEvents.noteFatal(this, this._hp, 0);
     this._hp = 0;
+    if (ReactorEvents._dying.has(this)) {
+        // The same death asked for again: the outer one tells of it, once.
+        this.clearStates();
+        this.clearBuffs();
+        return;
+    }
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("preDeath", { battler: this });
     }
     if (this._hp > 0) return;
-    this.clearStates();
-    this.clearBuffs();
+    ReactorEvents._dying.add(this);
+    try {
+        this.clearStates();
+        this.clearBuffs();
+    } finally {
+        ReactorEvents._dying.delete(this);
+    }
     ReactorEvents.emit("battlerDied", { battler: this, source: ReactorEvents.causeOfDeath(this) });
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("postDeath", { battler: this });
@@ -1655,6 +1666,7 @@ Game_Battler.prototype.addState = function(stateId) {
         if (renewed && firstLanding) {
             this._result.pushRenewedState(stateId);
         }
+        if (stateId === this.deathStateId() && ReactorEvents._dying.has(this)) return;
         const source = stateId === this.deathStateId() ? ReactorEvents.causeOfDeath(this) : ReactorEvents.cause;
         ReactorEvents.emit("stateAdded", { battler: this, stateId, renewed, source });
         if (stateId === this.deathStateId()) ReactorEvents._fatal.delete(this);

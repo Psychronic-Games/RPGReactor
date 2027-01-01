@@ -151,6 +151,24 @@ test('a death held back until the action is over still knows its killer, the one
     assert.equal(w.all('battlerDied')[0].source, null);
 });
 
+test('a plugin that refreshes a battler as its states are wiped does not make it die twice', () => {
+    const w = world(`Game_BattlerBase.prototype.clearStates = function() {
+        for (const id of (this._states || []).slice()) { this._states = this._states.filter(each => each !== id); if (id !== 1) this.refresh(); }
+        this._states = []; this._stateTurns = {};
+    };`), hooks = [];
+    w.noteHook = name => hooks.push(name);
+    vm.runInContext('ReactorCommonEventHooks.run = name => noteHook(name);', w);
+    w.$dataStates[3] = { ...w.$dataStates[1], id: 3, name: 'Poison', restriction: 0, traits: [] };
+    w.enemy._states = [3];
+    w.enemy.setHp(10);
+    attack(w).apply(w.enemy);
+    assert.equal(w.all('battlerDied').length, 1);
+    assert.equal(w.all('battlerDied')[0].source.subject, w.hero);
+    assert.deepEqual(w.all('stateAdded').map(each => [each.stateId, each.source && each.source.kind]), [[1, 'action']]);
+    assert.deepEqual(hooks.filter(name => /Death/.test(name)), ['preDeath', 'postDeath']);
+    assert.deepEqual([...w.enemy._states], [1]);
+});
+
 test('healed before the death is let go: a later blow is the one', () => {
     const w = world(HELD);
     w.enemy.held = true;

@@ -52,7 +52,7 @@ function battlerFor({ states = [], addable = () => true, refuse = null } = {}) {
     const emitted = [];
     const context = {
         Game_Battler: function() {},
-        ReactorEvents: { _fatal: new WeakMap(), causeOfDeath: () => null, emit: (name, payload) => emitted.push({ name, payload }) },
+        ReactorEvents: { _fatal: new WeakMap(), _dying: new WeakSet(), causeOfDeath: () => null, emit: (name, payload) => emitted.push({ name, payload }) },
         $dataStates: [null, { id: DEATH }, null, null, { id: POISON }, { id: SLEEP }],
         console,
     };

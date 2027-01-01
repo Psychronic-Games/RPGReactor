@@ -3437,6 +3437,13 @@ ReactorEvents.cause = null;
  */
 ReactorEvents._fatal = new WeakMap();
 
+/**
+ * Battlers in the middle of dying. Wiping a battler's states can refresh it
+ * (a plugin's own code for a state's end does), and with no HP left that asks
+ * for its death again, inside the first one. That is still one death.
+ */
+ReactorEvents._dying = new WeakSet();
+
 /** Called as a battler's HP goes from `before` to `after`, before it can die of it. */
 ReactorEvents.noteFatal = function(battler, before, after) {
     if (after > 0) this._fatal.delete(battler);

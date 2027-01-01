@@ -149,6 +149,9 @@ test('a multiplier put where guarding is worked out is not called Guard; roundin
     assert.deepEqual([...w.B.records[0].parts[0].steps[1].by], ['Boost']);
     w.enemy.isGuard = () => true;
     assert.deepEqual(shown(w.hit({ formula: '100' })), [['Formula 100', 'Guard, and plugins after it 125']]);
+    w = world({ enemy: { params: [90000, 0, 30, 5, 5, 5, 10, 5] }, plugins: { Core: `Game_Action.prototype.applyGuard = function(damage, target) { return Math.round(damage) / (target.isGuard() ? 2 * target.grd : 1); };` } });
+    w.enemy.isGuard = () => true;
+    assert.deepEqual(shown(w.hit({ formula: '7931.18' }))[0].slice(0, 2), ['Formula 7931.18', 'Guard 3965.5']);
     w = world(boost(1));
     const rounded = w.hit({ formula: '100.4' });
     assert.deepEqual(shown(rounded), [['Formula 100.4', 'Rounded 100']]);

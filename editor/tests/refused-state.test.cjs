@@ -38,7 +38,7 @@ function battlerFor({ states = [], refuse = null } = {}) {
     const emitted = [];
     const context = {
         Game_Battler: function() {},
-        ReactorEvents: { _fatal: new WeakMap(), causeOfDeath: () => null, emit: (name, payload) => emitted.push({ name, payload }) },
+        ReactorEvents: { _fatal: new WeakMap(), _dying: new WeakSet(), causeOfDeath: () => null, emit: (name, payload) => emitted.push({ name, payload }) },
         console,
     };
     vm.runInNewContext(methodSource('Game_Battler', 'addState'), context);

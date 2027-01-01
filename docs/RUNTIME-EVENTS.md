@@ -226,6 +226,7 @@ Sent at the end of `Game_BattlerBase.prototype.die`, after HP is `0` and states 
 | `source` | why: see [Why something changed](#why-something-changed), or `null` |
 
 - `die` is called while the death state is being added, so this event comes **before** the death state's `stateAdded`.
+- One death sends one event, also when wiping a state refreshes the battler and asks for its death again.
 - `die` clears the state list directly, so the states a death wipes do **not** send `stateRemoved`.
 
 ### `battlerRevived`
