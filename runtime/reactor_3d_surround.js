@@ -991,7 +991,7 @@
 
         const rings = R.surroundRings(D, styles.includes("cliffs"));
         const ids = rings.map(() => new Int32Array(n).fill(-1));
-        const positions = [], uvs = [], fade = [], rayOf = [], ringOf = [];
+        const positions = [], uvs = [], fade = [];
         const c = { d: 0, D, x: 0, z: 0, h0: 0, hC: 0, slope: 0, level: sea, mean, low };
         // `origin`: where this map lies in the world it is one map of, so the hills of two maps side by side are the same hills.
         const originX = options.origin ? Number(options.origin.x) || 0 : 0, originZ = options.origin ? Number(options.origin.z) || 0 : 0;
@@ -1031,7 +1031,6 @@
                 positions.push(x, k === 0 ? heights[i] : heightAt(i, ring.d), z);
                 uvs.push(x / W, 1 - z / H);
                 fade.push(surround.haze * smooth(D * 0.45, D * 0.98, ring.d));
-                rayOf.push(i); ringOf.push(k);
             }
         }
         const index = [];
@@ -1111,16 +1110,21 @@
     /** Smooth normals from the triangles (each weighted by its area). */
     R.surroundNormals = function(positions, index) {
         const normals = new Float32Array(positions.length);
-        for (let t = 0; t < index.length; t += 3) {
+        for (let t = 0, len = index.length; t < len; t += 3) {
             const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
-            const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
-            const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+            const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
+            const ux = positions[b] - ax, uy = positions[b + 1] - ay, uz = positions[b + 2] - az;
+            const vx = positions[c] - ax, vy = positions[c + 1] - ay, vz = positions[c + 2] - az;
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            for (const i of [a, b, c]) { normals[i] += nx; normals[i + 1] += ny; normals[i + 2] += nz; }
+            normals[a] += nx; normals[a + 1] += ny; normals[a + 2] += nz;
+            normals[b] += nx; normals[b + 1] += ny; normals[b + 2] += nz;
+            normals[c] += nx; normals[c + 1] += ny; normals[c + 2] += nz;
         }
-        for (let i = 0; i < normals.length; i += 3) {
-            const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
-            normals[i] /= l; normals[i + 1] /= l; normals[i + 2] /= l;
+        for (let i = 0, nlen = normals.length; i < nlen; i += 3) {
+            const nx = normals[i], ny = normals[i + 1], nz = normals[i + 2];
+            const l = Math.hypot(nx, ny, nz) || 1;
+            const inv = 1 / l;
+            normals[i] = nx * inv; normals[i + 1] = ny * inv; normals[i + 2] = nz * inv;
         }
         return normals;
     };
@@ -1208,6 +1212,10 @@
         const sky = this._sky, texture = sky && sky.material && sky.material.map, image = texture && texture.image;
         if (!image || !(image.width > 0) || typeof document === "undefined") return null;
         if (this._surroundHorizon && this._surroundHorizon.image === image) return this._surroundHorizon.colour;
+        if (image.__rrSurroundHorizonColour) {
+            this._surroundHorizon = { image, colour: image.__rrSurroundHorizonColour };
+            return image.__rrSurroundHorizonColour;
+        }
         const sampleFrom = src => {
             const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(32, 32) : document.createElement("canvas");
             canvas.width = 32; canvas.height = 32;
@@ -1230,10 +1238,14 @@
             this._surroundHorizon = entry;
             setTimeout(() => {
                 if (this._surroundHorizon !== entry) return;
+                if (image.__rrSurroundHorizonColour) { entry.colour = image.__rrSurroundHorizonColour; return; }
                 try {
-                    createImageBitmap(image, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" }).then(bmp => {
+                    const src = image.__rrBitmap || image;
+                    createImageBitmap(src, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" }).then(bmp => {
                         try {
-                            if (this._surroundHorizon === entry) entry.colour = sampleFrom(bmp);
+                            const colour = sampleFrom(bmp);
+                            image.__rrSurroundHorizonColour = colour;
+                            if (this._surroundHorizon === entry) entry.colour = colour;
                         } catch (_) { /* ignore */ }
                         finally { if (bmp && bmp.close) bmp.close(); }
                     }, () => { /* keep null on failure */ });
@@ -1242,7 +1254,8 @@
             return null;
         }
         let colour = null;
-        try { colour = sampleFrom(image); } catch (error) { colour = null; }
+        try { colour = sampleFrom(image.__rrBitmap || image); } catch (error) { colour = null; }
+        if (colour) image.__rrSurroundHorizonColour = colour;
         this._surroundHorizon = { image, colour };
         return colour;
     };
@@ -1259,20 +1272,15 @@
     };
 
     /** Lay the map's surroundings (again): nothing for a map without them, or before its floor is there. */
-    R.MapScene.prototype.addSurround = function(mapData) {
+    R.MapScene.prototype.addSurround = function(mapData, prebuilt) {
         this.removeSurround();
         if (!mapData || !this._scene) return false;
         const said = R.surroundOf(mapData);
         if (!said) return false;
         const floor = floorMeshOf(this);
         if (!floor) return false;
-        // A side that leads into another map whose world does not stand (it is further out than worlds are built:
-        // Neighbors.DEPTH) is land that goes on, not the mountains or cliffs chosen for that side: those rise from
-        // the border's own tiles, a road at the border with them, and from two maps off the way into North Haven
-        // was a mountain with the trail running straight up its face (owner, 2026-11-14). The style is the side's
-        // own again where no map is named.
         const surround = R.surroundPastNeighbors(said, this._surroundNone || null);
-        const built = R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
+        const built = (prebuilt && prebuilt.built) || R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
             none: this._surroundNone || null, origin: this._surroundOrigin || null, seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(this, surround) : null });
         if (!built || !built.ground.index.length) return false;
         const g = built.ground;
@@ -2670,6 +2678,7 @@
         N.stats.adopted++;
         const adoptFrame = root.Graphics ? root.Graphics.frameCount : 0;
         scene._rrAdoptQuietUntil = adoptFrame + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         if (adoptFrame > 0) N._builtAt = Math.max(N._builtAt || 0, adoptFrame + 4);
         return scene;
     };
@@ -2983,6 +2992,7 @@
         N.leftMap = null;
         L.stats.adopted = (L.stats.adopted || 0) + 1;
         scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         return scene;
     };
 
@@ -3335,15 +3345,44 @@
             L.applyClip(scene, 0, 0, 0, true, null);
             scene._rrLvlClipSig = "main";
         }
-        // Flush deferred surround mountain ring from L.adopt on a quiet frame after crossing.
+        // Flush deferred surround mountain ring from L.adopt / O.adopt across two quiet frames
+        // (frame 1 computes surround geometry; frame 2 uploads & attaches meshes) respecting FrameBudget.
         if (scene._rrPendingSurround && scene.addSurround) {
             const fNow = root.Graphics ? root.Graphics.frameCount : 0;
-            if (fNow > (scene._rrPendingSurroundAt || 0) + 24 && (!N.mainBusy(scene) || fNow > (scene._rrPendingSurroundAt || 0) + 60)) {
+            const FB = R.FrameBudget;
+            const overdue = fNow > (scene._rrPendingSurroundAt || 0) + 75;
+            const budgetOk = overdue || !FB || typeof FB.canRun !== "function" || FB.canRun("surround", 3.0);
+            if (fNow > (scene._rrPendingSurroundAt || 0) + 24 && (!N.mainBusy(scene) || overdue) && budgetOk) {
                 const pendingMap = scene._rrPendingSurround;
-                scene._rrPendingSurround = null;
-                N._builtAt = fNow;
-                scene._rrAdoptQuietUntil = Math.max(scene._rrAdoptQuietUntil || 0, fNow);
-                try { scene.addSurround(pendingMap); } catch (error) { /* the map stands without it */ }
+                if (!scene._rrPendingSurroundBuilt) {
+                    const saidP = R.surroundOf(pendingMap);
+                    if (!saidP) {
+                        scene._rrPendingSurround = null;
+                    } else {
+                        try {
+                            const surroundP = R.surroundPastNeighbors(saidP, scene._surroundNone || null);
+                            const builtP = R.surroundGeometry(pendingMap, surroundP, {
+                                floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP,
+                                weak: !!(R.isWeakGpu && R.isWeakGpu()),
+                                none: scene._surroundNone || null,
+                                origin: scene._surroundOrigin || null,
+                                seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(scene, surroundP) : null
+                            });
+                            scene._rrPendingSurroundBuilt = { surround: surroundP, built: builtP };
+                            N._builtAt = fNow;
+                        } catch (error) {
+                            scene._rrPendingSurround = null;
+                            scene._rrPendingSurroundBuilt = null;
+                        }
+                    }
+                } else {
+                    const prebuilt = scene._rrPendingSurroundBuilt;
+                    scene._rrPendingSurround = null;
+                    scene._rrPendingSurroundBuilt = null;
+                    N._builtAt = fNow;
+                    scene._rrAdoptQuietUntil = Math.max(scene._rrAdoptQuietUntil || 0, fNow);
+                    try { scene.addSurround(pendingMap, prebuilt); } catch (error) { /* the map stands without it */ }
+                }
             }
         }
         const bothSides = !!(levels.above && levels.below);
@@ -4238,6 +4277,7 @@
             }
         }
         scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         // Drop any far neighbors hanging off the map we just left through the tunnel so hidden opening worlds
         // never retain nested chains of previous maps in VRAM.
         if (old.scene._neighborBodies) {

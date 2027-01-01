@@ -290,16 +290,32 @@ Utils.checkRMVersion = function(version) {
  * @returns {boolean} True if the option is in the query string.
  */
 Utils.isOptionValid = function(name) {
-    const args = location.search.slice(1);
-    if (args.split("&").includes(name)) {
+    const search = location.search;
+    if (this._optSearchStr !== search) {
+        this._optSearchStr = search;
+        this._optSearchSet = new Set(search.slice(1).split("&"));
+    }
+    if (this._optSearchSet.has(name)) {
         return true;
     }
-    if (this.isNwjs() && nw.App.argv.length > 0) {
-        // Chromium switches (e.g. --user-data-dir) can occupy argv[0] with
-        // the game option following them, so scan every argument. Each entry
-        // may itself carry ampersand-delimited options (the Windows launcher
-        // folds the mode into the profile path that lands in argv[0]).
-        return nw.App.argv.some(arg => arg.split("&").includes(name));
+    if (this.isNwjs()) {
+        // Cache nw.App.argv once per process: accessing nw.App.argv runs a synchronous
+        // Chromium extension IPC (sendRequestSync) that can stall the main thread by 50+ ms
+        // when polled during gameplay ticks (e.g. DataManager._checkStalledDataFiles).
+        if (this._nwArgvSet === undefined) {
+            const set = new Set();
+            try {
+                const argv = nw.App.argv;
+                if (argv && argv.length > 0) {
+                    for (let i = 0; i < argv.length; i++) {
+                        const parts = String(argv[i]).split("&");
+                        for (let j = 0; j < parts.length; j++) set.add(parts[j]);
+                    }
+                }
+            } catch (e) { /* nw.App unavailable */ }
+            this._nwArgvSet = set;
+        }
+        return this._nwArgvSet.has(name);
     }
     return false;
 };
@@ -1632,7 +1648,7 @@ Graphics.FramePacing = {
             // active animation mixer or procedural rules has nothing to blend between logic ticks.
             // Note: when `skipIdleBlend` is set (idle/walk step boundary), skip bone blending but STILL capture
             // the character's root transform so walking position never snaps ahead/back relative to the camera!
-            if (holder.blendPose === false || holder.matricesHeld || root.__rrCullHide) continue;
+            if (holder.blendPose === false || holder.matricesHeld || !root.visible || root.__rrCullHide || (root.userData && root.userData.rrFarHidden)) continue;
             if (holder.stillNow && !holder.mixer && (!holder.rules || !holder.rules.length)) continue;
             roots[rootCount] = root;
             let nodes;

@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.9
-// RPG Reactor runtime revision: 20270101.8
+// RPG Reactor runtime revision: 20270101.9
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20270101.8";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20270101.9";
 //=============================================================================
 
 const scriptUrls = [
@@ -664,7 +664,10 @@ const ReactorPlayLog = {
         return parts.join(" ");
     },
     write(text) {
-        try { this._fs.appendFileSync(this._file, text + "\n"); } catch (error) { /* a log that cannot be written is not worth a frame */ }
+        try {
+            if (typeof this._fs.appendFile === "function") this._fs.appendFile(this._file, text + "\n", () => {});
+            else this._fs.appendFileSync(this._file, text + "\n");
+        } catch (error) { /* a log that cannot be written is not worth a frame */ }
     }
 };
 

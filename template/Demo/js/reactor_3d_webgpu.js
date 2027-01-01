@@ -359,6 +359,7 @@
                     canvas,
                     antialias: false,
                     alpha: true,
+                    stencil: true,
                     ...(isWin ? {} : { powerPreference: "high-performance" })
                 });
                 await renderer.init();
@@ -1398,9 +1399,9 @@
                 this.lightColor = gArr(colArr, "vec4");
                 this.lightAim = gArr(aimArr, "vec4");
                 const gs = this.GRID_SIZE;
-                // Weak GPUs cap at 2 rows (top 8 strongest lights/cell, prioritized by shadow/brightness) instead of 4 rows (16);
-                // eliminates 50% of per-pixel local light loop & register pressure in multi-light rooms with negligible visual difference.
-                this.GRID_ROWS = (R.isWeakGpu && R.isWeakGpu()) ? 2 : 4;
+                // Keep all 4 rows (16 local lights/cell) on every GPU tier: the bounded 4x4 TSL loop
+                // compiles fast in DXC with zero register spill and exits immediately on sentinel 255.
+                this.GRID_ROWS = 4;
                 this._gridData = new Uint8Array(gs * gs * this.GRID_ROWS * 4);
                 this._gridData.fill(255);
                 this._gridCounts = new Uint8Array(gs * gs);
@@ -1551,6 +1552,21 @@
                     const bTilt = Number.isFinite(R.BILLBOARD_TILT) ? R.BILLBOARD_TILT : 1.0;
                     if (this.billboardTilt.value !== bTilt) this.billboardTilt.value = bTilt;
                 }
+                // Indoor box-room bounds (computed ahead of LightGrid so downward spotlights & room lights clamp to the room)
+                const ed = (!(typeof root.$gamePlayer !== "undefined" && root.$gamePlayer) && root.reactor && root.reactor.mapEditor3D) ? root.reactor.mapEditor3D : null;
+                const dm = ed ? (typeof ed.currentMap === "function" ? ed.currentMap() : ed.mapData)
+                    : (typeof root.$dataMap !== "undefined" ? root.$dataMap : null);
+                const r3m = dm && dm.reactor3d;
+                const inBoxRoom = !!(dm && r3m && r3m.room && !r3m.terrain && dm.width > 0 && dm.height > 0);
+                if (inBoxRoom) {
+                    this.roomClip.value = 1.0;
+                    this.roomBounds.value.set(0, 0, dm.width, dm.height);
+                } else {
+                    this.roomClip.value = 0.0;
+                    this.roomBounds.value.set(-1e6, -1e6, 1e6, 1e6);
+                }
+                const hasBelowLevel = !!(inBoxRoom && r3m.surround && r3m.surround.levels && r3m.surround.levels.below
+                    && Array.isArray(r3m.surround.levels.below.openings) && r3m.surround.levels.below.openings.length > 0);
                 if (u) {
                     const amb = u.rrAmbient && u.rrAmbient.value;
                     if (amb) this.ambient.value.set(amb[0], amb[1], amb[2]);
@@ -1574,7 +1590,12 @@
                     let packed = 0, sunCount = 0;
                     if (lp && lc && la && rawCount > 0) {
                         const weakGpu = !!(R.isWeakGpu && R.isWeakGpu());
-                        const lightCap = weakGpu ? Math.min(this.MAX_LIGHTS, 32) : this.MAX_LIGHTS;
+                        // If a densely lit scene on a weak GPU overflowed the 16-light/cell LightGrid even after
+                        // exact circle/cone culling, cap to the 16 nearest in-frustum lights so LightGrid stays 100%
+                        // active (O(1) fragment lighting with zero grid-edge artifacts instead of 32-light brute-force!).
+                        const lightCap = (weakGpu && !WGPU.isEditor() && this._weakOverflowScene === scene)
+                            ? Math.min(this.MAX_LIGHTS, (this.GRID_ROWS || 4) * 4)
+                            : (weakGpu ? Math.min(this.MAX_LIGHTS, 32) : this.MAX_LIGHTS);
                         const suns = this._sunCands || (this._sunCands = []);
                         suns.length = 0;
                         const writeLight = idx => {
@@ -1669,13 +1690,30 @@
                         const bounds = this._gridBounds || (this._gridBounds = new Float32Array(this.MAX_LIGHTS * 4));
                         let hash = (Math.imul(sunCount, 31) + packed) | 0;
                         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-                        const weakGrid = !!(R.isWeakGpu && R.isWeakGpu());
+                        const roomMinX = inBoxRoom ? -1.0 : -1e9;
+                        const roomMaxX = inBoxRoom ? dm.width + 1.0 : 1e9;
+                        const roomMinZ = inBoxRoom ? -1.0 : -1e9;
+                        const roomMaxZ = inBoxRoom ? dm.height + 1.0 : 1e9;
+                        let mapFloorY = -1.0;
+                        if (!hasBelowLevel) {
+                            const elev = dm && dm.reactor3d && Array.isArray(dm.reactor3d.elevation) ? dm.reactor3d.elevation : null;
+                            if (elev) {
+                                const nowF = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                                if (dm.__rrMinFloorY === undefined || (WGPU.isEditor() && ((nowF - (dm.__rrMinFloorAt | 0)) > 60 || nowF < (dm.__rrMinFloorAt | 0)))) {
+                                    let minE = 0;
+                                    for (let ei = 0, en = elev.length; ei < en; ei++) {
+                                        const v = elev[ei];
+                                        if (v < minE) minE = v;
+                                    }
+                                    dm.__rrMinFloorY = minE;
+                                    dm.__rrMinFloorAt = nowF;
+                                }
+                                mapFloorY = dm.__rrMinFloorY - 1.0;
+                            }
+                        }
                         for (let i = sunCount; i < packed; i++) {
                             const p = this._posArr[i], c = this._colArr[i], a = this._aimArr[i];
-                            const bright = c.x + c.y + c.z;
-                            // Trim outer tail where quadratic falloff * brightness < 0.015 (imperceptible, shrinks dim light footprints 30-50%)
-                            const trimF = weakGrid ? Math.min(0.45, Math.sqrt(0.015 / Math.max(0.015, bright))) : 0;
-                            const r = Math.max(p.w * (1.0 - trimF), 0.5) + 0.25, kind = c.w;
+                            const r = Math.max(p.w, 0.5) + 0.25, kind = c.w;
                             let lx0, lx1, lz0, lz1;
                             if (kind > 1.5) {
                                 // Beam cylinder: exact XZ AABB along aim axis
@@ -1683,15 +1721,29 @@
                                 lx0 = Math.min(p.x, p.x + a.x * r) - bw; lx1 = Math.max(p.x, p.x + a.x * r) + bw;
                                 lz0 = Math.min(p.z, p.z + a.z * r) - bw; lz1 = Math.max(p.z, p.z + a.z * r) + bw;
                             } else if (kind > 0.5) {
-                                // Spot cone: exact 3D cone cap XZ AABB (cuts horizontal/angled spot footprint 60-75%)
+                                // Spot cone: exact 3D cone cap XZ AABB, safely capped at the map's lowest floor plane for
+                                // downward-pointing spotlights so high-reach ceiling cones don't project 60+ tiles underground.
                                 const cosA = Math.max(0, Math.min(1, a.w));
                                 const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-                                const rx = r * sinA * Math.sqrt(Math.max(0, 1 - a.x * a.x));
-                                const rz = r * sinA * Math.sqrt(Math.max(0, 1 - a.z * a.z));
-                                lx0 = Math.min(p.x, p.x + a.x * r - rx) - 0.5; lx1 = Math.max(p.x, p.x + a.x * r + rx) + 0.5;
-                                lz0 = Math.min(p.z, p.z + a.z * r - rz) - 0.5; lz1 = Math.max(p.z, p.z + a.z * r + rz) + 0.5;
+                                let rEff = r;
+                                if (!hasBelowLevel && p.y > mapFloorY) {
+                                    const maxDy = a.y * cosA + sinA * Math.sqrt(Math.max(0, 1 - a.y * a.y));
+                                    if (maxDy < -0.05) {
+                                        rEff = Math.min(r, Math.max(0.5, (p.y - mapFloorY) / (-maxDy)) + 0.5);
+                                    }
+                                }
+                                const rx = rEff * sinA * Math.sqrt(Math.max(0, 1 - a.x * a.x));
+                                const rz = rEff * sinA * Math.sqrt(Math.max(0, 1 - a.z * a.z));
+                                lx0 = Math.min(p.x, p.x + a.x * rEff - rx) - 0.5; lx1 = Math.max(p.x, p.x + a.x * rEff + rx) + 0.5;
+                                lz0 = Math.min(p.z, p.z + a.z * rEff - rz) - 0.5; lz1 = Math.max(p.z, p.z + a.z * rEff + rz) + 0.5;
                             } else {
                                 lx0 = p.x - r; lx1 = p.x + r; lz0 = p.z - r; lz1 = p.z + r;
+                            }
+                            if (inBoxRoom) {
+                                lx0 = Math.max(roomMinX, Math.min(roomMaxX, lx0));
+                                lx1 = Math.max(roomMinX, Math.min(roomMaxX, lx1));
+                                lz0 = Math.max(roomMinZ, Math.min(roomMaxZ, lz0));
+                                lz1 = Math.max(roomMinZ, Math.min(roomMaxZ, lz1));
                             }
                             const bo = i * 4;
                             bounds[bo] = lx0; bounds[bo + 1] = lx1; bounds[bo + 2] = lz0; bounds[bo + 3] = lz1;
@@ -1713,9 +1765,6 @@
                             data.fill(255);
                             counts.fill(0);
                             const rowBytes = gs * gs * 4;
-                            // Sort local lights by importance (shadowed spotlights first, then brightness * reach) so if a
-                            // dense cell fills its 8-slot budget on weak GPUs, the brightest/most visible lights always win
-                            // without triggering a global overflow fallback to the brute-force 32-light per-pixel loop!
                             const order = this._gridOrder || (this._gridOrder = []);
                             order.length = 0;
                             for (let i = sunCount; i < packed; i++) {
@@ -1725,6 +1774,7 @@
                             }
                             if (order.length > maxSlots) order.sort((a, b) => b.prio - a.prio);
                             let overflow = false;
+                            const cellW = spanX / gs, cellH = spanZ / gs;
                             for (let oi = 0; oi < order.length; oi++) {
                                 const i = order[oi].i;
                                 const bo = i * 4;
@@ -1732,12 +1782,28 @@
                                 const x1 = Math.max(0, Math.min(gs - 1, Math.floor((bounds[bo + 1] - minX) * invX)));
                                 const z0 = Math.max(0, Math.min(gs - 1, Math.floor((bounds[bo + 2] - minZ) * invZ)));
                                 const z1 = Math.max(0, Math.min(gs - 1, Math.floor((bounds[bo + 3] - minZ) * invZ)));
+                                const lpC = this._posArr[i], lcC = this._colArr[i];
+                                const isPt = lcC.w <= 0.5;
+                                const pr = isPt ? (Math.max(lpC.w, 0.5) + 0.25) : 0;
+                                const pr2 = pr * pr;
                                 for (let gz = z0; gz <= z1; gz++) {
+                                    let dz2 = 0;
+                                    if (isPt) {
+                                        const cz0 = minZ + gz * cellH, cz1 = cz0 + cellH;
+                                        const dz = lpC.z < cz0 ? (cz0 - lpC.z) : (lpC.z > cz1 ? (lpC.z - cz1) : 0);
+                                        dz2 = dz * dz;
+                                        if (dz2 > pr2) continue;
+                                    }
                                     const rowBase = gz * gs;
                                     for (let gx = x0; gx <= x1; gx++) {
+                                        if (isPt) {
+                                            const cx0 = minX + gx * cellW, cx1 = cx0 + cellW;
+                                            const dx = lpC.x < cx0 ? (cx0 - lpC.x) : (lpC.x > cx1 ? (lpC.x - cx1) : 0);
+                                            if (dx * dx + dz2 > pr2) continue;
+                                        }
                                         const cell = rowBase + gx;
                                         const slot = counts[cell];
-                                        if (slot >= maxSlots) { if (!weakGrid) overflow = true; continue; }
+                                        if (slot >= maxSlots) { overflow = true; continue; }
                                         counts[cell] = slot + 1;
                                         const row = slot >> 2;
                                         data[row * rowBytes + cell * 4 + (slot & 3)] = i;
@@ -1745,6 +1811,10 @@
                                 }
                             }
                             this._gridOverflow = overflow;
+                            if (overflow && (R.isWeakGpu && R.isWeakGpu()) && !WGPU.isEditor() && (packed - sunCount) > maxSlots) {
+                                this._weakOverflowScene = scene;
+                                this._gridHash = "";
+                            }
                             if (!overflow) this.lightGridTex.needsUpdate = true;
                         }
                         this.lightGridActive.value = this._gridOverflow ? 0.0 : 1.0;
@@ -1758,18 +1828,6 @@
                         if (sunAvg > 0 && ambAvg > 0) shade = R.SUN_SHADE * Math.min(1, (1.5 * sunAvg) / ambAvg);
                     }
                     this.sunShade.value = shade;
-                }
-                // Indoor box-room bounds for volumetric light haze clipping (prevents light spheres/cones poking below floor or through outer walls)
-                const ed = (!(typeof root.$gamePlayer !== "undefined" && root.$gamePlayer) && root.reactor && root.reactor.mapEditor3D) ? root.reactor.mapEditor3D : null;
-                const dm = ed ? (typeof ed.currentMap === "function" ? ed.currentMap() : ed.mapData)
-                    : (typeof root.$dataMap !== "undefined" ? root.$dataMap : null);
-                const r3m = dm && dm.reactor3d;
-                if (dm && r3m && r3m.room && !r3m.terrain && dm.width > 0 && dm.height > 0) {
-                    this.roomClip.value = 1.0;
-                    this.roomBounds.value.set(0, 0, dm.width, dm.height);
-                } else {
-                    this.roomClip.value = 0.0;
-                    this.roomBounds.value.set(-1e6, -1e6, 1e6, 1e6);
                 }
                 // Fog from Three scene (explicit Exp2 or Linear) OR universal outdoor atmospheric horizon haze
                 const f = scene && scene.fog;
@@ -1939,7 +1997,7 @@
                 this.time.value = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
             },
 
-            /** Sample the average linear RGB of a sky dome texture's horizon band ONCE and cache on the texture. */
+            /** Sample the average linear RGB of a sky dome texture's horizon band ONCE asynchronously and cache on the image/texture. */
             _sampleSkyHorizon(skyMesh) {
                 const fallback = [0.42, 0.58, 0.78];
                 const mat = skyMesh && skyMesh.material;
@@ -1948,16 +2006,23 @@
                 if (tex.__rrHorizonLin) return tex.__rrHorizonLin;
                 const img = tex.image;
                 if (!img || !img.width || !img.height || (img.tagName === "IMG" && !img.complete)) return fallback;
-                try {
+                if (img.__rrHorizonLin) {
+                    tex.__rrHorizonLin = img.__rrHorizonLin;
+                    return tex.__rrHorizonLin;
+                }
+                const sampleCanvas = src => {
                     const c = this._horCanvas || (this._horCanvas = (typeof document !== "undefined" ? document.createElement("canvas") : null));
                     if (!c) return fallback;
                     c.width = 16; c.height = 1;
                     const ctx = c.getContext("2d", { willReadFrequently: true });
                     if (!ctx) return fallback;
-                    // Sample the horizon band just above the equator (y = 0.48..0.54) so haze matches the sky meeting terrain
-                    const sy = Math.floor(img.height * 0.48);
-                    const sh = Math.max(1, Math.floor(img.height * 0.08));
-                    ctx.drawImage(img, 0, sy, img.width, sh, 0, 0, 16, 1);
+                    if (src.width === 16 && src.height === 1) {
+                        ctx.drawImage(src, 0, 0, 16, 1);
+                    } else {
+                        const sy = Math.floor(src.height * 0.48);
+                        const sh = Math.max(1, Math.floor(src.height * 0.08));
+                        ctx.drawImage(src, 0, sy, src.width, sh, 0, 0, 16, 1);
+                    }
                     const px = ctx.getImageData(0, 0, 16, 1).data;
                     let lr = 0, lg = 0, lb = 0;
                     for (let i = 0; i < 64; i += 4) {
@@ -1966,17 +2031,44 @@
                         lb += Math.pow(px[i + 2] / 255, 2.2);
                     }
                     lr /= 16; lg /= 16; lb /= 16;
-                    // Slight atmospheric desaturation/softening so cloud contrast never creates harsh tinting
                     const lum = lr * 0.2126 + lg * 0.7152 + lb * 0.0722;
-                    const out = [
+                    return [
                         Math.max(0.02, Math.min(0.95, lr * 0.82 + lum * 0.18)),
                         Math.max(0.02, Math.min(0.95, lg * 0.82 + lum * 0.18)),
                         Math.max(0.02, Math.min(0.95, lb * 0.82 + lum * 0.18))
                     ];
+                };
+                // Never run synchronous 4K drawImage + getImageData (~30-40 ms) on a live crossing frame:
+                // downscale the horizon strip off-thread via createImageBitmap and swap in once ready.
+                if (typeof createImageBitmap === "function" && typeof setTimeout === "function") {
+                    if (!img.__rrHorizonPending) {
+                        img.__rrHorizonPending = true;
+                        const sy = Math.floor(img.height * 0.48);
+                        const sh = Math.max(1, Math.floor(img.height * 0.08));
+                        const src = img.__rrBitmap || img;
+                        setTimeout(() => {
+                            try {
+                                createImageBitmap(src, 0, sy, src.width || img.width, Math.min(sh, (src.height || img.height) - sy),
+                                    { resizeWidth: 16, resizeHeight: 1, resizeQuality: "low" }).then(bmp => {
+                                    try {
+                                        const out = sampleCanvas(bmp);
+                                        img.__rrHorizonLin = out;
+                                        tex.__rrHorizonLin = out;
+                                    } catch (_) { img.__rrHorizonLin = tex.__rrHorizonLin = fallback; }
+                                    finally { try { if (bmp && bmp.close) bmp.close(); } catch (_) {} }
+                                }, () => { img.__rrHorizonLin = tex.__rrHorizonLin = fallback; });
+                            } catch (_) { img.__rrHorizonLin = tex.__rrHorizonLin = fallback; }
+                        }, 120);
+                    }
+                    return fallback;
+                }
+                try {
+                    const out = sampleCanvas(img.__rrBitmap || img);
+                    img.__rrHorizonLin = out;
                     tex.__rrHorizonLin = out;
                     return out;
                 } catch (e) {
-                    tex.__rrHorizonLin = fallback;
+                    img.__rrHorizonLin = tex.__rrHorizonLin = fallback;
                     return fallback;
                 }
             }
@@ -2387,7 +2479,11 @@
                     else drawSpot();
                     this._spotLastScene = scene;
                     this._spotLastSig = sig;
-                    if (!isInterRefresh) this._spotLastFrame = this._frame;
+                    if (!isInterRefresh) {
+                        this._spotLastFrame = this._frame;
+                        const gFS = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                        if (gFS > 0) this._lastShadowRenderFrame = gFS;
+                    }
                 } catch (error) {
                     sn.spotShadowCount.value = 0;
                     sn.spotShadowIdx.value.set(-1, -1, -1, -1);
@@ -2690,6 +2786,16 @@
                         return;
                     }
                     if (staticOnly) return;
+                    // Avoid stacking BOTH the full static world shadow bake and dynamic character shadow pass on the
+                    // exact same live frame on weak GPUs (especially on seamless indoor -> outdoor level crossings!).
+                    if (weakGpuS && !sceneChanged) {
+                        sn.sunDynEnabled.value = this._lastDynOk !== false ? 1 : 0;
+                        return;
+                    }
+                    if (weakGpuS && sceneChanged && scene && scene.__rrAdopted) {
+                        sn.sunDynEnabled.value = 0;
+                        return;
+                    }
                 } else {
                     sn.sunShadowEnabled.value = 1;
                 }
@@ -2940,6 +3046,14 @@
             _sample: [null, null],
             _cams: [null, null],
             _dummyTex: null,
+            _lastScene: null,
+            _lastSlotFrame: [-999, -999],
+            _lastCamSig: "",
+            _rrSlot: 0,
+
+            _targetSize() {
+                return (R.isWeakGpu && R.isWeakGpu()) ? 256 : this._size;
+            },
 
             sampleTexture(slot) {
                 const T = root.THREE;
@@ -2951,7 +3065,8 @@
                         d.dispose = function() {};
                         this._dummyTex = d;
                     }
-                    const rt = new T.RenderTarget(this._size, this._size, {
+                    const sz = this._targetSize();
+                    const rt = new T.RenderTarget(sz, sz, {
                         depthBuffer: false,
                         stencilBuffer: false,
                         minFilter: T.LinearFilter,
@@ -2967,8 +3082,9 @@
             _ensureSlot(slot) {
                 const T = root.THREE;
                 if (!T || !T.RenderTarget) return false;
+                const sz = this._targetSize();
                 if (!this._render[slot]) {
-                    this._render[slot] = new T.RenderTarget(this._size, this._size, {
+                    this._render[slot] = new T.RenderTarget(sz, sz, {
                         depthBuffer: true,
                         stencilBuffer: false,
                         minFilter: T.LinearFilter,
@@ -2976,6 +3092,9 @@
                         generateMipmaps: false,
                         colorSpace: T.NoColorSpace
                     });
+                } else if (this._render[slot].width !== sz) {
+                    this._render[slot].setSize(sz, sz);
+                    if (this._sample[slot]) this._sample[slot].setSize(sz, sz);
                 }
                 if (!this._sample[slot]) this.sampleTexture(slot);
                 if (!this._cams[slot]) {
@@ -3002,6 +3121,14 @@
                     sn.mirrorOn1.value = 0.0;
                     return;
                 }
+                const gFrameM = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                if (ms._rrAdoptQuietUntil && gFrameM > 0 && gFrameM < ms._rrAdoptQuietUntil) {
+                    sn.mirrorOn0.value = 0.0;
+                    sn.mirrorOn1.value = 0.0;
+                    return;
+                }
+                const weakGpuM = !!(R.isWeakGpu && R.isWeakGpu());
+                const allowWeakWater = !!(R.Mirrors && R.Mirrors.WEAK_WATER_MIRRORS);
                 const raw = ms.mirrorCandidates(camera);
                 if (!raw || !raw.length) {
                     sn.mirrorOn0.value = 0.0;
@@ -3027,7 +3154,11 @@
                     const obj = raw[i];
                     if (!obj || !obj.visible) continue;
                     // Level reflective water sheets carry a precomputed world-space horizontal plane (`rrMirrorPlane`).
+                    // On weak GPUs (matching WebGL2 Mirrors.WEAK_WATER_MIRRORS = false), keep rippled outdoor water
+                    // on the zero-cost EnvProbe reflection cube-map instead of rendering a second full-world pass and
+                    // compiling rgba8unorm outdoor shaders on arrival (real flat mirror walls still render live!).
                     if (obj.userData && obj.userData.rrMirrorPlane) {
+                        if (weakGpuM && !allowWeakWater) continue;
                         const mp = obj.userData.rrMirrorPlane;
                         const n = mp.normal.clone().normalize();
                         const p = mp.point.clone();
@@ -3097,6 +3228,54 @@
                 }
                 planes.sort((a, b) => b.score - a.score);
                 const count = Math.min(2, planes.length);
+                if (this._lastScene !== scene) {
+                    this._lastScene = scene;
+                    this._lastSlotFrame[0] = -999;
+                    this._lastSlotFrame[1] = -999;
+                    this._lastCamSig = "";
+                }
+                // On weak GPUs, pace live planar mirror passes so dense rooms/spaceships don't double full-scene
+                // writeBuffer/GPU work on every frame: stagger even initial captures to 1 slot/frame, defer on
+                // frames that already ran a live compileAsync, and refresh at 15 Hz (moving) / 7.5 Hz (still).
+                let onlySlot = -1;
+                if (weakGpuM && !WGPU.isEditor() && gFrameM > 0) {
+                    const cq = camera.quaternion;
+                    const pObjM = typeof root.$gamePlayer !== "undefined" ? root.$gamePlayer : null;
+                    const camSig = `${Math.round(S.camPos.x * 50)},${Math.round(S.camPos.y * 50)},${Math.round(S.camPos.z * 50)}|${Math.round(cq.x * 500)},${Math.round(cq.y * 500)},${Math.round(cq.z * 500)},${Math.round(cq.w * 500)}|${pObjM ? Math.round((pObjM._realX || 0) * 20) + "," + Math.round((pObjM._realY || 0) * 20) : ""}`;
+                    const stillCam = camSig === this._lastCamSig;
+                    this._lastCamSig = camSig;
+                    const rtWarming = !!(WGPU.Warmup && ((WGPU.Warmup._rtWarmQueue && WGPU.Warmup._rtWarmQueue.length > 0) || (WGPU.Warmup._compilingRtPipes && WGPU.Warmup._compilingRtPipes.size > 0)));
+                    let firstUncaptured = -1;
+                    for (let s = 0; s < count; s++) {
+                        if (this._lastSlotFrame[s] < 0) { firstUncaptured = s; break; }
+                    }
+                    if (firstUncaptured >= 0) {
+                        // Never capture 2 mirror slots on the same frame on weak GPUs (prevents 200+ ms first-approach spike).
+                        onlySlot = firstUncaptured;
+                    } else {
+                        // Never stack a live shader compileAsync or spot-shadow depth pass AND a full mirror pass on the same frame.
+                        if ((WGPU.Warmup && WGPU.Warmup._lastLiveCompileFrame === gFrameM)
+                            || (WGPU.Shadows && WGPU.Shadows._lastShadowRenderFrame === gFrameM)) {
+                            sn.mirrorOn0.value = count >= 1 ? 1.0 : 0.0;
+                            sn.mirrorOn1.value = count >= 2 ? 1.0 : 0.0;
+                            return;
+                        }
+                        const minAge = stillCam ? (rtWarming ? 6 : 8) : 4;
+                        let oldest = -1, oldestAge = -1;
+                        for (let s = 0; s < count; s++) {
+                            const age = gFrameM - this._lastSlotFrame[s];
+                            if (age < 0 || age >= minAge) {
+                                if (age > oldestAge) { oldestAge = age; oldest = s; }
+                            }
+                        }
+                        if (oldest < 0) {
+                            sn.mirrorOn0.value = count >= 1 ? 1.0 : 0.0;
+                            sn.mirrorOn1.value = count >= 2 ? 1.0 : 0.0;
+                            return;
+                        }
+                        onlySlot = oldest;
+                    }
+                }
 
                 const prevTarget = renderer.getRenderTarget();
                 const prevFace = typeof renderer.getActiveCubeFace === "function" ? renderer.getActiveCubeFace() : 0;
@@ -3117,13 +3296,19 @@
                         object.visible = false;
                         crowd.push(object);
                     }
-                    if (hasWaterMirror) {
-                        for (const wm of ms._waterMeshes || []) {
-                            if (wm && wm.visible) { wm.visible = false; waterHidden.push(wm); }
+                    if (hasWaterMirror || (weakGpuM && !WGPU.isEditor())) {
+                        if (hasWaterMirror) {
+                            for (const wm of ms._waterMeshes || []) {
+                                if (wm && wm.visible) { wm.visible = false; waterHidden.push(wm); }
+                            }
                         }
                         for (let ci = 0, ch = scene.children; ci < ch.length; ci++) {
                             const c = ch[ci];
-                            if (c && c.visible && (c.name === "water" || c.name === "foliage" || (c.userData && (c.userData.water || c.userData.rrWater || c.userData.rrFoliageGroup)))) {
+                            if (!c || !c.visible) continue;
+                            const nm = c.name || "";
+                            const hideForWater = hasWaterMirror && (nm === "water" || nm === "foliage" || (c.userData && (c.userData.water || c.userData.rrWater || c.userData.rrFoliageGroup)));
+                            const hideForWeak = weakGpuM && !WGPU.isEditor() && (nm === "wgpu-light-haze" || nm === "wgpu-light-cores" || nm === "light-bodies");
+                            if (hideForWater || hideForWeak) {
                                 c.visible = false;
                                 waterHidden.push(c);
                             }
@@ -3138,6 +3323,12 @@
                     const backend = renderer.backend;
                     const dev = backend && backend.device;
                     for (let slot = 0; slot < count; slot++) {
+                        if (onlySlot >= 0 && slot !== onlySlot) {
+                            const readySlot = this._lastSlotFrame[slot] >= 0;
+                            if (slot === 0) sn.mirrorOn0.value = readySlot ? 1.0 : 0.0;
+                            else sn.mirrorOn1.value = readySlot ? 1.0 : 0.0;
+                            continue;
+                        }
                         if (!this._ensureSlot(slot)) continue;
                         const pl = planes[slot];
                         const cam = this._cams[slot];
@@ -3154,7 +3345,11 @@
                         cam.fov = camera.fov;
                         cam.aspect = camera.aspect;
                         cam.near = camera.near;
-                        cam.far = camera.far;
+                        // On weak GPUs, indoor 256x256 mirrors frustum-cull distant rooms beyond 36 tiles of the mirror
+                        // so a corridor reflection never traverses and renders 2,000+ meshes across an entire ship/building.
+                        cam.far = (weakGpuM && !WGPU.isEditor() && !pl.isWater)
+                            ? Math.min(camera.far, Math.max(36, pl.side + 36))
+                            : camera.far;
                         cam.updateProjectionMatrix();
                         cam.updateMatrixWorld(true);
                         const matU = slot === 0 ? sn.mirrorMat0.value : sn.mirrorMat1.value;
@@ -3193,14 +3388,16 @@
                         const srcData = backend && typeof backend.get === "function" ? backend.get(this._render[slot].texture) : null;
                         const dstData = backend && typeof backend.get === "function" ? backend.get(this._sample[slot].texture) : null;
                         if (dev && srcData && srcData.texture && dstData && dstData.texture) {
+                            const copySz = this._render[slot].width;
                             const enc = dev.createCommandEncoder({ label: "rrMirrorCopy" + slot });
                             enc.copyTextureToTexture(
                                 { texture: srcData.texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
                                 { texture: dstData.texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
-                                { width: this._size, height: this._size, depthOrArrayLayers: 1 }
+                                { width: copySz, height: copySz, depthOrArrayLayers: 1 }
                             );
                             dev.queue.submit([enc.finish()]);
                         }
+                        this._lastSlotFrame[slot] = gFrameM;
                         if (slot === 0) {
                             sn.mirrorPlane0.value.set(pl.n.x, pl.n.y, pl.n.z, pl.d);
                             sn.mirrorOn0.value = 1.0;
@@ -6964,6 +7161,67 @@
 
             syncDynamicProps(src, mat) {
                 if (!src || !mat) return;
+                // Ultra-fast common path for regular shared character/prop materials (95% of st.dynamic entries):
+                // skips 12 specialty effect/water/battle branch checks and avoids redundant writes when unchanged.
+                if (mat.__rrShared && !mat.__rrFallSync && !mat.__rrFoamSync && !mat.__rrIsSky
+                    && !mat.__rrGroundSlope && !mat.__rrPieceAtlasU && !mat.__rrDetailOf) {
+                    let dynChanged = false;
+                    if (src.color && mat.color && (mat.color.r !== src.color.r || mat.color.g !== src.color.g || mat.color.b !== src.color.b)) {
+                        mat.color.copy(src.color);
+                    }
+                    const op = src.opacity !== undefined ? src.opacity : 1;
+                    if (mat.opacity !== op) mat.opacity = op;
+                    const tr = !!src.transparent;
+                    if (mat.transparent !== tr) mat.transparent = tr;
+                    const dw = src.depthWrite !== undefined ? src.depthWrite : true;
+                    if (mat.depthWrite !== dw) mat.depthWrite = dw;
+                    if (mat.side !== src.side) mat.side = src.side;
+                    if (this._syncCut(src, mat)) dynChanged = true;
+                    if (this._syncLook(src, mat)) dynChanged = true;
+                    if (mat._rrLvlClip) {
+                        const lc = (mat.__rrLvlClip && mat.__rrLvlClip.value) || (src.__rrLvlClip && src.__rrLvlClip.value);
+                        const lx = lc ? lc[0] : 0, ly = lc ? lc[1] : 0, lz = lc ? lc[2] : 0;
+                        if (mat._rrLvlClip.x !== lx || mat._rrLvlClip.y !== ly || mat._rrLvlClip.z !== lz) {
+                            mat._rrLvlClip.set(lx, ly, lz);
+                            dynChanged = true;
+                        }
+                    }
+                    const udS = src.userData;
+                    if (udS) {
+                        if (udS.rrBlend && udS.rrBlend.value && mat._rrBlend) {
+                            const b = udS.rrBlend.value;
+                            const bx = b.isVector4 ? b.x : (b.length >= 4 ? b[0] : 0);
+                            const by = b.isVector4 ? b.y : (b.length >= 4 ? b[1] : 0);
+                            const bz = b.isVector4 ? b.z : (b.length >= 4 ? b[2] : 0);
+                            const bw = b.isVector4 ? b.w : (b.length >= 4 ? b[3] : 0);
+                            if (mat._rrBlend.x !== bx || mat._rrBlend.y !== by || mat._rrBlend.z !== bz || mat._rrBlend.w !== bw) {
+                                mat._rrBlend.set(bx, by, bz, bw);
+                                dynChanged = true;
+                            }
+                        }
+                        if (udS.rrEmissive && mat._rrEmissive) {
+                            const em = udS.rrEmissive.value || udS.rrEmissive;
+                            const ex = em.isColor ? em.r : (em.isVector3 ? em.x : 0);
+                            const ey = em.isColor ? em.g : (em.isVector3 ? em.y : 0);
+                            const ez = em.isColor ? em.b : (em.isVector3 ? em.z : 0);
+                            if (mat._rrEmissive.x !== ex || mat._rrEmissive.y !== ey || mat._rrEmissive.z !== ez) {
+                                mat._rrEmissive.set(ex, ey, ez);
+                                dynChanged = true;
+                            }
+                        }
+                        if (mat._rrDepthParams) {
+                            const dl = udS.rrDepthLift ? (Number(udS.rrDepthLift.value) || 0) : 0;
+                            const dx = udS.rrDepthShiftX ? (Number(udS.rrDepthShiftX.value) || 0) : 0;
+                            const dz = udS.rrDepthShiftZ ? (Number(udS.rrDepthShiftZ.value) || 0) : 0;
+                            if (mat._rrDepthParams.x !== dl || mat._rrDepthParams.y !== dx || mat._rrDepthParams.z !== dz) {
+                                mat._rrDepthParams.set(dl, dx, dz);
+                                dynChanged = true;
+                            }
+                        }
+                    }
+                    if (dynChanged) mat.__rrDynVer = ((mat.__rrDynVer || 0) + 1) | 0;
+                    return;
+                }
                 if (mat.__rrHazeShared && src.uniforms) {
                     if (src.uniforms.colour && src.uniforms.colour.value && mat._rrHazeCol) mat._rrHazeCol.copy(src.uniforms.colour.value);
                     if (mat._rrHazeParams) {
@@ -7325,8 +7583,57 @@
                     }
                     const addNoShadow = o => { if (!st.noShadowSet.has(o)) { st.noShadowSet.add(o); st.noShadow.push(o); } };
                     const addNoEnv = o => { if (!st.noEnvSet.has(o)) { st.noEnvSet.add(o); st.noEnv.push(o); } };
+                    const isFastDynNode = (m, origM, isDynH) => !!(m && (m.__rrIsSky || m.__rrIsStraightDepth || m.__rrHazeShared || m.__rrHazeUniforms || m.__rrWaterHazeUniforms || m.__rrWaterUniforms || m.__rrFallSync || m.__rrFoamSync || m.__rrFallSprayUniforms || m.__rrEffectQuadUniforms || m.__rrOpeningUniforms || m.__rrOpeningSparksUniforms || m.__rrFxStreakUniforms || m.__rrBattleFragUniforms || m.__rrBattleShardUniforms || (m.__rrUniforms && m.__rrUniforms.uSkyWindow) || (isDynH && origM && origM.userData && origM.userData.rrBlend)));
+                    const isWorldDynNode = m => !!(m && (m.__rrGroundSlope || m.__rrPieceAtlasU || m.__rrDetailOf));
+                    const registerDyn = (m, origM, isDynH) => {
+                        if (m && origM) origM.__rrWgpuNode = m;
+                        if (m && m.__rrEffectQuadUniforms) st.effectQuads.add(origM);
+                        if (isFastDynNode(m, origM, isDynH)) st.dynamic.add(origM);
+                        else if (isWorldDynNode(m)) st.worldDynamic.add(origM);
+                    };
+                    const isStaticWorldObj = (obj, oUd) => {
+                        if (!obj.isMesh || obj.isLine || obj.isLineSegments || obj.isSprite || obj.isPoints) return false;
+                        if (oUd && (oUd.__reactorOverlay || oUd.rrDoor)) return false;
+                        if (oUd && (oUd.roomPiece || oUd.pieceChunk || oUd.rrBatch || oUd.rrFoliageChunk || oUd.rrStillInstances)) return true;
+                        for (let p = obj.parent; p; p = p.parent) {
+                            const pn = p.name || "";
+                            if (pn === "character-models" || pn === "model-props" || pn === "editor-events"
+                                || pn === "level-marks" || pn.indexOf("editor-") === 0) return false;
+                            if (p.parent === scene) {
+                                return (pn === "" && !!(p.userData && p.userData.rrBelowGroup))
+                                    || pn === "pieces" || pn === "ground" || pn === "room" || pn === "foliage"
+                                    || pn === "still-instances" || pn.indexOf("static-props:") === 0
+                                    || pn.indexOf("neighbor:") === 0 || pn.indexOf("level:") === 0;
+                            }
+                        }
+                        return false;
+                    };
+                    const markStaticMesh = (obj, oUd, m) => {
+                        if (!obj.static && m && m.__rrFastObs && !m.__rrIsSky && !obj.isSkinnedMesh
+                            && obj.name !== "still-crowd" && !(m.map && m.map.isVideoTexture)
+                            && !(obj.geometry && obj.geometry.userData && obj.geometry.userData.__rrAnimatedUv)
+                            && !(obj.geometry && obj.geometry.morphAttributes && obj.geometry.morphAttributes.position && obj.geometry.morphAttributes.position.length)
+                            && isStaticWorldObj(obj, oUd)) {
+                            obj.static = true;
+                        }
+                    };
                     const visitObj = obj => {
                         if (!obj || !obj.material) return;
+                        // Ultra-fast O(1) exit for already-prepared unchanged single-material meshes when !doFullScan:
+                        // skips string checks, syncMorphGuard, WeakMap lookups, and Warmup.enqueue completely!
+                        const curTop = obj.material;
+                        if (!doFullScan && !Array.isArray(curTop) && curTop.isNodeMaterial && obj.__rrPrepNode === curTop) {
+                            const origTop = obj.__rrOrigMat || curTop;
+                            if (obj.__rrPrepOrig === origTop && !curTop.__rrOutdated && !curTop.__rrHasClothPush
+                                && !(nowLvlCuts && !obj.isSkinnedMesh && curTop.__rrHasLvlCut === false && origTop && origTop.__reactorLit)
+                                && !(!curTop._rrGSplat && origTop && origTop.__reactorGroundSlope && origTop.__reactorGroundSlope.ground && (origTop.__reactorGroundSlope.ground.count | 0) > 0)
+                                && !(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn)
+                                && (((origTop && origTop.userData && origTop.userData.rrStamp) || 0) === obj.__rrPrepStamp)
+                                && origTop.map === obj.__rrPrepMap) {
+                                if (!WGPU.Warmup._seen.has(obj)) WGPU.Warmup.enqueue(st, obj);
+                                return;
+                            }
+                        }
                         const oUd = obj.userData;
                         if (obj.name === "sky" || (oUd && (oUd.sky || oUd.rrSky || oUd.rrSkyDome))) {
                             if (scene.userData && obj.visible && !(oUd && oUd.rrSkyWindow && oUd.rrSkyWindow.value > 0.5)) {
@@ -7345,13 +7652,6 @@
                         if (isNoEnvObj) addNoEnv(obj);
                         const isNoShadowObj = !!(obj.castShadow === false || isMicroFace || (oUd && (oUd.water || oUd.rrWater || oUd.rrSky || oUd.rrFoliageChunk || oUd.reactorEffectQuad || oUd.rrHaze || oUd.rrFarFigure || oUd.rrSurroundOwn)));
                         const isDynamicHolder = !!(obj.isSkinnedMesh || (oUd && oUd.rrLayeredParts));
-                        const isFastDynNode = (m, origM) => !!(m && (m.__rrIsSky || m.__rrIsStraightDepth || m.__rrHazeShared || m.__rrHazeUniforms || m.__rrWaterHazeUniforms || m.__rrWaterUniforms || m.__rrFallSync || m.__rrFoamSync || m.__rrFallSprayUniforms || m.__rrEffectQuadUniforms || m.__rrOpeningUniforms || m.__rrOpeningSparksUniforms || m.__rrFxStreakUniforms || m.__rrBattleFragUniforms || m.__rrBattleShardUniforms || (m.__rrUniforms && m.__rrUniforms.uSkyWindow) || (isDynamicHolder && origM && origM.userData && origM.userData.rrBlend)));
-                        const isWorldDynNode = m => !!(m && (m.__rrGroundSlope || m.__rrPieceAtlasU || m.__rrDetailOf));
-                        const registerDyn = (m, origM) => {
-                            if (m && m.__rrEffectQuadUniforms) st.effectQuads.add(origM);
-                            if (isFastDynNode(m, origM)) st.dynamic.add(origM);
-                            else if (isWorldDynNode(m)) st.worldDynamic.add(origM);
-                        };
                         // Our WebGPU TSL shaders evaluate shadowFn directly inside colorNode and never use Three.js's
                         // built-in receiveShadow node or GLTF tangent vectors; normalizing both eliminates 50%+ of
                         // duplicate NodeBuilderState compiles and keeps InstancedMesh attributes <= MAX_VERTEX_BUFFERS!
@@ -7360,32 +7660,6 @@
                             obj.geometry.deleteAttribute("tangent");
                         }
                         if (obj.geometry) WGPU.syncMorphGuard(obj, obj.geometry);
-                        const isStaticWorldObj = () => {
-                            if (!obj.isMesh || obj.isLine || obj.isLineSegments || obj.isSprite || obj.isPoints) return false;
-                            if (oUd && (oUd.__reactorOverlay || oUd.rrDoor)) return false;
-                            if (oUd && (oUd.roomPiece || oUd.pieceChunk || oUd.rrBatch || oUd.rrFoliageChunk || oUd.rrStillInstances)) return true;
-                            for (let p = obj.parent; p; p = p.parent) {
-                                const pn = p.name || "";
-                                if (pn === "character-models" || pn === "model-props" || pn === "editor-events"
-                                    || pn === "level-marks" || pn.indexOf("editor-") === 0) return false;
-                                if (p.parent === scene) {
-                                    return (pn === "" && !!(p.userData && p.userData.rrBelowGroup))
-                                        || pn === "pieces" || pn === "ground" || pn === "room" || pn === "foliage"
-                                        || pn === "still-instances" || pn.indexOf("static-props:") === 0
-                                        || pn.indexOf("neighbor:") === 0 || pn.indexOf("level:") === 0;
-                                }
-                            }
-                            return false;
-                        };
-                        const markStaticMesh = m => {
-                            if (!obj.static && m && m.__rrFastObs && !m.__rrIsSky && !obj.isSkinnedMesh
-                                && obj.name !== "still-crowd" && !(m.map && m.map.isVideoTexture)
-                                && !(obj.geometry && obj.geometry.userData && obj.geometry.userData.__rrAnimatedUv)
-                                && !(obj.geometry && obj.geometry.morphAttributes && obj.geometry.morphAttributes.position && obj.geometry.morphAttributes.position.length)
-                                && isStaticWorldObj()) {
-                                obj.static = true;
-                            }
-                        };
                         // A mesh given another material since (an instance's own copy before a flash): that one is read from here.
                         if (Array.isArray(obj.material)) {
                             if (obj.__rrOrigMats) obj.material.forEach((m, i) => { if (m && !m.isNodeMaterial) obj.__rrOrigMats[i] = m; });
@@ -7415,7 +7689,7 @@
                                 if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsNew && !needsCloth) {
                                     if (cur.__rrHasClothPush) {
                                         this.syncDynamicProps(orig, cur);
-                                        registerDyn(cur, orig);
+                                        registerDyn(cur, orig, isDynamicHolder);
                                         if (!(cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent)) allTrans = false;
                                         continue;
                                     }
@@ -7424,7 +7698,7 @@
                                     const origMap = this.mapOf(orig);
                                     if (entry && entry.node === cur && entry.map === origMap) {
                                         if (entry.stamp === stamp) {
-                                            registerDyn(cur, orig);
+                                            registerDyn(cur, orig, isDynamicHolder);
                                             if (!(cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent)) allTrans = false;
                                             continue;
                                         }
@@ -7438,7 +7712,7 @@
                                             && (!!cur._rrEmMap === emNow) && (!!cur._rrSurfMap === sfNow)) {
                                             this.syncDynamicProps(orig, cur);
                                             entry.stamp = stamp;
-                                            registerDyn(cur, orig);
+                                            registerDyn(cur, orig, isDynamicHolder);
                                             if (!(cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent)) allTrans = false;
                                             continue;
                                         }
@@ -7446,7 +7720,7 @@
                                 }
                                 const upgraded = this.upgrade(orig, obj);
                                 if (upgraded && obj.material[i] !== upgraded) obj.material[i] = upgraded;
-                                registerDyn(upgraded, orig);
+                                registerDyn(upgraded, orig, isDynamicHolder);
                                 const mCheck = upgraded || cur;
                                 if (!(mCheck && (mCheck.__rrWaterUniforms || mCheck.__rrHazeUniforms || mCheck.__rrEffectQuadUniforms || mCheck.__rrOpeningUniforms || mCheck.__rrFxStreakUniforms || mCheck.transparent))) allTrans = false;
                             }
@@ -7466,14 +7740,14 @@
                             const needsLvl = !!(nowLvlCuts && !obj.isSkinnedMesh && cur && cur.isNodeMaterial && cur.__rrHasLvlCut === false && orig && orig.__reactorLit);
                             const needsSplat = !!(cur && cur.isNodeMaterial && !cur._rrGSplat && orig && orig.__reactorGroundSlope && orig.__reactorGroundSlope.ground && (orig.__reactorGroundSlope.ground.count | 0) > 0);
                             const needsNew = !!(cur && cur.__rrOutdated);
-                                const needsCloth = !!(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn && cur && cur.isNodeMaterial && !cur.__rrHasClothPush);
+                            const needsCloth = !!(obj.isSkinnedMesh && obj.userData && obj.userData.rrClothOwn && cur && cur.isNodeMaterial && !cur.__rrHasClothPush);
                             if (needsLvl || needsSplat || needsNew) {
                                 this._cache.delete(orig);
                             }
                             if (cur && cur.isNodeMaterial && !needsLvl && !needsSplat && !needsNew && !needsCloth) {
                                 if (cur.__rrHasClothPush) {
                                     this.syncDynamicProps(orig, cur);
-                                    registerDyn(cur, orig);
+                                    registerDyn(cur, orig, isDynamicHolder);
                                     if (isNoShadowObj || cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent) {
                                         addNoShadow(obj);
                                     }
@@ -7485,8 +7759,9 @@
                                 const origMap = this.mapOf(orig);
                                 if (entry && entry.node === cur && entry.map === origMap) {
                                     if (entry.stamp === stamp) {
-                                        registerDyn(cur, orig);
-                                        markStaticMesh(cur);
+                                        registerDyn(cur, orig, isDynamicHolder);
+                                        markStaticMesh(obj, oUd, cur);
+                                        obj.__rrPrepNode = cur; obj.__rrPrepOrig = orig; obj.__rrPrepStamp = stamp; obj.__rrPrepMap = orig ? orig.map : null;
                                         if (isNoShadowObj || cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent) {
                                             addNoShadow(obj);
                                         }
@@ -7500,8 +7775,9 @@
                                         && (!!cur._rrEmMap === emNow) && (!!cur._rrSurfMap === sfNow)) {
                                         this.syncDynamicProps(orig, cur);
                                         entry.stamp = stamp;
-                                        registerDyn(cur, orig);
-                                        markStaticMesh(cur);
+                                        registerDyn(cur, orig, isDynamicHolder);
+                                        markStaticMesh(obj, oUd, cur);
+                                        obj.__rrPrepNode = cur; obj.__rrPrepOrig = orig; obj.__rrPrepStamp = stamp; obj.__rrPrepMap = orig ? orig.map : null;
                                         if (isNoShadowObj || cur.__rrWaterUniforms || cur.__rrHazeUniforms || cur.__rrEffectQuadUniforms || cur.__rrOpeningUniforms || cur.__rrFxStreakUniforms || cur.transparent) {
                                             addNoShadow(obj);
                                         }
@@ -7512,9 +7788,15 @@
                             }
                             const upgraded = this.upgrade(orig, obj);
                             if (upgraded && obj.material !== upgraded) obj.material = upgraded;
-                            registerDyn(upgraded, orig);
+                            registerDyn(upgraded, orig, isDynamicHolder);
                             const mCheck = upgraded || cur;
-                            markStaticMesh(mCheck);
+                            markStaticMesh(obj, oUd, mCheck);
+                            if (mCheck && mCheck.isNodeMaterial) {
+                                obj.__rrPrepNode = mCheck;
+                                obj.__rrPrepOrig = orig;
+                                obj.__rrPrepStamp = (orig && orig.userData && orig.userData.rrStamp) || 0;
+                                obj.__rrPrepMap = orig ? orig.map : null;
+                            }
                             if (mCheck && !mCheck.transparent && obj.renderOrder === 0
                                 && !(oUd && (oUd.roomPiece || oUd.sky || oUd.rrSky || oUd.rrSkyDome || oUd.rrFoliageChunk || oUd.water || oUd.rrWater || oUd.rrHaze || oUd.reactorEffectQuad))) {
                                 if (obj.isSkinnedMesh) obj.renderOrder = -3.1;
@@ -7530,14 +7812,30 @@
                     else for (let di = 0; di < dirtyGroups.length; di++) dirtyGroups[di].traverse(visitObj);
                 }
                 for (const orig of st.dynamic) {
-                    const entry = this._cache.get(orig);
-                    if (entry && entry.node) this.syncDynamicProps(orig, entry.node);
+                    const node = orig.__rrWgpuNode;
+                    if (node && !node.__rrOutdated) {
+                        this.syncDynamicProps(orig, node);
+                    } else {
+                        const entry = this._cache.get(orig);
+                        if (entry && entry.node) {
+                            orig.__rrWgpuNode = entry.node;
+                            this.syncDynamicProps(orig, entry.node);
+                        }
+                    }
                 }
                 // GroundSlope & PieceAtlas materials (typically 2-4 entries total, O(1) stamp checks):
                 // sync every frame so DataArrayTexture swaps propagate before the very next WebGPU submit!
                 for (const orig of st.worldDynamic) {
-                    const entry = this._cache.get(orig);
-                    if (entry && entry.node) this.syncDynamicProps(orig, entry.node);
+                    const node = orig.__rrWgpuNode;
+                    if (node && !node.__rrOutdated) {
+                        this.syncDynamicProps(orig, node);
+                    } else {
+                        const entry = this._cache.get(orig);
+                        if (entry && entry.node) {
+                            orig.__rrWgpuNode = entry.node;
+                            this.syncDynamicProps(orig, entry.node);
+                        }
+                    }
                 }
                 // Drive VideoTexture.update() ONLY when the decoded video timestamp actually advanced:
                 // WebGPUBackend does not auto-update VideoTextures, and calling vid.update() on every 144 Hz refresh
@@ -7570,6 +7868,10 @@
             _globalWarmedPipes: new Set(),
             _compilingPipes: new Set(),
             _waitingByPipe: new Map(),
+            _globalWarmedRtPipes: new Set(),
+            _compilingRtPipes: new Set(),
+            _rtQueuedPipes: new Set(),
+            _rtWarmQueue: [],
             _shadowPreWarmed: false,
             _rtPreWarmed: false,
             _rt1x1: null,
@@ -7727,13 +8029,16 @@
                 // Note: opening-world:* bodies are rendered inside O.prepareViews with their own _sceneState and must
                 // NEVER be gated behind __rrStreamGate or __rrWaitPipe (otherwise the far side of a tunnel renders empty!).
                 const m0 = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-                let isSubWorld = false, isOpeningWorld = false;
+                let isSubWorld = false, isOpeningWorld = false, isStaticProp = false;
                 for (let p = obj.parent; p; p = p.parent) {
                     if (p.name) {
                         if (p.name.startsWith("opening-world:")) { isOpeningWorld = true; break; }
-                        if (p.name.startsWith("neighbor:") || p.name.startsWith("level:")
-                            || p.name.startsWith("static-props:") || p.name.startsWith("still-instances:")) {
+                        if (p.name.startsWith("neighbor:") || p.name.startsWith("level:")) {
                             isSubWorld = true;
+                            break;
+                        }
+                        if (p.name.startsWith("static-props:") || p.name.startsWith("still-instances:")) {
+                            isStaticProp = true;
                             break;
                         }
                     }
@@ -7749,12 +8054,15 @@
                 const curSc = typeof root.SceneManager !== "undefined" && root.SceneManager ? root.SceneManager._scene : null;
                 const r3State = curSc && curSc._spriteset && curSc._spriteset._reactor3d;
                 const inArrival = !!(r3State && (r3State.arrival || r3State.warming)) || !!(R.Arrival && R.Arrival.pacing);
-                // Gate streaming sub-world meshes (neighbor:/level:/static-props:) AND uncompiled post-arrival non-party
+                // Gate streaming sub-world meshes (neighbor:/level:) AND uncompiled post-arrival non-party
                 // meshes on off-thread compileAsync() so live gameplay NEVER calls synchronous createRenderPipeline(),
-                // while NEVER gating player/party meshes or already-decoded StillInstances pools (which share their source
-                // textures and would make already-visible trees vanish when pooled!).
-                const isStreaming = !exemptLiveGate && (obj.name === "still-parts" || isStillInst || isSubWorld
-                    || (!inArrival && st.frame > 2));
+                // while NEVER setting __rrStreamGate on already-loaded static-props:* props promoted from character-models
+                // (which otherwise locked all 64x64 static-props cells out of Dawn GPURenderBundles!).
+                const adoptedLive = !!(st.scene && st.scene.__rrAdopted && !inArrival);
+                const isMainWorldMesh = !isSubWorld && !isStaticProp && !!(obj.parent && (obj.parent.name === "ground" || obj.parent.name === "room" || obj.parent.name === "pieces"));
+                const isStreaming = !exemptLiveGate && (obj.name === "still-parts" || isStillInst || isSubWorld || isStaticProp
+                    || (!inArrival && st.frame > 2)
+                    || (adoptedLive && !isMainWorldMesh));
                 if (isSubWorld && !isStillInst && !inArrival && st.frame > 2 && !exemptLiveGate) {
                     obj.__rrStreamGate = true;
                     obj.__rrStreamSince = performance.now();
@@ -7889,15 +8197,13 @@
                         const rtCands = [];
                         const seenRt = new Set();
                         scene.traverse(o => {
-                            if (rtCands.length >= 12 || !o || !o.isMesh || !o.visible || !o.geometry || !o.material || o.isSkinnedMesh) return;
+                            if (rtCands.length >= 40 || !o || !o.isMesh || !o.visible || !o.geometry || !o.material) return;
                             const m = Array.isArray(o.material) ? o.material[0] : o.material;
-                            if (!m || !m.isNodeMaterial || m.__rrHazeShared || m.__rrOpeningUniforms) return;
-                            const inPieces = !!(o.parent && o.parent.name === "pieces");
-                            if (!(inPieces || (o.userData && (o.userData.roomPiece || o.userData.pieceChunk || o.userData.rrBatch || o.userData.rrStillInstances)) || m.__reactorLit)) return;
-                            const k = (m.colorNode ? m.colorNode.id : 0) + "|" + (m.side | 0) + "|" + (m.transparent ? 1 : 0) + "|" + (o.isInstancedMesh ? 1 : 0);
-                            if (seenRt.has(k)) return;
-                            seenRt.add(k);
-                            rtCands.push(o);
+                            if (!m || !m.isNodeMaterial || m.__rrIsSky || m.__rrHazeShared || m.__rrOpeningUniforms || m.__rrEffectQuadUniforms) return;
+                            const pkRt = this.pipeKeyOf(o);
+                            if (!pkRt || seenRt.has(pkRt) || this._globalWarmedRtPipes.has(pkRt) || this._compilingRtPipes.has(pkRt)) return;
+                            seenRt.add(pkRt);
+                            rtCands.push({ obj: o, pk: pkRt });
                         });
                         if (rtCands.length) {
                             this._rtPreWarmed = true;
@@ -7908,8 +8214,22 @@
                                 if (this._rt1x1) {
                                     renderer.setRenderTarget(this._rt1x1);
                                     for (let ri = 0; ri < rtCands.length; ri++) {
-                                        const pr = renderer.compileAsync(rtCands[ri], camera, scene);
-                                        if (pr && typeof pr.then === "function") wavePs.push(pr.catch(() => {}));
+                                        const cand = rtCands[ri].obj;
+                                        const pkRt = rtCands[ri].pk;
+                                        const prevCulledR = cand.frustumCulled;
+                                        cand.frustumCulled = false;
+                                        const pr = renderer.compileAsync(cand, camera, scene);
+                                        if (pr && typeof pr.then === "function") {
+                                            this._compilingRtPipes.add(pkRt);
+                                            wavePs.push(pr.catch(() => {}).finally(() => {
+                                                cand.frustumCulled = prevCulledR;
+                                                this._compilingRtPipes.delete(pkRt);
+                                                this._globalWarmedRtPipes.add(pkRt);
+                                            }));
+                                        } else {
+                                            cand.frustumCulled = prevCulledR;
+                                            this._globalWarmedRtPipes.add(pkRt);
+                                        }
                                     }
                                 }
                             } catch (_) {}
@@ -7974,6 +8294,55 @@
                     }
                 }
                 if (typeof renderer.compileAsync !== "function") return;
+                // Drain off-thread rgba8unorm PlanarMirror pipeline compiles (prevents multi-second synchronous
+                // DXC freezes whenever a player approaches reflective walls/consoles on dense maps!).
+                if (!unseen && this._rtWarmQueue.length > 0 && this._inFlight < 4) {
+                    const gFRt = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                    const weakRt = !!(R.isWeakGpu && R.isWeakGpu());
+                    const rtGap = weakRt ? 4 : 2;
+                    const rtSpaced = this._lastRtWarmFrame === undefined || (gFRt - this._lastRtWarmFrame) >= rtGap || gFRt < this._lastRtWarmFrame;
+                    if (rtSpaced) {
+                        while (this._rtWarmQueue.length > 0) {
+                            const item = this._rtWarmQueue.shift();
+                            if (!item || !item.pk) continue;
+                            this._rtQueuedPipes.delete(item.pk);
+                            if (this._globalWarmedRtPipes.has(item.pk) || this._compilingRtPipes.has(item.pk)) continue;
+                            const o = item.obj;
+                            if (!o || !o.parent || !o.geometry || !o.material || !item.rt) continue;
+                            this._compilingRtPipes.add(item.pk);
+                            this._lastRtWarmFrame = gFRt;
+                            this._lastLiveCompileFrame = gFRt;
+                            const prevRT = renderer.getRenderTarget();
+                            const prevCulled = o.frustumCulled;
+                            o.frustumCulled = false;
+                            try {
+                                renderer.setRenderTarget(item.rt);
+                                const pr = renderer.compileAsync(o, item.camera || camera, item.scene || scene);
+                                renderer.setRenderTarget(prevRT);
+                                if (pr && typeof pr.then === "function") {
+                                    this._inFlight++;
+                                    pr.catch(() => {}).finally(() => {
+                                        o.frustumCulled = prevCulled;
+                                        this._compilingRtPipes.delete(item.pk);
+                                        this._globalWarmedRtPipes.add(item.pk);
+                                        this._inFlight = Math.max(0, this._inFlight - 1);
+                                    });
+                                } else {
+                                    o.frustumCulled = prevCulled;
+                                    this._compilingRtPipes.delete(item.pk);
+                                    this._globalWarmedRtPipes.add(item.pk);
+                                }
+                            } catch (_) {
+                                renderer.setRenderTarget(prevRT);
+                                o.frustumCulled = prevCulled;
+                                this._compilingRtPipes.delete(item.pk);
+                                this._globalWarmedRtPipes.add(item.pk);
+                            }
+                            // Never stack a second synchronous TSL NodeBuilder.build from warmPriority on the same frame!
+                            return;
+                        }
+                    }
+                }
                 if (!st.warmPriority || !st.warmPriority.length) return;
                 // Behind dark arrival screens (`unseen`): wave up to 3/frame (16 concurrently in-flight on Dawn DXC pool).
                 // During live play (`!unseen`):
@@ -7993,8 +8362,14 @@
                     && (gF - this._lastLiveUrgentFrame) < (weakWarm ? 3 : 2)
                     && this._inFlight > 0) {
                     return;
+                } else if (!unseen && weakWarm && this._lastLiveUrgentFrame !== undefined
+                    && (gF - this._lastLiveUrgentFrame) < 4) {
+                    // On weak CPUs, avoid stacking a TSL compileAsync graph build onto a heavy frame unless
+                    // the urgent warmup queue has already waited >= 4 frames (never starve into a timeout storm).
+                    const FB = R.FrameBudget;
+                    if (FB && typeof FB.canRun === "function" && !FB.canRun("warmup", 4.0)) return;
                 }
-                if (this._inFlight >= (unseen ? 16 : (weakWarm ? 2 : 4))) return;
+                if (this._inFlight >= (unseen ? 16 : 4)) return;
                 if (!unseen && hasUrgent) this._lastLiveUrgentFrame = gF;
                 const queue = st.warmPriority;
                 const qPipes = st.queuedPipes || (st.queuedPipes = new Set());
@@ -8108,6 +8483,7 @@
                     this._done.add(obj);
                     const prevCulled = obj.frustumCulled;
                     obj.frustumCulled = false;
+                    if (!unseen) this._lastLiveCompileFrame = gF;
                     try {
                         const pr = renderer.compileAsync(obj, camera, scene);
                         if (pr && typeof pr.then === "function") {
@@ -8404,57 +8780,69 @@
                     if (rootObj.__rrTurretInfo || rootObj.__rrTurretApplied) continue;
                     const rHold = rootObj.userData && rootObj.userData.rrHolder;
                     if (rHold && rHold.rules && rHold.rules.length > 0) continue;
-                    let visCount = 0, rigidCount = 0, ok = true;
-                    let sig = rootObj.children.length * 1009;
+                    // Reuse per-root mesh scan in O(1) for up to 60 logic ticks when hierarchy & dirty flags are unchanged,
+                    // avoiding traversing 200+ character-models subtrees every 15 ticks on dense maps!
+                    const prevScan = rootObj.__rrCharScan;
+                    let visCount = 0, rigidCount = 0, ok = true, sig = 0;
                     const skels = rootObj.__rrCharSkels || (rootObj.__rrCharSkels = []);
-                    skels.length = 0;
-                    const morphs = rootObj.__rrCharMorphs || (rootObj.__rrCharMorphs = []);
-                    morphs.length = 0;
-                    const clothTexs = rootObj.__rrCharClothTexs || (rootObj.__rrCharClothTexs = []);
-                    clothTexs.length = 0;
-                    stack.length = 0;
-                    for (let k = rootObj.children.length - 1; k >= 0; k--) stack.push(rootObj.children[k]);
-                    while (stack.length) {
-                        const node = stack.pop();
-                        if (!node || !node.visible) continue;
-                        if (node.isMesh) {
-                            if ((node.layers.mask & 1) === 0) continue;
-                            if (node.__rrWaitPipe) { ok = false; break; }
-                            if (node.isPoints || node.isSprite) { ok = false; break; }
-                            if (node.isSkinnedMesh) {
-                                if (!(node.skeleton && node.skeleton.boneTexture)) { ok = false; break; }
-                                if (skels.indexOf(node.skeleton) < 0) skels.push(node.skeleton);
-                            } else {
-                                rigidCount++;
-                            }
-                            if (node.morphTargetInfluences && node.morphTargetInfluences.length) {
-                                if (node.geometry && node.geometry.__rrStashedMorphs) WGPU.syncMorphGuard(node, node.geometry);
-                                // Actively morphing face/mouth mesh: render unbundled so Three.js MorphNode updates cleanly every frame!
-                                let anyActiveInf = false;
-                                for (let mi = 0, ml = node.morphTargetInfluences.length; mi < ml; mi++) {
-                                    const mv = node.morphTargetInfluences[mi];
-                                    if (mv > 1e-4 || mv < -1e-4) { anyActiveInf = true; break; }
+                    if (prevScan && !dispChanged && !rootObj.__rrBundleDirty && prevScan.childLen === rootObj.children.length
+                        && gFrame > 0 && (gFrame - prevScan.frame) < 60 && gFrame >= prevScan.frame) {
+                        visCount = prevScan.visCount;
+                        rigidCount = prevScan.rigidCount;
+                        ok = prevScan.ok;
+                        sig = prevScan.sig;
+                    } else {
+                        sig = rootObj.children.length * 1009;
+                        skels.length = 0;
+                        const morphs = rootObj.__rrCharMorphs || (rootObj.__rrCharMorphs = []);
+                        morphs.length = 0;
+                        const clothTexs = rootObj.__rrCharClothTexs || (rootObj.__rrCharClothTexs = []);
+                        clothTexs.length = 0;
+                        stack.length = 0;
+                        for (let k = rootObj.children.length - 1; k >= 0; k--) stack.push(rootObj.children[k]);
+                        while (stack.length) {
+                            const node = stack.pop();
+                            if (!node || !node.visible) continue;
+                            if (node.isMesh) {
+                                if ((node.layers.mask & 1) === 0) continue;
+                                if (node.__rrWaitPipe) { ok = false; break; }
+                                if (node.isPoints || node.isSprite) { ok = false; break; }
+                                if (node.isSkinnedMesh) {
+                                    if (!(node.skeleton && node.skeleton.boneTexture)) { ok = false; break; }
+                                    if (skels.indexOf(node.skeleton) < 0) skels.push(node.skeleton);
+                                } else {
+                                    rigidCount++;
                                 }
-                                if (anyActiveInf) { ok = false; break; }
-                                morphs.push(node.morphTargetInfluences);
+                                if (node.morphTargetInfluences && node.morphTargetInfluences.length) {
+                                    if (node.geometry && node.geometry.__rrStashedMorphs) WGPU.syncMorphGuard(node, node.geometry);
+                                    // Actively morphing face/mouth mesh: render unbundled so Three.js MorphNode updates cleanly every frame!
+                                    let anyActiveInf = false;
+                                    for (let mi = 0, ml = node.morphTargetInfluences.length; mi < ml; mi++) {
+                                        const mv = node.morphTargetInfluences[mi];
+                                        if (mv > 1e-4 || mv < -1e-4) { anyActiveInf = true; break; }
+                                    }
+                                    if (anyActiveInf) { ok = false; break; }
+                                    morphs.push(node.morphTargetInfluences);
+                                }
+                                const m = node.material;
+                                if (!m || Array.isArray(m) || m.__rrIsSky || m.__rrOpeningUniforms
+                                    || (m.map && m.map.isVideoTexture)) { ok = false; break; }
+                                if (m._rrClothTex && clothTexs.indexOf(m._rrClothTex) < 0) clothTexs.push(m._rrClothTex);
+                                const g = node.geometry;
+                                if (!g || !g.attributes || !g.attributes.position) continue;
+                                visCount++;
+                                if (visCount > 64) { ok = false; break; }
+                                const mult = node.isInstancedMesh ? (node.count | 0) : 1;
+                                sig = ((sig * 31) ^ node.id ^ (g.id << 2) ^ (m.id << 5)
+                                    ^ ((g.drawRange ? g.drawRange.count : 0) & 0xffff)
+                                    ^ (mult << 7)) | 0;
+                            } else if (node.children && node.children.length) {
+                                for (let k = node.children.length - 1; k >= 0; k--) stack.push(node.children[k]);
                             }
-                            const m = node.material;
-                            if (!m || Array.isArray(m) || m.__rrIsSky || m.__rrOpeningUniforms
-                                || (m.map && m.map.isVideoTexture)) { ok = false; break; }
-                            if (m._rrClothTex && clothTexs.indexOf(m._rrClothTex) < 0) clothTexs.push(m._rrClothTex);
-                            const g = node.geometry;
-                            if (!g || !g.attributes || !g.attributes.position) continue;
-                            visCount++;
-                            if (visCount > 64) { ok = false; break; }
-                            const mult = node.isInstancedMesh ? (node.count | 0) : 1;
-                            sig = ((sig * 31) ^ node.id ^ (g.id << 2) ^ (m.id << 5)
-                                ^ ((g.drawRange ? g.drawRange.count : 0) & 0xffff)
-                                ^ (mult << 7)) | 0;
-                        } else if (node.children && node.children.length) {
-                            for (let k = node.children.length - 1; k >= 0; k--) stack.push(node.children[k]);
                         }
+                        stack.length = 0;
+                        rootObj.__rrCharScan = { childLen: rootObj.children.length, visCount, rigidCount, ok, sig, frame: gFrame };
                     }
-                    stack.length = 0;
                     // Bundle skinned characters (skels.length > 0) AND provably stationary non-animated multi-mesh
                     // rigid props/parked vehicles (reactorShadowCaster === "static" && not ridden/player) — never animated props/vehicles/doors!
                     const rUd = rootObj.userData;
@@ -8597,6 +8985,7 @@
                 scene._rrBundleGen = bGen;
                 scene._rrBundleFrame = effFrame;
                 scene._rrBundleFastFrame = gFrame;
+                const nowB = typeof performance !== "undefined" ? performance.now() : Date.now();
                 const found = scene._rrBundleCached || (scene._rrBundleCached = []);
                 found.length = 0;
                 const ch = scene.children;
@@ -8622,6 +9011,7 @@
                         || gName.indexOf("still-instances:") === 0
                         || gName.indexOf("static-props:") === 0;
                     const maxTris = isStillCell ? 2500000 : this.MAX_TRIS;
+                    const maxMeshes = isStillCell ? 1024 : this.MAX_MESHES;
                     const minVis = isStillCell ? 1 : 3;
                     let visCount = 0, tris = 0, ok = true, pureStatic = true, hasMoving = false, hasWaiting = false;
                     let sig = grp.children.length * 1009;
@@ -8634,6 +9024,21 @@
                         if (node.isLine || node.isLineSegments || node.isPoints || node.isSprite || (node.userData && node.userData.__reactorOverlay)) { ok = false; break; }
                         if (node.isMesh) {
                             if ((node.layers.mask & 1) === 0) continue;
+                            if (node.__rrWaitPipe && WGPU.Warmup && WGPU.Warmup._globalWarmedPipes.has(node.__rrWaitPipe)) {
+                                node.__rrWaitPipe = null;
+                            }
+                            if (node.__rrStreamGate && !node.__rrStreamRevealed) {
+                                const nm0 = node.material;
+                                const bmpPend = !!(nm0 && ((nm0.map && nm0.map.image && nm0.map.image.__rrBitmapPending)
+                                    || (nm0._rrSurfMap && nm0._rrSurfMap.image && nm0._rrSurfMap.image.__rrBitmapPending)
+                                    || (nm0._rrGCliff && nm0._rrGCliff.image && nm0._rrGCliff.image.__rrBitmapPending)));
+                                // Off-screen meshes in a 64x64 static-props/neighbor/level cell never enter renderObject()
+                                // to flip __rrStreamRevealed; release them once past the 2s timeout (and ImageBitmap decode
+                                // is done) so the whole cell is never permanently deadlocked out of Dawn GPURenderBundles!
+                                if (!bmpPend && (nowB - (node.__rrStreamSince || 0)) > 2000) {
+                                    node.__rrStreamRevealed = true;
+                                }
+                            }
                             if (node.__rrWaitPipe || (node.__rrStreamGate && !node.__rrStreamRevealed)) { hasWaiting = true; continue; }
                             if (node.isSkinnedMesh) { ok = false; break; }
                             if (node.isInstancedMesh && (node.count | 0) <= 0) continue;
@@ -8654,7 +9059,7 @@
                                 pureStatic = false;
                             }
                             visCount++;
-                            if (visCount > this.MAX_MESHES) { ok = false; break; }
+                            if (visCount > maxMeshes) { ok = false; break; }
                             const baseT = Math.floor((g.index ? g.index.count : g.attributes.position.count) / 3);
                             const mult = node.isInstancedMesh ? (node.count | 0) : 1;
                             tris += baseT * mult;
@@ -8696,6 +9101,184 @@
                 const list = this._active;
                 for (let i = 0, n = list.length; i < n; i++) list[i].isBundleGroup = false;
                 list.length = 0;
+            }
+        },
+
+        /**
+         * Stencil-masked X-Ray Character Silhouette pass for WebGPU:
+         * Sub-pass 1 marks visible player/party pixels with stencil=1 (depth <= scene, no color/depth write) so
+         * unoccluded parts never self-occlude; Sub-pass 2 draws a crisp Fresnel-rim silhouette ONLY where the
+         * character is strictly behind solid world geometry (depth > scene, stencil != 1, stencilZPass=Replace
+         * so overlapping character limbs blend cleanly once per pixel). Zero world shader discard!
+         */
+        Silhouette: {
+            _inPass: false,
+            _maskMat: null,
+            _xrayMat: null,
+            _silScene: null,
+            _proxies: new WeakMap(),
+            _reversed: null,
+            _ensure(renderer) {
+                const T = root.THREE, TSL = T && T.TSL;
+                if (!T || !TSL) return false;
+                const rev = !!(renderer && renderer.reversedDepthBuffer === true);
+                if (this._maskMat && this._xrayMat && this._reversed === rev) return true;
+                this._reversed = rev;
+                const maskMat = new T.MeshBasicNodeMaterial();
+                maskMat.colorWrite = false;
+                maskMat.depthWrite = false;
+                maskMat.depthTest = true;
+                maskMat.depthFunc = rev ? T.GreaterEqualDepth : T.LessEqualDepth;
+                maskMat.stencilWrite = true;
+                maskMat.stencilFunc = T.AlwaysStencilFunc;
+                maskMat.stencilRef = 1;
+                maskMat.stencilZPass = T.ReplaceStencilOp;
+                maskMat.stencilFail = T.KeepStencilOp;
+                maskMat.stencilZFail = T.KeepStencilOp;
+                maskMat.transparent = false;
+                maskMat.side = T.DoubleSide;
+                maskMat.polygonOffset = true;
+                maskMat.polygonOffsetFactor = rev ? 2 : -2;
+                maskMat.polygonOffsetUnits = rev ? 16 : -16;
+                maskMat.fog = false;
+                maskMat.toneMapped = false;
+                maskMat.colorNode = TSL.vec4(0.0, 0.0, 0.0, 1.0);
+                maskMat.__rrSilhouette = true;
+                this._maskMat = maskMat;
+
+                const xrayMat = new T.MeshBasicNodeMaterial();
+                xrayMat.colorWrite = true;
+                xrayMat.depthWrite = false;
+                xrayMat.depthTest = true;
+                xrayMat.depthFunc = rev ? T.LessDepth : T.GreaterDepth;
+                xrayMat.stencilWrite = true;
+                xrayMat.stencilFunc = T.NotEqualStencilFunc;
+                xrayMat.stencilRef = 1;
+                xrayMat.stencilZPass = T.ReplaceStencilOp;
+                xrayMat.stencilFail = T.KeepStencilOp;
+                xrayMat.stencilZFail = T.KeepStencilOp;
+                xrayMat.transparent = true;
+                xrayMat.blending = T.NormalBlending;
+                xrayMat.side = T.FrontSide;
+                xrayMat.polygonOffset = true;
+                xrayMat.polygonOffsetFactor = rev ? 2 : -2;
+                xrayMat.polygonOffsetUnits = rev ? 16 : -16;
+                xrayMat.fog = false;
+                xrayMat.toneMapped = false;
+                const vDir = TSL.normalize(TSL.cameraPosition.sub(TSL.positionWorld));
+                const nW = TSL.normalize(TSL.normalWorld);
+                const fresnel = TSL.pow(TSL.float(1.0).sub(TSL.clamp(TSL.abs(TSL.dot(nW, vDir)), TSL.float(0.0), TSL.float(1.0))), TSL.float(2.0));
+                const col = TSL.mix(TSL.vec3(0.24, 0.56, 0.96), TSL.vec3(0.82, 0.95, 1.0), fresnel);
+                const alpha = TSL.mix(TSL.float(0.30), TSL.float(0.78), fresnel);
+                xrayMat.colorNode = TSL.vec4(col, alpha);
+                xrayMat.__rrSilhouette = true;
+                this._xrayMat = xrayMat;
+
+                if (!this._silScene) { this._silScene = new T.Scene(); this._silScene.matrixWorldAutoUpdate = false; }
+                return true;
+            },
+            render(renderer, scene, camera) {
+                if (R.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera || WGPU.isEditor()) return;
+                if (WGPU._inPortraitPass || (WGPU.PlanarMirror && WGPU.PlanarMirror._capturing)
+                    || (WGPU.EnvProbe && WGPU.EnvProbe._capturing) || (WGPU.Shadows && WGPU.Shadows._inDepthPass)) return;
+                if (renderer.getRenderTarget && renderer.getRenderTarget()) return;
+                const ss = typeof root.SceneManager !== "undefined" && root.SceneManager && root.SceneManager._scene && root.SceneManager._scene._spriteset;
+                const r3 = ss && ss._reactor3d;
+                const ms = r3 && r3.scene;
+                if (!ms || ms._scene !== scene || !ms._modelInstances) return;
+                if (r3.camera && r3.camera.eye) return;
+                if (!this._ensure(renderer)) return;
+                const T = root.THREE;
+                const silList = this._silScene.children;
+                silList.length = 0;
+                const playerHolder = ms._modelInstances.get("p");
+                const playerObj = playerHolder && playerHolder.object;
+                if (!playerObj || !playerObj.visible || !playerObj.parent) return;
+                const camP = camera.position;
+                const pe = playerObj.matrixWorld ? playerObj.matrixWorld.elements : null;
+                const px = pe ? pe[12] : playerObj.position.x, py = (pe ? pe[13] : playerObj.position.y) + 1.0, pz = pe ? pe[14] : playerObj.position.z;
+                const addHolder = (rootObj, drawXray) => {
+                    const re = rootObj.matrixWorld ? rootObj.matrixWorld.elements : null;
+                    const rx = re ? re[12] : rootObj.position.x, ry = (re ? re[13] : rootObj.position.y) + 1.0, rz = re ? re[14] : rootObj.position.z;
+                    const dxC = camP.x - rx, dyC = camP.y - ry, dzC = camP.z - rz;
+                    const dLen = Math.hypot(dxC, dyC, dzC) || 1;
+                    // Pull the invisible stencil mask 0.25 tiles toward the camera so GPU cloth-push capes and
+                    // layered armor ALWAYS pass LessEqualDepth when unoccluded, while real obstacles (>0.35 tiles
+                    // away) still cleanly block the mask and reveal the exact 1:1 X-Ray silhouette behind them!
+                    const pull = Math.min(0.25, dLen * 0.12) / dLen;
+                    const pullX = dxC * pull, pullY = dyC * pull, pullZ = dzC * pull;
+                    rootObj.traverse(node => {
+                        if (!node || !node.isMesh || !node.visible || node.isInstancedMesh || !node.geometry) return;
+                        if ((node.layers.mask & 1) === 0) return;
+                        if (node.userData && (node.userData.rrHaze || node.userData.reactorEffectQuad)) return;
+                        let pair = this._proxies.get(node);
+                        if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh
+                            || pair.mask.material !== this._maskMat || (drawXray && (!pair.xray || pair.xray.material !== this._xrayMat))) {
+                            const mk = (mat, order) => {
+                                const m = node.isSkinnedMesh ? new T.SkinnedMesh(node.geometry, mat) : new T.Mesh(node.geometry, mat);
+                                m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
+                                m.renderOrder = order;
+                                m.__rrNoWaitPipe = true;
+                                return m;
+                            };
+                            pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat, 1), xray: drawXray ? mk(this._xrayMat, 2) : null };
+                            this._proxies.set(node, pair);
+                        }
+                        const syncProxy = (dst, applyPull) => {
+                            dst.matrixWorld.copy(node.matrixWorld);
+                            if (applyPull) {
+                                const me = dst.matrixWorld.elements;
+                                me[12] += pullX; me[13] += pullY; me[14] += pullZ;
+                            }
+                            if (node.isSkinnedMesh && node.skeleton) {
+                                dst.skeleton = node.skeleton;
+                                dst.bindMatrix.copy(node.bindMatrix);
+                                dst.bindMatrixInverse.copy(node.bindMatrixInverse);
+                            }
+                            dst.morphTargetInfluences = node.morphTargetInfluences;
+                            dst.morphTargetDictionary = node.morphTargetDictionary;
+                        };
+                        syncProxy(pair.mask, true);
+                        silList.push(pair.mask);
+                        if (drawXray && pair.xray) {
+                            syncProxy(pair.xray, false);
+                            silList.push(pair.xray);
+                        }
+                    });
+                };
+                // Draw X-Ray silhouette ONLY for the player ("p"), while stamping stencil=1 for all nearby visible
+                // party members and characters so walking past followers/NPCs NEVER triggers an X-Ray glow!
+                addHolder(playerObj, true);
+                for (const holder of ms._modelInstances.values()) {
+                    const obj = holder && holder.object;
+                    if (!obj || obj === playerObj || !obj.visible || !obj.parent) continue;
+                    const ch = holder.character;
+                    if (!ch || ch._eventId >= R.PROP_EVENT_BASE) continue;
+                    const oe = obj.matrixWorld ? obj.matrixWorld.elements : null;
+                    const ox = oe ? oe[12] : obj.position.x, oz = oe ? oe[14] : obj.position.z;
+                    const d2 = (ox - px) * (ox - px) + (oz - pz) * (oz - pz);
+                    if (d2 <= 144) addHolder(obj, false);
+                }
+                if (!silList.length) return;
+                // Both mask (opaque, renderOrder 1) and xray (transparent, renderOrder 2) execute inside ONE
+                // GPURenderPassEncoder with stencil cleared to 0 while preserving color & depth from the main pass!
+                const prevAuto = renderer.autoClear, prevCol = renderer.autoClearColor, prevDep = renderer.autoClearDepth, prevStn = renderer.autoClearStencil;
+                const prevClearStn = typeof renderer.getClearStencil === "function" ? renderer.getClearStencil() : 0;
+                renderer.autoClear = true; renderer.autoClearColor = false; renderer.autoClearDepth = false; renderer.autoClearStencil = true;
+                if (typeof renderer.setClearStencil === "function") renderer.setClearStencil(0);
+                this._inPass = true;
+                const drawSil = () => renderer.render(this._silScene, camera);
+                try {
+                    if (R.SkeletonUpdates && typeof R.SkeletonUpdates.still === "function") R.SkeletonUpdates.still(drawSil);
+                    else drawSil();
+                } catch (_) {
+                    /* safe fallback if backend lost */
+                } finally {
+                    this._inPass = false;
+                    silList.length = 0;
+                    if (typeof renderer.setClearStencil === "function") renderer.setClearStencil(prevClearStn);
+                    renderer.autoClear = prevAuto; renderer.autoClearColor = prevCol; renderer.autoClearDepth = prevDep; renderer.autoClearStencil = prevStn;
+                }
             }
         },
 
@@ -8999,6 +9582,7 @@
             }
             if (!renderer.__rrRoHooked && typeof renderer.renderObject === "function") {
                 const origRO = renderer.renderObject.bind(renderer);
+                const isEdRO = WGPU.isEditor();
                 renderer.renderObject = function(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) {
                     if (object && object.isInstancedMesh && object.count <= 0) return;
                     if (group && group.count <= 0) return;
@@ -9013,10 +9597,20 @@
                     if (object && !renderer._compilationPromises && !WGPU._inPortraitPass && !(material && material.isShadowPassMaterial) && !(WGPU.Shadows && WGPU.Shadows._inDepthPass)) {
                         const wpk = object.__rrWaitPipe;
                         if (wpk) {
-                            const timedOut = (performance.now() - (object.__rrWaitSince || 0)) > 1500;
-                            if (WGPU.Warmup._globalWarmedPipes.has(wpk) || timedOut) {
+                            const stW = scene ? WGPU.Materials._sceneState.get(scene) : null;
+                            const qW = stW && (stW.queuedPipes || (stW.queuedPipes = new Set()));
+                            const activeWait = WGPU.Warmup._compilingPipes.has(wpk) || !!(qW && qW.has(wpk));
+                            const waitLimit = activeWait ? 6000 : 1500;
+                            const rawTimedOut = (performance.now() - (object.__rrWaitSince || 0)) > waitLimit;
+                            const curToFrame = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                            const canTimeoutNow = rawTimedOut && (WGPU.Warmup._lastTimeoutFrame !== curToFrame || WGPU.Warmup._lastTimeoutKey === wpk);
+                            if (WGPU.Warmup._globalWarmedPipes.has(wpk) || canTimeoutNow) {
                                 object.__rrWaitPipe = null;
-                                if (timedOut) {
+                                if (canTimeoutNow && !WGPU.Warmup._globalWarmedPipes.has(wpk)) {
+                                    // Rate-limit timed-out fallbacks to at most 1 unique pipeline per frame so a
+                                    // heavy transition can never dump multiple synchronous DXC compiles onto one frame.
+                                    WGPU.Warmup._lastTimeoutFrame = curToFrame;
+                                    WGPU.Warmup._lastTimeoutKey = wpk;
                                     // Never re-gate a timed-out mesh in an infinite 1.5s loop; let Three.js draw & cache it!
                                     object.__rrPipeTimedOut = true;
                                     WGPU.Warmup._releasePipe(scene, wpk, object);
@@ -9025,8 +9619,6 @@
                                 // Check stW.queuedPipes (only tracks pks actually inside warmPriority right now!)
                                 // so a gated mesh can NEVER deadlock behind a stale warmedPipes entry!
                                 if (!WGPU.Warmup._compilingPipes.has(wpk)) {
-                                    const stW = scene ? WGPU.Materials._sceneState.get(scene) : null;
-                                    const qW = stW && (stW.queuedPipes || (stW.queuedPipes = new Set()));
                                     if (stW && !qW.has(wpk)) {
                                         stW.warmedPipes.add(wpk);
                                         qW.add(wpk);
@@ -9039,36 +9631,66 @@
                                 markCurrentBundleDirty();
                                 return;
                             }
+                        } else if (WGPU.PlanarMirror && WGPU.PlanarMirror._capturing && object.isMesh && !isEdRO
+                            && material && material.isNodeMaterial
+                            && !material.__rrIsSky && !material.__rrOpeningUniforms && !material.__rrHazeShared && !material.__rrEffectQuadUniforms) {
+                            // Gate uncompiled rgba8unorm mirror pipelines onto off-thread compileAsync() so approaching
+                            // mirrors in dense rooms/spaceships NEVER triggers a multi-second synchronous DXC stall!
+                            const rtFlags = (material.side & 3) | (material.transparent ? 4 : 0) | (material.depthWrite ? 8 : 0) | (material.depthTest ? 16 : 0) | (object.isInstancedMesh ? 32 : 0) | (object.instanceColor ? 64 : 0) | ((material.blending & 7) << 7) | (geometry && geometry.morphAttributes && geometry.morphAttributes.position && geometry.morphAttributes.position.length ? 1024 : 0);
+                            if (!(object.__rrRtPipeOkGeo === geometry && object.__rrRtPipeOkMat === material && object.__rrRtPipeOkFlags === rtFlags)) {
+                                const pkRt = WGPU.Warmup.pipeKeyOf(object);
+                                if (pkRt && WGPU.Warmup._globalWarmedRtPipes.has(pkRt)) {
+                                    object.__rrRtPipeOkGeo = geometry;
+                                    object.__rrRtPipeOkMat = material;
+                                    object.__rrRtPipeOkFlags = rtFlags;
+                                } else if (pkRt) {
+                                    if (!WGPU.Warmup._compilingRtPipes.has(pkRt) && !WGPU.Warmup._rtQueuedPipes.has(pkRt)) {
+                                        WGPU.Warmup._rtQueuedPipes.add(pkRt);
+                                        WGPU.Warmup._rtWarmQueue.push({ obj: object, pk: pkRt, rt: renderer.getRenderTarget(), scene, camera });
+                                    }
+                                    return;
+                                }
+                            }
                         } else if (object.isMesh && !object.__rrPipeTimedOut && !object.__rrNoWaitPipe
-                            && !(geometry && geometry.__rrMorphActive) && !WGPU.isEditor()
-                            && !(object.userData && object.userData.__reactorOverlay)
-                            && !WGPU.Warmup._isPartyMesh(object)
+                            && !(geometry && geometry.__rrMorphActive) && !isEdRO
                             && material && material.isNodeMaterial
                             && !(material.__rrIsSky && !(material._rrSkyWin > 0.5))
                             && !material.__rrOpeningUniforms && !material.__rrHazeShared && !material.__rrEffectQuadUniforms
                             && !renderer.getRenderTarget()) {
-                            // Safety net: catch ANY newly mounted/visible post-arrival non-party mesh whose pipeline is not yet
-                            // compiled in _globalWarmedPipes so live render NEVER calls synchronous createRenderPipeline()!
-                            const stG = scene ? WGPU.Materials._sceneState.get(scene) : null;
-                            const curScG = typeof root.SceneManager !== "undefined" && root.SceneManager ? root.SceneManager._scene : null;
-                            const r3G = curScG && curScG._spriteset && curScG._spriteset._reactor3d;
-                            const inArrG = !!(r3G && (r3G.arrival || r3G.warming)) || !!(R.Arrival && R.Arrival.pacing);
-                            if (stG && !inArrG && stG.frame > 2) {
-                                const pkLive = WGPU.Warmup.pipeKeyOf(object);
-                                if (pkLive && !WGPU.Warmup._globalWarmedPipes.has(pkLive)) {
-                                    object.__rrWaitPipe = pkLive;
-                                    object.__rrWaitSince = performance.now();
-                                    WGPU.Warmup._trackWait(object, pkLive);
-                                    const qG = stG.queuedPipes || (stG.queuedPipes = new Set());
-                                    if (!WGPU.Warmup._compilingPipes.has(pkLive) && !qG.has(pkLive)) {
-                                        stG.warmedPipes.add(pkLive);
-                                        qG.add(pkLive);
-                                        object.__rrWarmPipeKey = pkLive;
-                                        WGPU.Warmup._done.delete(object);
-                                        stG.warmPriority.unshift(object);
+                            // O(1) already-verified fast-path BEFORE parent-chain _isPartyMesh / SceneManager lookups!
+                            const pipeFlags = (material.side & 3) | (material.transparent ? 4 : 0) | (material.depthWrite ? 8 : 0) | (material.depthTest ? 16 : 0) | (object.isInstancedMesh ? 32 : 0) | (object.instanceColor ? 64 : 0) | ((material.blending & 7) << 7) | (geometry && geometry.morphAttributes && geometry.morphAttributes.position && geometry.morphAttributes.position.length ? 1024 : 0);
+                            if (!(object.__rrPipeOkGeo === geometry && object.__rrPipeOkMat === material && object.__rrPipeOkFlags === pipeFlags)
+                                && !(object.userData && object.userData.__reactorOverlay)
+                                && !WGPU.Warmup._isPartyMesh(object)) {
+                                // Safety net: catch ANY newly mounted/visible post-arrival non-party mesh whose pipeline is not yet
+                                // compiled in _globalWarmedPipes so live render NEVER calls synchronous createRenderPipeline()!
+                                const stG = scene ? WGPU.Materials._sceneState.get(scene) : null;
+                                const curScG = typeof root.SceneManager !== "undefined" && root.SceneManager ? root.SceneManager._scene : null;
+                                const r3G = curScG && curScG._spriteset && curScG._spriteset._reactor3d;
+                                const inArrG = !!(r3G && (r3G.arrival || r3G.warming)) || !!(R.Arrival && R.Arrival.pacing);
+                                const isAdoptedExtra = !!(scene && scene.__rrAdopted && !inArrG
+                                    && !(object.parent && (object.parent.name === "ground" || object.parent.name === "room" || object.parent.name === "pieces")));
+                                if (stG && !inArrG && (stG.frame > 2 || isAdoptedExtra)) {
+                                    const pkLive = WGPU.Warmup.pipeKeyOf(object);
+                                    if (pkLive && WGPU.Warmup._globalWarmedPipes.has(pkLive)) {
+                                        object.__rrPipeOkGeo = geometry;
+                                        object.__rrPipeOkMat = material;
+                                        object.__rrPipeOkFlags = pipeFlags;
+                                    } else if (pkLive) {
+                                        object.__rrWaitPipe = pkLive;
+                                        object.__rrWaitSince = performance.now();
+                                        WGPU.Warmup._trackWait(object, pkLive);
+                                        const qG = stG.queuedPipes || (stG.queuedPipes = new Set());
+                                        if (!WGPU.Warmup._compilingPipes.has(pkLive) && !qG.has(pkLive)) {
+                                            stG.warmedPipes.add(pkLive);
+                                            qG.add(pkLive);
+                                            object.__rrWarmPipeKey = pkLive;
+                                            WGPU.Warmup._done.delete(object);
+                                            stG.warmPriority.unshift(object);
+                                        }
+                                        markCurrentBundleDirty();
+                                        return;
                                     }
-                                    markCurrentBundleDirty();
-                                    return;
                                 }
                             }
                         }
@@ -9149,7 +9771,12 @@
                         && !renderer.getRenderTarget()) {
                         object.__rrDrawnMain = true;
                         const pkDrawn = WGPU.Warmup.pipeKeyOf(object);
-                        if (pkDrawn) WGPU.Warmup._globalWarmedPipes.add(pkDrawn);
+                        if (pkDrawn) {
+                            WGPU.Warmup._globalWarmedPipes.add(pkDrawn);
+                            object.__rrPipeOkGeo = geometry;
+                            object.__rrPipeOkMat = material;
+                            object.__rrPipeOkFlags = (material.side & 3) | (material.transparent ? 4 : 0) | (material.depthWrite ? 8 : 0) | (material.depthTest ? 16 : 0) | (object.isInstancedMesh ? 32 : 0) | (object.instanceColor ? 64 : 0) | ((material.blending & 7) << 7) | (geometry && geometry.morphAttributes && geometry.morphAttributes.position && geometry.morphAttributes.position.length ? 1024 : 0);
+                        }
                     }
                     if (revealingStream) {
                         object.__rrStreamRevealed = true;

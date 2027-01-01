@@ -1906,6 +1906,14 @@ Reactor3D.injectBlendColor = function(material, shader) {
  * One set of values for every piece material, written once a frame by
  * `updateCutaway`; 1e9 and 0 mean no cut, which is what the editor shows.
  */
+/**
+ * How character visibility behind solid scenery is handled during 3D gameplay:
+ *   - "silhouette": Spring-Arm camera collision in third-person + stencil-masked X-Ray character silhouette
+ *                   behind obstacles (leaves walls, pillars, trees, and props 100% solid and intact).
+ *   - "cutaway":    Legacy sight-line hole/dither cutout through models and walls.
+ */
+Reactor3D.OCCLUSION_STYLE = "silhouette";
+
 Reactor3D.cutawayUniforms = function() {
     if (!this._cutawayUniforms) {
         this._cutawayUniforms = {
@@ -2203,6 +2211,13 @@ Reactor3D.MapScene.prototype.updateCutaway = function(camera, mapData, character
     shared.rrCutEye.value[0] = eye.x; shared.rrCutEye.value[1] = eye.y; shared.rrCutEye.value[2] = eye.z;
     shared.rrCutFocus.value[0] = x; shared.rrCutFocus.value[1] = ground + 1.5; shared.rrCutFocus.value[2] = z;
     const foci = shared.rrCutFoci.value;
+    const wantCutHole = battle || Reactor3D.OCCLUSION_STYLE === "cutaway";
+    if (!wantCutHole) {
+        shared.rrCutFocusCount.value = 0;
+        shared.rrCutRadius.value = 0;
+        this.cullCutGhosts(eye, foci, 0, shared.rrGhostWidth.value);
+        return;
+    }
     // A corridor only for who something built really hides: a rim, a bench or a counter the eye sees over is not
     // cover, and a corridor through it was a box cut out of it at the character's feet. Only for a player inside a
     // building: walking outside, a building between the camera and the party stays whole.
@@ -9457,18 +9472,32 @@ Reactor3D.beamHit = function(x, y, h, ax, ay, az, length, scene, bounds) {
         const hit = this._beamPoint || (this._beamPoint = new THREE.Vector3());
         ray.origin.set(x + 0.5, h, y + 1);
         ray.direction.set(ax, ay, az).normalize();
+        const ox = ray.origin.x, oy = ray.origin.y, oz = ray.origin.z;
+        const rdx = ray.direction.x, rdy = ray.direction.y, rdz = ray.direction.z;
+        const stamp = this.frameStamp();
         for (const holder of instances.values()) {
             const object = holder && holder.object;
             if (!object || !object.visible) continue;
+            // Fast O(1) ray-vs-bounding-sphere pre-reject before any Box3.setFromObject traversal:
+            // models nowhere near the beam segment can never stop it.
+            if (object.matrixWorld && object.matrixWorld.elements) {
+                const me = object.matrixWorld.elements;
+                const span = this.instanceSpan ? Math.max(2, this.instanceSpan(object) * 1.5 + 1.5) : 12;
+                const vx = me[12] - ox, vy = me[13] + span * 0.35 - oy, vz = me[14] - oz;
+                const proj = vx * rdx + vy * rdy + vz * rdz;
+                if (proj < -span || proj > length + span) continue;
+                const tClamped = proj < 0 ? 0 : (proj > length ? length : proj);
+                const cx = vx - rdx * tClamped, cy = vy - rdy * tClamped, cz = vz - rdz * tClamped;
+                if (cx * cx + cy * cy + cz * cz > span * span) continue;
+            }
             let worldBox = bounds && bounds.get(object);
             // A body held still (Reactor3D.holdModelMatrices) has the bounds it had: measured again, it was a walk of every bone of a crowd each frame.
             if (!worldBox && holder.matricesHeld && holder.heldBox && holder.heldBoxOf === object) worldBox = holder.heldBox;
             // In a light update (`bounds`), any other model keeps the box it was last measured at while it stands
-            // where it stood (its own matrix, brought up to date as the measuring would, unchanged; the same
-            // geometry), for BEAM_BOX_FRAMES at most (a body moving its limbs in place): measuring every model
-            // each frame was 0.95 ms of the laptop's frame in the Reactor Room's sweeping searchlights.
+            // where it stood (static stillNow props keep it as long as their matrix is unchanged; animated/moving
+            // models refresh every BEAM_BOX_FRAMES): measuring every model each frame was 0.95 ms on the Iris Xe.
             const kept = !worldBox && bounds && holder.beamBox;
-            if (kept && kept.of === object && kept.geometry === object.geometry && this.frameStamp() - kept.at < this.BEAM_BOX_FRAMES) {
+            if (kept && kept.of === object && kept.geometry === object.geometry && (holder.stillNow || stamp - kept.at < this.BEAM_BOX_FRAMES)) {
                 object.updateWorldMatrix(false, false);
                 if (this.sameMatrix(kept.matrix, object.matrixWorld.elements)) { worldBox = kept.box; bounds.set(object, worldBox); }
             }
@@ -9478,7 +9507,7 @@ Reactor3D.beamHit = function(x, y, h, ax, ay, az, length, scene, bounds) {
                 if (bounds) bounds.set(object, worldBox);
                 if (holder.matricesHeld) { holder.heldBox = (holder.heldBox || new THREE.Box3()).copy(worldBox); holder.heldBoxOf = object; }
                 const record = holder.beamBox || (holder.beamBox = { box: new THREE.Box3(), matrix: new Float64Array(16), at: 0, of: null, geometry: null });
-                record.box.copy(worldBox); record.matrix.set(object.matrixWorld.elements); record.at = this.frameStamp(); record.of = object; record.geometry = object.geometry;
+                record.box.copy(worldBox); record.matrix.set(object.matrixWorld.elements); record.at = stamp; record.of = object; record.geometry = object.geometry;
             }
             if (worldBox.isEmpty() || worldBox.containsPoint(ray.origin)) continue;
             if (!ray.intersectBox(worldBox, hit)) continue;

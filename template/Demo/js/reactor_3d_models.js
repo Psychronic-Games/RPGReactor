@@ -16355,7 +16355,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 && kept.x === character._realX && kept.y === character._realY && kept.page === character._pageIndex && kept.lift === (character._reactorLift || 0)
                 && !character._erased && !character._reactorTransform && !kept.holder.flash && !kept.holder._rrRemoved && kept.holder.object
                 && kept.holder.scene === this && this._modelInstances.get(kept.key) === kept.holder
-                && (!checkEyeDelta || kept.eyeX === undefined || (Math.abs(lodEye.x - kept.eyeX) + Math.abs(lodEye.z - kept.eyeZ) < 4.0))) {
+                && (!checkEyeDelta || ((tick + (kept.seed || 0)) & 7) !== 0 || kept.eyeX === undefined || (Math.abs(lodEye.x - kept.eyeX) + Math.abs(lodEye.z - kept.eyeZ) < 4.0))) {
                 if (!kept.holder._rrInStaticCell && Reactor3D.StaticPropCells && Reactor3D.StaticPropCells.enabled
                     && kept.holder.matricesHeld && kept.holder.stillNow && kept.holder.object.visible && !kept.holder.object.__rrFullyPooled
                     && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)) {
@@ -17838,6 +17838,15 @@ Reactor3D.StillParts = {
         if (m && m.__rrSrcMat) m = m.__rrSrcMat;
         if (!m || !m.isMeshBasicMaterial || !m.__reactorLit || !m.color || !m.color.isColor || !(this.materialFits(m) || (look && this.glassFits(m)))) return null;
         const d = m.userData || this._noData;
+        const lkIdx = look ? 1 : 0;
+        const ckMap = m.__rrColKeyCache;
+        const ckPrev = ckMap && ckMap[lkIdx];
+        const stampNow = d.rrStamp || 0;
+        if (ckPrev && ckPrev.v === m.version && ckPrev.s === stampNow && ckPrev.op === m.opacity
+            && ckPrev.tr === !!m.transparent && ckPrev.sd === m.side && ckPrev.vc === !!m.vertexColors
+            && ckPrev.at === m.alphaTest && ckPrev.mp === m.map) {
+            return ckPrev.k;
+        }
         // A shine or a glow that came through a copy as plain numbers is made whole first (Reactor3D.shineOf).
         if (d.rrShine && Reactor3D.shineOf) Reactor3D.shineOf(m);
         if (d.rrShine && d.rrShine.vector && !(d.rrShine.tint && d.rrShine.tint.isColor)) return null;
@@ -17889,6 +17898,8 @@ Reactor3D.StillParts = {
             const program = typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey() : "";
             key += "|" + (look ? program.replace(/\|shine|\|emit/g, "") : program);
         } catch (error) { return null; }
+        const cacheObj = m.__rrColKeyCache || (m.__rrColKeyCache = [null, null]);
+        cacheObj[lkIdx] = { v: m.version, s: stampNow, op: m.opacity, tr: !!m.transparent, sd: m.side, vc: !!m.vertexColors, at: m.alphaTest, mp: m.map, k: key };
         return key;
     },
     // The numbers of `colourNumbers` a look's row holds, or its vertices: vertex colours, shine, glow, coat.
@@ -18070,14 +18081,36 @@ Reactor3D.StillParts = {
      */
     quietFor(record) {
         const seen = record.seen || (record.seen = new Map()), now = this._numbers;
+        const inner = record.inner;
+        let mats = record.quietMats;
+        const childLen = inner && inner.children ? inner.children.length : 0;
+        if (!mats || record.quietChildLen !== childLen) {
+            const uniq = new Set();
+            mats = [];
+            inner.traverse(node => {
+                const m = node.isMesh ? node.material : null;
+                if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorLit || m.map || !m.color || uniq.has(m)) return;
+                uniq.add(m);
+                mats.push(m);
+            });
+            record.quietMats = mats;
+            record.quietChildLen = childLen;
+        }
         let changed = false;
-        record.inner.traverse(node => {
-            const m = node.isMesh ? node.material : null;
-            if (!m || (!m.isMeshBasicMaterial && !m.isMeshBasicNodeMaterial) || !m.__reactorLit || m.map || !m.color) return;
-            const count = this.colourNumbers(m, now), was = seen.get(m);
-            if (!was || was.length !== count) { seen.set(m, Float64Array.from(now.subarray(0, count))); changed = true; return; }
-            for (let i = 0; i < count; i++) if (was[i] !== now[i]) { was.set(now.subarray(0, count)); changed = true; break; }
-        });
+        for (let k = 0, len = mats.length; k < len; k++) {
+            const m = mats[k];
+            const was = seen.get(m);
+            if (!was) {
+                const count = this.colourNumbers(m, now);
+                seen.set(m, Float64Array.from(now.subarray(0, count)));
+                changed = true;
+            } else if (!this.sameColourNumbers(m, was, 0)) {
+                const count = this.colourNumbers(m, now);
+                if (was.length === count) was.set(now.subarray(0, count));
+                else seen.set(m, Float64Array.from(now.subarray(0, count)));
+                changed = true;
+            }
+        }
         if (changed || record.quietAt === undefined) record.quietAt = this._tick;
         return this._tick - record.quietAt;
     },
@@ -18954,11 +18987,12 @@ Reactor3D.StillParts = {
         const ownBudget = unseen ? Math.max(this.BUDGET, this.UNSEEN_BUDGET) : this.BUDGET;
         const budget = !unseen && FB ? FB.budgetFor("stillParts", ownBudget) : ownBudget;
         const gFrame = typeof Graphics !== "undefined" && Graphics ? Graphics.frameCount : 0;
-        const deferHeavy = !unseen && (!!(Reactor3D.Neighbors && gFrame > 0 && Reactor3D.Neighbors._builtAt === gFrame) || (!!FB && !FB.canRun("stillParts", 0.5)));
+        const weakSp = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        const deferHeavy = !unseen && (!!(Reactor3D.Neighbors && gFrame > 0 && Reactor3D.Neighbors._builtAt === gFrame) || (!!FB && !FB.canRun("stillParts", weakSp ? 1.2 : 0.5)));
         const room = () => !deferHeavy && ((planned === 0 && made === 0) || clock.now() - updateStart < budget);
         const merged = () => { made++; };
         const cLevel = this.CHECK_STRIDE && Reactor3D.Quality ? Reactor3D.Quality.c : 0;
-        const weakCheck = this.CHECK_STRIDE && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? 4 : 1;
+        const weakCheck = this.CHECK_STRIDE && weakSp ? 8 : 1;
         const checkEvery = Math.max(weakCheck, cLevel >= 5 ? 16 : cLevel >= 4 ? 8 : cLevel >= 2 ? 4 : 1);
         for (const holder of instances.values()) {
             const object = holder.object;
@@ -18999,10 +19033,15 @@ Reactor3D.StillParts = {
                         this.rest(record, room, merged);
                         continue;
                     }
-                } else if (this.SKIP_WAITING_CHECK !== false && !rGroups.length && this._tick < record.buildAt - this.SETTLE) {
-                    continue;
+                } else if (this.SKIP_WAITING_CHECK !== false && !rGroups.length) {
+                    // Stride waiting models cleanly across frames (avoid running check + quietFor on 150+ models
+                    // every single tick, especially on frames already over FrameBudget!).
+                    if (deferHeavy || this._tick < record.buildAt - this.SETTLE || (this._tick < record.buildAt && beat !== 0)) {
+                        continue;
+                    }
                 }
             }
+            if (deferHeavy && !rGroups.length && !record.planned.length) continue;
             this.check(record);
             if (record.skip) continue;
             if (record.groups.length) this.rest(record, room, merged);
@@ -21701,7 +21740,7 @@ Reactor3D.FarFigure = {
         canvas.width = canvas.height = n;
         const context = canvas.getContext("2d", { willReadFrequently: true });
         context.clearRect(0, 0, n, n);
-        context.drawImage(image, 0, 0, n, n);
+        context.drawImage(image.__rrBitmap || image, 0, 0, n, n);
         // (Its colours as the light works with them.)
         const from = context.getImageData(0, 0, n, n).data, srgb = texture.colorSpace === THREE.SRGBColorSpace;
         const entry = { data: this._linearize(from, srgb), n, flip: texture.flipY };
@@ -21721,7 +21760,9 @@ Reactor3D.FarFigure = {
         if (!this.enabled || !template) return null;
         // (A little a frame: whole, a model was a tenth of a second of standing still.)
         let slice = performance.now();
-        const rest = async () => { const W = Reactor3D.ShaderWarmup; if (performance.now() - slice > (W && W.unseenUntil > performance.now() ? 30 : this.BUDGET)) { await Reactor3D.LayeredParts.nextFrame(); slice = performance.now(); } };
+        const weakBb = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        const liveBbBudget = weakBb ? Math.min(this.BUDGET, 0.8) : this.BUDGET;
+        const rest = async () => { const W = Reactor3D.ShaderWarmup; if (performance.now() - slice > (W && W.unseenUntil > performance.now() ? 30 : liveBbBudget)) { await Reactor3D.LayeredParts.nextFrame(); slice = performance.now(); } };
         try {
             const parts = [];
             template.traverse(mesh => {

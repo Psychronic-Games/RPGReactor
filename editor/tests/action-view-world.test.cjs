@@ -158,6 +158,9 @@ test('a camera stands back only as far as the world leaves it', () => {
 });
 
 test('the cutaway opens a corridor only where something built hides a player inside a building, and fades scenery but no character', t => {
+    const prevOcc = R.OCCLUSION_STYLE;
+    R.OCCLUSION_STYLE = 'cutaway';
+    t.after(() => { R.OCCLUSION_STYLE = prevOcc; });
     const scene = Object.create(R.MapScene.prototype);
     const camera = new THREE.PerspectiveCamera();
     const shared = R.cutawayUniforms();

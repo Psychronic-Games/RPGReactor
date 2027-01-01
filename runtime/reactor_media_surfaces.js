@@ -321,15 +321,30 @@
 // with (its time may advance); see MediaSurfaceManager.storedDescriptor.
 function descriptorMatches(node) {
     const value = node.value;
-    if (Object.keys(value).length !== node.keys.length) return false;
-    for (let i = 0; i < node.keys.length; i++) {
-        const key = node.keys[i];
-        if (node.time && key === "currentTime") {
-            const time = value[key];
-            if (typeof time !== "number" || !Number.isFinite(time) || time < 0 || time > Number.MAX_SAFE_INTEGER) return false;
-        } else if (value[key] !== node.values[i]) return false;
+    const keys = node.keys, values = node.values, len = keys.length;
+    if (Array.isArray(value)) {
+        if (value.length !== len) return false;
+        for (let i = 0; i < len; i++) {
+            if (value[i] !== values[i]) return false;
+        }
+    } else {
+        let keyCount = 0;
+        if (Object.getPrototypeOf(value) === Object.prototype) {
+            for (const k in value) keyCount++;
+        } else {
+            for (const k in value) if (Object.prototype.hasOwnProperty.call(value, k)) keyCount++;
+        }
+        if (keyCount !== len) return false;
+        for (let i = 0; i < len; i++) {
+            const key = keys[i];
+            if (node.time && key === "currentTime") {
+                const time = value[key];
+                if (typeof time !== "number" || !Number.isFinite(time) || time < 0 || time > Number.MAX_SAFE_INTEGER) return false;
+            } else if (value[key] !== values[i]) return false;
+        }
     }
-    for (const child of node.children) if (!descriptorMatches(child)) return false;
+    const children = node.children;
+    for (let i = 0, cn = children.length; i < cn; i++) if (!descriptorMatches(children[i])) return false;
     return true;
 }
 
@@ -1856,8 +1871,10 @@ function normalizeShowArgs(raw, interpreter) {
             this._spriteset = spriteset;
             const store = this.store(currentMap(), false);
             if (!store) return;
-            for (const key of Object.keys(store.surfaces)) {
-                const raw = store.surfaces[key];
+            const surfaces = store.surfaces;
+            for (const key in surfaces) {
+                if (!Object.prototype.hasOwnProperty.call(surfaces, key)) continue;
+                const raw = surfaces[key];
                 const descriptor = this.storedDescriptor(raw);
                 if (!descriptor || descriptor.mapId !== store.mapId || descriptor.id !== Number(key)) {
                     delete store.surfaces[key];

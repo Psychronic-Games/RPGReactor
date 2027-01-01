@@ -6228,6 +6228,7 @@ Reactor3D.Viewport.prototype.renderInto = function(target, scene, camera) {
             Reactor3D._keepLevels = target;
             try { Reactor3D.renderScene(this._renderer, scene, camera); } finally { Reactor3D._keepLevels = null; }
             if (split) Reactor3D.HalfLight.finish(this._renderer, scene, target, camera, split);
+            if (Reactor3D.XRaySilhouette) Reactor3D.XRaySilhouette.renderWebGL(this._renderer, scene, camera);
             if (haze) Reactor3D.HalfHaze.draw(this._renderer, target, camera, haze, split, scene);
             Reactor3D.HalfHaze.warmAhead(this._renderer, target);
         } finally {
@@ -6717,6 +6718,9 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
         if (bundles) bundles.beginMainPass(scene, this._renderer);
         try {
             Reactor3D.renderScene(this._renderer, scene, camera);
+            if (Reactor3D.WebGPU.Silhouette && typeof Reactor3D.WebGPU.Silhouette.render === "function") {
+                Reactor3D.WebGPU.Silhouette.render(this._renderer, scene, camera);
+            }
         } finally {
             if (bundles) bundles.endMainPass();
         }
@@ -6727,6 +6731,7 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
     this._renderCount = (this._renderCount || 0) + 1;
     if (!this._shared) {
         Reactor3D.renderScene(this._renderer, scene, camera);
+        if (Reactor3D.XRaySilhouette) Reactor3D.XRaySilhouette.renderWebGL(this._renderer, scene, camera);
         return;
     }
     this._trackFrame();
@@ -6734,10 +6739,163 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
     const bias = Reactor3D.MipBias;
     bias.uniform.value = bias.forScale(this._scale);
     try {
-        return this.upscaled()
+        const res = this.upscaled()
             ? this._renderUpscaled(slot || "below", scene, camera)
             : this.renderInto(this._target(slot || "below"), scene, camera);
+        return res;
     } finally { bias.uniform.value = 0; }
+};
+
+/**
+ * WebGL2 stencil-masked X-Ray character silhouette (parity with WebGPU WGPU.Silhouette):
+ * draws a subtle Fresnel-rim silhouette strictly where the player/party is occluded behind solid geometry.
+ */
+Reactor3D.XRaySilhouette = {
+    _maskMat: null,
+    _xrayMat: null,
+    _maskScene: null,
+    _xrayScene: null,
+    _proxies: new WeakMap(),
+    _ensure() {
+        if (this._maskMat && this._xrayMat) return true;
+        if (typeof THREE === "undefined") return false;
+        this._maskMat = new THREE.MeshBasicMaterial({
+            colorWrite: false, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth,
+            stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: 1,
+            stencilZPass: THREE.ReplaceStencilOp, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16,
+            side: THREE.DoubleSide
+        });
+        this._xrayMat = new THREE.ShaderMaterial({
+            vertexShader: [
+                "#include <common>",
+                "#include <skinning_pars_vertex>",
+                "#include <morphtarget_pars_vertex>",
+                "varying vec3 vSilWorldPos;",
+                "varying vec3 vSilWorldNormal;",
+                "void main() {",
+                "  #include <beginnormal_vertex>",
+                "  #include <morphnormal_vertex>",
+                "  #include <skinbase_vertex>",
+                "  #include <skinnormal_vertex>",
+                "  #include <begin_vertex>",
+                "  #include <morphtarget_vertex>",
+                "  #include <skinning_vertex>",
+                "  vec4 wp = modelMatrix * vec4(transformed, 1.0);",
+                "  vSilWorldPos = wp.xyz;",
+                "  vSilWorldNormal = normalize(mat3(modelMatrix) * objectNormal);",
+                "  gl_Position = projectionMatrix * viewMatrix * wp;",
+                "}"
+            ].join("\n"),
+            fragmentShader: [
+                "varying vec3 vSilWorldPos;",
+                "varying vec3 vSilWorldNormal;",
+                "void main() {",
+                "  vec3 vDir = normalize(cameraPosition - vSilWorldPos);",
+                "  vec3 nW = normalize(vSilWorldNormal);",
+                "  float f = pow(1.0 - clamp(abs(dot(nW, vDir)), 0.0, 1.0), 2.0);",
+                "  vec3 col = mix(vec3(0.24, 0.56, 0.96), vec3(0.82, 0.95, 1.0), f);",
+                "  float alpha = mix(0.32, 0.82, f);",
+                "  gl_FragColor = vec4(col, alpha);",
+                "}"
+            ].join("\n"),
+            transparent: true, depthWrite: false, depthTest: true, depthFunc: THREE.GreaterDepth,
+            stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1,
+            stencilZPass: THREE.ReplaceStencilOp, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16,
+            side: THREE.FrontSide
+        });
+        this._maskScene = new THREE.Scene(); this._maskScene.matrixWorldAutoUpdate = false;
+        this._xrayScene = new THREE.Scene(); this._xrayScene.matrixWorldAutoUpdate = false;
+        return true;
+    },
+    renderWebGL(renderer, scene, camera) {
+        if (Reactor3D.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera) return;
+        if (typeof window !== "undefined" && window.reactor && window.reactor.mapEditor3D) return;
+        const ss = typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._spriteset;
+        const r3 = ss && ss._reactor3d;
+        const ms = r3 && r3.scene;
+        if (!ms || ms._scene !== scene || !ms._modelInstances) return;
+        if (r3.camera && r3.camera.eye) return;
+        if (!this._ensure()) return;
+        const maskList = this._maskScene.children, xrayList = this._xrayScene.children;
+        maskList.length = 0; xrayList.length = 0;
+        const playerHolder = ms._modelInstances.get("p");
+        const playerObj = playerHolder && playerHolder.object;
+        if (!playerObj || !playerObj.visible || !playerObj.parent) return;
+        const camP = camera.position;
+        const pe = playerObj.matrixWorld ? playerObj.matrixWorld.elements : null;
+        const px = pe ? pe[12] : playerObj.position.x, pz = pe ? pe[14] : playerObj.position.z;
+        const addHolder = (rootObj, drawXray) => {
+            const re = rootObj.matrixWorld ? rootObj.matrixWorld.elements : null;
+            const rx = re ? re[12] : rootObj.position.x, ry = (re ? re[13] : rootObj.position.y) + 1.0, rz = re ? re[14] : rootObj.position.z;
+            const dxC = camP.x - rx, dyC = camP.y - ry, dzC = camP.z - rz;
+            const dLen = Math.hypot(dxC, dyC, dzC) || 1;
+            const pull = Math.min(0.25, dLen * 0.12) / dLen;
+            const pullX = dxC * pull, pullY = dyC * pull, pullZ = dzC * pull;
+            rootObj.traverse(node => {
+                if (!node || !node.isMesh || !node.visible || node.isInstancedMesh || !node.geometry) return;
+                if ((node.layers.mask & 1) === 0) return;
+                if (node.userData && (node.userData.rrHaze || node.userData.reactorEffectQuad)) return;
+                let pair = this._proxies.get(node);
+                if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh || (drawXray && !pair.xray)) {
+                    const mk = mat => {
+                        const m = node.isSkinnedMesh ? new THREE.SkinnedMesh(node.geometry, mat) : new THREE.Mesh(node.geometry, mat);
+                        m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
+                        return m;
+                    };
+                    pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat), xray: drawXray ? mk(this._xrayMat) : null };
+                    this._proxies.set(node, pair);
+                }
+                const syncProxy = (dst, applyPull) => {
+                    dst.matrixWorld.copy(node.matrixWorld);
+                    if (applyPull) {
+                        const me = dst.matrixWorld.elements;
+                        me[12] += pullX; me[13] += pullY; me[14] += pullZ;
+                    }
+                    if (node.isSkinnedMesh && node.skeleton) {
+                        dst.skeleton = node.skeleton;
+                        dst.bindMatrix.copy(node.bindMatrix);
+                        dst.bindMatrixInverse.copy(node.bindMatrixInverse);
+                    }
+                    dst.morphTargetInfluences = node.morphTargetInfluences;
+                    dst.morphTargetDictionary = node.morphTargetDictionary;
+                };
+                syncProxy(pair.mask, true);
+                maskList.push(pair.mask);
+                if (drawXray && pair.xray) {
+                    syncProxy(pair.xray, false);
+                    xrayList.push(pair.xray);
+                }
+            });
+        };
+        addHolder(playerObj, true);
+        for (const holder of ms._modelInstances.values()) {
+            const obj = holder && holder.object;
+            if (!obj || obj === playerObj || !obj.visible || !obj.parent) continue;
+            const ch = holder.character;
+            if (!ch || ch._eventId >= Reactor3D.PROP_EVENT_BASE) continue;
+            const oe = obj.matrixWorld ? obj.matrixWorld.elements : null;
+            const ox = oe ? oe[12] : obj.position.x, oz = oe ? oe[14] : obj.position.z;
+            const d2 = (ox - px) * (ox - px) + (oz - pz) * (oz - pz);
+            if (d2 <= 144) addHolder(obj, false);
+        }
+        if (!maskList.length) return;
+        const prevAuto = renderer.autoClear, prevCol = renderer.autoClearColor, prevDep = renderer.autoClearDepth, prevStn = renderer.autoClearStencil;
+        renderer.autoClear = false; renderer.autoClearColor = false; renderer.autoClearDepth = false; renderer.autoClearStencil = false;
+        const drawSil = () => {
+            renderer.clearStencil();
+            renderer.render(this._maskScene, camera);
+            renderer.render(this._xrayScene, camera);
+        };
+        try {
+            if (Reactor3D.SkeletonUpdates && typeof Reactor3D.SkeletonUpdates.still === "function") Reactor3D.SkeletonUpdates.still(drawSil);
+            else drawSil();
+        } finally {
+            maskList.length = 0; xrayList.length = 0;
+            renderer.autoClear = prevAuto; renderer.autoClearColor = prevCol; renderer.autoClearDepth = prevDep; renderer.autoClearStencil = prevStn;
+        }
+    }
 };
 
 /** The slot a guest's scene is drawn into and shown from (`renderGuest`, `passSprite`). */
@@ -13381,7 +13539,7 @@ Reactor3D.InvisibleTiles = {
             const canvas = document.createElement("canvas");
             canvas.width = width; canvas.height = height;
             const context = canvas.getContext("2d", { willReadFrequently: true });
-            context.drawImage(image, 0, 0);
+            context.drawImage(image.__rrBitmap || image, 0, 0);
             const pixels = context.getImageData(0, 0, width, height).data;
             canvas.width = canvas.height = 1;
             const sums = new Int32Array((width + 1) * (height + 1));
@@ -17193,19 +17351,23 @@ Reactor3D.renderBlocker = function(mapData) {
     const aimFocus = { x: 0, y: 0, z: 0 }, aimSettings = { pitch: 0, yaw: 0, distance: 0 };
 
     /**
-     * Zoomed out, the camera goes only as far as the way is open: the part the player added to the project's own
-     * distance stops at the first wall, ceiling or bank, so a view from a corridor stays in the corridor. In it comes
-     * quickly, and out again slowly.
+     * Spring-Arm camera collision: pulls the third-person camera cleanly in front of walls, ceilings, and terrain
+     * banks along the line from the player to the camera (fast pull-in so obstacles never block sight, smooth
+     * ease-out when clear). In legacy "cutaway" mode, only applies to extra zoomed-out distance beyond default.
      */
     const zoomHold = { part: 1, from: { x: 0, y: 0, z: 0 } };
     function holdZoom(camera, resolved, scale) {
-        if (!(resolved.distance > resolved.own * 1.01) || !Reactor3D.cameraArm || typeof $dataMap === "undefined" || !$dataMap) { zoomHold.part = 1; return; }
+        const useSpringArm = resolved.mode === "thirdPerson" && !resolved.eye && Reactor3D.OCCLUSION_STYLE !== "cutaway";
+        if ((!useSpringArm && !(resolved.distance > resolved.own * 1.01)) || !Reactor3D.cameraArm || typeof $dataMap === "undefined" || !$dataMap) { zoomHold.part = 1; return; }
         const from = zoomHold.from, to = camera.position;
-        from.x = resolved.x + 0.5; from.y = resolved.y; from.z = resolved.z + 0.5;
+        from.x = resolved.x + 0.5; from.y = resolved.y + (useSpringArm ? 0.45 : 0); from.z = resolved.z + 0.5;
         const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
         if (!(length > 0.5)) return;
-        const open = Math.min(1, Reactor3D.cameraArm($dataMap, from, to, Math.min(length, resolved.own / scale)) / length);
-        zoomHold.part += (open - zoomHold.part) * (open < zoomHold.part ? 0.35 : 0.08);
+        const minDist = useSpringArm ? Math.min(length, MIN_THIRD_PERSON_DISTANCE) : Math.min(length, resolved.own / scale);
+        const open = Math.min(1, Reactor3D.cameraArm($dataMap, from, to, minDist) / length);
+        const pullRate = useSpringArm ? 0.45 : 0.35;
+        const easeRate = useSpringArm ? 0.10 : 0.08;
+        zoomHold.part += (open - zoomHold.part) * (open < zoomHold.part ? pullRate : easeRate);
         if (Math.abs(open - zoomHold.part) < 0.002) zoomHold.part = open;
         if (zoomHold.part >= 1) return;
         to.set(from.x + (to.x - from.x) * zoomHold.part, from.y + (to.y - from.y) * zoomHold.part, from.z + (to.z - from.z) * zoomHold.part);
