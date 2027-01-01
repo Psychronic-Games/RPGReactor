@@ -316,7 +316,7 @@ test('stateAdded reports renewed from the same check that decides whether to add
     const emit = src.indexOf('ReactorEvents.emit("stateAdded"');
     assert.ok(renewed >= 0 && branch > renewed && addNew > branch && emit > addNew,
         'renewed is computed once, gates addNewState, and is what the event reports');
-    assert.match(src, /\{ battler: this, stateId, renewed, source: ReactorEvents\.cause \}/);
+    assert.match(src, /\{ battler: this, stateId, renewed, source \}/);
 });
 
 test('actionEnd is emitted before the engine may release the subject', () => {

@@ -31,6 +31,8 @@
     B.KEPT = 50;
     /** How many older ones the panel names under the newest. */
     B.OLDER = 5;
+    /** How many plugins the panel names for one step; `records` has them all. */
+    B.NAMED = 4;
     /** Where the browser keeps that the panel was hidden. */
     B.HIDDEN_KEY = "ReactorDamageBreakdown.hidden";
 
@@ -67,6 +69,9 @@
         }
         seen = now;
     };
+
+    /** A value cut to all nines was most likely cut by a damage limit. */
+    const limited = (label, before, after) => Math.abs(after) < Math.abs(before) && /^-?9{3,}$/.test(String(after)) ? label + " (damage limit?)" : label;
 
     const by = (...names) => [...new Set(names.flatMap(name => B.touched[name] || []))];
 
@@ -109,7 +114,7 @@
             if (value === null) value = step(list, "Start", null, call.from);
             else if (index === 0) value = rates(list, part, call.from);
             else value = step(list, "Changed in the calculation", value, call.from, { by: by("makeDamageValue") });
-            value = step(list, call.label, value, call.to, near(call.from, 0) ? null : { factor: call.to / call.from });
+            value = step(list, call.label, value, call.to, Object.assign(near(call.from, 0) || call.plain ? {} : { factor: call.to / call.from }, call.by && { by: call.by }));
         }
         if (value !== null && !part.calls.length && !near(Math.round(value), answer)) value = rates(list, part, answer);
         if (value === null) return step(list, "Changed in the calculation", null, answer, { by: by("makeDamageValue") }), list;
@@ -131,12 +136,26 @@
     }
 
     /** What a value-to-value method made of the value, while a calculation is being watched. */
-    const passes = label => original => function(value) {
+    const passes = (label, names) => original => function(value, target) {
         const answer = original.apply(this, arguments);
         const record = now(), part = record && record.action === this && record.counting;
-        if (part) part.calls.push({ label, from: Number(value) || 0, to: Number(answer) || 0 });
+        if (part) {
+            const call = { label, from: Number(value) || 0, to: Number(answer) || 0 };
+            part.calls.push(Object.assign(call, names && names(call, target)));
+        }
         return answer;
     };
+
+    /**
+     * Battle plugins put their last multipliers where guarding is worked out (VisuMZ_3_BoostAction its boost), so the
+     * step is called Guard only when the target guards, and the plugins are named when guarding doesn't explain it.
+     */
+    function guardStep(call, target) {
+        const guards = call.from > 0 && !!target && target.isGuard(), expected = guards ? call.from / (2 * target.grd) : call.from;
+        const explained = near(call.to, expected) || near(call.to, Math.round(expected));
+        if (explained) return guards ? null : { label: "Rounded", plain: true };
+        return { label: guards ? "Guard, and plugins after it" : "Changed after the variance", by: by("applyGuard") };
+    }
 
     const chance = key => original => function() {
         const answer = original.apply(this, arguments);
@@ -216,7 +235,7 @@
         });
         over(P, "applyCritical", passes("Critical"));
         over(P, "applyVariance", passes("Variance"));
-        over(P, "applyGuard", passes("Guard"));
+        over(P, "applyGuard", passes("Guard", guardStep));
 
         over(P, "executeDamage", original => function(target, value) {
             const record = now();
@@ -230,7 +249,7 @@
                 record.parts.push(part);
             }
             part.landed = true;
-            part.value = step(part.steps, "Changed before it landed", part.value, Number(value) || 0, { by: by("makeDamageValue", "executeDamage") });
+            part.value = step(part.steps, limited("Changed before it landed", part.value, value), part.value, Number(value) || 0, { by: by("makeDamageValue", "executeDamage") });
             record.landing = part;
             try {
                 return original.apply(this, arguments);
@@ -243,7 +262,7 @@
                 const record = now(), part = record && record.action === this && record.landing;
                 if (part && !part.resource) {
                     part.resource = resource;
-                    part.value = step(part.steps, "Changed as it landed", part.value, Number(value) || 0, { by: by("executeDamage", name) });
+                    part.value = step(part.steps, limited("Changed as it landed", part.value, value), part.value, Number(value) || 0, { by: by("executeDamage", name) });
                 }
                 return original.apply(this, arguments);
             });
@@ -258,7 +277,7 @@
             if (part && part.resource === resource && !part.change && battler === record.target) {
                 part.change = { before, after };
                 const asked = -delta, drained = record.action.isDrain() && near(asked, before) && part.value > before;
-                part.value = step(part.steps, drained ? "No more than is left" : "Changed as it was taken", part.value, asked,
+                part.value = step(part.steps, drained ? "No more than is left" : limited("Changed as it was taken", part.value, asked), part.value, asked,
                     drained ? null : { by: by(resource === "HP" ? "executeHpDamage" : "executeMpDamage", resource === "HP" ? "gainHp" : "gainMp") });
             } else if (before !== after) {
                 record.out.others.push({ battler: battler.name(), resource, before, after });
@@ -298,6 +317,13 @@
         return [record.outcome].concat(changes).join(", ");
     };
 
+    /** One plugin is the one. Of several, which did it can't be told: the last loaded are named, the rest counted. */
+    function credit(names) {
+        if (names.length === 1) return "by " + names[0];
+        const shown = names.slice(-B.NAMED).reverse(), more = names.length - shown.length;
+        return "by one or more of: " + shown.join(", ") + (more ? " and " + more + " more" : "");
+    }
+
     /** The steps as rows of [what, value]; a row with an empty value is a remark. */
     B.rows = function(record) {
         const rows = [], odds = [];
@@ -305,11 +331,13 @@
         if (record.evadeChance) odds.push("evade " + percent(record.evadeChance));
         if (record.criticalChance) odds.push("critical " + percent(record.criticalChance));
         if (odds.length) rows.push(["Chances: " + odds.join(", "), ""]);
-        for (const part of record.parts) {
+        for (const [index, part] of record.parts.entries()) {
+            // A second effect, or a plugin's second hit inside the same one.
+            if (index) rows.push(["Then" + (part.resource ? ", " + part.resource : "") + ":", ""]);
             for (const each of part.steps) {
                 const factor = each.factor !== undefined && each.factor !== null ? " ×" + number(each.factor) : "";
                 rows.push([each.label + factor + (each.note ? ": " + each.note : ""), number(each.after)]);
-                if (each.by && each.by.length) rows.push(["by " + each.by.join(", "), ""]);
+                if (each.by && each.by.length) rows.push([credit(each.by), ""]);
             }
             if (part.change) {
                 const taken = part.change.before - part.change.after;
@@ -329,7 +357,7 @@
     //-------------------------------------------------------------------------
     // The panel: HTML over the game, which takes no clicks
 
-    const PANEL = "position:fixed;top:8px;right:8px;z-index:90;box-sizing:border-box;width:min(30em,45vw);max-height:calc(100vh - 16px);" +
+    const PANEL = "position:fixed;top:13vh;right:8px;z-index:90;box-sizing:border-box;width:min(30em,45vw);max-height:calc(87vh - 8px);" +
         "overflow:hidden;padding:8px 10px;border-radius:6px;background:rgba(12,14,20,.86);color:#e8eaf0;font:max(12px,1.2vh)/1.45 sans-serif;" +
         "pointer-events:none;text-align:left;overflow-wrap:anywhere";
 

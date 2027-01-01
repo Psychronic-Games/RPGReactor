@@ -64,7 +64,7 @@ Turn on **Damage Breakdown** to see, in a playtest or a battle test, how each hi
 
 - the chances to hit, evade and land a critical;
 - the formula and its result, then each step that changed the value: element, the target's damage and recovery rates, critical, variance, guard, rounding;
-- **Changed in the calculation**, **before it landed**, **as it landed** or **as it was taken**: what plugins made of it, with the plugins that touched that method. A plugin that changes several things at once shows as one step. Without a name, the engine did it, such as the rate of a timed hit;
+- **Changed in the calculation**, **after the variance**, **before it landed**, **as it landed** or **as it was taken**: what plugins made of it, with the plugins that touched that method. When several did, the one responsible can't be told: the last four loaded are named and the rest counted. A plugin that changes several things at once shows as one step. Without a name, the engine did it, such as the rate of a timed hit;
 - what the target really lost or gained, and any other HP or MP that moved during the hit, such as a drain.
 
 Steps that changed nothing are left out. **Ctrl+F10** hides and shows the panel, and the game remembers it. The panel takes no clicks, and its words are English. In the console, `ReactorDamageBreakdown.print(5)` writes the last five, and `ReactorDamageBreakdown.records` holds the last 50.

@@ -477,6 +477,8 @@ Game_BattlerBase.prototype.updateBuffTurns = function() {
 };
 
 Game_BattlerBase.prototype.die = function() {
+    // Killed by a state or a script, with HP left: this is the blow.
+    ReactorEvents.noteFatal(this, this._hp, 0);
     this._hp = 0;
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("preDeath", { battler: this });
@@ -484,7 +486,7 @@ Game_BattlerBase.prototype.die = function() {
     if (this._hp > 0) return;
     this.clearStates();
     this.clearBuffs();
-    ReactorEvents.emit("battlerDied", { battler: this, source: ReactorEvents.cause });
+    ReactorEvents.emit("battlerDied", { battler: this, source: ReactorEvents.causeOfDeath(this) });
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("postDeath", { battler: this });
     }
@@ -1653,7 +1655,9 @@ Game_Battler.prototype.addState = function(stateId) {
         if (renewed && firstLanding) {
             this._result.pushRenewedState(stateId);
         }
-        ReactorEvents.emit("stateAdded", { battler: this, stateId, renewed, source: ReactorEvents.cause });
+        const source = stateId === this.deathStateId() ? ReactorEvents.causeOfDeath(this) : ReactorEvents.cause;
+        ReactorEvents.emit("stateAdded", { battler: this, stateId, renewed, source });
+        if (stateId === this.deathStateId()) ReactorEvents._fatal.delete(this);
     } else if ($dataStates[stateId] && !this.isStateAffected(stateId)) {
         // Asked for and not there: resisted, restricted, or the battler is
         // dead. A state it already has is not blocked -- a fallen battler's
@@ -1910,6 +1914,7 @@ Game_Battler.prototype.gainHp = function(value) {
     const before = this.hp;
     this._result.hpDamage = -value;
     this._result.hpAffected = true;
+    ReactorEvents.noteFatal(this, before, before + value);
     this.setHp(this.hp + value);
     ReactorEvents.emit("hpChanged", { battler: this, delta: value, before, after: this.hp, source: ReactorEvents.cause });
 };

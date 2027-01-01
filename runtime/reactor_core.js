@@ -3431,6 +3431,24 @@ ReactorEvents.emit = function(name, payload) {
 ReactorEvents.cause = null;
 
 /**
+ * What took each battler's last HP, kept until it is dead or healed: a plugin
+ * may hold the death back until the whole action is over, when `cause` has
+ * moved on. Kept here and not on the battler, so it never reaches a save.
+ */
+ReactorEvents._fatal = new WeakMap();
+
+/** Called as a battler's HP goes from `before` to `after`, before it can die of it. */
+ReactorEvents.noteFatal = function(battler, before, after) {
+    if (after > 0) this._fatal.delete(battler);
+    else if (before > 0) this._fatal.set(battler, this.cause);
+};
+
+/** Why this battler is dying, or has just died. */
+ReactorEvents.causeOfDeath = function(battler) {
+    return this._fatal.has(battler) ? this._fatal.get(battler) : this.cause;
+};
+
+/**
  * Runs `work` and returns what it returns. Until it is done, `cause` says why
  * things change. Always put back, also when `work` throws.
  *

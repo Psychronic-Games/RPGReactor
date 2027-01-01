@@ -113,6 +113,54 @@ test('costPaid tells what a skill took, whoever pays it, once', () => {
     assert.equal(hp.source.parent, null);
 });
 
+test('a copy made to try a cost out pays nothing that is told; gold is part of the cost', () => {
+    const w = world('const pay = Game_BattlerBase.prototype.paySkillCost; Game_BattlerBase.prototype.paySkillCost = function(skill) { pay.call(this, skill); if (!this.trial) $gameParty.loseGold(30); };');
+    w.$dataSkills[1].mpCost = 7;
+    w.$gameParty.gainGold(100);
+    const trial = Object.assign(Object.create(Object.getPrototypeOf(w.hero)), w.hero, { trial: true });
+    trial.paySkillCost(w.$dataSkills[1]);
+    assert.equal(w.all('costPaid').length, 0);
+    w.hero.paySkillCost(w.$dataSkills[1]);
+    w.enemy._mp = 10;
+    w.enemy.paySkillCost(w.$dataSkills[1]);
+    assert.deepEqual(w.all('costPaid').map(paid => [paid.battler.name(), paid.mp, paid.gold]), [['Ren', 7, 30], ['Slime', 7, 30]]);
+});
+
+// VisuMZ_1_BattleCore's way: nobody dies while an action runs; the deaths come when it lets go.
+const HELD = `
+    const addable = Game_Battler.prototype.isStateAddable;
+    Game_Battler.prototype.isStateAddable = function(stateId) { return !(this.held && stateId === 1) && addable.call(this, stateId); };`;
+
+test('a death held back until the action is over still knows its killer, the one who took the last HP', () => {
+    const w = world(HELD), other = w.$gameParty.battleMembers()[1];
+    w.enemy.held = true;
+    attack(w).apply(w.enemy);
+    attack(w, other).apply(w.enemy);
+    assert.equal(w.enemy.hp, 0);
+    assert.equal(w.all('battlerDied').length, 0);
+    w.enemy.held = false;
+    w.enemy.refresh();
+    for (const event of [w.all('battlerDied')[0], w.all('stateAdded').find(each => each.stateId === 1)]) {
+        assert.equal(event.source.kind, 'action');
+        assert.equal(event.source.subject, w.hero);
+    }
+    // Up again, and killed by something nobody knows: the old blow is not blamed.
+    w.log.length = 0;
+    w.enemy.removeState(1);
+    w.enemy.addState(1);
+    assert.equal(w.all('battlerDied')[0].source, null);
+});
+
+test('healed before the death is let go: a later blow is the one', () => {
+    const w = world(HELD);
+    w.enemy.held = true;
+    attack(w).apply(w.enemy);
+    w.enemy.gainHp(20);
+    w.enemy.held = false;
+    w.enemy.gainHp(-20);
+    assert.equal(w.all('battlerDied')[0].source, null);
+});
+
 test('custom resource pools are part of the cost', () => {
     const w = world();
     w.$dataSystem.rrPools = [{ id: 'rage', name: 'Rage', max: 50, start: 'full' }, { id: 'luck', name: 'Luck', max: 9, start: 'full' }];
@@ -162,9 +210,8 @@ for (const [what, plugins] of [['the engine alone', ''], ['a plugin that replace
         const expected = ['battlerTurnStart:Ren', 'actionStart:Ren', 'actionEnd:Ren', 'actionStart:Ren', 'actionEnd:Ren', 'battlerTurnEnd:Ren',
             'battlerTurnStart:Slime', 'actionStart:Slime', 'actionEnd:Slime', 'battlerTurnEnd:Slime'];
         const seen = turns(w);
-        // The engine says actionEnd before it lets the battler go; after a replaced one it can only be said afterwards.
-        if (plugins) assert.deepEqual(seen.slice().sort(), expected.slice().sort());
-        else assert.deepEqual(seen, expected);
+        // A replaced endAction ends the turn inside itself; actionEnd still comes first.
+        assert.deepEqual(seen, expected);
         assert.equal(w.ReactorBattleFeed.turnOf, null);
     });
 }

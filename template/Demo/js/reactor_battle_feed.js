@@ -61,8 +61,14 @@
     //-------------------------------------------------------------------------
     // What a skill cost
 
+    /** Whether this is a battler of the game, and not a copy a plugin made to try something out. */
+    F.isReal = function(battler) {
+        if (battler.isActor()) return $gameActors._data[battler.actorId()] === battler || $gameParty.allMembers().includes(battler);
+        return $gameTroop.members().includes(battler);
+    };
+
     function amounts(battler) {
-        const now = { hp: battler.hp, mp: battler.mp, tp: battler.tp, pools: {} };
+        const now = { hp: battler.hp, mp: battler.mp, tp: battler.tp, gold: $gameParty.gold(), pools: {} };
         for (const def of Game_BattlerBase.customPools()) {
             if (battler.hasPool(def.id)) now.pools[def.id] = battler.pool(def.id);
         }
@@ -72,7 +78,7 @@
     const paying = original => function(skill) {
         const now = ReactorEvents.cause; // "cost" already: the inherited version, called by a class's own.
         if (now && now.kind === "cost" && now.of === this) return original.apply(this, arguments);
-        if (!ReactorEvents.listenerCount("costPaid")) return original.apply(this, arguments);
+        if (!ReactorEvents.listenerCount("costPaid") || !F.isReal(this)) return original.apply(this, arguments);
         const before = amounts(this);
         const answer = original.apply(this, arguments);
         const after = amounts(this);
@@ -80,9 +86,9 @@
         for (const id of Object.keys(before.pools)) {
             if (before.pools[id] !== after.pools[id]) pools[id] = before.pools[id] - after.pools[id];
         }
-        const hp = before.hp - after.hp, mp = before.mp - after.mp, tp = before.tp - after.tp;
-        if (hp || mp || tp || Object.keys(pools).length) {
-            ReactorEvents.emit("costPaid", { battler: this, item: skill, hp, mp, tp, pools });
+        const hp = before.hp - after.hp, mp = before.mp - after.mp, tp = before.tp - after.tp, gold = before.gold - after.gold;
+        if (hp || mp || tp || gold || Object.keys(pools).length) {
+            ReactorEvents.emit("costPaid", { battler: this, item: skill, hp, mp, tp, gold, pools });
         }
         return answer;
     };
@@ -90,8 +96,26 @@
     //-------------------------------------------------------------------------
     // One battler's own turn
 
+    /**
+     * The endAction that is running: { subject, over }, or null. A plugin's own version may end the battler's turn,
+     * or even start the next one, before it returns; actionEnd still comes first.
+     */
+    let ending = null;
+
+    function settle() {
+        const end = ending;
+        if (!end) return;
+        ending = null;
+        if (!F.actionEndSent) {
+            F.actionEndSent = true;
+            ReactorEvents.emit("actionEnd", { subject: end.subject });
+        }
+        if (end.over) F.endTurnOf(end.subject);
+    }
+
     F.startTurnOf = function(battler) {
         if (!battler || battler === F.turnOf) return;
+        settle();
         F.endTurnOf(F.turnOf);
         F.turnOf = battler;
         ReactorEvents.emit("battlerTurnStart", { battler, turn: $gameTroop.turnCount() });
@@ -99,6 +123,10 @@
 
     F.endTurnOf = function(battler) {
         if (!battler || battler !== F.turnOf) return;
+        if (ending && ending.subject === battler && !F.actionEndSent) {
+            ending.over = true;
+            return;
+        }
         F.turnOf = null;
         ReactorEvents.emit("battlerTurnEnd", { battler, turn: $gameTroop.turnCount() });
     };
@@ -143,13 +171,16 @@
             return answer;
         });
         over(BattleManager, "endAction", original => function() {
-            const subject = this._subject;
             F.actionEndSent = false;
-            const answer = original.apply(this, arguments);
-            if (subject && !F.actionEndSent) ReactorEvents.emit("actionEnd", { subject });
-            return answer;
+            ending = this._subject ? { subject: this._subject, over: false } : null;
+            try {
+                return original.apply(this, arguments);
+            } finally {
+                settle();
+            }
         });
         over(BattleManager, "endBattle", original => function() {
+            settle();
             F.endTurnOf(F.turnOf);
             return original.apply(this, arguments);
         });

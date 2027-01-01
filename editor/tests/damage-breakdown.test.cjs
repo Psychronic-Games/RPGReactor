@@ -138,6 +138,34 @@ test('what plugins change is shown with the plugins that touched that method', (
     assert.equal(w.enemy.hp, 9000 - 245);
 });
 
+test('a multiplier put where guarding is worked out is not called Guard; rounding there is only rounding', () => {
+    const boost = factor => ({
+        enemy: { params: [90000, 0, 30, 5, 5, 5, 10, 5] },
+        plugins: { Boost: `const guard = Game_Action.prototype.applyGuard;
+            Game_Action.prototype.applyGuard = function(damage, target) { return Math.round(guard.call(this, damage, target) * ${factor}); };` }
+    });
+    let w = world(boost(2.5));
+    assert.deepEqual(shown(w.hit({ formula: '100' })), [['Formula 100', 'Changed after the variance 250']]);
+    assert.deepEqual([...w.B.records[0].parts[0].steps[1].by], ['Boost']);
+    w.enemy.isGuard = () => true;
+    assert.deepEqual(shown(w.hit({ formula: '100' })), [['Formula 100', 'Guard, and plugins after it 125']]);
+    w = world(boost(1));
+    const rounded = w.hit({ formula: '100.4' });
+    assert.deepEqual(shown(rounded), [['Formula 100.4', 'Rounded 100']]);
+    assert.ok(w.B.rows(rounded).some(row => row[0] === 'Rounded' && row[1] === '100'));
+});
+
+test('a damage limit is guessed at, many plugins are counted, a second hit gets a heading', () => {
+    const plugins = {};
+    for (const name of ['A', 'B', 'C', 'D', 'E']) plugins[name] = `const execute = Game_Action.prototype.executeHpDamage;
+        Game_Action.prototype.executeHpDamage = function(target, value) { execute.call(this, target, Math.min(value, 9999)); };`;
+    const w = world({ enemy: { params: [90000, 30, 30, 5, 5, 5, 10, 5] }, plugins });
+    const record = w.hit({ formula: '20000', secondary: { effect: 'damage', basis: 'rate', rate: 1 } }), rows = w.B.rows(record).map(row => row[0]);
+    assert.ok(rows.includes('Changed as it was taken (damage limit?)'));
+    assert.ok(rows.includes('by one or more of: E, D, C, B and 1 more'));
+    assert.ok(rows.includes('Then, MP:'));
+});
+
 test('a calculation that leaves a rate out is not blamed on a plugin', () => {
     const w = world({
         enemy: { params: [9000, 0, 30, 5, 5, 5, 10, 5], traits: [rate(22, 0, 1), rate(11, 1, 2), rate(23, 6, 0.5)] },

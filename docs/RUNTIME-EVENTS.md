@@ -67,6 +67,7 @@ ReactorEvents.on("battlerDied", ({ battler, source }) => {
 });
 ```
 
+- A death's `source`, in `battlerDied` and in the `stateAdded` of its state, is what took the last HP, also when a battle plugin holds the death back until the action is over (`VisuMZ_1_BattleCore`).
 - Damage over time names nobody. Remember `source.subject` from `stateAdded` to know who poisoned whom.
 - `source` covers what happens at once. Something a plugin delays until later frames has its own source, or none.
 - A plugin can name its own cause. Prefix its kind:
@@ -147,7 +148,10 @@ Sent after a battler paid for a skill, in and out of battle, when it cost anythi
 | `battler` | `Game_Battler`: who paid |
 | `item` | the skill |
 | `hp`, `mp`, `tp` | `number`: how much less of each. Negative if paying gave some back. |
+| `gold` | `number`: how much gold the party paid for it |
 | `pools` | `object`: how much less of each custom resource pool, by its id. Pools that did not change are left out. |
+
+A copy of a battler that a plugin makes to try something out (can it afford two spells?) is not reported.
 
 The engine takes MP and TP for a cost directly, so `mpChanged` and `tpChanged` are not sent for it. A plugin may pay through `gainHp`, `gainMp` or `gainTp`: then those are sent as well, with the source `cost`. Count one or the other.
 
@@ -159,7 +163,7 @@ Sent at the start of `BattleManager.endAction`, before the engine may release th
 |---|---|
 | `subject` | `Game_Battler`: who just finished acting |
 
-`VisuMZ_0_CoreEngine` and some other plugins replace `BattleManager.endAction` without calling the original. Then the event is sent once their version has finished, so the subject may already have been released.
+`VisuMZ_0_CoreEngine` and some other plugins replace `BattleManager.endAction` without calling the original. Then the event is sent once their version has finished, so the subject may already have been released. `battlerTurnEnd` still comes after it.
 
 ### `actionApplied`
 
