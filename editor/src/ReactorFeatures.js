@@ -75,13 +75,13 @@
             plugins: []
         },
         {
-            id: 'hitAnimations', tier: 'basic', flag: 'rrFeatures.hitAnimations', default: false,
+            id: 'hitAnimations', tier: 'basic', flag: 'rrFeatures.hitAnimations', default: false, battleScreen: true,
             label: 'Hit Animations',
             description: 'Battle animations for a normal, critical, drained, absorbed or blocked hit, and an attack animation for critical attacks.',
             plugins: []
         },
         {
-            id: 'hitFrames', tier: 'basic', flag: 'rrFeatures.hitFrames', default: false,
+            id: 'hitFrames', tier: 'basic', flag: 'rrFeatures.hitFrames', default: false, battleScreen: true,
             label: 'Hit Frames',
             description: 'Frames of a battle animation that hits land on, one after another.',
             plugins: [],
@@ -115,7 +115,7 @@
             plugins: ['VisuMZ_1_EventsMoveCore', 'MOG_CharacterMotion']
         },
         {
-            id: 'animationFit', tier: 'basic', flag: 'rrFeatures.animationFit', default: false,
+            id: 'animationFit', tier: 'basic', flag: 'rrFeatures.animationFit', default: false, battleScreen: true,
             label: 'Fit Animations to Target',
             description: 'Battle animations you tick are sized to the height of the enemy they play on.',
             plugins: []

@@ -213,6 +213,8 @@ class DatabaseSkillEditor {
             </div>
         `;
         gridWrapper.appendChild(invocationSection);
+        // Hit Frames (Database › Reactor Features): says when the animation marks another number of hits.
+        window.RRHitFrames?.mountCount(invocationSection, { kind: 'skill', record: skill, databaseManager: this.databaseManager, projectManager: this.projectManager, page: container });
 
         // ── Costs (only when the project's Skills and States Core defines cost types) ──
         const costsSection = window.RRSkillCosts?.createSection({

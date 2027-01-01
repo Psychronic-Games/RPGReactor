@@ -355,6 +355,8 @@ With VisuStella Battle Core, a skill with its own action sequence keeps its timi
 
 Without Battle Core, the battle log shows each result before the next hit, so frames close together are stretched.
 
+**Database › Skills** and **Items** say so in a small line under **Animation** when the record's **Repeats** and the animation's hit frames differ in number, such as "Hits: 3. Hit frames in the animation: 2." It is a note, not a fault: one animation may serve many skills. There is no line when the animation has no hit frames, when it plays again for each hit, for **Normal Attack**, or when an action sequence of the record's own lands the hits.
+
 They time the battle screen only, not battles on the map. They are stored as `rrHitFrames` on the animation in `Animations.json`, ascending and counted from 0.
 
 ## Assigning sequences
@@ -421,16 +423,17 @@ The settings under the feature's tick are for the whole project:
 | **Smallest (%)** | The smallest an animation may become | 50 |
 | **Largest (%)** | The largest an animation may become | 400 |
 | **Also fit on actors** | Fits animations that play on side-view actors too | Off |
+| **Actor Reference Height (px)** | Shown while actors are fitted: the actor height at which an animation keeps its own size | The same as Reference Height |
 
 - The height is the enemy's whole picture as drawn, empty space around it included. An enemy that VisuStella's Battle Core grows or shrinks takes the animation with it.
-- An animation set to the center of all targets uses their average height. One shown at the center of the screen is never resized.
+- An animation set to the center of all targets uses their average height, each measured against its own side's reference. One shown at the center of the screen is never resized.
 - The box on Animations says what size the enemy chosen under **Target** in the preview gets, and an effect is previewed at that size. A sprite animation is previewed at its own size.
 - **Offset** is not scaled: it stays the number of pixels typed.
 - On the battle screen only, not in battles on the map. In a Battle Room, the animation steps of an Action Sequence are drawn in the room and keep their own size.
 - An effect is resized as a picture: it looks the same, only bigger or smaller. An effect, with the box ticked or not, is no longer cut off a screen's height away from its target, except on a screen more than twice as wide as it is tall.
 - An animation a plugin shows at a point of the screen, or on a projectile, has no battler to fit and keeps its own size.
 
-The box is stored as `rrFitTarget: true` on the animation, the settings in `System.json` as `rrAnimationFit: { reference, min, max, actors }`, each only while it differs from its default. A plugin that sizes animations itself can ask `sprite.reactorFitsTarget()` on an animation's sprite and leave alone the ones the engine fits.
+The box is stored as `rrFitTarget: true` on the animation, the settings in `System.json` as `rrAnimationFit: { reference, min, max, actors, actorReference }`, each only while it differs from its default. A plugin that sizes animations itself can ask `sprite.reactorFitsTarget()` on an animation's sprite and leave alone the ones the engine fits.
 
 ## Battle messages and the command window
 

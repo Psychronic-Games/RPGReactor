@@ -4,7 +4,8 @@
  *
  * The tick, Fit to Target on Database › Animations, is stored on the animation as `rrFitTarget`, only while it is on.
  * The project's own numbers sit under the feature's tick on Database › Reactor Features and are stored in System.json as
- * `rrAnimationFit: { reference, min, max, actors }`, each only while it differs from its default.
+ * `rrAnimationFit: { reference, min, max, actors, actorReference }`, each only while it differs from its default. That of
+ * `actorReference`, the reference for actors, is `reference` itself.
  */
 (function(root) {
     'use strict';
@@ -13,7 +14,7 @@
     const STORE = 'rrAnimationFit';
     // The game's own: Sprite_Animation.FIT_DEFAULTS. A test holds the two together.
     const DEFAULTS = { reference: 128, min: 50, max: 400, actors: false };
-    const LIMITS = { reference: 10000, min: 1000, max: 1000 };
+    const LIMITS = { reference: 10000, min: 1000, max: 1000, actorReference: 10000 };
 
     const tt = text => (root.I18n ? root.I18n.tText(text) : text);
 
@@ -25,17 +26,21 @@
     function settings(system) {
         const own = (system && system[STORE]) || {};
         const read = key => (Number(own[key]) >= 1 ? Number(own[key]) : DEFAULTS[key]);
-        const min = read('min');
-        return { reference: read('reference'), min, max: Math.max(min, read('max')), actors: own.actors === true };
+        const min = read('min'), reference = read('reference');
+        return {
+            reference, min, max: Math.max(min, read('max')), actors: own.actors === true,
+            actorReference: Number(own.actorReference) >= 1 ? Number(own.actorReference) : reference
+        };
     }
 
     /** Stores one setting; a default is stored as no key. Returns whether anything changed. */
     function store(system, key, value) {
-        if (!system || !(key in DEFAULTS)) return false;
+        if (!system || !(key in DEFAULTS || key in LIMITS)) return false;
         const own = { ...(system[STORE] || {}) };
+        const base = key === 'actorReference' ? settings(system).reference : DEFAULTS[key];
         const next = key === 'actors' ? value === true
-            : Math.max(1, Math.min(LIMITS[key], Math.round(Number(value)) || DEFAULTS[key]));
-        if (next === DEFAULTS[key]) delete own[key]; else own[key] = next;
+            : Math.max(1, Math.min(LIMITS[key], Math.round(Number(value)) || base));
+        if (next === base) delete own[key]; else own[key] = next;
         const before = JSON.stringify(system[STORE] || {});
         if (Object.keys(own).length) system[STORE] = own; else delete system[STORE];
         return JSON.stringify(own) !== before;
@@ -72,7 +77,7 @@
         const label = document.createElement('label');
         label.className = 'rr-fit-target';
         label.style.cssText = `display:flex;align-items:center;gap:4px;color:var(--color-text);cursor:pointer;${bottom ? 'flex-wrap:wrap;font-size:11px;margin-top:6px;' : 'font-size:10px;'}`;
-        label.title = tt('Size the animation to the height of the enemy it plays on. Not for one shown at the center of the screen.');
+        label.title = `${tt('Size the animation to the height of the enemy it plays on. Not for one shown at the center of the screen.')} ${tt('Battle screen only: not on maps, nor in battles fought on the map.')}`;
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.id = 'animation-fit-target';
@@ -114,7 +119,7 @@
     /** The project's numbers, for the feature's row on Database › Reactor Features. */
     function settingsHtml(system) {
         const fit = settings(system);
-        const number = (key, label, tip) => `<label style="display: flex; align-items: center; gap: 6px;" title="${tt(tip)}">
+        const number = (key, label, tip, shown = true) => `<label style="display: ${shown ? 'flex' : 'none'}; align-items: center; gap: 6px;" title="${tt(tip)}">
                 <span>${tt(label)}</span>
                 <input type="number" class="database-field-value rr-fit-setting" data-setting="${key}" value="${fit[key]}" min="1" max="${LIMITS[key]}" style="width: 72px;">
             </label>`;
@@ -126,6 +131,7 @@
                 <input type="checkbox" class="system-checkbox rr-fit-setting" data-setting="actors"${fit.actors ? ' checked' : ''}>
                 <span>${tt('Also fit on actors')}</span>
             </label>
+            ${number('actorReference', 'Actor Reference Height (px)', 'An actor this tall gets the animation at its own size. The same as Reference Height until you change it.', fit.actors)}
         </div>`;
     }
 
@@ -138,6 +144,8 @@
                 if (store(system, key, key === 'actors' ? field.checked : field.value)) changed();
                 const fit = settings(system);
                 for (const other of fields) if (other.dataset.setting !== 'actors') other.value = String(fit[other.dataset.setting]);
+                const actors = fields.find(other => other.dataset.setting === 'actorReference');
+                if (actors) actors.closest('label').style.display = fit.actors ? 'flex' : 'none';
             });
         }
     }

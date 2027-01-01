@@ -159,6 +159,8 @@ class DatabaseItemEditor {
             </div>
         `;
         gridWrapper.appendChild(invocationSection);
+        // Hit Frames (Database › Reactor Features): says when the animation marks another number of hits.
+        window.RRHitFrames?.mountCount(invocationSection, { kind: 'item', record: item, databaseManager: this.databaseManager, projectManager: this.projectManager, page: container });
 
         // --- Damage Section ---
         const damage = item.damage || { type: 0, elementId: -1, formula: '0', variance: 20, critical: false };
