@@ -9,7 +9,7 @@
  * or takes the mark off; the preview says which that is (show) and is told of a change (onChange).
  *
  * Skills and Items say so in a quiet line under Animation when the record's hits and the animation's hit frames differ
- * in number (countNote). It is no fault: one animation may serve many skills.
+ * in number (countDiffers, mountCount). It is no fault: one animation may serve many skills.
  */
 (function(root) {
     'use strict';
