@@ -1,0 +1,46 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "effects": [
+    {
+      "name": "Holo Glow",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          2.1,
+          0
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#42e0ff",
+        "radius": 8.5,
+        "intensity": 1.25,
+        "occlude": false,
+        "shadow": false,
+        "body": false,
+        "pulse": {
+          "min": 0.85,
+          "max": 1,
+          "period": 140
+        }
+      }
+    }
+  ]
+}

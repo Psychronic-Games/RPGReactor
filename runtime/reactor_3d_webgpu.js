@@ -44,9 +44,15 @@
     //-------------------------------------------------------------------------
 
     const WGPU = {
+        OOM_SESSION_KEY: "rr_webgpu_oom_fallback",
+        OOM_RESUME_KEY: "rr_webgpu_oom_resume",
         _adapterInfo: null,
         _preinit: null,
         _deviceLost: false,
+        _lowVram: false,
+        _oomCount: 0,
+        _oomFallbackTriggered: false,
+        _bitmapLruMax: 96,
         _fallbackReason: null,
         _guardsInstalled: false,
 
@@ -67,6 +73,16 @@
                     if (/[?&]webgpu=0\b/i.test(q)) return "webgl";
                 }
             } catch (e) { /* no location */ }
+            // 1b. Earlier WebGPU out-of-VRAM fallback in this window session (beats automatic Playtest --rr-renderer=webgpu)
+            if (!this.isEditor()) {
+                try {
+                    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem
+                        && sessionStorage.getItem(this.OOM_SESSION_KEY) === "1") {
+                        this._fallbackReason = "WebGPU ran out of GPU memory earlier this session";
+                        return "webgl";
+                    }
+                } catch (e) { /* storage disabled */ }
+            }
             // 2. NW.js CLI args (--rr-renderer=webgpu|webgl|auto)
             try {
                 if (typeof nw !== "undefined" && nw.App && Array.isArray(nw.App.fullArgv)) {
@@ -105,6 +121,94 @@
                 }
             } catch (e) { /* storage disabled */ }
             return String(R.preferredBackend || "auto").toLowerCase();
+        },
+
+        /**
+         * What stands behind something solid (Reactor3D.Sight), asked on WebGPU: after the view's own pass, a second one
+         * with no colour draws each due box against the depth it left, an occlusion query round each. Not inside that
+         * pass: three runs its recorded bundles, the walls among them, after everything else in it, so a box asked
+         * there never had a wall before it. Answers are read when the card has them, never waited for.
+         */
+        Sight: {
+            _device: null,
+            _key: "",
+            _free: [],
+            failed: false,
+            _make(device, format, samples, reversed) {
+                this._device = device;
+                this._key = format + "|" + samples + "|" + reversed;
+                const most = R.Sight.BUDGET, stencil = /stencil/.test(format);
+                const module = device.createShaderModule({ label: "rr-sight", code: `
+                    @group(0) @binding(0) var<uniform> view : mat4x4f;
+                    const corners = array<u32, 36>(0,1,2,2,1,3, 4,6,5,5,6,7, 0,4,1,1,4,5, 2,3,6,6,3,7, 0,2,4,4,2,6, 1,5,3,3,5,7);
+                    @vertex fn main(@builtin(vertex_index) i : u32, @location(0) low : vec3f, @location(1) high : vec3f) -> @builtin(position) vec4f {
+                        let c = corners[i];
+                        return view * vec4f(select(low.x, high.x, (c & 1u) != 0u), select(low.y, high.y, (c & 2u) != 0u), select(low.z, high.z, (c & 4u) != 0u), 1.0);
+                    }` });
+                this._pipeline = device.createRenderPipeline({
+                    label: "rr-sight", layout: "auto",
+                    vertex: { module, entryPoint: "main", buffers: [{ arrayStride: 24, stepMode: "instance", attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }, { shaderLocation: 1, offset: 12, format: "float32x3" }] }] },
+                    primitive: { topology: "triangle-list", cullMode: "none" },
+                    depthStencil: { format, depthWriteEnabled: false, depthCompare: reversed ? "greater-equal" : "less-equal" },
+                    multisample: { count: samples }
+                });
+                this._stencil = stencil;
+                this._boxes = device.createBuffer({ size: most * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+                this._view = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+                this._bind = device.createBindGroup({ layout: this._pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this._view } }] });
+                this._queries = device.createQuerySet({ type: "occlusion", count: most });
+                this._resolve = device.createBuffer({ size: most * 8, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+                this._free = [];
+                this._data = new Float32Array(most * 6);
+                this._matrix = new THREE.Matrix4();
+                this._matrixData = new Float32Array(16);
+            },
+            ask(renderer, renderContext, depthView, due) {
+                const S = R.Sight, backend = renderer.backend, device = backend.device, count = due.length;
+                if (!count || this.failed || !device || !S.active()) { S.drop(); return; }
+                try {
+                    const format = backend.utils.getCurrentDepthStencilFormat(renderContext), samples = backend.utils.getSampleCountRenderContext(renderContext) || 1;
+                    const reversed = renderer.reversedDepthBuffer === true;
+                    if (!format) { S.drop(); return; }
+                    if (this._device !== device || this._key !== format + "|" + samples + "|" + reversed) this._make(device, format, samples, reversed);
+                    const camera = S._camera, batch = due.slice(), data = this._data;
+                    due.length = 0;
+                    for (let i = 0; i < count; i++) {
+                        const r = batch[i];
+                        S.box(r, data, i * 6);
+                        r.query = batch;
+                    }
+                    this._matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+                    this._matrixData.set(this._matrix.elements);
+                    device.queue.writeBuffer(this._view, 0, this._matrixData);
+                    device.queue.writeBuffer(this._boxes, 0, data, 0, count * 6);
+                    const attachment = { view: depthView, depthReadOnly: true };
+                    if (this._stencil) attachment.stencilReadOnly = true;
+                    const encoder = device.createCommandEncoder({ label: "rr-sight" });
+                    const pass = encoder.beginRenderPass({ label: "rr-sight", colorAttachments: [], depthStencilAttachment: attachment, occlusionQuerySet: this._queries });
+                    pass.setPipeline(this._pipeline);
+                    pass.setBindGroup(0, this._bind);
+                    pass.setVertexBuffer(0, this._boxes);
+                    for (let i = 0; i < count; i++) { pass.beginOcclusionQuery(i); pass.draw(36, 1, 0, i); pass.endOcclusionQuery(); }
+                    pass.end();
+                    const back = this._free.pop() || device.createBuffer({ size: R.Sight.BUDGET * 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+                    encoder.resolveQuerySet(this._queries, 0, count, this._resolve, 0);
+                    encoder.copyBufferToBuffer(this._resolve, 0, back, 0, count * 8);
+                    device.queue.submit([encoder.finish()]);
+                    S.last.asked = count;
+                    back.mapAsync(GPUMapMode.READ, 0, count * 8).then(() => {
+                        const seen = new Uint32Array(back.getMappedRange(0, count * 8));
+                        for (let i = 0; i < count; i++) if (batch[i].query === batch) { batch[i].query = null; S.answer(batch[i], seen[i * 2] !== 0 || seen[i * 2 + 1] !== 0); }
+                        back.unmap();
+                        if (this._device === device) this._free.push(back); else back.destroy();
+                    }, () => { for (const r of batch) if (r.query === batch) r.query = null; });
+                } catch (error) {
+                    // Without answers everything in the view's cone is drawn, as it was.
+                    this.failed = true;
+                    S.drop();
+                    console.warn("RPG Reactor: what is behind walls is drawn on this graphics card:", error);
+                }
+            }
         },
 
         /** Probe for a real hardware WebGPU adapter (rejecting software fallback adapters). */
@@ -295,13 +399,153 @@
 
         /** Tell of `renderer`'s device going, unless it is let go of on purpose (`retire`). */
         watchDevice(renderer, device, lost) {
-            if (!device || !device.lost || typeof device.lost.then !== "function") return;
-            device.lost.then(info => {
-                if (renderer.__rrRetired) return;
-                this._deviceLost = true;
-                console.warn("RPG Reactor WebGPU device lost:", info && info.message ? info.message : info);
+            if (!device) return;
+            const self = this;
+            let handled = false;
+            const isOomError = (err, msg) => {
+                const name = err && err.constructor ? err.constructor.name : "";
+                return name === "GPUOutOfMemoryError"
+                    || /VK_ERROR_OUT_OF_DEVICE_MEMORY|out of(?: device)? memory|GPUOutOfMemoryError/i.test(String(msg || (err && err.message) || ""));
+            };
+            const triggerLoss = (isOom, msg) => {
+                if (renderer.__rrRetired || handled) return;
+                handled = true;
+                self._deviceLost = true;
+                if (isOom) {
+                    renderer.__rrOom = true;
+                    self._oomCount = (self._oomCount | 0) + 1;
+                    // Push straight to the longest recovery backoff so we do not spin-loop Vulkan allocations while VRAM is full.
+                    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+                    for (let i = 0; i <= self.LOSS_MANY; i++) self._losses.push(now);
+                    self._losses = self._losses.slice(-10);
+                    if (!self._lowVram) {
+                        self.enterLowVramMode();
+                        console.warn(
+                            "RPG Reactor WebGPU out of GPU memory (" + (msg || "VK_ERROR_OUT_OF_DEVICE_MEMORY")
+                            + "). Shedding optional VRAM caches (Low-VRAM mode) and retrying WebGPU once."
+                        );
+                        lost();
+                    } else if (!self.isEditor()) {
+                        self.fallbackToWebGLOnOom(msg);
+                    } else {
+                        console.warn(
+                            "RPG Reactor WebGPU still out of GPU memory in Low-VRAM mode (" + (msg || "VK_ERROR_OUT_OF_DEVICE_MEMORY")
+                            + "). Handing off to Editor WebGL2 fallback."
+                        );
+                        lost();
+                    }
+                    return;
+                } else {
+                    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+                    const recent = self._losses.filter(at => now - at < self.LOSS_WINDOW_MS).length;
+                    if (recent >= 1 && !self._lowVram) {
+                        self.enterLowVramMode();
+                        console.warn("RPG Reactor WebGPU device lost repeatedly (" + msg + "). Entering Low-VRAM mode for recovery.");
+                    } else {
+                        console.warn("RPG Reactor WebGPU device lost:", msg);
+                    }
+                }
                 lost();
-            });
+            };
+
+            // Guard device.popErrorScope() and GPUShaderModule.getCompilationInfo() against unhandled
+            // `OperationError: Instance dropped ...` rejections from Three.js r188 async pipeline/shader
+            // scopes when Dawn drops the GPU process under OOM or reset.
+            if (typeof device.popErrorScope === "function" && !device.__rrPopGuarded) {
+                device.__rrPopGuarded = true;
+                const origPop = device.popErrorScope.bind(device);
+                device.popErrorScope = function() {
+                    try {
+                        const p = origPop();
+                        return p && typeof p.catch === "function"
+                            ? p.catch(err => {
+                                const msg = String(err && err.message || err || "");
+                                if (self._deviceLost || renderer.__rrRetired || renderer.__rrOom
+                                    || /Instance dropped|valid external Instance|popErrorScope|device.*lost|destroyed/i.test(msg)) {
+                                    return null;
+                                }
+                                throw err;
+                            })
+                            : p;
+                    } catch (_) {
+                        return Promise.resolve(null);
+                    }
+                };
+            }
+            if (typeof device.createShaderModule === "function" && !device.__rrShaderGuarded) {
+                device.__rrShaderGuarded = true;
+                const origCreateShaderModule = device.createShaderModule.bind(device);
+                device.createShaderModule = function(desc) {
+                    const mod = origCreateShaderModule(desc);
+                    if (mod && typeof mod.getCompilationInfo === "function" && !mod.__rrCompGuarded) {
+                        mod.__rrCompGuarded = true;
+                        const origInfo = mod.getCompilationInfo.bind(mod);
+                        mod.getCompilationInfo = function() {
+                            try {
+                                const p = origInfo();
+                                return p && typeof p.catch === "function"
+                                    ? p.catch(err => {
+                                        const msg = String(err && err.message || err || "");
+                                        if (self._deviceLost || renderer.__rrRetired || renderer.__rrOom
+                                            || /Instance dropped|valid external Instance|getCompilationInfo|device.*lost|destroyed/i.test(msg)) {
+                                            return { messages: [] };
+                                        }
+                                        throw err;
+                                    })
+                                    : p;
+                            } catch (_) {
+                                return Promise.resolve({ messages: [] });
+                            }
+                        };
+                    }
+                    return mod;
+                };
+            }
+
+            // Intercept GPUOutOfMemoryError and suppress cascading [Invalid Buffer]/[Invalid Texture] floods
+            // from a poisoned OOM device before Dawn finally drops it.
+            if (typeof device.addEventListener === "function" && !device.__rrErrGuarded) {
+                device.__rrErrGuarded = true;
+                device.addEventListener("uncapturederror", event => {
+                    const err = event && event.error;
+                    const msg = err && err.message ? err.message : "";
+                    if (renderer.__rrOom || renderer.__rrRetired) {
+                        if (event && typeof event.preventDefault === "function") event.preventDefault();
+                        return;
+                    }
+                    if (isOomError(err, msg)) {
+                        if (event && typeof event.preventDefault === "function") event.preventDefault();
+                        triggerLoss(true, msg);
+                    }
+                });
+            }
+            if (renderer && typeof renderer.onError === "function" && !renderer.__rrOnErrorWrapped) {
+                renderer.__rrOnErrorWrapped = true;
+                const origOnError = renderer.onError.bind(renderer);
+                renderer.onError = function(info) {
+                    const msg = info && info.message ? info.message : "";
+                    const err = info && info.originalEvent && info.originalEvent.error;
+                    if (renderer.__rrOom || renderer.__rrRetired) {
+                        const ev = info && info.originalEvent;
+                        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                        return;
+                    }
+                    if ((info && info.type === "GPUOutOfMemoryError") || isOomError(err, msg)) {
+                        const ev = info && info.originalEvent;
+                        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                        triggerLoss(true, msg);
+                        return;
+                    }
+                    return origOnError(info);
+                };
+            }
+
+            if (device.lost && typeof device.lost.then === "function") {
+                device.lost.then(info => {
+                    const msg = info && info.message ? info.message : info;
+                    triggerLoss(isOomError(null, msg), msg);
+                });
+            }
         },
 
         /** A renderer done with: its device ending is no loss. */
@@ -336,20 +580,234 @@
             return null;
         },
 
+        /** Release decoded ImageBitmap cache and optional WebGPU render targets back to the GPU driver. */
+        flushTransientVram() {
+            const lru = this._bitmapLru;
+            if (Array.isArray(lru) && lru.length) {
+                for (let i = 0; i < lru.length; i++) {
+                    const img = lru[i];
+                    if (img && img.__rrBitmap) {
+                        try { img.__rrBitmap.close(); } catch (_) {}
+                        img.__rrBitmap = null;
+                    }
+                }
+                lru.length = 0;
+            }
+            const sn = this.SceneNodes;
+            const env = this.EnvProbe;
+            if (env) {
+                try { if (env._renderTarget && env._renderTarget.dispose) env._renderTarget.dispose(); } catch (_) {}
+                try { if (env._sampleTarget && env._sampleTarget.dispose) env._sampleTarget.dispose(); } catch (_) {}
+                env._renderTarget = null;
+                env._sampleTarget = null;
+                env._lastScene = null;
+                env._capturedCount = 0;
+                if (sn && sn.envProbeActive) sn.envProbeActive.value = 0.0;
+            }
+            const pm = this.PlanarMirror;
+            if (pm) {
+                for (let s = 0; s < 2; s++) {
+                    try { if (pm._render && pm._render[s] && pm._render[s].dispose) pm._render[s].dispose(); } catch (_) {}
+                    try { if (pm._sample && pm._sample[s] && pm._sample[s].dispose) pm._sample[s].dispose(); } catch (_) {}
+                    if (pm._render) pm._render[s] = null;
+                    if (pm._sample) pm._sample[s] = null;
+                }
+                if (sn && sn.mirrorOn0) sn.mirrorOn0.value = 0.0;
+                if (sn && sn.mirrorOn1) sn.mirrorOn1.value = 0.0;
+            }
+            const sh = this.Shadows;
+            if (sh) {
+                try { if (sh._target && sh._target.dispose) sh._target.dispose(); } catch (_) {}
+                try { if (sh._dynTarget && sh._dynTarget.dispose) sh._dynTarget.dispose(); } catch (_) {}
+                try { if (sh._spotTarget && sh._spotTarget.dispose) sh._spotTarget.dispose(); } catch (_) {}
+                sh._target = null;
+                sh._dynTarget = null;
+                sh._spotTarget = null;
+                sh._lastScene = sh._spotLastScene = null;
+                sh._spotLastSig = "";
+                sh._lastShadowLogicFrame = -1;
+                sh._staticX = sh._staticY = sh._staticZ = 1e9;
+                sh._lastDynOk = false;
+            }
+        },
+
+        /** Tier 1 OOM defense: shed optional WebGPU VRAM caches, shrink shadow maps, and disable probe/mirror RTs. */
+        enterLowVramMode() {
+            this._lowVram = true;
+            this._bitmapLruMax = 16;
+            this.flushTransientVram();
+            const sh = this.Shadows;
+            if (sh) {
+                sh._size = Math.min(sh._size || 1024, 512);
+                sh._dynSize = Math.min(sh._dynSize || 640, 512);
+                sh._spotSize = Math.min(sh._spotSize || 1024, 512);
+                sh._spotTile = Math.min(sh._spotTile || 512, 256);
+            }
+            if (this.EnvProbe) this.EnvProbe._enabled = false;
+            if (this.PlanarMirror) this.PlanarMirror._enabled = false;
+        },
+
+        /** Build a same-session reload URL with r3d=webgl preserved alongside existing query flags (?test, ?btest, etc.). */
+        buildWebGLFallbackUrl(href) {
+            const raw = String(href || "");
+            if (!raw || /^about:/i.test(raw)) return "";
+            try {
+                const u = new URL(raw);
+                u.searchParams.set("r3d", "webgl");
+                u.searchParams.delete("webgpu");
+                return u.toString();
+            } catch (_) {
+                const hashIdx = raw.indexOf("#");
+                const beforeHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+                const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+                const qIdx = beforeHash.indexOf("?");
+                const base = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
+                const params = qIdx >= 0
+                    ? beforeHash.slice(qIdx + 1).split("&").filter(p => p && !/^(r3d|webgpu)=/i.test(p))
+                    : [];
+                params.push("r3d=webgl");
+                return base + "?" + params.join("&") + hash;
+            }
+        },
+
+        /**
+         * Snapshot the active in-game state into ephemeral sessionStorage (no save files touched,
+         * no saveCount increment) so a Tier 2 WebGPU -> WebGL2 fallback resumes right on the
+         * player's current map and tile instead of dropping back to the Title Screen.
+         */
+        captureResumeState() {
+            try {
+                if (typeof sessionStorage === "undefined" || !sessionStorage.setItem) return false;
+                if (typeof DataManager === "undefined" || typeof JsonEx === "undefined") return false;
+                if (typeof $gameMap === "undefined" || !$gameMap || !($gameMap.mapId && $gameMap.mapId() > 0)) return false;
+                if (typeof $gameSystem === "undefined" || !$gameSystem) return false;
+                if (typeof $gameParty === "undefined" || !$gameParty || ($gameParty.isAllDead && $gameParty.isAllDead())) return false;
+                if (typeof SceneManager !== "undefined" && SceneManager && SceneManager._scene) {
+                    const sc = SceneManager._scene;
+                    if ((typeof Scene_Title !== "undefined" && sc instanceof Scene_Title)
+                        || (typeof Scene_Boot !== "undefined" && sc instanceof Scene_Boot)) {
+                        return false;
+                    }
+                }
+                const count = $gameSystem._saveCount;
+                if (typeof $gameSystem.onBeforeSave === "function") $gameSystem.onBeforeSave();
+                $gameSystem._saveCount = count;
+                const contents = DataManager.makeSaveContents();
+                if (typeof DataManager.leaveOutEventCopies === "function") DataManager.leaveOutEventCopies(contents);
+                const json = JsonEx.stringify(contents);
+                const packed = typeof LZString !== "undefined" && LZString && typeof LZString.compressToUTF16 === "function"
+                    ? "lz:" + LZString.compressToUTF16(json)
+                    : "raw:" + json;
+                sessionStorage.setItem(this.OOM_RESUME_KEY, packed);
+                return true;
+            } catch (error) {
+                console.warn("RPG Reactor WebGPU: could not snapshot active game state for seamless WebGL2 resume:", error);
+                return false;
+            }
+        },
+
+        /**
+         * One-shot resume invoked from Scene_Boot after a Tier 2 WebGPU -> WebGL2 OOM switch:
+         * restores the exact map, player position, party, switches, and BGM, skipping the Title Screen.
+         */
+        tryResumeFromOomFallback() {
+            let packed = "";
+            try {
+                if (typeof sessionStorage === "undefined" || !sessionStorage.getItem) return false;
+                packed = sessionStorage.getItem(this.OOM_RESUME_KEY) || "";
+                if (!packed) return false;
+                sessionStorage.removeItem(this.OOM_RESUME_KEY);
+            } catch (_) {
+                return false;
+            }
+            try {
+                if (typeof DataManager === "undefined" || typeof JsonEx === "undefined" || typeof SceneManager === "undefined") return false;
+                const json = packed.startsWith("lz:") && typeof LZString !== "undefined" && LZString && typeof LZString.decompressFromUTF16 === "function"
+                    ? LZString.decompressFromUTF16(packed.slice(3))
+                    : (packed.startsWith("raw:") ? packed.slice(4) : packed);
+                if (!json) return false;
+                const contents = JsonEx.parse(json);
+                DataManager.createGameObjects();
+                DataManager.extractSaveContents(contents);
+                if (typeof DataManager.correctDataErrors === "function") DataManager.correctDataErrors();
+                if (typeof Scene_Load !== "undefined" && Scene_Load.prototype && typeof Scene_Load.prototype.reloadMapIfUpdated === "function") {
+                    Scene_Load.prototype.reloadMapIfUpdated.call({});
+                }
+                if (typeof $gameSystem !== "undefined" && $gameSystem && typeof $gameSystem.onAfterLoad === "function") {
+                    $gameSystem.onAfterLoad();
+                }
+                if (typeof R !== "undefined" && R.ShaderPrewarm && typeof R.ShaderPrewarm.begin === "function") {
+                    R.ShaderPrewarm.begin();
+                }
+                SceneManager.goto(Scene_Map);
+                console.info("RPG Reactor: resumed active map seamlessly in WebGL2 after WebGPU out-of-VRAM fallback.");
+                return true;
+            } catch (error) {
+                console.warn("RPG Reactor: could not resume active game state after WebGL2 fallback:", error);
+                return false;
+            }
+        },
+
+        /** Tier 2 OOM defense (Game Runtime): switch cleanly to WebGL2 for the rest of this session when VRAM stays full. */
+        fallbackToWebGLOnOom(reason) {
+            if (this._oomFallbackTriggered) return false;
+            this._oomFallbackTriggered = true;
+            const msg = String(reason || "VK_ERROR_OUT_OF_DEVICE_MEMORY");
+            this._fallbackReason = "WebGPU out of GPU memory (" + msg + ")";
+            try {
+                if (typeof sessionStorage !== "undefined" && sessionStorage.setItem) {
+                    sessionStorage.setItem(this.OOM_SESSION_KEY, "1");
+                }
+            } catch (_) {}
+            const captured = this.captureResumeState();
+            console.warn(
+                "RPG Reactor WebGPU: still out of GPU memory in Low-VRAM mode (" + msg
+                + ") — automatically switching to WebGL2" + (captured ? " and resuming your current map." : " for this session.")
+            );
+            try {
+                if (typeof StorageManager !== "undefined" && StorageManager && typeof StorageManager.closeSaves === "function") {
+                    StorageManager.closeSaves();
+                }
+            } catch (_) {}
+            const nextUrl = typeof location !== "undefined" && location && location.href
+                ? this.buildWebGLFallbackUrl(location.href) : "";
+            if (nextUrl && typeof location.replace === "function") {
+                try { location.replace(nextUrl); } catch (_) {}
+            } else if (typeof location !== "undefined" && location && typeof location.reload === "function" && location.href && !/^about:/i.test(location.href)) {
+                try { location.reload(); } catch (_) {}
+            }
+            return true;
+        },
+
         /** The game's device was lost: a new one, and the view goes on with it. The game itself never stops for this. */
         recover() {
             // (The new device went as well, before it was in place.)
             if (this._recovering) { this._lostAgain = true; return this._recovering; }
             const run = async () => {
                 this._lostAgain = false;
-                const made = await this.nextDevice(() => this.makeRenderer(), () => this._deviceLost);
+                let oomAttempts = 0;
+                const made = await this.nextDevice(async () => {
+                    try {
+                        return await this.makeRenderer();
+                    } catch (err) {
+                        if (this._lowVram && !this.isEditor()) {
+                            oomAttempts++;
+                            const msg = String(err && err.message || err || "");
+                            if (oomAttempts >= 2 || /VK_ERROR_OUT_OF_DEVICE_MEMORY|out of(?: device)? memory/i.test(msg)) {
+                                this.fallbackToWebGLOnOom(msg);
+                                return null;
+                            }
+                        }
+                        throw err;
+                    }
+                }, () => this._deviceLost && !this._oomFallbackTriggered);
                 if (made) this.adopt(made);
             };
             return (this._recovering = run()
                 .catch(error => console.error("RPG Reactor WebGPU: the 3D view could not be brought back:", error))
                 .then(() => {
                     this._recovering = null;
-                    if (this._lostAgain) return this.recover();
+                    if (this._lostAgain && !this._oomFallbackTriggered) return this.recover();
                 }));
         },
 
@@ -371,6 +829,9 @@
                 old.canvas.parentNode.removeChild(old.canvas);
             }
             if (old) this.retire(old.renderer);
+            if (this._lowVram && made.renderer && typeof made.renderer.setPixelRatio === "function") {
+                made.renderer.setPixelRatio(1);
+            }
             this._recoveries++;
             for (const handler of R.contextRestoredHandlers || []) {
                 try { handler(); } catch (error) { console.error("Reactor3D: device restore handler failed:", error); }
@@ -481,6 +942,7 @@
             if (R.Halo) R.Halo.enabled = false;
             if (R.DepthFirst) R.DepthFirst.enabled = false;
             if (R.WaterSight) R.WaterSight.enabled = false;
+            if (R.Sight) R.Sight.gpu = true;
             if (R.IntegerSort) R.IntegerSort.byProgram = false;
             // StillCrowd uses its native WebGPU single-draw indexed pool path (no gl.drawElements hook);
             // only CasterCrowd (WebGL2 shadow multi-draw) is disabled on WebGPU.
@@ -986,6 +1448,8 @@
                 cgDummy.magFilter = T.LinearFilter;
                 cgDummy.generateMipmaps = false;
                 cgDummy.needsUpdate = true;
+                cgDummy.userData = { shared: true, rrSingleton: true };
+                cgDummy.dispose = function() {};
                 this._cutGroundTex = cgDummy;
                 this.cutGroundTex = TSL.texture(cgDummy);
                 // What stands between the eye and the party, and what a Tactical battle has opened (Reactor3D.cutawayUniforms)
@@ -1574,6 +2038,12 @@
                     this._size = 1024; this._span = 112;
                     this._dynSize = 640; this._dynSpan = 28;
                     this._spotSize = 512; this._spotTile = 256;
+                }
+                if (WGPU._lowVram) {
+                    this._size = Math.min(this._size || 1024, 512);
+                    this._dynSize = Math.min(this._dynSize || 640, 512);
+                    this._spotSize = Math.min(this._spotSize || 1024, 512);
+                    this._spotTile = Math.min(this._spotTile || 512, 256);
                 }
                 this._curSpan = this._span;
                 this._curDynSpan = this._dynSpan;
@@ -2477,6 +2947,8 @@
                     if (!this._dummyTex) {
                         const d = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, T.RGBAFormat);
                         d.needsUpdate = true;
+                        d.userData = { shared: true, rrSingleton: true };
+                        d.dispose = function() {};
                         this._dummyTex = d;
                     }
                     const rt = new T.RenderTarget(this._size, this._size, {
@@ -2571,6 +3043,7 @@
                             if (obj.geometry.boundingBox) wb = S.box.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
                         }
                         if (wb && !S.frustum.intersectsBox(wb)) continue;
+                        if (wb && R.Sight && R.Sight.boxBehind(obj, wb, camera)) continue;
                         const d = n.dot(p);
                         const sz = wb ? wb.getSize(S.look) : null;
                         const area = sz ? Math.max(1, sz.x * sz.z) : 100;
@@ -2599,6 +3072,10 @@
                         if (side <= 0.05) continue;
                         const wb = S.box.copy(pnl.box).applyMatrix4(obj.matrixWorld);
                         if (!S.frustum.intersectsBox(wb)) continue;
+                        // A pane behind a wall shows nothing: a washroom's mirrors rooms away were drawn every frame, the whole
+                        // deck in them, ten times the work of the view itself (2026-12-31).
+                        const keys = obj.__rrPaneKeys || (obj.__rrPaneKeys = []);
+                        if (R.Sight && R.Sight.boxBehind(keys[j] || (keys[j] = {}), wb, camera)) continue;
                         const d = n.dot(p);
                         // Deduplicate coplanar panels across adjacent wall chunks
                         let dup = false;
@@ -2703,7 +3180,15 @@
                         }
                         if (typeof renderer.initTexture === "function") renderer.initTexture(this._sample[slot].texture);
                         renderer.setRenderTarget(this._render[slot]);
-                        const draw = () => renderer.render(scene, cam);
+                        // What the mirror's eye cannot see is left out of its picture, as on WebGL.
+                        const draw = () => {
+                            const holders = R.FrustumCullHolders ? R.FrustumCullHolders.begin(scene, cam) : 0;
+                            const bodies = R.InstanceCull ? R.InstanceCull.hide(scene, cam) : null;
+                            try { renderer.render(scene, cam); } finally {
+                                if (bodies) R.InstanceCull.show(bodies);
+                                if (holders) R.FrustumCullHolders.end();
+                            }
+                        };
                         if (typeof R.withSkyAt === "function") R.withSkyAt(scene, cam.position, draw); else draw();
                         const srcData = backend && typeof backend.get === "function" ? backend.get(this._render[slot].texture) : null;
                         const dstData = backend && typeof backend.get === "function" ? backend.get(this._sample[slot].texture) : null;
@@ -3185,6 +3670,25 @@
                     return light.mul(facing).mul(sheen).mul(size.greaterThan(float(1e-14)).select(float(1.0), float(0.0)));
                 });
 
+                // A person's clothes: the ambient shaped, the weave's relief and a small highlight on it (Reactor3D.injectCloth).
+                this._clothFn = Fn(([bent, n0, lit, smooth, map, mean, sunVis]) => {
+                    const c = R.CLOTH, away = TSL.cameraPosition.sub(positionWorld).toVar(), dist = TSL.length(away).toVar(), v = away.div(max(dist, float(1e-4))).toVar();
+                    const patches = clamp(dist.div(c.far), float(0.3), float(1.0)).mul(c.patches);
+                    const sun = sn.keyIsSun.greaterThan(float(0.5)).select(vec3(sn.keyColor).mul(sunVis), vec3(0.0)).toVar();
+                    const n1 = normalize(n0), n = dot(n1, v).lessThan(float(0.0)).select(n1.negate(), n1).toVar();
+                    const to = normalize(v.add(vec3(0.45, 0.8, 0.0))).toVar(), relief = dot(bent.sub(n), to).toVar();
+                    const d = clamp(dot(n, to), float(0.0), float(1.0)).toVar();
+                    const e = float(1.0).sub(clamp(dot(n, v), float(0.0), float(1.0))).toVar();
+                    const g = clamp(d.add(relief.mul(c.bend)), float(0.0), float(1.0));
+                    const g2 = g.mul(g).toVar(), g4 = g2.mul(g2).toVar(), g8 = g4.mul(g4).toVar();
+                    const a = dot(sn.ambient, vec3(0.333)).toVar(), share = a.div(max(a.add(dot(sun, vec3(0.333))), float(1e-4)));
+                    const shine = smooth.mul(c.glint).mul(float(1.0).sub(map.y).mul(c.gloss).add(1.0)).mul(map.x).mul(g8).mul(g8);
+                    return lit.mul(mix(float(1.0), d.mul(d).mul(c.range).add(c.low), share))
+                        .mul(clamp(relief.mul(c.relief).add(1.0), float(0.3), float(2.2))).mul(mix(float(1.0), map.x, float(c.cavity)))
+                        .mul(mean.sub(map.y).mul(patches).add(1.0))
+                        .add(vec3(sn.ambient).add(sun).mul(shine.add(e.mul(e).mul(e).mul(c.edge))));
+                });
+
                 // A material's own relief and sheen (Reactor3D.DETAIL_FUNCTIONS_GLSL): the way to the key light, one
                 // projection's normal-map texel laid onto the surface, and its colour shaded by the two.
                 this._toKey = at => sn.keyAt.w.greaterThan(float(0.5)).select(normalize(sn.keyAt.xyz.sub(at)), normalize(sn.keyAt.xyz));
@@ -3245,6 +3749,47 @@
                     const colored = mix(c, rgb(lookB.x, lookB.y, light), lookA.y);
                     const turned = clamp(rgb(TSL.fract(h.add(lookB.x).add(1.0)), clamp(s.mul(lookB.y), float(0.0), float(1.0)), l).mul(lookB.z), vec3(0.0), vec3(1.0));
                     return TSL.pow(max(lookA.x.lessThan(float(1.5)).select(colored, turned), vec3(0.0)), vec3(2.2));
+                });
+
+                // Per-model stylized shading (`model.json` -> `shading: "toon" | "ps2"`):
+                //   1 = Anime Toon (2-band cel shading, cool-shifted cel shadows, Fresnel rim highlight,
+                //       and zero-draw-call grazing silhouette ink contour).
+                //   2 = PS2 Retro (crisp 4-step quantized lighting, 4x4 Bayer ordered color dithering,
+                //       and subtle cool retro rim glint).
+                this._stylizeFn = Fn(([litRgb, worldPos, worldN, mode]) => {
+                    const out = vec3(litRgb).toVar();
+                    If(mode.greaterThan(float(0.5)), () => {
+                        const nLen2 = dot(worldN, worldN);
+                        const nSafe = nLen2.greaterThan(float(1e-6)).select(worldN.mul(TSL.inverseSqrt(max(nLen2, float(1e-6)))), vec3(0.0, 1.0, 0.0));
+                        const viewDir = normalize(TSL.cameraPosition.sub(worldPos));
+                        const ndv = clamp(TSL.abs(dot(nSafe, viewDir)), float(0.0), float(1.0));
+                        const lum = dot(out, vec3(0.299, 0.587, 0.114));
+                        const keyDir = this._toKey(worldPos);
+                        const ndl = dot(nSafe, keyDir).mul(0.5).add(0.5);
+                        If(mode.lessThan(float(1.5)), () => {
+                            const band = smoothstep(float(0.42), float(0.52), ndl);
+                            const hi = smoothstep(float(0.84), float(0.91), ndl).mul(0.11);
+                            const gain = mix(float(0.62), float(1.14), band).add(hi);
+                            const shadeTint = mix(vec3(0.85, 0.88, 1.09), vec3(1.0, 1.0, 1.0), band);
+                            const cel = out.mul(gain).mul(shadeTint).toVar();
+                            const rim = TSL.pow(float(1.0).sub(ndv), float(3.2)).mul(smoothstep(float(0.30), float(0.65), ndl)).mul(0.32);
+                            cel.addAssign(vec3(rim).mul(max(lum, float(0.25))));
+                            const ink = smoothstep(float(0.11), float(0.26), ndv);
+                            out.assign(cel.mul(mix(float(0.18), float(1.0), ink)));
+                        }).Else(() => {
+                            const qBand = TSL.floor(clamp(ndl, float(0.0), float(1.0)).mul(3.5).add(0.5)).div(3.5);
+                            const retro = out.mul(mix(float(1.0), mix(float(0.58), float(1.18), qBand), float(0.65))).toVar();
+                            const rim2 = TSL.pow(float(1.0).sub(ndv), float(3.5)).mul(0.14);
+                            retro.addAssign(vec3(0.75, 0.88, 1.05).mul(rim2).mul(max(lum, float(0.2))));
+                            const sp = TSL.mod(TSL.floor(TSL.screenCoordinate.xy), float(4.0));
+                            const a = TSL.mod(sp, float(2.0));
+                            const b = TSL.floor(sp.mul(0.5));
+                            const cell = (u, v) => u.mul(2.0).add(v.mul(float(3.0).sub(u.mul(4.0))));
+                            const bayer = cell(a.x, a.y).mul(4.0).add(cell(b.x, b.y)).add(0.5).div(16.0).sub(0.5);
+                            out.assign(clamp(retro.add(vec3(bayer.div(26.0))), vec3(0.0), vec3(2.0)));
+                        });
+                    });
+                    return out;
                 });
 
                 const gridTexNode = texture(sn.lightGridTex);
@@ -4729,6 +5274,8 @@
                     if (!this._dummy1x1) {
                         const d = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
                         d.needsUpdate = true;
+                        d.userData = { shared: true, rrSingleton: true };
+                        d.dispose = function() {};
                         this._dummy1x1 = d;
                     }
                     const viewTex = (src.uniforms.rrView && src.uniforms.rrView.value && src.uniforms.rrView.value.isTexture) ? src.uniforms.rrView.value : this._dummy1x1;
@@ -4996,6 +5543,11 @@
                     const w = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
                     w.colorSpace = T.SRGBColorSpace;
                     w.needsUpdate = true;
+                    // Shared process-lifetime fallback across all untextured NodeMaterials:
+                    // never allow caller material cleanup (e.g. MapEditor3D.disposeOwnPictures)
+                    // to destroy its GPUTexture out from under live GPUBindGroups!
+                    w.userData = { shared: true, rrSingleton: true };
+                    w.dispose = function() {};
                     this._white1x1 = w;
                 }
                 if (!this._dummyArr1x1) {
@@ -5006,6 +5558,8 @@
                     da.magFilter = T.LinearFilter;
                     da.generateMipmaps = false;
                     da.needsUpdate = true;
+                    da.userData = { shared: true, rrSingleton: true };
+                    da.dispose = function() {};
                     this._dummyArr1x1 = da;
                 }
 
@@ -5023,6 +5577,7 @@
                         const mOp = mRef("opacity", "float");
                         const mMap = mRef("map", "texture");
                         const mSkyWin = mRef("_rrSkyWin", "float");
+                        const mWay = mRef("_rrSkyWay", "vec4"), mLay = mRef("_rrSkyLay", "vec4");
                         this._skyColorNode = Fn(() => {
                             If(mSkyWin.greaterThan(float(0.5)), () => {
                                 const skyDir = positionWorld.sub(TSL.cameraPosition);
@@ -5043,13 +5598,30 @@
                                 });
                                 If(open.lessThan(float(0.5)), () => { Discard(); });
                             });
-                            const tex = mMap;
+                            // A streaming sky is laid round the line of travel (Reactor3D.skyStreamUniforms; the GLSL beside it).
+                            const dir = TSL.normalize(TSL.positionLocal).toVar();
+                            const along = clamp(dot(dir, mWay.xyz), float(-0.99999), float(0.99999)).toVar();
+                            const off = TSL.sqrt(float(1.0).sub(along.mul(along))).toVar();
+                            const grain = max(TSL.length(TSL.dFdx(dir)), TSL.length(TSL.dFdy(dir))).div(off).toVar();
+                            const tex = vec4(1.0).toVar();
+                            If(mWay.w.greaterThan(float(0.5)), () => {
+                                const turn = TSL.atan(dir.y, TSL.abs(dot(dir, vec3(mWay.z.negate(), float(0.0), mWay.x)))).div(float(6.28318531)).mul(mLay.x);
+                                const run = TSL.log(float(1.0).add(along).div(float(1.0).sub(along))).mul(float(0.5)).div(mLay.y).add(mLay.z);
+                                const at = vec2(run, TSL.abs(TSL.mod(turn.add(float(0.5)), float(2.0)).sub(float(1.0)))).toVar();
+                                const seen = mMap.sample(at).grad(vec2(grain.div(mLay.y), float(0.0)), vec2(float(0.0), grain.mul(mLay.x).div(float(6.28318531))));
+                                tex.assign(mix(mMap.sample(at).level(float(12.0)), seen, TSL.smoothstep(float(0.04), float(0.4), off)));
+                            }).Else(() => {
+                                tex.assign(mMap);
+                            });
                             const rgb = vec3(mCol.r, mCol.g, mCol.b).mul(tex.rgb);
                             return vec4(this._skyOutFn(rgb), mOp.mul(tex.a));
                         })();
                     }
                     if (!mat.map) mat.map = this._white1x1;
                     mat._rrSkyWin = ud && ud.rrSkyWindow ? (Number(ud.rrSkyWindow.value) || 0) : 0;
+                    const stream = ud && ud.rrSkyStream;
+                    mat._rrSkyWay = stream ? stream.way : this._skyStill || (this._skyStill = new T.Vector4(0, 0, -1, 0));
+                    mat._rrSkyLay = stream ? stream.lay : this._skyStill;
                     mat.__rrIsSky = true;
                     mat.__rrShared = true;
                     this._attachFastObserver(mat);
@@ -5111,6 +5683,7 @@
                     const bump = useFaceVal > 0.5 ? mapped(ud.rrNormalMap, ud.rrNormalUv1) : 0;
                     const cavity = litActive ? mapped(ud.rrOcclusionMap, ud.rrOcclusionUv1) : 0;
                     const isHair = !!(litActive && ud.rrHair && hasUv && src.map);
+                    const isCloth = !!(litActive && R.clothKey && R.clothKey(src));
                     // A built piece's material: its repeat, and its relief and sheen (Reactor3D.injectMaterialDetail).
                     const detail = hasUv && src.map && !hasUvClamp && ud.rrDetail && ud.rrDetail.params ? ud.rrDetail : null;
                     const isFitted = !!(detail && !hasTriplanar && ud.rrDetailUv !== false);
@@ -5127,7 +5700,7 @@
                         | (hasTriplanar ? 512 : 0) | (isAdditive ? 1024 : 0)
                         | (isSoftCard ? 2048 : 0) | (hasModelCut ? 4096 : 0) | (hasLook ? 8192 : 0) | (hasCutaway ? 16384 : 0)
                         | (bump << 15) | (cavity << 17) | (isHair ? 1 << 19 : 0)
-                        | (isFitted ? 1 << 20 : 0) | (hasDetail ? 1 << 21 : 0);
+                        | (isFitted ? 1 << 20 : 0) | (hasDetail ? 1 << 21 : 0) | (isCloth ? 1 << 22 : 0);
 
                     let sharedColorNode = this._archetypes.get(archKey);
                     if (!sharedColorNode) {
@@ -5148,6 +5721,7 @@
                         const mSurfMap = hasSurf2D ? mRef("_rrSurfMap", "texture") : null;
                         const mBump = bump ? mRef("_rrBumpMap", "texture") : null, mBumpScale = bump ? mRef("_rrBumpScale", "vec2") : null;
                         const mCavity = cavity ? mRef("_rrCavityMap", "texture") : null, mCavityScale = cavity ? mRef("_rrCavityScale", "float") : null;
+                        const mCloth = isCloth ? mRef("_rrCloth", "float") : null;
                         const mFit = isFitted ? mRef("_rrMapFit", "vec4") : null;
                         const mDetail = hasDetail ? mRef("_rrDetailMap", "texture") : null, mDetailSet = hasDetail ? mRef("_rrDetailSet", "vec4") : null;
                         const mEmMap = hasEm2D ? mRef("_rrEmMap", "texture") : null;
@@ -5234,7 +5808,9 @@
                                 const archFlagS = mFlags.y.greaterThan(float(0.75)).select(float(1.0), float(0.0));
                                 const lightTerm = lightFnS(positionWorld, lightN, mFlags.x, archFlagS, shVal);
                                 litRgb.mulAssign(lightTerm);
-                                if (cavity) litRgb.mulAssign(mix(float(1.0), mCavity.sample(cavity === 2 ? attribute("uv1", "vec2") : uv()).r, mCavityScale));
+                                const surfaceAt = cavity ? mCavity.sample(cavity === 2 ? attribute("uv1", "vec2") : uv()).rg.toVar() : vec2(1.0);
+                                if (cavity) litRgb.mulAssign(mix(float(1.0), surfaceAt.x, mCavityScale));
+                                if (isCloth) litRgb.assign(this._clothFn(lightN, normalWorld, litRgb, mCloth, surfaceAt, cavity ? mCavity.sample(vec2(0.5)).level(float(12.0)).g : float(1.0), shVal));
                                 if (isHair) litRgb.addAssign(this._hairFn(normalWorld, uv(), base.rgb, shVal));
                                 if (shineFnS) {
                                     If(mShineVec.x.greaterThan(float(0.001)), () => {
@@ -5278,6 +5854,7 @@
                     this._setCut(mat, src, hasModelCut);
                     if (bump) { mat._rrBumpMap = ud.rrNormalMap; mat._rrBumpScale = ud.rrNormalScale || new T.Vector2(1, 1); }
                     if (cavity) { mat._rrCavityMap = ud.rrOcclusionMap; mat._rrCavityScale = ud.rrOcclusionStrength != null ? ud.rrOcclusionStrength : 1; }
+                    if (isCloth) mat._rrCloth = ud.rrCloth;
                     if (hasLook) { mat._rrLookA = new T.Vector4(); mat._rrLookB = new T.Vector4(); }
                     if (hasDiscard) mat._rrLvlClip = initClipS ? new T.Vector3(initClipS[0], initClipS[1], initClipS[2]) : new T.Vector3(0, 0, 0);
                     const alphaCutVal = (src.alphaTest || 0) > 0 ? src.alphaTest : (hasInvisibleCut ? 0.0005 : 0);
@@ -5368,10 +5945,12 @@
                     const hasReliefL = !!(litActiveL && hasBaseArr && detailArrL && useFaceL > 0.5
                         && (ud.rrNormalMap === layers.detail || ud.rrOcclusionMap === layers.detail));
 
+                    const hasClothL = !!(litActiveL && R.clothKey && R.clothKey(src));
                     const lArchKey = (hasBaseArr ? 1 : 0) | (litActiveL ? 2 : 0)
                         | (hasVCL ? (isVC4L ? 8 : 4) : 0) | (hasDiscardL ? 16 : 0) | (hasSurf2DL ? 32 : 0)
                         | (hasClothLayer ? 64 : 0) | (hasModelCutL ? 128 : 0)
-                        | (hasSidesL ? 256 : 0) | (hasReliefL ? 512 : 0) | (hasBaseArr && secondL ? 1024 : 0);
+                        | (hasSidesL ? 256 : 0) | (hasReliefL ? 512 : 0) | (hasBaseArr && secondL ? 1024 : 0)
+                        | (hasClothL ? 2048 : 0);
 
                     let sharedLayeredNode = this._layeredArchetypes.get(lArchKey);
                     if (!sharedLayeredNode) {
@@ -5394,7 +5973,7 @@
                         const mCoatVec = litActiveL ? mRef("_rrCoatVec", "vec2") : null;
                         const mSurf = (litActiveL && (hasBaseArr || hasSurf2DL)) ? mRef("_rrLSurf", "texture") : null;
                         const lightFnL = this._lightFn, shadowFnL = this._shadowFn, toneFnL = this._toneFn;
-                        const lvlCutFnL = this._lvlCutFn, shineFnL = this._shineFn;
+                        const lvlCutFnL = this._lvlCutFn, shineFnL = this._shineFn, stylizeFnL = this._stylizeFn;
                         const needsUvL = hasBaseArr || hasSurf2DL;
 
                         sharedLayeredNode = Fn(() => {
@@ -5465,9 +6044,15 @@
                                 shVal.assign(shadowFnL(positionWorld, lightN, mFlags.x));
                                 const lightTerm = lightFnL(positionWorld, lightN, mFlags.x, float(0.0), shVal);
                                 litRgb.mulAssign(lightTerm);
+                                const surfaceAt = vec2(1.0, 1.0).toVar(), surfaceMean = float(1.0).toVar();
                                 if (hasReliefL) {
-                                    const cavityAt = mSurf.sample(mapUv(4)).depth(int(max(rowA.w, float(0.0)).add(0.5))).r;
-                                    litRgb.mulAssign(rowA.w.greaterThanEqual(float(-0.5)).select(mix(float(1.0), cavityAt, rowB.z), float(1.0)));
+                                    const cavityAt = mSurf.sample(mapUv(4)).depth(int(max(rowA.w, float(0.0)).add(0.5))).rg;
+                                    surfaceAt.assign(rowA.w.greaterThanEqual(float(-0.5)).select(cavityAt, vec2(1.0)));
+                                    if (hasClothL) surfaceMean.assign(rowA.w.greaterThanEqual(float(-0.5)).select(mSurf.sample(vec2(0.5)).depth(int(max(rowA.w, float(0.0)).add(0.5))).level(float(12.0)).g, float(1.0)));
+                                    litRgb.mulAssign(mix(float(1.0), surfaceAt.x, rowB.z));
+                                }
+                                if (hasClothL) {
+                                    If(rowD.w.greaterThan(float(0.0)), () => { litRgb.assign(this._clothFn(lightN, normalWorld, litRgb, rowD.w, surfaceAt, surfaceMean, shVal)); });
                                 }
                                 if (shineFnL) {
                                     If(mLFlags.w.greaterThan(float(0.5)), () => {
@@ -5517,6 +6102,11 @@
                                 });
                             }
                             litRgb.addAssign(glowRgb);
+                            if (stylizeFnL) {
+                                If(mFlags.y.greaterThan(float(0.5)), () => {
+                                    litRgb.assign(stylizeFnL(litRgb, positionWorld, normalWorld, mFlags.y));
+                                });
+                            }
                             litRgb.assign(mix(litRgb, mBlend.rgb, clamp(mBlend.a, float(0.0), float(1.0))));
                             const finalRgb = toneFnL(litRgb, positionWorld);
                             return vec4(finalRgb, base.a);
@@ -5527,7 +6117,7 @@
                     const initClipL = src.__rrLvlClip && src.__rrLvlClip.value;
                     mat._rrBlend = new T.Vector4(0, 0, 0, 0);
                     if (hasDiscardL) mat._rrLvlClip = initClipL ? new T.Vector3(initClipL[0], initClipL[1], initClipL[2]) : new T.Vector3(0, 0, 0);
-                    mat._rrFlags = new T.Vector4(useFaceL, 0.0, src.alphaTest || 0, shineSpecL ? shineSpecL.albedo : 0);
+                    mat._rrFlags = new T.Vector4(useFaceL, (ud && ud.rrShading) ? Number(ud.rrShading) : 0.0, src.alphaTest || 0, shineSpecL ? shineSpecL.albedo : 0);
                     mat._rrLFlags = new T.Vector4(hasSurfArrL ? 1.0 : 0.0, hasGlowL ? 1.0 : 0.0, hasCutL ? 1.0 : 0.0, hasShineL ? 1.0 : 0.0);
                     mat._rrLTable = layers.table;
                     this._setCut(mat, src, hasModelCutL);
@@ -6105,6 +6695,9 @@
                 const toneFn = this._toneFn;
                 const lvlCutFn = this._lvlCutFn;
                 const shineFn = this._shineFn;
+                const stylizeFn = this._stylizeFn;
+                const shadingCode = (ud && ud.rrShading > 0) ? Number(ud.rrShading) : 0;
+                const uShading = shadingCode > 0 ? uniform(shadingCode) : null;
                 const hasAlphaTest = (src.alphaTest || 0) > 0;
                 const alphaCut = hasAlphaTest ? uniform(src.alphaTest) : null;
 
@@ -6220,6 +6813,9 @@
                     const emMap = ud && ud.rrEmissiveMap && ud.rrEmissiveMap.isTexture && !ud.rrEmissiveMap.isDataArrayTexture ? ud.rrEmissiveMap : null;
                     if (emMap) litRgb.addAssign(uEmissive.mul(texture(emMap, uv()).rgb));
                     else litRgb.addAssign(uEmissive);
+                    if (uShading && stylizeFn) {
+                        litRgb.assign(stylizeFn(litRgb, positionWorld, normalWorld, uShading));
+                    }
                     // Blend color (hit flash / status tint)
                     litRgb.assign(mix(litRgb, uBlendColor.rgb, clamp(uBlendColor.a, 0.0, 1.0)));
                     const finalRgb = toneFn(litRgb, positionWorld);
@@ -6760,7 +7356,7 @@
                         if (obj.geometry) WGPU.syncMorphGuard(obj, obj.geometry);
                         const isStaticWorldObj = () => {
                             if (!obj.isMesh || obj.isLine || obj.isLineSegments || obj.isSprite || obj.isPoints) return false;
-                            if (oUd && oUd.__reactorOverlay) return false;
+                            if (oUd && (oUd.__reactorOverlay || oUd.rrDoor)) return false;
                             if (oUd && (oUd.roomPiece || oUd.pieceChunk || oUd.rrBatch || oUd.rrFoliageChunk || oUd.rrStillInstances)) return true;
                             for (let p = obj.parent; p; p = p.parent) {
                                 const pn = p.name || "";
@@ -8021,7 +8617,7 @@
                         || gName.indexOf("static-props:") === 0;
                     const maxTris = isStillCell ? 2500000 : this.MAX_TRIS;
                     const minVis = isStillCell ? 1 : 3;
-                    let visCount = 0, tris = 0, ok = true, pureStatic = true, hasWaiting = false;
+                    let visCount = 0, tris = 0, ok = true, pureStatic = true, hasMoving = false, hasWaiting = false;
                     let sig = grp.children.length * 1009;
                     const stack = this._stack || (this._stack = []);
                     stack.length = 0;
@@ -8043,6 +8639,10 @@
                             if (gName === "" && grp.userData && grp.userData.rrBelowGroup
                                 && (m.transparent || (g.userData && g.userData.__rrAnimatedUv))) {
                                 ok = false; break;
+                            }
+                            if (node.userData && node.userData.rrDoor) {
+                                pureStatic = false;
+                                hasMoving = true;
                             }
                             if (m.__rrWaterUniforms || m.__rrHazeUniforms || m.__rrEffectQuadUniforms || (g.userData && g.userData.__rrAnimatedUv)) {
                                 pureStatic = false;
@@ -8079,7 +8679,7 @@
                         grp.version = ((grp.version | 0) + 1) | 0;
                     }
                     grp.isBundleGroup = true;
-                    grp.static = true;
+                    grp.static = !hasMoving;
                     grp.__rrPureStatic = pureStatic;
                     found.push(grp);
                     this._active.push(grp);
@@ -8095,7 +8695,7 @@
 
         /** Called once per frame before WebGPURenderer.render(scene, camera). */
         prepareFrame(renderer, scene, camera) {
-            if (this._deviceLost) return false;
+            if (this._deviceLost || (renderer && (renderer.__rrOom || renderer.__rrRetired))) return false;
             const gFrame = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : -1;
             // O(1) intermediate 144 Hz refresh fast-path: when same 60 Hz logic frame & scene, no mirrors/dirty
             // flags active, and EnvProbe already settled, only advance shader time!
@@ -8202,7 +8802,8 @@
                 if (!singleUse) {
                     const lru = this._bitmapLru || (this._bitmapLru = []);
                     lru.push(img);
-                    while (lru.length > 96) {
+                    const maxBmp = this._bitmapLruMax || 96;
+                    while (lru.length > maxBmp) {
                         const old = lru.shift();
                         if (old && old.__rrBitmap && old !== img) {
                             try { old.__rrBitmap.close(); } catch (_) {}
@@ -8355,6 +8956,19 @@
                 };
                 renderer.__rrShNodeHooked = true;
             }
+            if (!renderer.__rrSightHooked && R.Sight && renderer.backend && typeof renderer.backend.finishRender === "function") {
+                const backend = renderer.backend, origFinish = backend.finishRender;
+                backend.finishRender = function(renderContext) {
+                    const due = R.Sight._due, asks = due.length > 0 && renderContext.camera === R.Sight._camera && !renderer.getRenderTarget()
+                        && !(WGPU.Shadows && WGPU.Shadows._inDepthPass);
+                    const data = asks ? this.get(renderContext) : null;
+                    const depth = data && data.descriptor && data.descriptor.depthStencilAttachment;
+                    const result = origFinish.apply(this, arguments);
+                    if (depth && depth.view) WGPU.Sight.ask(renderer, renderContext, depth.view, due);
+                    return result;
+                };
+                renderer.__rrSightHooked = true;
+            }
             if (!renderer.__rrRtHooked && typeof renderer.setRenderTarget === "function") {
                 const origSetRT = renderer.setRenderTarget.bind(renderer);
                 renderer.setRenderTarget = function(rt) {
@@ -8380,8 +8994,11 @@
             if (!renderer.__rrRoHooked && typeof renderer.renderObject === "function") {
                 const origRO = renderer.renderObject.bind(renderer);
                 renderer.renderObject = function(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) {
-                    if (object && object.isInstancedMesh && (object.count | 0) <= 0) return;
-                    if (geometry && geometry.index && (geometry.index.count | 0) <= 0) return;
+                    if (object && object.isInstancedMesh && object.count <= 0) return;
+                    if (group && group.count <= 0) return;
+                    if (geometry && ((geometry.index && geometry.index.count <= 0)
+                        || (!geometry.index && geometry.attributes && geometry.attributes.position && geometry.attributes.position.count <= 0)
+                        || (geometry.drawRange && geometry.drawRange.count <= 0))) return;
                     const markCurrentBundleDirty = () => {
                         const curB = renderer._currentRenderBundle;
                         const bg = curB && curB.bundleGroup;
@@ -8606,6 +9223,7 @@
                         bg.version = ((bg.version | 0) + 1) | 0;
                     }
                 }
+                WGPU._bufDisposeGen = ((WGPU._bufDisposeGen | 0) + 1) | 0;
                 resToBundles.delete(res);
             };
             if (!renderer.__rrBundleHooked && typeof renderer._renderBundle === "function") {
@@ -8853,11 +9471,16 @@
                 if (typeof tu.createTexture === "function") {
                     const origCreateTex = tu.createTexture.bind(tu);
                     tu.createTexture = function(texture, options) {
+                        const tdPre = this.backend && this.backend.get ? this.backend.get(texture) : null;
+                        if (tdPre && (tdPre.isDefaultTexture || tdPre.texture)) {
+                            invalidateBundlesFor(texture);
+                        }
                         const lookup = getPoolEntry(texture, options);
                         if (lookup) {
                             const existing = lookup.map.get(lookup.key);
-                            const td = this.backend && this.backend.get ? this.backend.get(texture) : null;
+                            const td = tdPre;
                             if (existing && existing.gpuTex && existing.refs > 0 && td && !td.initialized) {
+                                if (td.isDefaultTexture) td.isDefaultTexture = false;
                                 td.texture = existing.gpuTex;
                                 td.format = existing.format;
                                 td.textureDescriptorGPU = existing.desc;
@@ -8907,6 +9530,9 @@
                                 return origDestroyTexUtils(texture, isDefault);
                             }
                             if (rec.poolMap && rec.poolMap.get(rec.key) === rec) rec.poolMap.delete(rec.key);
+                        }
+                        if (!(texture && texture.__rrUnbundled)) {
+                            invalidateBundlesFor(texture);
                         }
                         return origDestroyTexUtils(texture, isDefault);
                     };

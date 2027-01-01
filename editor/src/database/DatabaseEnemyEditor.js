@@ -798,7 +798,7 @@ class DatabaseEnemyEditor {
 
     conditionTypeCatalog() {
         return [
-            { id: 1, label: 'Turn', fields: [
+            { id: 1, label: 'Turn¦battle', fields: [
                 { param: 1, label: 'Start', value: 1 },
                 { param: 2, label: 'Interval', value: 0 }
             ] },
@@ -949,8 +949,8 @@ class DatabaseEnemyEditor {
         switch (condition.type) {
             case 1:
                 return condition.param2 > 0
-                    ? `${tt('Turn')} ${condition.param1} + ${condition.param2}n`
-                    : `${tt('Turn')} ${condition.param1}`;
+                    ? `${tt('Turn¦battle')} ${condition.param1} + ${condition.param2}n`
+                    : `${tt('Turn¦battle')} ${condition.param1}`;
             case 2:
                 return this.describeRateCondition(tt('HP'), condition);
             case 3:

@@ -506,7 +506,7 @@ class LoopEditor {
             help('The commands inside repeat until a Break Loop command runs.');
         } else if (config.mode === 'repeatCount') {
             content.appendChild(this._row(tt('Times'), this._sourceControls(config.count, source => { config.count = source; })));
-            content.appendChild(this._row(tt('Counter'), this._variableControls(config.counterVariable, id => { config.counterVariable = id; })));
+            content.appendChild(this._row(tt('Counter¦number'), this._variableControls(config.counterVariable, id => { config.counterVariable = id; })));
             help('The counter is a variable this loop uses to count: it is set to 0 before the loop and goes up by 1 after each time round.');
         } else if (config.mode === 'whileVariable') {
             const comparison = document.createElement('select');

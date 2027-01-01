@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "pipes",
+    "w": 3.2,
+    "h": 0.5,
+    "d": 0.2,
+    "count": 3,
+    "body": "#4a5868",
+    "trim": "#707e8e",
+    "accent": "#b8542c",
+    "glow": "#46d8ff",
+    "lit": true,
+    "stripes": false,
+    "loose": false,
+    "upright": true,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

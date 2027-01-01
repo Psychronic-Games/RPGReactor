@@ -24,11 +24,14 @@ class DatabaseStructureEditor {
     /** What an effect can be, the way the 3D Models page attaches them: a screen, a light, an animation. */
     static EFFECT_KINDS = ['screen', 'light', 'animation'];
     static EFFECT_DEFAULTS = { screen: { width: 4, height: 2.25, z: 1, media: '' }, light: { color: '#9fd8ff', radius: 6, intensity: 1.2, z: 4 }, animation: { animation: 0, z: 0 } };
-    static SHAPE_KINDS = ['box', 'wedge', 'pyramid', 'prism', 'hull', 'spike', 'cylinder', 'capsule', 'tube', 'cone', 'dome', 'sphere', 'dish', 'fin', 'arch', 'tunnel', 'ring', 'rock'];
+    static SHAPE_KINDS = ['box', 'wedge', 'pyramid', 'prism', 'hull', 'spike', 'cylinder', 'capsule', 'tube', 'cone', 'dome', 'sphere', 'dish', 'fin', 'arch', 'tunnel', 'ring', 'viewport', 'spiral', 'rock'];
     /** The settings a kind carries beyond its size, with what it wears until told otherwise. */
-    static SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 } };
+    static ARCH_STYLES = ['round', 'angular', 'pointed', 'flat'];
+    static VIEWPORT_STYLES = ['beveled', 'curved', 'round', 'oval', 'triangle', 'arched', 'pointed', 'rect'];
+    static SPIRAL_STYLES = ['pole', 'solid', 'open'];
+    static SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 }, arch: { style: 'round' }, tunnel: { style: 'round' }, viewport: { style: 'beveled', sweep: 60, thick: 0.12, mullions: 0 }, spiral: { style: 'pole', sweep: 270, thick: 0.72, steps: 12, turn: 'ccw' } };
     /** What a shape is first placed at, in tiles: wide enough to see, tall enough to matter. */
-    static SHAPE_DEFAULTS = { box: [4, 3, 4], wedge: [4, 2, 4], pyramid: [4, 4, 4], prism: [4, 3, 6], cylinder: [4, 6, 4], tube: [6, 5, 6], cone: [4, 4, 4], dome: [4, 2, 4], sphere: [4, 4, 4], arch: [3, 4, 1], tunnel: [4, 4, 8], ring: [6, 1, 6], hull: [4, 6, 4], spike: [1, 4, 1], capsule: [2, 6, 2], dish: [4, 1, 4], fin: [3, 3, 0.25], rock: [4, 4, 4], tower: [4, 6, 4] };
+    static SHAPE_DEFAULTS = { box: [4, 3, 4], wedge: [4, 2, 4], pyramid: [4, 4, 4], prism: [4, 3, 6], cylinder: [4, 6, 4], tube: [6, 5, 6], cone: [4, 4, 4], dome: [4, 2, 4], sphere: [4, 4, 4], arch: [3, 4, 1], tunnel: [4, 4, 8], ring: [6, 1, 6], hull: [4, 6, 4], spike: [1, 4, 1], capsule: [2, 6, 2], dish: [4, 1, 4], fin: [3, 3, 0.25], viewport: [6, 3, 0.6], spiral: [6, 5, 6], rock: [4, 4, 4], tower: [4, 6, 4] };
     /** How close a dragged face comes to another shape's face before it clicks onto it, in tiles. */
     static SNAP_REACH = 0.35;
     static HISTORY = 100;
@@ -265,8 +268,19 @@ class DatabaseStructureEditor {
             const own = this.SHAPE_PARAMS[shape.kind] || {};
             if ('sides' in own && Number.isFinite(Number(shape.sides))) out.sides = Math.max(3, Math.min(32, Math.round(Number(shape.sides))));
             if ('taper' in own && Number.isFinite(Number(shape.taper))) out.taper = Math.max(0, Math.min(1, Math.round(Number(shape.taper) * 100) / 100));
-            if ('sweep' in own && Number.isFinite(Number(shape.sweep))) out.sweep = Math.max(1, Math.min(360, Math.round(Number(shape.sweep))));
+            if ('sweep' in own && Number.isFinite(Number(shape.sweep))) out.sweep = Math.max(shape.kind === 'spiral' ? 15 : 1, Math.min(shape.kind === 'spiral' ? 720 : 360, Math.round(Number(shape.sweep))));
             if ('thick' in own && Number.isFinite(Number(shape.thick))) out.thick = Math.max(0.02, Math.min(1, Math.round(Number(shape.thick) * 100) / 100));
+            if ('style' in own) {
+                const valid = shape.kind === 'viewport' ? this.VIEWPORT_STYLES : shape.kind === 'spiral' ? this.SPIRAL_STYLES : this.ARCH_STYLES;
+                if (typeof shape.style === 'string' && valid.includes(shape.style)) out.style = shape.style;
+            }
+            if ('mullions' in own && Number.isFinite(Number(shape.mullions))) out.mullions = Math.max(0, Math.min(12, Math.round(Number(shape.mullions))));
+            if ('steps' in own && Number.isFinite(Number(shape.steps))) out.steps = Math.max(3, Math.min(48, Math.round(Number(shape.steps))));
+            if ('turn' in own && shape.turn === 'cw') out.turn = 'cw';
+            if (shape.kind === 'viewport') {
+                if (shape.glass === false) out.glass = false;
+                else if (typeof shape.glass === 'string' && /^#[0-9a-f]{6}$/i.test(shape.glass)) out.glass = shape.glass.toLowerCase();
+            }
             return out;
         });
         // What was built in the Structure workshop: the pieces as laid (plot cells), and the lights and screens as the map held them.
@@ -371,6 +385,7 @@ class DatabaseStructureEditor {
             if ('taper' in own && shape.taper !== undefined && shape.taper !== own.taper) out.taper = shape.taper;
             if ('sweep' in own && shape.sweep !== undefined && shape.sweep !== own.sweep) out.sweep = shape.sweep;
             if ('thick' in own && shape.thick !== undefined && shape.thick !== own.thick) out.thick = shape.thick;
+            if ('style' in own && shape.style !== undefined && shape.style !== own.style) out.style = shape.style;
             if (shape.material) out.material = shape.material;
             return out;
         });
@@ -1799,6 +1814,7 @@ class DatabaseStructureEditor {
         if (shape.taper !== undefined) piece.taper = shape.taper;
         if (shape.sweep !== undefined) piece.sweep = shape.sweep;
         if (shape.thick !== undefined) piece.thick = shape.thick;
+        if (shape.style !== undefined) piece.style = shape.style;
         return piece;
     }
 

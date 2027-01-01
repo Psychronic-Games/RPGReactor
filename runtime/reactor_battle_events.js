@@ -36,7 +36,7 @@
         if(this._pageIndex===index)return;this._pageIndex=index;const page=this.page();
         if(!page){this.setTransparent(true);return;}this.setTransparent(false);const image=page.image;
         if(image.tileId)this.setTileImage(image.tileId);else this.setImage(image.characterName,image.characterIndex);
-        this.setDirection(image.direction);this.setPattern(image.pattern);this.setMoveSpeed(page.moveSpeed);this.setMoveFrequency(page.moveFrequency);this.setPriorityType(page.priorityType);this.setWalkAnime(page.walkAnime);this.setStepAnime(page.stepAnime);this.setDirectionFix(page.directionFix);this.setThrough(page.through);
+        this.setDirection(image.direction);if(image.rrDir8&&this.reactorFace8)this.reactorFace8(image.rrDir8);this.setPattern(image.pattern);this.setMoveSpeed(page.moveSpeed);this.setMoveFrequency(page.moveFrequency);this.setPriorityType(page.priorityType);this.setWalkAnime(page.walkAnime);this.setStepAnime(page.stepAnime);this.setDirectionFix(page.directionFix);this.setThrough(page.through);
     };
     function RoomEventSprite(event){const sprite=new Sprite_Character(event);sprite.update=RoomEventSprite.prototype.update;return sprite;}
     RoomEventSprite.prototype=Object.create(Sprite_Character.prototype);RoomEventSprite.prototype.constructor=RoomEventSprite;

@@ -1349,6 +1349,123 @@
         return flight;
     };
 
+    /**
+     * Modular Vehicle HUD presets (Motorcycle, Tank Combat, Car Dashboard) built on the same
+     * Flight/Vehicle HUD system + `{vehicle.*}` tokens, `vehicle*` gauges, and `inVehicle` conditions.
+     */
+    A.VEHICLE_PRESETS = {
+        vehicleMotorcycle: { name: 'Motorcycle HUD', note: 'Sleek ground-bike HUD: hull and speedometer lower left, compass top center, and armed cannon reticle + weapons when equipped.' },
+        vehicleTank: { name: 'Tank Combat HUD', note: 'Heavy armored combat HUD: cannon crosshair, target lock, armor & drive telemetry lower left, tactical ground radar and cannons lower right.' },
+        vehicleCar: { name: 'Car Dashboard HUD', note: 'Clean civilian driving HUD: vehicle integrity and speedometer lower left, compass, passenger count, and speed gauge lower right (no weapons/reticle).' }
+    };
+
+    A.vehiclePresetRecord = function(preset, metrics) {
+        const meta = A.VEHICLE_PRESETS[preset];
+        if (!meta) return null;
+        metrics = metrics || {};
+        const width = Math.max(320, Math.round(Number(metrics.width) || 1280));
+        const height = Math.max(240, Math.round(Number(metrics.height) || 720));
+        const scale = Math.min(width / 1280, height / 720), px = n => Math.max(1, Math.round(n * scale));
+        const margin = Math.max(10, Math.round(Math.min(width, height) * 0.017));
+        const band = A.mapNameBand(metrics, width, margin);
+        const hull = [Math.min(px(330), Math.round(width * 0.32)), px(108)];
+        const radar = clamp(px(210), 140, Math.round(Math.min(width * 0.24, height * 0.34)));
+        const target = Math.min(px(340), Math.round(width * 0.38));
+        let id = 1;
+        const hudNode = (type, name, props) => Object.assign({ id: id++, type, name, parent: 0, opacity: 255 }, A.defaultProps(type), props);
+        const uiNode = (type, name, props) => Object.assign({ id: id++, type, name, parent: 0, opacity: 255, fill: 'none', borderWidth: 0, radius: 0 }, props);
+        const armedCond = { type: 'inVehicle', id: 0, on: true, op: '==', value: 0, vehicleFilter: 'armed', script: '' };
+
+        let nodes;
+        if (preset === 'vehicleMotorcycle') {
+            nodes = [
+                hudNode('actionDamage', 'Damage', { anchor: 'topLeft', x: 0, y: 0, width, height, showDirection: false }),
+                uiNode('text', 'Compass', {
+                    anchor: 'top', x: 0, y: A.topClear(band, width, px(170), margin, px(4)),
+                    width: px(170), height: px(32), align: 'center', fontSize: px(18), fontBold: true,
+                    fill: 'solid', color: '#0c121a', fillOpacity: 155, borderWidth: 1, borderColor: '#ff6b35', radius: 6,
+                    text: '{vehicle.compass}  {vehicle.heading}°'
+                }),
+                hudNode('flightReticle', 'Reticle', {
+                    anchor: 'center', x: 0, y: 0, width: 96, height: 96,
+                    noseStyle: 'dot', noseColor: '#ff6b35', noseSize: px(22),
+                    cursorStyle: 'circle', cursorColor: '#ffd34a', cursorSize: px(14),
+                    visible: armedCond
+                }),
+                hudNode('flightHull', 'Bike Telemetry', {
+                    anchor: 'bottomLeft', x: margin, y: -margin, width: hull[0], height: hull[1],
+                    showCraftName: true, showMp: false, showTp: false, showSpeed: true, showThrottle: true, showAltitude: false,
+                    accentColor: '#ff6b35'
+                }),
+                hudNode('flightWeapons', 'Weapons', {
+                    anchor: 'bottomRight', x: -margin, y: -margin, width: px(240), height: px(82),
+                    accentColor: '#ff6b35', visible: armedCond
+                })
+            ];
+        } else if (preset === 'vehicleTank') {
+            nodes = [
+                hudNode('actionDamage', 'Damage', { anchor: 'topLeft', x: 0, y: 0, width, height, showDirection: false }),
+                hudNode('flightReticle', 'Cannon Reticle', {
+                    anchor: 'center', x: 0, y: 0, width: 96, height: 96,
+                    noseStyle: 'cross', noseColor: '#ffb833', noseSize: px(34),
+                    cursorStyle: 'bracket', cursorColor: '#ffb833', cursorSize: px(18),
+                    targetColor: '#ff4a3a', aimLine: false
+                }),
+                hudNode('flightTargets', 'Targets', {
+                    anchor: 'top', x: 0, y: A.topClear(band, width, target, margin, px(4)),
+                    width: target, height: px(48), showLead: false, enemyColor: '#ff4a3a'
+                }),
+                uiNode('text', 'Heading and Crew', {
+                    anchor: 'topLeft', x: margin, y: band.bottom + px(4),
+                    width: px(220), height: px(30), align: 'left', fontSize: px(16), fontBold: true,
+                    fill: 'solid', color: '#14120c', fillOpacity: 165, borderWidth: 1, borderColor: '#ffb833', radius: 4,
+                    text: ' {vehicle.compass} {vehicle.heading}°  ·  {vehicle.riders}/{vehicle.seats}'
+                }),
+                hudNode('flightHull', 'Armor and Drive', {
+                    anchor: 'bottomLeft', x: margin, y: -margin, width: hull[0], height: px(116),
+                    showCraftName: true, showMp: true, showTp: false, showSpeed: true, showThrottle: true, showAltitude: false,
+                    accentColor: '#ffb833'
+                }),
+                hudNode('flightRadar', 'Tactical Radar', {
+                    anchor: 'bottomRight', x: -margin, y: -margin, width: radar, height: radar,
+                    radarRange: 120, radarProps: 'none', radarColor: '#ffb833', enemyColor: '#ff4a3a'
+                }),
+                hudNode('flightWeapons', 'Cannons', {
+                    anchor: 'bottomRight', x: -margin, y: -margin - radar - px(8), width: radar, height: px(78),
+                    accentColor: '#ffb833'
+                })
+            ];
+        } else {
+            // vehicleCar — clean civilian driving dashboard (no reticle, no weapons, no combat radar)
+            nodes = [
+                hudNode('actionDamage', 'Damage', { anchor: 'topLeft', x: 0, y: 0, width, height, showDirection: false }),
+                hudNode('flightHull', 'Dashboard', {
+                    anchor: 'bottomLeft', x: margin, y: -margin, width: hull[0], height: hull[1],
+                    showCraftName: true, showMp: false, showTp: false, showSpeed: true, showThrottle: true, showAltitude: false,
+                    accentColor: '#38d9a9'
+                }),
+                uiNode('text', 'Compass and Seats', {
+                    anchor: 'bottomRight', x: -margin, y: -margin - px(44),
+                    width: px(230), height: px(32), align: 'center', fontSize: px(16), fontBold: true,
+                    fill: 'solid', color: '#0c1618', fillOpacity: 160, borderWidth: 1, borderColor: '#38d9a9', radius: 6,
+                    text: '{vehicle.compass} {vehicle.heading}°  ·  {vehicle.riders}/{vehicle.seats}'
+                }),
+                uiNode('gauge', 'Speed Gauge', {
+                    anchor: 'bottomRight', x: -margin, y: -margin,
+                    width: px(230), height: px(36),
+                    gauge: 'vehicleSpeed', label: 'SPD', showLabel: true, valueFormat: 'currentMax',
+                    gaugeColor1: '#20c997', gaugeColor2: '#63e6be', gaugeBackColor: '#102026', gaugeHeight: px(14)
+                })
+            ];
+        }
+
+        return {
+            name: meta.name, mode: 'flight', background: 'none', cancel: { type: 'none' }, firstFocus: 0,
+            openTransition: 'fade', closeTransition: 'fade', transitionDuration: 12,
+            coordinateSpace: 'screen', nodes, stock: preset, roles: [], note: meta.note
+        };
+    };
+
     root.ReactorActionHud = A;
     if (typeof module !== 'undefined' && module.exports) module.exports = A;
 })(typeof window !== 'undefined' ? window : globalThis);

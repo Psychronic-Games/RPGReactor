@@ -325,7 +325,10 @@ test('a scattered party keeps loose spots near the leader, each its own, and wan
         assert.ok(!visible(w).some(f => f.pos(p.x, p.y)), `${size}: nobody on the leader`);
         assert.ok(new Set(visible(w).map(f => f.y)).size > 1, `${size}: not in a line`);
         const before = w.places();
-        w.run(900);
+        // Now and then, not all the time: in the first seconds nobody moves.
+        w.run(120);
+        assert.deepEqual(w.places(), before, `${size}: they stand while the leader stands`);
+        w.run(3600);
         assert.notDeepEqual(w.places(), before, `${size}: somebody wandered to another spot`);
         w.rest(900);
         assert.ok(near() && new Set(w.places()).size === size - 1, `${size}: still near, still apart`);

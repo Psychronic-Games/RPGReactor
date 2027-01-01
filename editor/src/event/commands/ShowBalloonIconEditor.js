@@ -22,7 +22,7 @@ class ShowBalloonIconEditor {
             'Anger',
             'Sweat',
             'Cobweb',
-            'Silence',
+            'Silence¦status',
             'Light Bulb',
             'Zzz',
             'User-defined 1',

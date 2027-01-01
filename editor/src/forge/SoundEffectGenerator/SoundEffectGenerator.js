@@ -1010,7 +1010,7 @@ const PARAM_SCHEMA = [
     { key: 'waveform', label: 'Waveform', type: 'select', group: 'Source',
         options: [
             { value: 'sine',     label: 'Sine' },
-            { value: 'square',   label: 'Square' },
+            { value: 'square',   label: 'Square¦wave' },
             { value: 'sawtooth', label: 'Sawtooth' },
             { value: 'triangle', label: 'Triangle' },
             { value: 'noise',    label: 'Noise' },
@@ -1050,7 +1050,7 @@ const PARAM_SCHEMA = [
         options: [
             { value: 'sine',     label: 'Sine' },
             { value: 'triangle', label: 'Triangle' },
-            { value: 'square',   label: 'Square' },
+            { value: 'square',   label: 'Square¦wave' },
             { value: 'sawtooth', label: 'Sawtooth' }
         ],
         description: 'How the volume wobbles: Sine swells smoothly, Square switches on and off (alarms, rotor blades), Sawtooth chugs (engines, gears).'
@@ -2067,7 +2067,7 @@ const SFX_QUICK = [
     { id: 'tone', label: 'Tone', less: 'Darker', more: 'Brighter', apply(p, d) {
         sfxScale(p, 'lowpassFreq', d > 0 ? 1.35 : 1 / 1.35); sfxScale(p, 'lowpassEnd', d > 0 ? 1.35 : 1 / 1.35);
     } },
-    { id: 'body', label: 'Body', less: 'Thinner', more: 'Fuller', apply(p, d) {
+    { id: 'body', label: 'Body', less: 'Thinner', more: 'Fuller¦sound', apply(p, d) {
         if (d > 0) sfxScale(p, 'highpassFreq', 0.7); else sfxShift(p, 'highpassFreq', p.highpassFreq * 0.4 + 25);
         if (p.waveform !== 'karplus') sfxShift(p, 'subOscLevel', d * 0.1);
     } },

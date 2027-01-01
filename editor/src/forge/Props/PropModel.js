@@ -144,7 +144,7 @@
             if (!out.texture && !out.colors && !out.color) out.color = '#bbbbbb';
             return out;
         });
-        return Glb.toGlb({ parts, bones: result.bones }, { name, clips: result.clips, images });
+        return Glb.toGlb({ parts, bones: result.bones }, { name, clips: result.clips, images, repeat: new Set(Object.entries(result.textures || {}).filter(([, tex]) => tex && tex.repeat).map(([key]) => key)) });
     }
 
     /** What a build costs: triangles, vertices, bones, the loop's keys and its pictures' pixels. */

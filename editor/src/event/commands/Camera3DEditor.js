@@ -403,7 +403,7 @@ class Camera3DEditor {
         if (!Camera || !presentation || typeof ReactorBattleData === 'undefined') { fail(tt('The preview needs the 3D map editor.')); return api; }
         if (!map || !(R.isMap3D ? R.isMap3D(map) : true)) { fail(tt('This map is not 3D: the 3D camera does not apply.')); return api; }
         const thisEvent = Number(context.eventId) || 0;
-        const facingYaw = { 2: 0, 6: 90, 8: 180, 4: -90 };
+        const facingYaw = { 2: 0, 6: 90, 8: 180, 4: -90, 1: -45, 3: 45, 7: -135, 9: 135 };
         const ground = (x, y) => { try { const g = R.groundHeightAt ? R.groundHeightAt(map, x + 0.5, y + 0.5) : 0; return Number.isFinite(g) ? g : 0; } catch (error) { return 0; } };
         // The cast as the commands before this one leave it, from where the player stands in (Camera3DEditor.simulateCast).
         let standIn = Camera3DEditor.standIn(map, thisEvent), cast = null;
@@ -453,7 +453,7 @@ class Camera3DEditor {
                     if (!spec) continue;
                     const page = (event.pages || [])[0];
                     sizes.set(event.id, Math.max(1, Number(spec.size) || 2) * (Number(spec.scale) || 1));
-                    await view.addModel('event:' + event.id, spec, { x: event.x, y: event.y, z: ground(event.x, event.y), facing: facingYaw[(page && page.image && page.image.direction) || 2] || 0 });
+                    await view.addModel('event:' + event.id, spec, { x: event.x, y: event.y, z: ground(event.x, event.y), facing: facingYaw[page?.image?.rrDir8 || page?.image?.direction || 2] || 0 });
                     if (disposed) return;
                 }
                 // The player: the party leader's map model (Database › Actors, 3D), else a dot drawn over the picture.

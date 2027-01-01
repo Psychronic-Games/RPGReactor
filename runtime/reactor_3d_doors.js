@@ -76,7 +76,7 @@
         locked: { name: "door-locked-01", volume: 85, pitch: 100 }
     };
     R.DOOR_LOCKED_TEXT = "It's locked.";
-    R.WINDOW_STYLES = ["cottage", "two", "arched", "plain"];
+    R.WINDOW_STYLES = ["cottage", "two", "arched", "plain", "beveled", "round", "oval", "triangle", "pointed"];
     R.SHUTTER_COLOUR = "#3f5f3a";
 
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -134,6 +134,8 @@
         if (shutters) out.shutters = shutters;
         if (shutters && raw.closed === true) out.closed = true;
         if (raw.flowerBox === true) out.flowerBox = true;
+        if (raw.glass === true) out.glass = true;
+        else { const g = hex(raw.glass); if (g) out.glass = g; }
         return out;
     };
 
@@ -283,42 +285,75 @@
         return out;
     };
 
-    /** A run of framed windows (one level, one turn, side by side) as boxes in the first one's frame. */
-    R.windowTrimBoxes = function(frame, n, wallMaterial, seed) {
-        const S = R.PIECE_STOREY, sill = 1.5, top = S - 1.4, F = frame.material || "Wood";
+    /** A run of framed windows (one level, one turn, side by side) as boxes/profiles in the first one's frame. */
+    R.windowTrimBoxes = function(frame, n, wallMaterial, seed, span) {
+        const S = R.PIECE_STOREY, sill = span ? span[0] : 1.5, top = span ? span[1] : (S - 1.4), F = frame.material || "Wood";
+        const openH = Math.max(0.2, top - sill);
+        const style = frame.style || "cottage";
         const out = [];
         const add = (material, box, tint) => out.push({ material, box, tint });
-        // The frame in the reveal round the glass, a mullion between cells.
-        add(F, [-0.02, sill, 0.3, 0.1, top, 0.7]);
-        add(F, [n - 0.1, sill, 0.3, n + 0.02, top, 0.7]);
-        add(F, [0, top - 0.12, 0.3, n, top, 0.7]);
-        add(F, [0, sill, 0.3, n, sill + 0.1, 0.7]);
-        for (let k = 1; k < n; k++) add(F, [k - 0.05, sill, 0.34, k + 0.05, top, 0.66]);
-        let glassTop = top - 0.12;
-        if (frame.style === "arched") {
-            const rise = Math.min(0.9, 0.35 + 0.25 * n), from = top - rise, m = Math.max(6, n * 5);
-            for (let i = 0; i < m; i++) {
-                const a = (i / m) * n, b = ((i + 1) / m) * n;
-                add(wallMaterial || F, [a, archAt((a + b) / 2, n, from, rise), 0, b, top, 1]);
+        const addShape = (material, extra, tint) => out.push(Object.assign({ material }, extra, tint ? { tint } : null));
+        const gTint = typeof frame.glass === "string" ? RGB(frame.glass) : null;
+        const shaped = style === "beveled" || style === "round" || style === "oval" || style === "triangle" || style === "pointed" || style === "arched";
+        if (shaped && R.windowProfile && R.ringLoops) {
+            const shift = pts => pts.map(([u, y]) => [u, y + sill]);
+            const hole0 = R.windowProfile(style, n, openH, 0);
+            const [wallOut, wallIn] = R.ringLoops(n, openH, hole0);
+            // Solid wall spandrels sealing the space between the rectangular wall cutout and the shaped opening.
+            addShape(wallMaterial || F, { ring2d: [shift(wallOut), shift(wallIn), 0, 1, false] });
+            // Machined perimeter bezel frame hugging the exact contour.
+            const bt = Math.min(0.11, Math.min(n, openH) * 0.085);
+            const holeShifted = shift(hole0);
+            const innerPts = shift(R.windowProfile(style, n, openH, bt));
+            addShape(F, { ring2d: [holeShifted, innerPts, 0.26, 0.74, false] });
+            // Classic glazing bars for arched windows only (keeping cottage-style charm without jagged steps).
+            if (style === "arched") {
+                const bar = 0.05;
+                const rise = Math.min(openH * 0.48, n * 0.5);
+                const springY = top - rise;
+                for (let k = 1; k < n; k++) add(F, [k - 0.045, sill + bt, 0.36, k + 0.045, springY, 0.64]);
+                for (let k = 0; k < n; k++) {
+                    add(F, [k + 0.5 - bar / 2, sill + bt, 0.41, k + 0.5 + bar / 2, springY, 0.59]);
+                    const h = springY - sill - bt;
+                    if (h > 0.3) for (const f of [1 / 3, 2 / 3]) add(F, [k + 0.1, sill + bt + h * f - bar / 2, 0.41, k + 0.9, sill + bt + h * f + bar / 2, 0.59]);
+                }
             }
-            glassTop = from;
-        }
-        // Glazing bars: a cottage window is six small panes a cell, a sash two.
-        const bar = 0.05;
-        for (let k = 0; k < n; k++) {
-            if (frame.style === "cottage" || frame.style === "arched") {
-                add(F, [k + 0.5 - bar / 2, sill + 0.1, 0.41, k + 0.5 + bar / 2, glassTop, 0.59]);
-                const h = glassTop - sill - 0.1;
-                for (const f of [1 / 3, 2 / 3]) add(F, [k + 0.1, sill + 0.1 + h * f - bar / 2, 0.41, k + 0.9, sill + 0.1 + h * f + bar / 2, 0.59]);
-            } else if (frame.style === "two") {
-                const mid = (sill + 0.1 + glassTop) / 2;
-                add(F, [k + 0.05, mid - 0.05, 0.4, k + 0.95, mid + 0.05, 0.6]);
+            if (frame.glass) {
+                addShape("Glass", { poly2d: [innerPts, 0.49, 0.51] }, gTint);
             }
+            // Traditional sills only on arched windows (or when a flower box is attached); sci-fi/geometric windows stay sleek & flush.
+            if (style === "arched" || frame.flowerBox) {
+                add(F, [-0.15, sill - 0.14, 1, n + 0.15, sill, 1.22]);
+                add(F, [0, sill - 0.08, -0.1, n, sill, 0.3]);
+            }
+        } else {
+            // The frame in the reveal round the glass, a mullion between cells.
+            add(F, [-0.02, sill, 0.3, 0.1, top, 0.7]);
+            add(F, [n - 0.1, sill, 0.3, n + 0.02, top, 0.7]);
+            add(F, [0, top - 0.12, 0.3, n, top, 0.7]);
+            add(F, [0, sill, 0.3, n, sill + 0.1, 0.7]);
+            for (let k = 1; k < n; k++) add(F, [k - 0.05, sill, 0.34, k + 0.05, top, 0.66]);
+            const glassTop = top - 0.12;
+            // Glazing bars: a cottage window is six small panes a cell, a sash two.
+            const bar = 0.05;
+            for (let k = 0; k < n; k++) {
+                if (style === "cottage") {
+                    add(F, [k + 0.5 - bar / 2, sill + 0.1, 0.41, k + 0.5 + bar / 2, glassTop, 0.59]);
+                    const h = glassTop - sill - 0.1;
+                    for (const f of [1 / 3, 2 / 3]) add(F, [k + 0.1, sill + 0.1 + h * f - bar / 2, 0.41, k + 0.9, sill + 0.1 + h * f + bar / 2, 0.59]);
+                } else if (style === "two") {
+                    const mid = (sill + 0.1 + glassTop) / 2;
+                    add(F, [k + 0.05, mid - 0.05, 0.4, k + 0.95, mid + 0.05, 0.6]);
+                }
+            }
+            if (frame.glass) {
+                addShape("Glass", { poly2d: [[[0.08, sill + 0.08], [n - 0.08, sill + 0.08], [n - 0.08, glassTop], [0.08, glassTop]], 0.49, 0.51] }, gTint);
+            }
+            // A sill out front and a board inside, a band over the head.
+            add(F, [-0.15, sill - 0.14, 1, n + 0.15, sill, 1.22]);
+            add(F, [0, sill - 0.08, -0.1, n, sill, 0.3]);
+            add(F, [-0.15, top, 1, n + 0.15, top + 0.16, 1.05]);
         }
-        // A sill out front and a board inside, a band over the head.
-        add(F, [-0.15, sill - 0.14, 1, n + 0.15, sill, 1.22]);
-        add(F, [0, sill - 0.08, -0.1, n, sill, 0.3]);
-        add(F, [-0.15, top, 1, n + 0.15, top + 0.16, 1.05]);
         if (frame.shutters) {
             const tint = RGB(frame.shutters), dark = tint.map(c => c * 0.72), w = Math.min(1.2, n / 2);
             const leaves = frame.closed ? [[0, n / 2], [n / 2, n]] : [[-w - 0.03, -0.03], [n + 0.03, n + w + 0.03]];
@@ -342,19 +377,29 @@
         return out;
     };
 
-    /** The pieces of a box list, one per material, standing where `at` stands and turned as it is. */
-    const trimPieces = (at, boxes, out) => {
+    /** The pieces of a shape/box list, one per material, standing where `at` stands and turned as it is. */
+    const trimPieces = (at, boxes, out, shapeOf) => {
         const byMaterial = new Map();
         for (const entry of boxes) {
             let list = byMaterial.get(entry.material);
             if (!list) byMaterial.set(entry.material, list = []);
-            list.push(entry.tint ? { box: entry.box, tint: entry.tint } : { box: entry.box });
+            const item = {};
+            if (entry.box) item.box = entry.box;
+            if (entry.ring2d) item.ring2d = entry.ring2d;
+            if (entry.poly2d) item.poly2d = entry.poly2d;
+            if (entry.curvedGlass) item.curvedGlass = entry.curvedGlass;
+            if (entry.tint) item.tint = entry.tint;
+            list.push(item);
         }
-        for (const [material, list] of byMaterial) out.push({ id: 0, kind: "trim", x: at.x, y: at.y, z: at.z, rot: at.rot, material, boxes: list });
+        for (const [material, list] of byMaterial) {
+            const p = { id: 0, kind: "trim", x: at.x, y: at.y, z: at.z, rot: at.rot, material, boxes: list };
+            if (shapeOf) p.shapeOf = shapeOf;
+            out.push(p);
+        }
     };
 
     /**
-     * Every door's and framed window's trim on a map, as pieces of kind
+     * Every door's, framed window's, and glazed viewport's trim on a map, as pieces of kind
      * "trim" (laid with the walls, never stood on). Cached against the
      * sidecar's own piece list.
      */
@@ -382,9 +427,10 @@
         for (const piece of list) {
             if (piece.kind !== "window" || !piece.frame || seen.has(piece)) continue;
             const { u } = R.doorAxes(piece.rot);
-            // One window: the same turn and the same frame throughout (a window edited on its own frames alone).
+            // One window: the same turn, height and the same frame throughout (a window edited on its own frames alone).
             const look = JSON.stringify(piece.frame);
-            const same = p => p && p.frame && p.rot === piece.rot && JSON.stringify(p.frame) === look;
+            const ph = R.pieceHeight ? R.pieceHeight("window", piece) : 5;
+            const same = p => p && p.frame && p.rot === piece.rot && (R.pieceHeight ? R.pieceHeight("window", p) : 5) === ph && JSON.stringify(p.frame) === look;
             let start = piece;
             for (let prev = at.get("window:" + (start.x - u[0]) + "," + (start.y - u[1]) + "," + start.z); same(prev) && !seen.has(prev); prev = at.get("window:" + (start.x - u[0]) + "," + (start.y - u[1]) + "," + start.z)) start = prev;
             let n = 0;
@@ -392,7 +438,26 @@
                 seen.add(next);
                 n++;
             }
-            trimPieces(start, R.windowTrimBoxes(start.frame, n, start.material, start.id), out);
+            const span = R.windowSpan ? R.windowSpan(start) : null;
+            trimPieces(start, R.windowTrimBoxes(start.frame, n, start.material, start.id, span), out);
+        }
+        // Freeform `viewport` shapes wear matching translucent glass panes automatically (unless glass: false or material is already Glass).
+        for (const piece of list) {
+            if (piece.kind !== "viewport" || piece.glass === false) continue;
+            if (R.materialLook && R.materialLook(piece.material).glass) continue;
+            const params = R.shapeParams ? R.shapeParams(piece) : { style: "beveled", sweep: 60, thick: 0.12 };
+            const gTint = typeof piece.glass === "string" ? RGB(piece.glass) : null;
+            if (params.style === "curved") {
+                const wallT = Math.max(0.02, Math.min(0.45, params.thick));
+                const railH = Math.max(0.04, Math.min(0.22, wallT * 0.7));
+                const rMid = 0.5 * (1 - wallT * 0.5);
+                trimPieces(piece, [{ material: "Glass", curvedGlass: [0.5, 0.5, rMid, railH * 0.85, 1 - railH * 0.85, 32, params.sweep], tint: gTint }], out, piece);
+            } else if (R.windowProfile && R.shapeSize) {
+                const [w, h] = R.shapeSize(piece);
+                const inset = Math.min(Math.min(w, h) * 0.42, Math.min(w, h) * Math.max(0.03, Math.min(0.45, params.thick)));
+                const gPts = R.windowProfile(params.style, w, h, Math.max(0, inset - 0.01)).map(([u, y]) => [u / w, y / h]);
+                trimPieces(piece, [{ material: "Glass", poly2d: [gPts, 0.49, 0.51], tint: gTint }], out, piece);
+            }
         }
         memo.set(raw, out);
         return out;
@@ -588,6 +653,19 @@
      * Batch shut door leaves (`angle === 0`) per material into one merged mesh in `_doorGroup`, keeping
      * individual closed leaves inside a hidden group and popping a door out only while it is swinging/open.
      */
+    const touchDoorBundle = (mapScene) => {
+        if (!mapScene) return;
+        for (let p = mapScene._doorGroup; p; p = p.parent) {
+            p.__rrBundleDirty = true;
+            if (p.isBundleGroup) p.version = ((p.version | 0) + 1) | 0;
+        }
+        if (mapScene._piecesGroup) {
+            mapScene._piecesGroup.__rrBundleDirty = true;
+            if (mapScene._piecesGroup.isBundleGroup) mapScene._piecesGroup.version = ((mapScene._piecesGroup.version | 0) + 1) | 0;
+        }
+        if (mapScene._scene) mapScene._scene.__rrBundleDirty = true;
+    };
+
     R.DoorBatch = {
         enabled: true,
         rebuild(mapScene) {
@@ -685,6 +763,7 @@
                 batches.push(batchMesh);
             }
             mapScene._doorBatchMeshes = batches;
+            touchDoorBundle(mapScene);
         }
     };
 
@@ -800,8 +879,10 @@
                 leaf.mesh.position.set(leaf.hinge[0] - leaf.along[0] * travel, door.base, leaf.hinge[1] - leaf.along[1] * travel);
                 leaf.mesh.rotation.y = leaf.yaw;
                 leaf.mesh.updateMatrix();
+                leaf.mesh.updateWorldMatrix(true, false);
             }
             if (wasShut !== nowShut && door._scene) R.DoorBatch.rebuild(door._scene);
+            else touchDoorBundle(door._scene);
             return;
         }
         const angle = angleAt(t) * Math.PI / 180 * (dir || -1);
@@ -812,8 +893,10 @@
         for (const leaf of door.leaves) {
             leaf.mesh.rotation.y = leaf.yaw + (leaf.mirror ? angle : -angle);
             leaf.mesh.updateMatrix();
+            leaf.mesh.updateWorldMatrix(true, false);
         }
         if (wasShut !== nowShut && door._scene) R.DoorBatch.rebuild(door._scene);
+        else touchDoorBundle(door._scene);
     };
 
     /** How wide a character stands for a swinging leaf to miss (tiles). */

@@ -499,6 +499,7 @@ class Database3DEditor {
                         <div class="r3d-select-bar" style="position:absolute;top:8px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;padding:4px 10px;background:var(--color-bg-panel);border:1px solid var(--color-accent);border-radius:4px;font-size:12px;color:var(--color-text);"></div>
                         <div class="r3d-rig-bar" style="display:none;"></div>
                         <div class="r3d-sim-bar r3d-preview-states" role="group"></div>
+                        <div class="r3d-light-bar r3d-preview-states" role="group"></div>
                         <div class="r3d-marquee" style="position:absolute;display:none;border:1px dashed var(--color-accent);background:color-mix(in srgb, var(--color-accent) 15%, transparent);pointer-events:none;"></div>
                         <svg class="r3d-lasso" style="position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none;overflow:visible;"><polyline class="r3d-lasso-shape"/><polyline class="r3d-lasso-rubber"/><circle class="r3d-lasso-start" r="4"/><circle class="r3d-lasso-snap" r="3.5"/></svg>
                         <div class="r3d-card" style="position:absolute;right:10px;top:10px;width:280px;max-width:calc(100% - 56px);box-sizing:border-box;display:none;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:6px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,0.35);"></div>
@@ -2304,6 +2305,7 @@ class Database3DEditor {
             ? parsed.transform : null;
         this._transformWork = null;
         this.rawSurface = parsed.surface && typeof parsed.surface === 'object' && !Array.isArray(parsed.surface) ? parsed.surface : null;
+        this.rawShading = ['standard', 'toon', 'ps2'].includes(parsed.shading) ? parsed.shading : 'standard';
         this._surfaceLast = null;
         this.rawVariants = (Array.isArray(parsed.variants) ? parsed.variants : []).filter(v => v && typeof v === 'object' && typeof v.name === 'string' && v.name.trim());
         this._variant = '';
@@ -2358,7 +2360,7 @@ class Database3DEditor {
      * preserving any keys other tools may have put there. Pure, so the
      * write path is testable without a project on disk.
      */
-    static mergeSidecar(previousText, animations, parts, pivots, effects, transform, collision, surface, door) {
+    static mergeSidecar(previousText, animations, parts, pivots, effects, transform, collision, surface, door, shading) {
         let json = {};
         if (previousText) {
             const parsed = JSON.parse(previousText);
@@ -2391,6 +2393,10 @@ class Database3DEditor {
             if (surface && Number(surface.reflect) > 0) json.surface = surface;
             else delete json.surface;
         }
+        if (shading !== undefined) {
+            if (shading === 'toon' || shading === 'ps2') json.shading = shading;
+            else delete json.shading;
+        }
         if (parts && parts.length) json.parts = parts;
         else delete json.parts;
         if (pivots && Object.keys(pivots).length) json.pivots = pivots;
@@ -2409,7 +2415,7 @@ class Database3DEditor {
         try {
             const previous = this._readSidecarForUpdate(fs);
             this._writeFileAtomic(fs, this.rulesPath(),
-                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor));
+                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor, this.rawShading));
         } catch (error) {
             this._reportModelSaveError(error);
             throw error;
@@ -2620,7 +2626,7 @@ class Database3DEditor {
      */
     async _readEmbeddedClips(entry) {
         // Reuse the clips already parsed when _drawPreview loaded this model's template (0 ms, 0 disk I/O).
-        if (entry && this._template && this._pinnedTemplate === entry.name && Array.isArray(this._template.__reactorClips)) {
+        if (entry && this._template && [entry.name, Database3DEditor.gameKey(entry.name)].includes(this._pinnedTemplate) && Array.isArray(this._template.__reactorClips)) {
             const prefix = Database3DEditor.LIBRARY_PREFIX;
             return this._template.__reactorClips
                 .filter(clip => clip && (!clip.name || !String(clip.name).startsWith(prefix)))
@@ -2669,13 +2675,14 @@ class Database3DEditor {
             || (this.projectController.mapEditor3D && this.projectController.mapEditor3D.ensureLibraries
                 && await this.projectController.mapEditor3D.ensureLibraries());
         if (!ready || gen !== this._gen || !canvas.isConnected) return;
-        const template = await this._loadTemplate(entry);
+        const inGame = this.previewLight() === 'game';
+        const template = await this._loadTemplate(entry, { studio: !inGame });
         if (!template || gen !== this._gen || !canvas.isConnected) return;
         this._template = template;
         // The model in the preview is held; the one before it joins the few kept.
-        this._pinnedTemplate = entry.name;
+        this._pinnedTemplate = inGame ? Database3DEditor.gameKey(entry.name) : entry.name;
         if (this._thumbOnly) this._thumbOnly.delete(entry.name);
-        this._touchTemplate(entry.name);
+        this._touchTemplate(this._pinnedTemplate);
         this._trimTemplates();
         this._viewGoal.pan = { x: 0, y: 0, z: 0 };
         this._view.pan = { x: 0, y: 0, z: 0 };
@@ -2955,6 +2962,7 @@ class Database3DEditor {
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
         this._object = object;
         this._previewLighting = ModelPreview3D.isolateLighting(object);
+        this._restPreviewLight();
         ModelPreview3D.configureStudio(this._renderer, this._scene, !!template.userData.inspectionStudio);
         this._lastInputAt = performance.now();
         // A GLB's images decode after the first draw; their version numbers
@@ -5436,6 +5444,7 @@ class Database3DEditor {
         number('yaw', 0);
         number('pitch', 0);
         number('flicker', 0);
+        number('haze', 1);
         number('duration', 0);
         light.occlude = light.occlude !== false;
         light.shadow = light.shadow === true;
@@ -5926,6 +5935,8 @@ class Database3DEditor {
         const tt = text => rrEscapeHtml(this._t(text));
         const row = (label, body, cls) => this._cardRow(label, body, cls);
         const own = panel ? panel.surfaceOwnRow() : '';
+        const curShading = this.rawShading || 'standard';
+        const shadingRow = panel ? '' : row(tt('Shading'), `<select class="r3d-shading-style"${this.selectedName ? '' : ' disabled'}>${[['standard', 'Standard PBR'], ['toon', 'Anime Toon'], ['ps2', 'PS2 Retro']].map(([val, lbl]) => `<option value="${val}"${curShading === val ? ' selected' : ''}>${tt(lbl)}</option>`).join('')}</select>`);
         const switchRow = row(tt('Reflections'), `<label class="r3d-fcheck"><input type="checkbox" class="r3d-surface-on"${surface ? ' checked' : ''}${this.selectedName ? '' : ' disabled'}> ${tt(surface ? 'On' : 'Off')}</label>`);
         // The rest show only through the reflection: dimmed while it is 0.
         const dim = field => field !== 'reflect' && !(surface.reflect > 0) ? 'is-dimmed' : '';
@@ -5933,12 +5944,20 @@ class Database3DEditor {
             <span class="r3d-surface-value r3d-fvalue" data-field="${field}">${Math.round(surface[field] * 100)}%</span>`, `${field === 'reflect' ? '' : 'rr-surface-row '}${dim(field)}`);
         if (surface && surface.texture === undefined) surface.texture = 0;
         const same = look => ['reflect', 'gloss', 'metal', 'tint', 'texture'].every(key => look[key] === surface[key]);
-        form.innerHTML = own + switchRow + (!surface
+        form.innerHTML = own + shadingRow + switchRow + (!surface
             ? `<div class="r3d-fnote">${tt('Off. Switch on for chrome, gold or a glossy finish.')}</div>`
             : `<div class="r3d-fseg" style="grid-column:1 / -1;">${Database3DEditor.SURFACE_PRESETS.map(([name, look]) => `<button type="button" class="r3d-surface-preset" data-preset="${name}" aria-pressed="${same(look)}">${tt(name)}</button>`).join('')}</div>`
                 + slider('reflect', 'Reflection') + slider('gloss', 'Gloss') + slider('metal', 'Metal') + slider('texture', 'Texture')
                 + row(tt('Tint'), typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('r3d-surface-tint', surface.tint || '#ffffff') : `<input type="color" class="r3d-surface-tint" value="${surface.tint || '#ffffff'}">`, `rr-surface-row ${dim('tint')}`));
         if (panel) panel.bindSurfaceOwn(form);
+        const shadingSelect = form.querySelector('.r3d-shading-style');
+        if (shadingSelect) {
+            shadingSelect.addEventListener('change', () => {
+                this.rawShading = ['standard', 'toon', 'ps2'].includes(shadingSelect.value) ? shadingSelect.value : 'standard';
+                this._applyBaseTransform();
+                this.saveSurface();
+            });
+        }
         const on = form.querySelector('.r3d-surface-on');
         on.addEventListener('change', () => {
             if (panel) panel.begin();
@@ -6007,7 +6026,7 @@ class Database3DEditor {
         try {
             const previous = this._readSidecarForUpdate(fs);
             this._writeFileAtomic(fs, this.rulesPath(),
-                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor));
+                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor, this.rawShading));
         } catch (error) {
             this._reportModelSaveError(error);
             return;
@@ -6040,7 +6059,7 @@ class Database3DEditor {
     /** Put the working (or saved) base transform on the placed model. */
     _applyBaseTransform() {
         if (!this._object || typeof Reactor3D === 'undefined' || !Reactor3D.applyModelTransform) return;
-        const transform = Reactor3D.readModelTransform({ transform: this._transformWork || this.rawTransform, surface: this.rawSurface, variants: this.rawVariants },
+        const transform = Reactor3D.readModelTransform({ transform: this._transformWork || this.rawTransform, surface: this.rawSurface, shading: this.rawShading, variants: this.rawVariants },
             this.variantsPanel ? this.variantsPanel.previewSpec() : null);
         Reactor3D.applyModelTransform(this._object, transform);
         this._syncEffectAnchorMarker();
@@ -6315,7 +6334,8 @@ class Database3DEditor {
                 : '')
             + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="occlude"${light.occlude ? ' checked' : ''}> ${escape(this._k('lit.occlude'))}</label>
                 <label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="shadow"${light.shadow ? ' checked' : ''}> ${escape(this._k('lit.shadow'))}</label>`)
-            + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="body"${light.body ? ' checked' : ''}> ${escape(this._k('r3dfx.lightBody'))}</label>`);
+            + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="body"${light.body ? ' checked' : ''}> ${escape(this._k('r3dfx.lightBody'))}</label>`)
+            + slider('haze', this._t('Beam strength'), 0, 2, 0.05);
     }
 
     _bindLightRows(form, work, light) {
@@ -6458,7 +6478,7 @@ class Database3DEditor {
         live.group.visible = true;
         const x = light.x + 0.5, y = light.height, z = light.y + 1;
         const colour = new THREE.Color(light.colour);
-        const strength = Math.min(1, 0.6 * light.intensity);
+        const strength = Math.min(1, 0.6 * light.intensity * (def.light.haze ?? 1));
         for (const material of [live.material, live.beamMaterial]) {
             if (!material) continue;
             if (material.uniforms) {
@@ -7255,6 +7275,7 @@ class Database3DEditor {
         if (!on) {
             this._previewLighting.rrAmbient.value.set([1, 1, 1]);
             this._previewLighting.rrLightCount.value = 0;
+            this._restPreviewLight();
         }
     }
 
@@ -9435,16 +9456,21 @@ class Database3DEditor {
         // It opens on the kind the model already has: its rig's; else a rider's, for a model whose file has a seat;
         // else the kind used last. Any other is a choice of the bar's list.
         const saved = this.customRig && ModelRigger.TEMPLATES[this.customRig.template] ? this.customRig.template : '';
-        this._rigTemplate = saved || (this._hasRiderSeat() ? 'rider' : (this._rigTemplate || 'humanoid'));
+        this._rigTemplate = saved || (this._hasRiderSeat('furniture') ? 'sitter' : this._hasRiderSeat() ? 'rider' : (this._rigTemplate || 'humanoid'));
         this._rigMarkers = this._rigStartMarkers();
         this._buildRigVisuals();
         this.renderRigBar();
         return true;
     }
 
-    /** Whether the model's file gives a rider a seat (model.json > vehicle > seats). */
-    _hasRiderSeat() {
-        const sidecar = this._sidecarObject(), block = sidecar && sidecar.vehicle;
+    /** Whether the dots are a piece of furniture's seats (model.json > furniture) and not a vehicle's rider. */
+    _seatsFurniture() {
+        return !!(ModelRigger.TEMPLATES[this._rigTemplate] || {}).furniture;
+    }
+
+    /** Whether the model's file gives someone a seat (model.json > vehicle > seats, or furniture > seats). */
+    _hasRiderSeat(where = 'vehicle') {
+        const sidecar = this._sidecarObject(), block = sidecar && sidecar[where];
         const seat = block && typeof block === 'object' && Array.isArray(block.seats) ? block.seats[0] : null;
         return !!(seat && typeof seat === 'object' && seat.seat);
     }
@@ -9457,7 +9483,7 @@ class Database3DEditor {
             this._riderSeatIndex = 0;
             this._riderPoint = 'seat';
             const sidecar = this._sidecarObject();
-            this._hardpoints = Database3DEditor.readHardpoints(sidecar && sidecar.vehicle);
+            this._hardpoints = Database3DEditor.readHardpoints(sidecar && !this._seatsFurniture() && sidecar.vehicle);
             this._hardpointIndex = 0;
             this._riderTab = 'seats';
             return this._riderSeats[0].markers;
@@ -9586,6 +9612,7 @@ class Database3DEditor {
      * back to. The vehicle's left is kept for mirroring: its file may face any way.
      */
     _riderMarkers(fromFile) {
+        if (this._seatsFurniture()) return this._sitterMarkers(fromFile);
         const size = this._template.userData.glbSize || { x: 1, y: 1.8, z: 1 };
         const markers = ModelRigger.defaultMarkers(size, 'rider');
         this._riderLeft = null;
@@ -9616,6 +9643,29 @@ class Database3DEditor {
             if (group) this._object.add(group);
         }
         return markers;
+    }
+
+    /** Where a sitter's dots start: the file's first seat, else a cushion at the middle of the model. */
+    _sitterMarkers(fromFile) {
+        const size = this._template.userData.glbSize || { x: 1, y: 1, z: 1 };
+        const sidecar = fromFile ? this._sidecarObject() : null, block = sidecar && sidecar.furniture;
+        const points = Database3DEditor.riderSeatPoints(block && Array.isArray(block.seats) ? block.seats[0] : null);
+        const markers = points.seat ? points : ModelRigger.defaultMarkers(size, 'sitter');
+        const seats = typeof Reactor3D !== 'undefined' ? Reactor3D.Seats : null;
+        const at = {};
+        for (const key of Object.keys(markers)) at[key] = { at: markers[key] };
+        const f = seats && seats.front ? seats.front(at, block && block.forward) : [0, 0, 1];
+        this._riderBox = null;
+        this._riderForward = f.slice();
+        this._riderLeft = [f[2], 0, -f[0]];
+        return markers;
+    }
+
+    /** How far a hand or foot added to a sitter starts from its seat: a person's reach, by how high the seat stands. */
+    _sitterStep(key, seat) {
+        const unit = Math.max(0.05, seat[1]) / 0.45, side = key.endsWith('L') ? 1 : -1, f = this._riderForward || [0, 0, 1], left = this._riderLeft || [1, 0, 0];
+        const [out, up, ahead] = key.startsWith('hand') ? [0.28, 0.22, 0.2] : [0.12, -0.45, 0.42];
+        return [0, 1, 2].map(i => unit * (left[i] * out * side + f[i] * ahead + (i === 1 ? up : 0)));
     }
 
     /** A marker's twin on the other side: across the model's middle, which for a vehicle's rider is the vehicle's own. */
@@ -9735,6 +9785,14 @@ class Database3DEditor {
         const previous = this._readSidecarForUpdate(fs);
         const sidecar = previous ? JSON.parse(previous) : {};
         const seats = this._riderSeats && this._riderSeats.length ? this._riderSeats : [{ from: 0, markers: this._rigMarkers }];
+        if (this._seatsFurniture()) {
+            const block = Database3DEditor.withRiderSeats(sidecar && sidecar.furniture, seats);
+            delete block.seatsEdited;
+            sidecar.furniture = block;
+            this._writeFileAtomic(fs, this.rulesPath(), JSON.stringify(sidecar, null, 2));
+            seats.forEach((seat, i) => { seat.from = i; });
+            return;
+        }
         const block = Database3DEditor.withRiderSeats(sidecar && sidecar.vehicle, seats, this._hardpoints || []);
         this._writeFileAtomic(fs, this.rulesPath(), RRVehicles.mergeModel(previous, block));
         // The file's seats and hardpoints are now these, in this order.
@@ -10177,7 +10235,8 @@ class Database3DEditor {
         const seats = [{ from: 0, markers: this._riderMarkers(fromFile) }];
         if (!fromFile) return seats;
         const sidecar = this._sidecarObject();
-        const list = sidecar && sidecar.vehicle && Array.isArray(sidecar.vehicle.seats) ? sidecar.vehicle.seats : [];
+        const block = sidecar && (this._seatsFurniture() ? sidecar.furniture : sidecar.vehicle);
+        const list = block && Array.isArray(block.seats) ? block.seats : [];
         for (let i = 1; i < list.length; i++) {
             const markers = Database3DEditor.riderSeatPoints(list[i]);
             if (!markers.seat) markers.seat = this._riderSeatBeside(seats[seats.length - 1].markers.seat);
@@ -10225,7 +10284,7 @@ class Database3DEditor {
         if (!this._rigMarkers || Array.isArray(this._rigMarkers[key]) || !Database3DEditor.RIDER_POINTS.includes(key)) return;
         const driver = this._riderSeats && this._riderSeats[0] ? this._riderSeats[0].markers : {};
         const seat = this._rigMarkers.seat || [0, 0, 0];
-        const step = Array.isArray(driver[key]) && Array.isArray(driver.seat) ? driver[key].map((value, i) => value - driver.seat[i]) : [0, 0.2, 0];
+        const step = this._seatsFurniture() ? this._sitterStep(key, seat) : Array.isArray(driver[key]) && Array.isArray(driver.seat) ? driver[key].map((value, i) => value - driver.seat[i]) : [0, 0.2, 0];
         this._rigMarkers[key] = seat.map((value, i) => Math.round((value + step[i]) * 1000) / 1000);
         this._riderPoint = key;
         this._buildRigVisuals();
@@ -10519,7 +10578,8 @@ class Database3DEditor {
                 element.setAttribute('aria-pressed', String(onHardpoints === (tab === 'hardpoints')));
                 tabs.appendChild(element);
             }
-            body.appendChild(tabs);
+            // (Furniture has seats alone.)
+            if (!this._seatsFurniture()) body.appendChild(tabs);
             // X, Y and Z of what is chosen, in the model's own units: for a place the pointer cannot reach.
             const axisRow = onChange => {
                 const axes = document.createElement('div');
@@ -10565,7 +10625,7 @@ class Database3DEditor {
                     seatPick.appendChild(option);
                 });
                 seatPick.addEventListener('change', () => this._chooseRiderSeat(Number(seatPick.value)));
-                const addSeat = iconButton('r3d-rider-seat-add', 'add', this._t('Add a passenger seat'), () => this._addRiderSeat());
+                const addSeat = iconButton('r3d-rider-seat-add', 'add', this._t(this._seatsFurniture() ? 'Add another seat' : 'Add a passenger seat'), () => this._addRiderSeat());
                 const removeSeat = iconButton('r3d-rider-seat-remove', 'delete', this._t('Remove this seat'), () => this._removeRiderSeat());
                 removeSeat.disabled = chosen < 1;
                 seatRow.append(seatPick, addSeat, removeSeat);
@@ -10575,7 +10635,7 @@ class Database3DEditor {
                 fields.className = 'r3d-rider-fields';
                 const pick = document.createElement('select');
                 pick.className = 'r3d-rider-point';
-                pick.setAttribute('aria-label', this._t('Vehicle rider'));
+                pick.setAttribute('aria-label', this._t(ModelRigger.TEMPLATES[this._rigTemplate].label));
                 for (const marker of ModelRigger.markersFor(this._rigTemplate)) {
                     // A passenger's grips and footrests are its own choice: one it lacks is offered with a "+" and added when chosen.
                     const has = !!(this._rigMarkers && Array.isArray(this._rigMarkers[marker.key]));
@@ -10688,9 +10748,9 @@ class Database3DEditor {
         // The way out of the tool, in the panel that says the tool is on.
         foot.appendChild(button('rr-btn-secondary', this._t('Close'), () => this.requestTool('orbit')));
         // The one button that saves the rig: it writes the markers, and binds the model to the skeleton they make.
-        const bind = button('rr-button-primary r3d-save', this._t(riding ? 'Save rider' : 'Save rig'), () => this.saveRigFromBar());
+        const bind = button('rr-button-primary r3d-save', this._t(this._seatsFurniture() ? 'Save seat' : riding ? 'Save rider' : 'Save rig'), () => this.saveRigFromBar());
         bind.dataset.kind = 'rig';
-        bind.title = this._t(riding ? 'Saves where a rider sits, holds on and rests its feet to the model.' : 'Saves the rig to the model. With a skeleton, the model is bound to it too.');
+        bind.title = this._t(this._seatsFurniture() ? 'Saves where people sit on this model, and where their hands and feet rest.' : riding ? 'Saves where a rider sits, holds on and rests its feet to the model.' : 'Saves the rig to the model. With a skeleton, the model is bound to it too.');
         bind.disabled = carved;
         foot.appendChild(bind);
         bar.appendChild(foot);
@@ -11250,7 +11310,7 @@ class Database3DEditor {
             // A rider's dots are the vehicle's seat, not a rig: the model's rig, if it has one, is left as it is.
             try {
                 this.saveVehicleRider();
-                this._setStatus(this._t('Rider saved.'));
+                this._setStatus(this._t(this._seatsFurniture() ? 'Seat saved.' : 'Rider saved.'));
             } catch (error) {
                 this._reportModelSaveError(error);
                 return Promise.resolve(false);
@@ -11686,6 +11746,12 @@ class Database3DEditor {
     /** The preview's state picker, over the viewport; hidden for a model with nothing that moves by state. */
     renderSimBar() {
         const bar = this._detail && this._detail.querySelector('.r3d-sim-bar');
+        this.renderLightBar();
+        // What stands above the bar follows its height: a long language wraps it onto a second row.
+        if (!bar.__rrSized && typeof ResizeObserver !== 'undefined') {
+            bar.__rrSized = new ResizeObserver(() => requestAnimationFrame(() => bar.parentElement?.style.setProperty('--r3d-sim-h', bar.offsetHeight + 'px')));
+            bar.__rrSized.observe(bar);
+        }
         if (!bar) return;
         const states = this.previewStates();
         if (!states.includes(this.previewState())) { this._sim.walking = this._sim.dashing = this._sim.jumping = this._sim.swimming = this._sim.climbing = this._sim.crouching = this._sim.riding = false; }
@@ -11708,6 +11774,50 @@ class Database3DEditor {
             // The in-flight action would re-latch next frame.
             this._sim.action = null;
         });
+    }
+
+    /** How the preview is lit: 'studio' (its own lamps) or 'game' (the game's materials under a plain sun). */
+    previewLight() {
+        if (!this._previewLightKind) {
+            let kept = '';
+            try { kept = localStorage.getItem('rr.modelPreviewLight') || ''; } catch (error) { /* no storage */ }
+            this._previewLightKind = kept === 'game' ? 'game' : 'studio';
+        }
+        return this._previewLightKind;
+    }
+
+    async setPreviewLight(kind) {
+        if (kind === this.previewLight()) return;
+        this._previewLightKind = kind;
+        try { localStorage.setItem('rr.modelPreviewLight', kind); } catch (error) { /* no storage */ }
+        this.renderLightBar();
+        const entry = this.listModels().find(m => m.name === this.selectedName);
+        if (!entry) return;
+        // The same model from the same place: only its light changes.
+        const pan = Object.assign({}, this._viewGoal.pan);
+        await this._drawPreview(entry);
+        if (this.selectedName !== entry.name) return;
+        Object.assign(this._viewGoal.pan, pan);
+        Object.assign(this._view.pan, pan);
+        this._previewDirty = true;
+    }
+
+    /** "In game": a white sun over the viewer's shoulder and an outdoor map's ambient, through the game's own shader. */
+    _restPreviewLight() {
+        if (this.previewLight() !== 'game' || !this._previewLighting || !Reactor3D.packLightUniforms) return;
+        Reactor3D.packLightUniforms([{ type: Reactor3D.LIGHT_SUN, x: 0, y: 0, height: 50, radius: 200, intensity: 1, colour: 0xffffff, sunDir: [0.4, 0.71, 0.58] }],
+            { intensity: 0.4, colour: 0xffffff }, this._previewLighting);
+    }
+
+    renderLightBar() {
+        const bar = this._detail && this._detail.querySelector('.r3d-light-bar');
+        if (!bar) return;
+        const current = this.previewLight();
+        bar.title = this._t("Studio lights the model with the editor's own lamps. In game shows it with the game's own materials, under a plain sun.");
+        bar.innerHTML = `<span class="r3d-preview-label">${this._t('Lighting')}</span>` + [['studio', 'Studio'], ['game', 'In game']].map(([kind, label]) =>
+            `<button type="button" class="r3d-preview-state${kind === current ? ' active' : ''}" data-light="${kind}" aria-pressed="${kind === current}">${this._t(label)}</button>`).join('');
+        bar.style.display = 'flex';
+        bar.querySelectorAll('[data-light]').forEach(button => button.addEventListener('click', () => this.setPreviewLight(button.dataset.light)));
     }
 
     ruleSummary(raw) {

@@ -106,6 +106,14 @@ test('storage CRUD persists templates and recovers gracefully from corrupted dat
     assert.deepEqual(CustomQuickEvents.load(storage), []);
 });
 
+test('categories lists each one in use once, whatever its capitals, in order', () => {
+    const storage = memoryStorage();
+    for (const [name, category] of [['A', 'Shops'], ['B', 'npcs'], ['C', 'NPCs'], ['D', '']]) {
+        CustomQuickEvents.add(CustomQuickEvents.fromEvent(sampleEvent(), { name, category }), storage);
+    }
+    assert.deepEqual(CustomQuickEvents.categories(storage).map(c => c.toLowerCase()), ['npcs', 'shops']);
+});
+
 test('exportBundle and parseImportJson round-trip and reject malformed or foreign files', () => {
     const storage = memoryStorage();
     const tplA = CustomQuickEvents.fromEvent(sampleEvent(), { name: 'Healer', category: 'NPC' });

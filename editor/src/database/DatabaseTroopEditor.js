@@ -214,7 +214,7 @@ class DatabaseTroopEditor {
         section.className = 'database-section';
         section.style.cssText = 'width:100%;min-width:0;';
         const chosen = DatabaseTroopEditor.troopMode(troop);
-        const options = [['', "(The project's mode)"], ['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action'], ['firstPerson', 'First Person']]
+        const options = [['', "(The project's mode)"], ['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action¦battle'], ['firstPerson', 'First Person']]
             .map(([value, label]) => `<option value="${value}"${value === chosen ? ' selected' : ''}>${this.escapeHTML(tt(label))}</option>`).join('');
         section.innerHTML = `
             <div class="database-section-header" data-section-key="battle-mode">${this.escapeHTML(tt('Battle Mode'))}</div>
@@ -1619,7 +1619,7 @@ class DatabaseTroopEditor {
 
         const spanSelect = document.createElement('select');
         spanSelect.style.cssText = 'background: var(--color-bg-menubar); border: 1px solid var(--color-border-input); color: var(--color-text); padding: 2px; border-radius: 3px; font-size: 11px;';
-        ['Battle', 'Turn', 'Moment'].forEach((label, i) => {
+        ['Battle', 'Turn¦battle', 'Moment'].forEach((label, i) => {
             const opt = document.createElement('option');
             opt.value = i; opt.textContent = tt(label);
             if (page.span === i) opt.selected = true;
@@ -2746,7 +2746,7 @@ class DatabaseTroopEditor {
         if (!conditions) return tt('No conditions');
         const parts = [];
         if (conditions.turnEnding) parts.push(tt('Turn End'));
-        if (conditions.turnValid) parts.push(`${tt('Turn')} ${conditions.turnA || 0}+${conditions.turnB || 0}x`);
+        if (conditions.turnValid) parts.push(`${tt('Turn¦battle')} ${conditions.turnA || 0}+${conditions.turnB || 0}x`);
         if (conditions.enemyValid) {
             const members = this.currentTroop.members || [];
             const m = members[conditions.enemyIndex];
@@ -2816,7 +2816,7 @@ class DatabaseTroopEditor {
                 </label>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <label style="display: flex; align-items: center; gap: 4px; color: var(--color-text); font-size: 13px;">
-                        <input type="checkbox" id="cond-turnValid" ${c.turnValid ? 'checked' : ''}> ${tt('Turn')}
+                        <input type="checkbox" id="cond-turnValid" ${c.turnValid ? 'checked' : ''}> ${tt('Turn¦battle')}
                     </label>
                     <input type="number" id="cond-turnA" value="${c.turnA || 0}" min="0" style="${inputStyle}">
                     <span style="color: var(--color-text-muted);">+</span>

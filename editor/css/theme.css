@@ -2501,7 +2501,7 @@ input[type="number"]::-webkit-outer-spin-button {
  * whatever mix of selects and numbers a row carries. */
 .rr-trait-row {
     display: grid;
-    grid-template-columns: 16px 118px minmax(0, 1fr) 14px 84px 24px;
+    grid-template-columns: 16px 118px minmax(0, 1fr) 14px 84px minmax(24px, max-content);
     gap: 10px;
     align-items: center;
 }
@@ -2608,6 +2608,9 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .rr-modal:is(.trait-editor-modal, .effect-editor-modal) > :not(.rr-modal-body) {
     flex-shrink: 0;
+}
+.rr-quick-event-modal > .rr-modal-header {
+    border-left: 3px solid var(--color-accent);
 }
 .rr-modal-title {
     font-size: var(--font-size-lg);
@@ -3360,15 +3363,8 @@ input[type="number"]::-webkit-outer-spin-button {
     align-items: center;
     gap: 8px 18px;
 }
-.rr-variable-operations {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 8px;
-}
-.rr-variable-operations .rr-command-inline-option {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
+.rr-variable-operations { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.rr-variable-operations .rr-command-inline-option { white-space: nowrap; }
 .rr-variable-operations input[type="radio"] {
     flex: 0 0 auto;
 }
@@ -3549,12 +3545,10 @@ input[type="number"]::-webkit-outer-spin-button {
     grid-template-columns: 0 16px minmax(0, 1fr);
 }
 .rr-cb-row > label {
-    overflow: hidden;
     color: var(--color-text);
     cursor: pointer;
     font-size: var(--font-size-base);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 .rr-cb-row.is-off > label,
 .rr-cb-row.is-off .rr-cb-word {
@@ -3765,10 +3759,7 @@ input[type="number"]::-webkit-outer-spin-button {
     padding-bottom: 2px;
 }
 @media (max-width: 640px) {
-    .rr-variable-operations {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        row-gap: 6px;
-    }
+    .rr-variable-operations { row-gap: 6px; }
     .rr-command-choice-row:has(.rr-advanced-expression-controls) {
         grid-template-columns: 16px minmax(0, 1fr);
     }

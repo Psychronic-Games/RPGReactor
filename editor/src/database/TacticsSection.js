@@ -1142,7 +1142,7 @@
             <label>${word('Fires')}</label>
             <span class="rr-tactics-inline"><select class="database-field-value rr-combat-projectile"></select></span>`
                     + hides('Attack rate', 'fireRate', 'a second', '0.1') + hides('Magazine', 'magazine', 'shots', '1')
-                    + hides('Reload', 'reload', 'seconds', '0.1') + hides('Spread', 'spread', 'degrees', '0.5')
+                    + hides('Reload¦weapon', 'reload', 'seconds', '0.1') + hides('Spread', 'spread', 'degrees', '0.5')
                     + hides('Combo', 'combo', 'swings', '1');
                 picture = true;
             } else {

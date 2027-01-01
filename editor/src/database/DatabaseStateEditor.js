@@ -94,7 +94,7 @@ class DatabaseStateEditor {
                         <span class="db-col">
                             <label>${tt('[SV] Overlay')}</label>
                             <select class="database-field-value" data-field="overlay" data-state-id="${state.id}">
-                                ${['None', 'Poison', 'Blind', 'Silence', 'Rage', 'Confusion', 'Fascination', 'Sleep', 'Paralyze', 'Curse', 'Fear'].map((name, idx) => `<option value="${idx}" ${(state.overlay || 0) === idx ? 'selected' : ''}>${tt(name)}</option>`).join('')}
+                                ${['None', 'Poison', 'Blind', 'Silence¦status', 'Rage', 'Confusion', 'Fascination', 'Sleep', 'Paralyze', 'Curse', 'Fear'].map((name, idx) => `<option value="${idx}" ${(state.overlay || 0) === idx ? 'selected' : ''}>${tt(name)}</option>`).join('')}
                             </select>
                         </span>
                         <!-- The state's motion is set in its Motion section; this column holds its slip elements. -->

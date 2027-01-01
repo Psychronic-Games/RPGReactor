@@ -357,6 +357,10 @@ Scene_Boot.prototype.start = function() {
     } else if (DataManager.isEventTest()) {
         DataManager.setupEventTest();
         SceneManager.goto(Scene_Map);
+    } else if (typeof Reactor3D !== "undefined" && Reactor3D.WebGPU
+        && typeof Reactor3D.WebGPU.tryResumeFromOomFallback === "function"
+        && Reactor3D.WebGPU.tryResumeFromOomFallback()) {
+        // Resumed directly onto the active map in WebGL2 after a mid-game WebGPU OOM switch.
     } else if (DataManager.isTitleSkip()) {
         this.checkPlayerLocation();
         DataManager.setupNewGame();

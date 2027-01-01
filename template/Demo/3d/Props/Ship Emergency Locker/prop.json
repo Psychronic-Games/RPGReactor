@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "locker",
+    "w": 0.75,
+    "h": 1.1,
+    "d": 0.28,
+    "count": 4,
+    "body": "#a8322c",
+    "trim": "#d8dde4",
+    "accent": "#d08a2c",
+    "glow": "#ff5040",
+    "lit": true,
+    "stripes": true,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

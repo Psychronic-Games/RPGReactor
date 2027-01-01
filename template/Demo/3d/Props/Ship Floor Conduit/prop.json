@@ -1,0 +1,34 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "cable",
+    "preset": "conduit",
+    "wires": 4,
+    "gauge": 0.7,
+    "coloring": "one",
+    "color": "#8c8f94",
+    "jacketColor": "#2c3038",
+    "accent": "#38d8ff",
+    "wireColors": [
+      "#7a4e2a",
+      "#b8282a",
+      "#e0761c",
+      "#e2c230",
+      "#2f8a3c",
+      "#2456b0",
+      "#7a42a8",
+      "#8c8f94",
+      "#ecebe4",
+      "#1c1c1f"
+    ],
+    "jacket": true,
+    "ties": 5,
+    "path": "ground",
+    "length": 2.4,
+    "sag": 0.35,
+    "ends": "scifi",
+    "glow": true,
+    "seed": 7
+  }
+}

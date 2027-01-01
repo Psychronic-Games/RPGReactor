@@ -163,3 +163,48 @@ test('on a 3D map or from an 8-direction sheet, toward and away step diagonally 
     me.moveTowardCharacter({ x: 15, y: 15 });
     assert.deepEqual(steps.splice(0), ['d62'], 'an 8-direction sheet steps diagonally');
 });
+
+test('an event page keeps a diagonal beside RPG Maker\'s direction, and the game starts the event facing it', () => {
+    const EventPageEditor = require('../src/event/EventPageEditor.js');
+    const image = { characterName: 'Hero[8D]', characterIndex: 0, direction: 2, pattern: 1 };
+    for (const [d, four] of [[1, 4], [7, 4], [3, 6], [9, 6]]) {
+        EventPageEditor.setDirection8(image, d);
+        assert.deepEqual([image.direction, image.rrDir8, EventPageEditor.direction8(image)], [four, d, d]);
+    }
+    EventPageEditor.setDirection8(image, 8);
+    assert.deepEqual(image, { characterName: 'Hero[8D]', characterIndex: 0, direction: 8, pattern: 1 }, 'a straight way is plain MZ data');
+
+    const map = runtimeSource('reactor_objects_map.js'), box = {};
+    vm.runInNewContext('function Game_CharacterBase() {} function Game_Event() {}\n'
+        + slice(map, 'Game_CharacterBase.prototype.reactorFace8 = function(d) {', '\n};\n') + '\n};\n'
+        + slice(map, 'Game_Event.prototype.lock = function() {', 'Game_Event.prototype.updateStop')
+        + slice(map, 'Game_Event.prototype.setupPageSettings = function() {', '\n};\n') + '\n};\n'
+        + 'Game_Event.touchRangeOf = () => 0;', box);
+    const proto = box.Game_Event.prototype;
+    for (const name of ['setImage', 'setTileImage', 'setPattern', 'setMoveSpeed', 'setMoveFrequency', 'setPriorityType', 'setWalkAnime', 'setStepAnime', 'setThrough', 'setMoveRoute', 'reactorSetupPageImage', 'setupInterpreter', 'refreshBushDepth']) proto[name] = () => {};
+    Object.assign(proto, {
+        reactorFace8: box.Game_CharacterBase.prototype.reactorFace8, _reactorCanFace: () => true, reverseDir: d => 10 - d,
+        direction() { return this._direction; }, isDirectionFixed() { return !!this.fixed; }, setDirectionFix(on) { this.fixed = on; },
+        setDirection(d) { if (!this.fixed && d) { this._direction = d; this._reactorDir8 = d; } },
+        turnTowardPlayer() { this.setDirection(8); }, page() { return this.now; }
+    });
+    const event = Object.assign(Object.create(proto), { _direction: 2, _reactorDir8: 2, _originalDirection: 2, _prelockDirection: 0 });
+    const show = (direction, rrDir8, directionFix = false) => { event.now = { image: { direction, ...(rrDir8 ? { rrDir8 } : {}) }, directionFix, trigger: 0 }; event.setupPageSettings(); return [event._direction, event._reactorDir8]; };
+    assert.deepEqual(show(4, 7), [4, 7]);
+    event.lock(); assert.equal(event._reactorDir8, 8);
+    event.unlock(); assert.deepEqual([event._direction, event._reactorDir8], [4, 7], 'after talking it faces its diagonal again');
+    assert.deepEqual(show(4, 1), [4, 1], 'another diagonal with the same four-way half');
+    assert.deepEqual(show(4), [4, 4], 'and back to straight');
+    assert.deepEqual(show(6, 9, true), [6, 9], 'Direction Fix holds the page\'s diagonal');
+    event.fixed = false; event.setDirection(8);
+    assert.deepEqual(show(6, 9), [8, 8], 'the same page set up again leaves a turned event alone, as in RPG Maker');
+});
+
+test('a quick event\'s transfer keeps a diagonal the way Transfer Player does', () => {
+    const EventManager = require('../src/EventManager.js');
+    const manager = Object.create(EventManager.prototype);
+    manager.getNextEventId = () => 1;
+    const params = direction => manager.buildQuickEvent('transfer', 0, 0, { direction }).pages[0].list[0].parameters;
+    assert.deepEqual(params(7), [0, 1, 0, 0, 4, 0, { rrDir8: 7 }]);
+    assert.deepEqual(params(6), [0, 1, 0, 0, 6, 0]);
+});

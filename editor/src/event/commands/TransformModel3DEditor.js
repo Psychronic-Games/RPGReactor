@@ -112,7 +112,7 @@ class TransformModel3DEditor {
                     ${row('offsetZ', 'Z', -8, 8, 0.05, value('offsetZ', '0'), this._tx('tiles'))}
                     <div style="font-size:11px;font-weight:700;color:var(--color-text-strong);margin-top:4px;">${escape(this._tx('Rotate'))}</div>
                     ${row('yaw', this._tx('Yaw'), -180, 180, 1, value('yaw', '0'), '°')}
-                    ${row('pitch', this._tx('Pitch'), -180, 180, 1, value('pitch', '0'), '°')}
+                    ${row('pitch', this._tx('Pitch¦angle'), -180, 180, 1, value('pitch', '0'), '°')}
                     ${row('roll', this._tx('Roll'), -180, 180, 1, value('roll', '0'), '°')}
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">
                         <span style="font-size:11px;font-weight:700;color:var(--color-text-strong);">${escape(this._tx('Scale'))}</span>

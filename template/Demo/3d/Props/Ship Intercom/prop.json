@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "intercom",
+    "w": 0.34,
+    "h": 0.5,
+    "d": 0.1,
+    "count": 6,
+    "body": "#3d4856",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#46d8ff",
+    "lit": true,
+    "stripes": false,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

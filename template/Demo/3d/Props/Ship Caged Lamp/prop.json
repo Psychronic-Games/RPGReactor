@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "cage",
+    "w": 0.42,
+    "h": 0.42,
+    "d": 0.3,
+    "hang": 0,
+    "count": 6,
+    "tilt": 0,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#ffdca8",
+    "lit": true,
+    "reach": 7,
+    "spread": 80,
+    "power": 1.1,
+    "beam": true,
+    "haze": 0.6,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

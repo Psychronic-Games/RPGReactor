@@ -108,7 +108,7 @@
         body: { height: [0.5, 20], radius: [0.1, 10] },
         camera: { speedDistance: [0, 200], speedFov: [0, 40], lookAhead: [0, 12], minDistance: [0, 60] }
     });
-    const RECORD_KEYS = freeze(["id", "name", "note", "classId", "initialLevel", "equips", "traits", "learnings", "ridable", "graphic3d", "medium", "turnsInPlace", "leans", "walks", "passability", "kind", "prompt", "model", "sheet", "rider", "encounters", "handling", "body", "sounds", "bgm", "camera", "flight"]);
+    const RECORD_KEYS = freeze(["id", "name", "note", "classId", "initialLevel", "equips", "traits", "learnings", "ridable", "graphic3d", "medium", "turnsInPlace", "leans", "walks", "passability", "kind", "prompt", "model", "sheet", "rider", "seats", "interfaceId", "encounters", "handling", "body", "sounds", "bgm", "camera", "flight"]);
     const MODEL_KEYS = freeze(["name", "file", "ext", "size", "scale", "variant", "texture", "offset", "faces"]);
     const SOUND_KEYS = freeze(["engine", "engineRate", "idle", "accelerate", "slowdown", "start", "stop", "bump", "land", "scrape", "skid", "stall"]);
     /** Keys later versions read; this one notes them and reads none. */
@@ -271,6 +271,7 @@
             sheet: { characterName: typeof sheet.characterName === "string" ? sheet.characterName : "",
                 characterIndex: Number.isInteger(sheet.characterIndex) ? clamp(sheet.characterIndex, 0, 7) : 0 },
             rider: source.rider === "seat" || source.rider === "inside" ? source.rider : base.rider,
+            interfaceId: Number.isInteger(source.interfaceId) && source.interfaceId >= -1 ? source.interfaceId : 0,
             encounters: source.encounters === "none" || source.encounters === "half" || source.encounters === "normal" ? source.encounters : base.encounters,
             handling, body, sounds,
             bgm: isObject(source.bgm) && typeof source.bgm.name === "string" && source.bgm.name

@@ -3180,4 +3180,6 @@
     installEvent();
     installRest();
     installCommands();
+    // Sitting on furniture (reactor_3d_rider.js, which loads before the game's classes).
+    if (typeof Reactor3D !== "undefined" && Reactor3D.Seats) Reactor3D.Seats.install();
 })();

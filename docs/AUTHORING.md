@@ -41,7 +41,9 @@ Keep slopes under 0.75 tile per tile wherever characters must walk.
 
 **Steep ground.** On a shaped map the floor material is laid from the sides where the ground leans, so slopes do not streak, and past a set angle it turns to rock. Set this in **Build bar › Terrain › Ground › Whole map › Steep Ground**: the material (or **None**, which turns off the other two), **Tint** and **Starts At** (the angle). Match the tint to your rock pieces so terrain cliffs and rocks blend.
 
-**Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**.
+**Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**. Under **Movement** the sky either **Turns around the map** or **Streams past**: for a ship or a train under way it runs from ahead to behind, out of the windows on both sides. **Heading** is where the map travels (0° the top of the map, 90° the right side) and **Speed** how fast.
+
+**Lamps.** The Light tool places light alone. For a lamp that is seen, press **Build a light fitting** there (or open **Prop Builder › Tools & Gear › Light Fittings**), choose one, and **Export Model To Project**. Then place it from **Build bar › Objects › Library**: ceiling lamps hang themselves under the ceiling over the spot pointed at, wall lamps sit flat on the wall. **Hang from the ceiling** and **Hang on walls** do the same for any other model.
 
 **Tunnels.** On an empty map, **Build bar › Terrain › Tunnel › Fill the map with rock**, then dig: **Free dig** (drag the way it goes), **Straight**, **Curve** (click points, **Enter** digs) or **Room** (one click). **Slope** under 0 goes down; **Twists** makes a straight or curved tunnel wander. A tunnel that starts in another, or crosses it at about the same height, joins it. One that crosses well above or below passes over or under, with a bridge of rock between: leave about half a tile of rock between the lower roof and the upper floor. **Adjust** picks a tunnel to bend by dragging, to raise or lower, or to change or fill in from the panel. The floor is the map's ground: paint it or shape it like any other. From above, the view is open and dark cells are solid rock.
 
@@ -134,7 +136,7 @@ The **Size** card sets the height of a wall, glass, pillar, doorway, window or f
 
 **Rocks.** Cliffs are rocks side by side and stacked. A drag lays a row and a **Ctrl**-drag fills an area; each rock varies a little unless **Vary each rock** is off. All rocks on a map melt into one craggy mass with nearly flat tops.
 
-**Shapes** (box, cylinder, dome, arch and others) turn with **Direction** and step **Bigger** or **Smaller** (**]** and **[**). A placed shape's **Handles** card shows all its handles, or only arrows, rings or size cubes.
+**Shapes** (box, cylinder, dome, arch and others) turn with **Direction** and step **Bigger** or **Smaller** (**]** and **[**). `arch` and `tunnel` also take a **Style** (`round` default semicircle, `angular` chamfered futuristic bulkhead, `pointed` Gothic arch, or `flat` rectangular portal). For round or elliptical rooms with curved walls, lay thin `cylinder` slabs for floors and ceilings instead of square `floor` tiles so corners never poke past curved hulls. A placed shape's **Handles** card shows all its handles, or only arrows, rings or size cubes.
 
 ### Selecting, moving and erasing
 
@@ -144,7 +146,7 @@ The **Size** card sets the height of a wall, glass, pillar, doorway, window or f
 - **Tint**, under the material, colors one piece, a part or a selection.
 - Changing the height of a selected building lifts each storey's floors, the storeys above and the roof.
 
-The bar warns when a stair's foot is laid against a wall.
+The bar warns when a stair's foot is laid against a wall. For curved or spiral staircases (from sweeping 45°–180° curved grand stairs up to 720° multi-turn tower spirals), pick **Spiral Stairs** in the Shape picker (or click **Curved / Spiral Stairs…** in the Stair panel) to set `style` (`pole`, `solid`, `open`), `sweep` (`15..720°`), `steps` (`3..48`), `thick` (tread width), and `turn` (`ccw` / `cw`).
 
 The map bar's **Floors** list shows the 3D view up to a floor (5 tiles each), as the game cuts away the roof over the player. It lists as many floors as the tallest piece reaches. While you build, the cut follows your level.
 
@@ -158,7 +160,7 @@ Materials named `Glass…` draw see-through. Materials named `…Glow` draw lit 
 
 ### Doors and window frames
 
-The **Door** slot hangs a door in the doorway you click; a run of doorways gets one door across it. Set **Width** (the opening it cuts) before placing it. The **Door** and **Window** cards set every field in [Door and window fields](#door-and-window-fields), including a door's **Casing** material and a window's **Frame**.
+The **Door** slot hangs a door in the doorway you click; a run of doorways gets one door across it. Set **Width** (the opening it cuts) before placing it. The **Door** and **Window** cards set every field in [Door and window fields](#door-and-window-fields), including a door's **Casing** material and a window's **Frame** (`cottage`, `two`, `arched`, `plain`, `beveled`, `round`, `oval`, `triangle`, or `pointed`, with optional built-in tinted **Glass pane**). For freeform, scalable, or curved windows at any angle or tilt (such as curved spaceship hull viewports, beveled hallway clerestories, round portholes, oval windows, or triangular gables), place the **Viewport** shape (`style`: `beveled`, `curved`, `round`, `oval`, `triangle`, `arched`, `pointed`, or `rect`, with `sweep`, `thick`, `mullions`, and optional tinted `glass`).
 
 How doors behave:
 
@@ -191,6 +193,8 @@ A window can wear a frame with small panes, a sash bar or an arched head, plus s
 - Gable roofs (45°) and slanted roofs can be walked; steeper ones cannot. Mantle onto an eave by pressing Jump a step or two before it. A one-storey eave is reachable from level ground; a two-storey one needs a `ladder` (one piece per level, turned to the wall) or something to climb from.
 - Party members walk off an edge when the fall is no deeper than the safe fall (6 tiles by default). Deeper drops, and ground cliffs taller than the height climbed by walking, take a Jump.
 - An event with `<climb>` in its note hops or mantles ledges on its route.
+- In third person the player zooms with the mouse wheel, or + and -. The distance set for the map is the middle of the range; a distance set by the 3D Camera command is zoomed too. **Database › Controls › Players can zoom the third person view** turns it off.
+- A transfer onto a low platform lands on top of it: the lowest floor with three tiles of room is taken.
 - In third person the camera rides over the roof the player is on, never inside it. Events more than three tiles below the player are not shown through the floor under them. In first person nobody is shown through a wall.
 
 The map bar's **Passage** tick marks every side of every reachable place in the 3D view and labels the tile under the pointer (**Walk**, **Hop**, **Mantle**, **Climb ladder**, **Drop** or **Blocked**, with the height and the reason for a block). Scripts can ask the same with `ReactorPhysics.edge(mapData, x, y, d, height)`, which returns `walk`, `ladder`, `hop`, `mantle`, `climb` (a battler up a wall), `drop`, or `blocked` with a reason.
@@ -361,6 +365,12 @@ Particles are drawn on 3D maps only, and are kept in the map's `MapNNN.r3d.json`
 
 A touch page with a range starts once, and again only after the player has gone out of range and come back. If another event is running, it starts as soon as that one ends, if the player is still near. A page that turns a self switch on, and so shows another such page, doesn't start the new page until the player leaves and returns.
 
+## Sitting on furniture
+
+Any model can be a seat. In **Database › 3D Models** choose it, open **Rig** and pick **Furniture seat**. Drag the Seat point to the cushion, add hands and feet if they should rest somewhere, and click **Save seat**. **+** adds another seat, for a bench or a sofa.
+
+On the map, the player faces a free seat and presses the action button to sit, and moves to stand up. To have a person already seated, put the event on a tile beside the chair and tick **Sits down** in the event page's Options.
+
 ## Event size
 
 An event's **Size** (Event Editor › **Size**: W, H, Auto) is its footprint, centered on the event. Triggers, the action button and collision count every tile, and an event of even size stands on the tile edge at its middle. **Auto**, for an event shown as a 3D model, takes the tiles the model covers at its size and facing. Type a size by hand for, say, an event across a three-tile doorway.
@@ -485,6 +495,12 @@ The sample project's Shuttle and Raider use the **Shuttle** class (two weapon sl
 **Boat, Ship and Airship.** The Vehicles page also edits RPG Maker's originals. They keep native movement and commands, can take a model, class, equipment, traits and skills, and keep their starting positions in **Database › System 1**.
 
 **Cancel** in the Database restores vehicle records and class trait edits together.
+
+### A vehicle's interface
+
+**Interface**, under **General** in Database › Vehicles, picks what is drawn over the map while the vehicle is ridden: the system's flight HUD, none, or an interface from Database › User Interfaces (Flight or Overlay). Its stock layouts include **Motorcycle HUD**, **Tank Combat HUD** and **Car Dashboard HUD** to start from.
+
+Text there can use `{vehicle.name}`, `{vehicle.speed}`, `{vehicle.topSpeed}`, `{vehicle.throttle}`, `{vehicle.hp}`, `{vehicle.maxHp}`, `{vehicle.altitude}`, `{vehicle.compass}`, `{vehicle.riders}` and `{vehicle.seats}`. Gauges can show the vehicle's HP, MP, TP, speed, throttle or altitude.
 
 ### Riding and travel
 
@@ -671,7 +687,7 @@ A door hangs in a doorway (or a gap in a fence) across `width` cells (1-6), from
 
 | Field | Values |
 | --- | --- |
-| `style` | `plank` (default), `panelled`, `arched` (the wall comes down over its arched head), `double` (two leaves) or `gate` (fence high). Three cells wide or more hangs two leaves. |
+| `style` | `plank` (default), `panelled`, `arched` (the wall comes down over its arched head), `double` (two leaves), `gate` (fence high) or `sliding` (armored sci-fi sliding bulkhead leaves; two leaves at width 2 or more, using `door-futuristic-01`/`02` by default). Three cells wide or more hangs two leaves. |
 | `hinge` | `left` (default) or `right` |
 | `swing` | `away` (default: away from whoever opens it), `in` (always away from the front) or `out` (always toward it) |
 | `opens` | `auto` (default), `action` or `locked` |
@@ -804,7 +820,7 @@ A river adds a `path` and `flow`:
 "room": { "floor": "!Grass-01", "cliff": "Rock", "cliffSlope": 40, "cliffTint": "#a99f93" }
 ```
 
-`room` holds `height`; `floor`, `walls` and `ceiling` (pictures in `img/parallaxes`), with `floorTint` and `floorScale`; `sky`, drifting by `skyScrollX` and `skyScrollY` pixels a frame; and the steep ground: `cliff` (an image in `img/materials`; default `Rock` when present, `""` for off), `cliffSlope` (10-80 degrees, default 40) and `cliffTint` (multiplied in, as a rock's `tint`).
+`room` holds `height`; `floor`, `walls` and `ceiling` (pictures in `img/parallaxes`), with `floorTint` and `floorScale`; `sky`, drifting by `skyScrollX` and `skyScrollY` pixels a frame (optional `skyUnlit: true` keeps space skies at full brightness regardless of low indoor ambient light); and the steep ground: `cliff` (an image in `img/materials`; default `Rock` when present, `""` for off), `cliffSlope` (10-80 degrees, default 40) and `cliffTint` (multiplied in, as a rock's `tint`).
 
 ```json
 "ground": { "types": [ { "name": "Beach", "material": "Sand", "tint": "#e8866a", "scale": 4, "bare": true, "paint": "0x812 9x3 5" } ] }
@@ -895,6 +911,7 @@ These scripts read and write a project's files with the game's own rules. Run th
 
 | Script | What it does |
 | --- | --- |
+| `build-character.cjs --list <what>`, `--from <folder> --set <field>=<value> --out <folder>` | Lists the Character Builder's choices; makes a person, or a changed copy of one, with its `.glb`, `character.json` and `model.json` |
 | `validate-map.cjs <project> <mapId>` | Reports pieces off the map, materials with no image, models inside buildings, unreachable rooms, uneven ground under buildings, anything crossing a doorway, river courses that leave the map, run uphill or have no wet cell, and piece, triangle, model and light counts |
 | `build-structure.cjs <project> <mapId> <plan.json> <x> <y> [--check]` | Stamps a plan, levelling the ground and moving models off it, and reports which rooms are reachable from the front door |
 | `save-structure.cjs <project> <mapId> <x0> <y0> <x1> <y1> <name> [--events] [--note "text"] [--force] [--check]` | Saves a box of a map as a structure |

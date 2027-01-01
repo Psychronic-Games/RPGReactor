@@ -1098,7 +1098,7 @@ class EffekseerGenerator {
                 const active = r.id === this._layer().recipeId;
                 sidebarHtml += `
                     <div class="rr-efk-recipe" data-recipe-id="${r.id}" style="display: grid; grid-template-columns: 1fr 22px; align-items: center; gap: 8px; padding: 4px 10px 4px 14px; cursor: pointer; font-size: 12px; color: var(--color-text); background: ${active ? 'var(--color-bg-hover)' : 'transparent'}; border-left: 3px solid ${active ? 'var(--color-accent-bright)' : 'transparent'};">
-                        <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${this._tx(r.name)}</span>
+                        <span style="min-width: 0;">${this._tx(r.name)}</span>
                         <button class="rr-efk-addlayer rr-btn-chip" data-recipe-id="${r.id}" title="${this._t('efk.addStackLayer')}" style="width: 22px; height: 20px; padding: 0; font-size: 13px; line-height: 18px; text-align: center;">＋</button>
                     </div>`;
             }

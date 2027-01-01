@@ -7561,8 +7561,11 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     if (Reactor3D.Openings && Reactor3D.Openings.update && !(state.warming && Reactor3D.Arrival && Reactor3D.Arrival.SKIP_NEIGHBORS_WARM)) Reactor3D.Openings.update(state);
     if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
     if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
-    if (state.scene.updateRipples && state.scene._waterMeshes && state.scene._waterMeshes.length) {
-        // One list kept and refilled: the ripples only walk it, this frame (skip synthetic static 3D props).
+    const hasWater = !!(state.scene._waterMeshes && state.scene._waterMeshes.length);
+    const hasDoors = !!(state.scene._doors && state.scene._doors.length);
+    const hasFoliage = !!(state.scene._foliageGroup && state.scene._foliageGroup.children && state.scene._foliageGroup.children.length);
+    if (state.scene.updateRipples && (hasWater || hasDoors || hasFoliage)) {
+        // One list kept and refilled: water ripples, doors, and foliage walk it this frame (skip synthetic static 3D props).
         const walkers = this._reactor3dRippleWalkers || (this._reactor3dRippleWalkers = []);
         walkers.length = 0;
         walkers.push($gamePlayer);
@@ -7723,7 +7726,9 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
         this._rrLightLastPx = $gamePlayer._realX;
         this._rrLightLastPy = $gamePlayer._realY;
     }
-    const every = pMoving ? qEvery : Math.max(qEvery, 4);
+    // Standing still, every fourth, as long as the lights stand still too: one on a moving arm, or breathing, is
+    // gathered every time (it stepped 15 times a second beside an arm that moved 60).
+    const every = pMoving || this._rrLightsMoved ? qEvery : Math.max(qEvery, 4);
     this._rrLightsSkip = every > 1 && wants === this._reactor3dLit ? ((this._rrLightsSkip || 0) + 1) % every : 0;
     if (this._rrLightsSkip !== 0) return;
     // The lighting is this spriteset's until another takes it: one left behind gives back only its own.
@@ -7753,7 +7758,9 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
     // never crosses this boundary at all, so a one-shot would leave the second
     // map's freshly built overlay covering it.
     Reactor3D.suppressFlatLighting(wants);
-    Reactor3D.setLights(wants ? Reactor3D.collectLights() : []);
+    const lights = wants ? Reactor3D.collectLights() : [];
+    this._rrLightsMoved = this.reactor3DLightsMoved(lights);
+    Reactor3D.setLights(lights);
     // Around the player, because that is what the camera is looking at: the
     // scene can only carry so many lights before the shader that samples them
     // stops compiling, so the budget goes to the ones that can be seen.
@@ -7764,6 +7771,21 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
         focus.y = $gamePlayer._realY;
     }
     if (state.scene.syncLights) state.scene.syncLights(focus);
+};
+
+/** Whether any light differs from the last gathering: its place, aim, reach, colour or brightness. */
+Spriteset_Map.prototype.reactor3DLightsMoved = function(lights) {
+    const FIELDS = 9, size = lights.length * FIELDS;
+    let was = this._rrLightsWere, moved = false;
+    if (!was || was.length < size) { was = this._rrLightsWere = new Float64Array(size + FIELDS * 8); moved = true; }
+    if (this._rrLightsCount !== lights.length) { this._rrLightsCount = lights.length; moved = true; }
+    const note = (at, value) => { const v = +value || 0; if (was[at] !== v) { was[at] = v; moved = true; } };
+    for (let i = 0, at = 0; i < lights.length; i++, at += FIELDS) {
+        const l = lights[i];
+        note(at, l.x); note(at + 1, l.y); note(at + 2, l.height); note(at + 3, l.groundY); note(at + 4, l.yaw);
+        note(at + 5, l.pitch); note(at + 6, l.radius); note(at + 7, l.intensity); note(at + 8, l.colour);
+    }
+    return moved;
 };
 
 /**
@@ -8828,7 +8850,10 @@ Sprite_Character.RR_DIAGONAL_ROW = Object.freeze({ 1: 0, 3: 1, 7: 2, 9: 3 });
 
 /** The way a character faces among eight: the step it is taking, else the diagonal it last took, else its direction. */
 Sprite_Character.rrFacing8 = function(character) {
-    if (character.isDirectionFixed()) return character.direction();
+    if (character.isDirectionFixed()) {
+        // Held to its page's direction, a diagonal included.
+        return character._rrPageDir8 && character._originalDirection === character.direction() ? character._rrPageDir8 : character.direction();
+    }
     if (character.isMoving()) {
         const dx = character._x - character._realX, dy = character._y - character._realY;
         if (Math.abs(dx) > 0.001 && Math.abs(dy) > 0.001) return dy > 0 ? (dx > 0 ? 3 : 1) : (dx > 0 ? 9 : 7);

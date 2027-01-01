@@ -1,0 +1,39 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "mount": "wall",
+  "effects": [
+    {
+      "name": "Light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          0.6,
+          0.1777
+        ]
+      },
+      "light": {
+        "type": "point",
+        "color": "#ff4030",
+        "intensity": 1.2,
+        "body": false,
+        "haze": 0.6,
+        "radius": 5.208,
+        "pulse": {
+          "min": 0.15,
+          "max": 1,
+          "period": 80
+        }
+      }
+    }
+  ]
+}

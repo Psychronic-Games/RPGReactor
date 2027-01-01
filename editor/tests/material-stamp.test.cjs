@@ -99,6 +99,7 @@ const EXEMPT = [
     ['reactor_3d.js', "if (piece === \"floor\" && this._roomFloorLook && this._roomFloorLook.tint) material.color.set(", 'a room\'s floor'],
     ['reactor_3d.js', 'material.opacity = group.underlay ? 0.6 : 1;', 'a tile chunk'],
     ['reactor_3d.js', 'mesh.material.color.setRGB(sky[0], sky[1], sky[2]);', 'the sky'],
+    ['reactor_3d.js', 'mesh.material.color.setRGB(1, 1, 1);', 'the sky (room.skyUnlit keeps starfield/backdrop un-tinted)'],
     ['reactor_3d.js', 'dot.material.color.setRGB(', 'a light\'s glow'],
     ['reactor_3d.js', 'dot.material.opacity = ', 'a light\'s glow'],
     ['reactor_3d.js', 'core.material.color.setRGB(', 'a light\'s core'],

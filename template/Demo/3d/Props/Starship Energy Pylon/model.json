@@ -1,0 +1,46 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "effects": [
+    {
+      "name": "Core Pulse",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          2.8,
+          0
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#42dcff",
+        "radius": 7.5,
+        "intensity": 1.15,
+        "occlude": false,
+        "shadow": false,
+        "body": false,
+        "pulse": {
+          "min": 0.84,
+          "max": 1,
+          "period": 160
+        }
+      }
+    }
+  ]
+}

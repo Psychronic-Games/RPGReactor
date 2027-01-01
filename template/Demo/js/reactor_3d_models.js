@@ -2550,11 +2550,13 @@ Reactor3D.applyEventModelPose = function(object, spec, direction, options) {
     const character = this._poseFacing || (this._poseFacing = { _reactorDir8: 2, direction() { return this._reactorDir8; } });
     character._reactorDir8 = dir;
     const faces = spec.faces || NO_FACES;
+    // The side a preview shows by its own mark: a diagonal has none, and turns from the front.
+    const side = dir === 1 || dir === 3 || dir === 7 || dir === 9 ? null : faces[this.eventModelFaceName(dir)];
     const used = preview
-        ? (faces[this.eventModelFaceName(dir)] || faces.front || null)
+        ? (side || faces.front || null)
         : (faces.front || this.eventModelInterpolatedMark(faces, dir));
     let target = preview ? faceYaw : this.dir8Yaw(dir);
-    if (preview && !faces[this.eventModelFaceName(dir)] && faces.front) {
+    if (preview && !side && faces.front) {
         target -= this.eventModelFaceTurn(dir);
     }
     if (used && typeof THREE !== "undefined") {
@@ -4787,6 +4789,9 @@ Reactor3D.hairStrandDirections = function(geometry) {
     return out;
 };
 
+/** A Character Builder person's parts that are no clothes, by the material's name. */
+Reactor3D.NOT_CLOTH = /^(body|head|skin|features?|eyes?|eyelids?|lashes|brows|lips|teeth|tongue|mouth|hair|beard|facial|fur|horns?|claws?|nails?|tail|wings?|ears?|feathers?|scales?)\b/i;
+
 Reactor3D.buildGlbTemplate = function(json, bin, baseUrl, bitmaps, options) {
     if (typeof THREE === "undefined") throw new Error("three.js is not loaded");
     const root = new THREE.Group();
@@ -4878,6 +4883,10 @@ Reactor3D.buildGlbTemplate = function(json, bin, baseUrl, bitmaps, options) {
         }
         // Hair, as the Character Builder names it: a strand sheen over the light.
         if (!studio && /^(Hair|Beard)\b/.test(String(def.name || ""))) mat.userData.rrHair = true;
+        // A person's clothes: the ambient shows their folds, and they take a soft highlight (Reactor3D.CLOTH).
+        if (humanUV && !studio && !blend && !(pbr.metallicFactor >= 0.3) && !Reactor3D.NOT_CLOTH.test(String(def.name || ""))) {
+            mat.userData.rrCloth = Math.round(100 * Math.min(0.5, Math.max(0.2, (1 - (pbr.roughnessFactor ?? 1)) * 1.5))) / 100;
+        }
         // A Prop Builder cloud bank's soft cards: each fades as it is seen edge on (Reactor3D.injectSurfaceGlow), or its
         // round puff showed as a hard flat disc from its own plane.
         if (fromBuilder && String(def.name || "") === "Cloud") mat.userData.rrSoftCard = true;
@@ -7745,10 +7754,9 @@ Reactor3D.normalizeBoneName = function(name) {
 
 /**
  * A model that already skins its meshes over the file's own skeleton
- * keeps that skeleton: each rig bone names the file's bone that stands
- * where its head was fitted (a matching name counts for half the
- * distance, so Mixamo's inverted Spine/Spine02 still lands by place), and
- * that bone registers as the part. A rig bone whose nearest bone went to
+ * keeps that skeleton: each rig bone takes the file's bone of its own name,
+ * or, where the file has none, the bone that stands where its head was
+ * fitted, and that bone registers as the part. A rig bone whose nearest bone went to
  * another takes the free bone of its own name, and the rig's root is a
  * bone that carries what its children took. The clips keep driving those bones;
  * a pose bends them from wherever the clip holds them. Returns false when
@@ -7773,11 +7781,24 @@ Reactor3D.mapRigToSkeleton = function(root, rig) {
     const REACH = 0.35;
     const aliasesOf = def => this.RIG_BONE_ALIASES[def.name] || [this.normalizeBoneName(def.name)];
     const scoreOf = (index, j, named) => { const distance = places[j].distanceTo(heads[index]) / span; return named ? distance * 0.5 : distance; };
+    // Where the file names a joint, that bone is the joint, and it is no other: a cape's bone over the shoulder, the
+    // flesh at a heavy hip or a toe is often nearer the marker. Names say nothing of which of two spine bones is the
+    // upper (Mixamo's are upside down), so the spine and the chest choose by place from both lots.
+    const torso = this.RIG_BONE_ALIASES.Spine.concat(this.RIG_BONE_ALIASES.Chest);
+    const poolOf = def => (def.name === "Spine" || def.name === "Chest" ? torso : aliasesOf(def));
+    const spoken = new Set();
+    for (const def of rig.bones) for (const alias of aliasesOf(def)) spoken.add(alias);
+    // A file that names most of a body's joints and not this one has none for it.
+    const known = rig.bones.filter(def => this.RIG_BONE_ALIASES[def.name]);
+    const speaks = known.filter(def => names.some(name => poolOf(def).indexOf(name) >= 0)).length * 2 > known.length;
     const picks = rig.bones.map((def, index) => {
         const aliases = aliasesOf(def);
         let bone = -1;
         let score = Infinity;
+        const pool = poolOf(def), named = names.some(name => pool.indexOf(name) >= 0);
+        if (!named && speaks && known.includes(def)) return { index, bone, score };
         bones.forEach((candidate, j) => {
+            if (named ? pool.indexOf(names[j]) < 0 : spoken.has(names[j])) return;
             const value = scoreOf(index, j, aliases.indexOf(names[j]) >= 0);
             if (value < score) { score = value; bone = j; }
         });
@@ -9736,7 +9757,7 @@ Reactor3D.MapHeld = {
         if (!state || state.character !== character || state.idle || !holder.object) return false;
         // Both hands are on the bars of what it rides (seated from the hop on to the hop off): the thing is put away, and the arms are the ride's.
         // One who takes aim from the seat, or whose sequence shows the thing, has it out: the ride lets the arms go (`inUse`).
-        if (character._rrSeated && !this.inUse(character)) { this.stow(state); return false; }
+        if ((character._rrSeated || character._rrSit) && !this.inUse(character)) { this.stow(state); return false; }
         // The grapple and ledge climb own the arms; the carried weapon is put away.
         if (character._reactorMantle || character._reactorGrapple || character._reactorKnockedOut || character._reactorRagdoll) { this.stow(state); return false; }
         if (state.stowed) this.unstow(state);
@@ -13389,6 +13410,7 @@ Reactor3D.ownModelMaterials = function(holder) {
     if (this.WebGPU && this.isWebGPU && this.isWebGPU()) this.WebGPU.Materials._remade++;
     const transform = holder.joinTransform;
     if (transform && "surface" in transform) this.applyModelSurface(object, transform.surface);
+    if (transform && "shading" in transform) this.applyModelShading(object, transform.shading);
     if (transform && "look" in transform) this.applyModelLook(object, transform.look);
     if (holder.scene && holder.scene.adoptModelMaterials) holder.scene.adoptModelMaterials(object);
 };
@@ -14412,6 +14434,54 @@ Reactor3D.setMaterialShine = function(material, surface, studio) {
 /** Builder metal keeps no diffuse paint under its metallic response (the fourth Surface component). */
 Reactor3D.BUILDER_METAL_KEEP = 0;
 
+/** Supported per-model stylized shading modes (`model.json` -> `shading` or `surface.shading`). */
+Reactor3D.SHADING_STYLES = ["standard", "toon", "ps2"];
+
+/** Numeric shader code for a shading style: 0 standard PBR, 1 Anime Toon, 2 PS2 Retro. */
+Reactor3D.shadingCode = function(style) {
+    if (style === "toon" || style === 1) return 1;
+    if (style === "ps2" || style === 2) return 2;
+    return 0;
+};
+
+/** Read the shading style for a model (or active variant), defaulting to `"standard"`. */
+Reactor3D.readModelShading = function(json, spec) {
+    const variant = spec && spec.variant ? this.modelVariant(json, spec.variant) : null;
+    const raw = (variant && typeof variant.shading === "string" && variant.shading)
+        || (json && typeof json.shading === "string" && json.shading)
+        || (json && json.surface && typeof json.surface.shading === "string" && json.surface.shading)
+        || "standard";
+    return this.SHADING_STYLES.includes(raw) ? raw : "standard";
+};
+
+/** Apply a stylized shading mode (`"standard"`, `"toon"`, `"ps2"`) onto one lit material. */
+Reactor3D.setMaterialShading = function(material, style) {
+    if (!material) return;
+    const code = this.shadingCode(style);
+    const prev = (material.userData && material.userData.rrShading) || 0;
+    if (prev === code) return;
+    if (!material.userData) material.userData = {};
+    material.userData.rrShading = code;
+    if ((prev > 0) !== (code > 0)) {
+        try { if (typeof material.dispose === "function") material.dispose(); } catch (_) {}
+        material.needsUpdate = true;
+    }
+    Reactor3D.touchMaterial(material);
+};
+
+/** Apply a model's shading style onto every lit material it has. */
+Reactor3D.applyModelShading = function(object, style) {
+    if (!object) return;
+    const code = this.shadingCode(style);
+    object.traverse(node => {
+        if (!node.isMesh || !node.material) return;
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+            if (!material.__reactorLit) continue;
+            this.setMaterialShading(material, code);
+        }
+    });
+};
+
 /**
  * A model's surface on every lit material it has. With none, nothing
  * reflects but a Builder's metal parts, each as its file says (`glbShineOwn`).
@@ -14773,6 +14843,7 @@ Reactor3D.refreshModelVariant = function(holder, spec) {
     if (!holder.object) return;
     this.ownModelMaterials(holder);
     this.applyModelSurface(holder.object, this.variantSurface(json, spec));
+    this.applyModelShading(holder.object, this.readModelShading(json, spec));
     this.applyModelLook(holder.object, this.modelLook(json, spec));
     if (!json || !this.readModelEffects) return;
     if (holder.videos && holder.effects && this.stopVideoEffect) {
@@ -14812,6 +14883,7 @@ Reactor3D.readModelTransform = function(json, spec) {
         rotate: vec(raw.rotate),
         scale: this.readScale(raw.scale, 1),
         surface: this.variantSurface(json, spec),
+        shading: this.readModelShading(json, spec),
         // The variant's color adjustment and texture; null is the model's own picture.
         look: this.modelLook(json, spec)
     };
@@ -14839,6 +14911,7 @@ Reactor3D.applyModelTransform = function(object, transform) {
     if (!object || typeof THREE === "undefined") return null;
     // The surface goes with the transform, so every place a model is put down shines alike.
     if (transform && "surface" in transform) this.applyModelSurface(object, transform.surface);
+    if (transform && "shading" in transform) this.applyModelShading(object, transform.shading);
     if (transform && "look" in transform) this.applyModelLook(object, transform.look);
     let wrapper = object.children.find(child => child.userData && child.userData.__reactorTransform);
     if (!wrapper) {
@@ -15603,6 +15676,10 @@ Reactor3D.StillModels = {
         placed.transform = state;
         placed.transformDone = !!state && this.transformDone(state);
         if (state) this.transformNumbers(state, placed.numbers);
+        this.noteRoot(placed, object);
+    },
+    /** The model's own place as it stands now: what `settled` finds untouched next time. */
+    noteRoot(placed, object) {
         const p = object.position, q = object.quaternion, r = object.rotation, s = object.scale;
         placed.px = p.x; placed.py = p.y; placed.pz = p.z;
         placed.qx = q.x; placed.qy = q.y; placed.qz = q.z; placed.qw = q.w;
@@ -15754,7 +15831,8 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
     // Its first pose is always taken, and the sphere is generous, so it never steps in frozen mid-stride.
     // Seen only in a mirror, it is in view where its image stands (`mirrorImageInView`), and its stride is judged there.
     let image = null;
-    if (holder.posedOnce && !Reactor3D.inAnimationView(object, span, camera)) {
+    // (Behind walls is out of view: Reactor3D.Sight.)
+    if (holder.posedOnce && (!Reactor3D.inAnimationView(object, span, camera) || Reactor3D.Sight.hides(object, camera))) {
         image = Reactor3D.mirrorImageInView(object, span, camera, Reactor3D._mirrorImageAt || (Reactor3D._mirrorImageAt = new THREE.Vector3()));
         if (!image) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
     }
@@ -16030,6 +16108,7 @@ Reactor3D.CrowdTiers = {
             crowd = { off: false, key, holder, page: character._pageIndex, seed: ++this._seed };
             try { Object.defineProperty(character, "_rrCrowd", { value: crowd, enumerable: false, configurable: true, writable: true }); } catch (error) { return; }
         }
+        if (off) Reactor3D.Sight.waking(holder.object, crowd);
         crowd.off = off; crowd.key = key; crowd.holder = holder; crowd.page = character._pageIndex;
     },
     /** How often a model-drawn character's sprite updates for being out of view (1: as its level says). */
@@ -16144,8 +16223,12 @@ Reactor3D._ensureHolderSkeletons = function(holder, object) {
     return list;
 };
 Reactor3D.holdModelMatrices = function(holder, character, object) {
+    // A prop drawn by its pool (StillInstances) is hidden because the pool shows it, not because it is gone. Read as
+    // gone, it was let go, put back among the moving models, its pool thrown away for want of it, shown again, at rest
+    // again and pooled again: every shared prop's buffers made anew about once a second, for good (2026-12-31).
+    const shown = object.visible || object.__rrFullyPooled === true;
     // O(1) fast path: already held, stationary, unsampled, visible, no active ragdoll/mantle/effects/inner-hold mismatch
-    if (holder.matricesHeld && holder.stillNow && holder.sampled === false && object.visible
+    if (holder.matricesHeld && holder.stillNow && holder.sampled === false && shown
         && !character._reactorKnockedOut && !character._reactorRagdoll && !holder.mantlePose
         && !(holder.effects && holder.effects.length)
         && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false)) {
@@ -16157,7 +16240,7 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
     // (animationDue said so) never: its joints were just written.
     const parkedVeh = !!(character && character._rrVehicle > 0 && !character._rrBoarded && !(character._rrPilot && character._rrPilot.mode > 0));
     const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && holder.sampled !== true && (parkedVeh || !(holder.binding && holder.rules && holder.rules.length)));
-    const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && unsampled && object.visible
+    const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && unsampled && shown
         && !character._reactorKnockedOut && !character._reactorRagdoll && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false) && !holder.mantlePose
         && !(holder.effects && holder.effects.length));
     // An out-of-view character (`poseHeld && !shadowCasts`) keeps its root transform live for frustum/shadow
@@ -16593,10 +16676,12 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             else if (holder.lyingLift) holder.lyingLift = null;
             if (still.enabled) still.note(holder, character, object, spec, extent, ground, dir8, lodSpan, targetYaw);
         }
-        const nextVis = !object.__rrFullyPooled
-            && !(character.isTransparent && character.isTransparent())
+        const wanted = !(character.isTransparent && character.isTransparent())
             && !Reactor3D.cameraInsideModel(character, object)
             && !Reactor3D.characterHiddenByCamera(character, true);
+        // Hidden for real, a pooled prop leaves its pool, which would go on drawing it.
+        if (!wanted && object.__rrFullyPooled && holder.rrStillParts) Reactor3D.StillInstances.releaseRecord(holder.rrStillParts);
+        const nextVis = wanted && !object.__rrFullyPooled;
         if (object.visible !== nextVis) {
             object.visible = nextVis;
             group._rrSigGen = (group._rrSigGen | 0) + 1;
@@ -18992,7 +19077,9 @@ Reactor3D.StillCrowd = {
     pool(group) {
         const material = group.drawn.material, parent = group.mesh.parent;
         const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
-        let key = material;
+        // One buffer for each parent: by material alone, props among the models and props in a still cell threw each
+        // other's buffer away at every look, 130,000 vertices made again and sent (2026-12-31).
+        let key = material.id + "|" + (parent ? parent.id : 0);
         if (isWebGPU) {
             const cs = this.CELL_SIZE || 64;
             const p = group.record && group.record.object ? group.record.object.position : null;
@@ -19046,6 +19133,8 @@ Reactor3D.StillCrowd = {
         waiting.length = 0;
         for (const record of S._records) for (const group of record.groups) {
             if (!this.usable(record, group)) { if (group.crowd) this.leave(group); continue; }
+            // (Moved to another parent, its place in this buffer is no longer its own.)
+            if (group.crowd && group.crowd.pool.parent !== group.mesh.parent) this.leave(group);
             const held = group.crowd;
             if (!held) { waiting.push(record, group); continue; }
             if (held.slot && held.slot.geometry === group.mesh.geometry) continue;
@@ -19786,7 +19875,8 @@ Reactor3D.PROP_MAX_LIFT = 512;
 /** The lowest a prop sits: the ground, or as far below as above on a map with none. */
 Reactor3D.propLeast = function(mapData) {
     const sidecar = mapData && mapData.reactor3d;
-    return sidecar && (sidecar.space === true || sidecar.noGround === true) ? -this.PROP_MAX_LIFT : 0;
+    // (A built map too: beside a thick wall the height underfoot is the wall's top, and what hangs on the wall is below it.)
+    return sidecar && (sidecar.space === true || sidecar.noGround === true || (Array.isArray(sidecar.pieces) && sidecar.pieces.length > 0)) ? -this.PROP_MAX_LIFT : 0;
 };
 
 Reactor3D.normalizeProp = function(raw, mapData) {
@@ -21308,7 +21398,7 @@ Reactor3D.LayeredParts = {
                 a: [base, normal, surface, occlusion],
                 b: [scale.x, scale.y, d.rrOcclusionStrength != null ? d.rrOcclusionStrength : 1, flags],
                 c: shine ? [shine.reflect, 1 - shine.gloss, shine.metal, Reactor3D.BUILDER_METAL_KEEP || 0] : [0, 0, 0, 0],
-                d: [coat ? coat.factor || 0 : 0, coat ? coat.roughness || 0 : 0, m.alphaTest > 0 ? m.alphaTest : 0, 0],
+                d: [coat ? coat.factor || 0 : 0, coat ? coat.roughness || 0 : 0, m.alphaTest > 0 ? m.alphaTest : 0, d.rrCloth > 0 ? d.rrCloth : 0],
                 e: glow ? [glow.r, glow.g, glow.b, array] : [0, 0, 0, array],
                 f: lit ? [lit[0], lit[1], 0, 0] : null
             };
@@ -21356,6 +21446,8 @@ Reactor3D.LayeredParts = {
             material.userData.glbShineOwn = true;
             if (rows.some(r => r.d[0] > 0)) material.userData.rrClearcoat = { factor: 1, roughness: 0 };
         }
+        // Clothes in some part: each part its own share, none for what is not cloth (Reactor3D.injectCloth).
+        if (rows.some(r => r.d[3] > 0)) material.userData.rrCloth = 1;
         // A glow in some part: the light's glow code is asked for (injectSurfaceGlow), and reads each part's own.
         if (rows.some(r => r.e[0] > 0 || r.e[1] > 0 || r.e[2] > 0)) material.userData.rrEmissive = new THREE.Color(1, 1, 1);
         // A glow picture in some part: the glow's code reads a picture (glowKey "emit-map"), and inject() points it at
@@ -21481,6 +21573,7 @@ Reactor3D.LayeredParts = {
         swap("uniform sampler2D rrSurfaceMap;", "");
         swap("texture2D(rrSurfaceMap, vRRUv1).rgb", "rrLayerTexel(rrDetailArray, vRRLayerA.z, 2, vec4(1.0)).rgb");
         swap("uniform vec2 rrModelCoat;", "#define rrModelCoat vRRLayerD.xy");
+        swap("uniform float rrCloth;", "#define rrCloth vRRLayerD.w");
         swap("{\n\tvec3 rrN = rrFaceN;", "if (vRRLayerC.x > 0.0) {\n\tvec3 rrN = rrFaceN;");
         swap("{\n\tvec3 rrN = normalize(vRRWorldNormal);", "if (vRRLayerC.x > 0.0) {\n\tvec3 rrN = normalize(vRRWorldNormal);");
         // The part's shine inside the shine's own block only: a name for all the program would also rename the water's
@@ -21493,7 +21586,8 @@ Reactor3D.LayeredParts = {
         }
         // Cavities (injectSurfaceOcclusion).
         swap("uniform sampler2D rrOcclusionMap;\nuniform float rrOcclusionStrength;\n", "#define rrOcclusionStrength vRRLayerB.z\n");
-        swap("texture2D(rrOcclusionMap, vRRUv1).r", "rrLayerTexel(rrDetailArray, vRRLayerA.w, 4, vec4(1.0)).r");
+        swap("textureLod(rrOcclusionMap, vRRUv1, 12.0).g", "(vRRLayerA.w < -0.5 ? 1.0 : textureLod(rrDetailArray, vec3(vRRUv1, vRRLayerA.w), 12.0).g)");
+        swap("texture2D(rrOcclusionMap, vRRUv1).rg", "rrLayerTexel(rrDetailArray, vRRLayerA.w, 4, vec4(1.0)).rg");
         const usesB = fs.indexOf("vRRLayerB") >= 0 || layers.sided || fs.indexOf("rrLayerTexel") >= 0 || fs.indexOf("rrLayerUv") >= 0;
         const usesC = fs.indexOf("vRRLayerC") >= 0;
         const usesD = fs.indexOf("vRRLayerD") >= 0;

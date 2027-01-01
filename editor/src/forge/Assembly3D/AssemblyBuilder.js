@@ -82,6 +82,22 @@ class AssemblyBuilder {
         return out;
     }
 
+    /**
+     * A part's name on screen. A name that came with a block or a template is kept in English in the design and shown in
+     * the editor's language; one the user typed is shown as typed.
+     */
+    _partName(part) {
+        if (!AssemblyBuilder._stockNames) {
+            AssemblyBuilder._stockNames = new Set(['Imported Mesh', ...RRAssemblyBlocks.BLOCKS.map(b => b.label),
+                ...RRAssemblyBlocks.TEMPLATES.flatMap(t => (t.parts || []).map(p => p.name))]);
+        }
+        const name = String(part.name || ''), base = name.replace(/( Copy)+$/, '');
+        if (!AssemblyBuilder._stockNames.has(base)) return name;
+        let out = this._t(base);
+        for (let n = (name.length - base.length) / 5; n > 0; n--) out = this._t('{name} Copy', { name: out });
+        return out;
+    }
+
     _project() {
         const project = this.projectController?.getCurrentProject?.() || this.projectController?.currentProject;
         return project && project.path ? project : null;
@@ -239,27 +255,33 @@ class AssemblyBuilder {
                     </aside>
                     <section class="rr-c3d-view rr-asm-view">
                         <canvas class="rr-c3d-canvas"></canvas>
-                        <div class="rr-asm-gizmobar" role="toolbar" aria-label="${this._t('Transform tools')}">
-                            <button class="rr-btn-chip rr-asm-gbtn" data-gmode="move" title="${this._t('Move (W)')}">✥ ${this._t('Move')}</button>
-                            <button class="rr-btn-chip rr-asm-gbtn" data-gmode="turn" title="${this._t('Rotate (E)')}">↻ ${this._t('Rotate')}</button>
-                            <button class="rr-btn-chip rr-asm-gbtn" data-gmode="size" title="${this._t('Scale (R)')}">⤢ ${this._t('Scale')}</button>
-                            <button class="rr-btn-chip rr-asm-gbtn" data-gmode="all" title="${this._t('All Gizmos (T)')}">✦ ${this._t('All')}</button>
-                            <span class="rr-asm-sep"></span>
-                            <button class="rr-btn-chip rr-asm-snapbtn" title="${this._t('Toggle snap step (Off allows free overlapping)')}"></button>
-                            <button class="rr-btn-chip rr-asm-mirrorbtn" title="${this._t('Mirror selected part across X (M)')}">⇄ ${this._t('Mirror X')}</button>
-                            <button class="rr-btn-chip rr-asm-dupbtn" title="${this._t('Duplicate selected part (Ctrl+D)')}">⧉</button>
-                            <button class="rr-btn-chip rr-asm-delbtn" title="${this._t('Delete selected part (Del)')}">✕</button>
+                        <div class="rr-asm-viewtop">
+                            <div class="rr-asm-viewtools">
+                                <div class="rr-asm-gizmobar" role="toolbar" aria-label="${this._t('Transform tools')}">
+                                    <button class="rr-btn-chip rr-asm-gbtn" data-gmode="move" title="${this._t('Move (W)')}">✥ ${this._t('Move')}</button>
+                                    <button class="rr-btn-chip rr-asm-gbtn" data-gmode="turn" title="${this._t('Rotate (E)')}">↻ ${this._t('Rotate')}</button>
+                                    <button class="rr-btn-chip rr-asm-gbtn" data-gmode="size" title="${this._t('Scale (R)')}">⤢ ${this._t('Scale')}</button>
+                                    <button class="rr-btn-chip rr-asm-gbtn" data-gmode="all" title="${this._t('All Gizmos (T)')}">✦ ${this._t('All')}</button>
+                                    <span class="rr-asm-sep"></span>
+                                    <button class="rr-btn-chip rr-asm-snapbtn" title="${this._t('Toggle snap step (Off allows free overlapping)')}"></button>
+                                    <button class="rr-btn-chip rr-asm-mirrorbtn" title="${this._t('Mirror selected part across X (M)')}">⇄ ${this._t('Mirror X')}</button>
+                                    <button class="rr-btn-chip rr-asm-dupbtn" title="${this._t('Duplicate selected part (Ctrl+D)')}">⧉</button>
+                                    <button class="rr-btn-chip rr-asm-delbtn" title="${this._t('Delete selected part (Del)')}">✕</button>
+                                </div>
+                                <div class="rr-c3d-viewbar">
+                                    <button class="rr-btn-chip rr-asm-frame-all">${this._t('Frame All')}</button>
+                                    <button class="rr-btn-chip rr-asm-frame-sel">${this._t('Focus Part (F)')}</button>
+                                </div>
+                            </div>
+                            <div class="rr-c3d-readout rr-asm-readout"></div>
                         </div>
-                        <div class="rr-c3d-readout rr-asm-readout"></div>
-                        <div class="rr-asm-animbar" hidden>
-                            <button class="rr-btn-chip rr-asm-anim-play" title="${this._t('Preview animation')}">▶</button>
-                            <select class="rr-select rr-asm-anim-sel" aria-label="${this._t('Animation clip')}"></select>
+                        <div class="rr-asm-viewfoot">
+                            <div class="rr-asm-animbar" hidden>
+                                <button class="rr-btn-chip rr-asm-anim-play" title="${this._t('Preview animation')}">▶</button>
+                                <select class="rr-select rr-asm-anim-sel" aria-label="${this._t('Animation clip')}"></select>
+                            </div>
+                            <div class="rr-c3d-hint">${this._t('Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan')}</div>
                         </div>
-                        <div class="rr-c3d-viewbar">
-                            <button class="rr-btn-chip rr-asm-frame-all">${this._t('Frame All')}</button>
-                            <button class="rr-btn-chip rr-asm-frame-sel">${this._t('Focus Part (F)')}</button>
-                        </div>
-                        <div class="rr-c3d-hint">${this._t('Click part to select · Drag handles to move/rotate/scale · Drag space to orbit · Shift+drag to pan')}</div>
                         <div class="rr-c3d-gallery" hidden></div>
                         <div class="rr-asm-modal-host" hidden></div>
                     </section>
@@ -424,7 +446,7 @@ class AssemblyBuilder {
         const needle = String(this.search || '').trim().toLowerCase();
         const cats = RRAssemblyBlocks.CATEGORIES;
         const html = cats.map(cat => {
-            const items = RRAssemblyBlocks.BLOCKS.filter(b => b.cat === cat.id && (!needle || b.label.toLowerCase().includes(needle) || b.id.includes(needle) || cat.label.toLowerCase().includes(needle)));
+            const items = RRAssemblyBlocks.BLOCKS.filter(b => b.cat === cat.id && (!needle || [b.label, this._t(b.label), b.id, cat.label, this._t(cat.label)].some(text => text.toLowerCase().includes(needle))));
             if (!items.length) return '';
             const collapsed = !needle && !!this.folded[cat.id];
             const tiles = items.map(b => {
@@ -651,8 +673,8 @@ class AssemblyBuilder {
             return `<div class="rr-asm-partrow${p.id === this.selectedId ? ' is-active' : ''}${p.visible ? '' : ' is-hidden'}${depth > 0 ? ' is-child' : ''}" data-pid="${rrEscapeHtml(p.id)}" draggable="true"${indent}>
                 ${depth > 0 ? `<span class="rr-asm-tree-branch" aria-hidden="true">↳</span>` : ''}
                 <span class="rr-asm-partico" data-row-block="${rrEscapeHtml(p.block || '')}">${ico}</span>
-                <span class="rr-asm-partname">${rrEscapeHtml(p.name)}</span>
-                ${parPart ? `<span class="rr-asm-badge rr-asm-badge-link" title="${rrEscapeHtml(this._t('Linked to {name}', { name: parPart.name }))}">⛓</span>` : ''}
+                <span class="rr-asm-partname">${rrEscapeHtml(this._partName(p))}</span>
+                ${parPart ? `<span class="rr-asm-badge rr-asm-badge-link" title="${rrEscapeHtml(this._t('Linked to {name}', { name: this._partName(parPart) }))}">⛓</span>` : ''}
                 ${p.motion && p.motion !== 'none' ? `<span class="rr-asm-badge rr-asm-badge-mot" title="${this._t('Part Motion')}">⟳</span>` : ''}
                 ${p.mirrorX ? `<span class="rr-asm-badge" title="${this._t('Mirrored across X')}">⇄</span>` : ''}
                 <button class="rr-asm-rowbtn rr-asm-visbtn${p.visible ? '' : ' is-off'}" data-act="vis" data-pid="${rrEscapeHtml(p.id)}" title="${this._t('Toggle visibility')}">${p.visible ? eyeOpenSvg : eyeOffSvg}</button>
@@ -712,11 +734,11 @@ class AssemblyBuilder {
                             ${parentChoices.map(({ part: cp, depth: cd }) => {
                                 const prefix = cd > 0 ? `${'· '.repeat(Math.min(cd, 3))}↳ ` : '';
                                 const motMark = cp.motion && cp.motion !== 'none' ? ' ⟳' : '';
-                                return `<option value="${rrEscapeHtml(cp.id)}"${sel.parentId === cp.id ? ' selected' : ''}>${rrEscapeHtml(prefix + cp.name + motMark)}</option>`;
+                                return `<option value="${rrEscapeHtml(cp.id)}"${sel.parentId === cp.id ? ' selected' : ''}>${rrEscapeHtml(prefix + this._partName(cp) + motMark)}</option>`;
                             }).join('')}
                         </select>
                     </div>
-                    ${linkedPar ? `<div class="rr-asm-bound-note">${this._t('Linked to')}: <strong>${rrEscapeHtml(linkedPar.name)}</strong> · ${rrEscapeHtml(linkStatusText)}</div>` : ''}
+                    ${linkedPar ? `<div class="rr-asm-bound-note">${this._t('Linked to')}: <strong>${rrEscapeHtml(this._partName(linkedPar))}</strong> · ${rrEscapeHtml(linkStatusText)}</div>` : ''}
                     ${hasRig && !linkedPar ? `
                     <div class="rr-asm-field">
                         <span class="rr-asm-flbl">${this._t('Attach Bone')}</span>
@@ -735,19 +757,26 @@ class AssemblyBuilder {
                         </select>
                     </div>
                     ${sel.motion && sel.motion !== 'none' ? sliderRow('motionSpeed', 'Speed', sel.motionSpeed ?? 1, -4, 4, 0.25, '×') : ''}
-                    ${['sway', 'tilt', 'hover', 'piston', 'recoil'].includes(sel.motion) ? sliderRow('motionAmp', 'Range', sel.motionAmp ?? 1, 0.1, 3, 0.1, '×') : ''}`;
+                    ${['sway', 'tilt', 'hover', 'piston', 'recoil'].includes(sel.motion) ? sliderRow('motionAmp', 'Range', sel.motionAmp ?? 1, 0.1, 3, 0.1, '×') : ''}
+                    ${!hasRig ? `
+                    <div class="rr-asm-quickrow" style="margin-top:6px">
+                        <label class="rr-asm-chk" title="${this._t('Animate whole body in Idle/Walk poses (uncheck for static props, consoles and machinery)')}">
+                            <input type="checkbox" data-prop="rootMotion"${this.recipe.rootMotion !== false ? ' checked' : ''}>
+                            <span>${this._t('Whole-Body Pose Sway')}</span>
+                        </label>
+                    </div>` : ''}`;
             }
             const curMatEntry = RRAssemblyBlocks.MATERIALS.find(([id]) => id === sel.material) || RRAssemblyBlocks.MATERIALS[0];
             inspectorCards = `
             <div class="lit-section rr-asm-card">
                 <div class="lit-section-header">
                     <span class="r3d-sec-title">${this._t('Transform')}</span>
-                    <span class="lit-section-meta">${rrEscapeHtml(isRigOwner ? 'RIG' : sel.block === 'glb' ? 'GLB' : sel.block === 'ai3d' ? 'AI 3D' : sel.block)}</span>
+                    <span class="lit-section-meta">${rrEscapeHtml(isRigOwner ? 'RIG' : sel.block === 'glb' ? 'GLB' : sel.block === 'ai3d' ? 'AI 3D' : this._t((RRAssemblyBlocks.BLOCKS.find(b => b.id === sel.block) || {}).label || sel.block))}</span>
                 </div>
                 <div class="lit-section-body rr-asm-cardbody">
                     <div class="rr-asm-field">
                         <span class="rr-asm-flbl">${this._t('Part Name')}</span>
-                        <input type="text" class="rr-input rr-asm-partname-in" data-prop="name" maxlength="48" value="${rrEscapeHtml(sel.name)}">
+                        <input type="text" class="rr-input rr-asm-partname-in" data-prop="name" maxlength="48" value="${rrEscapeHtml(this._partName(sel))}">
                     </div>
                     <div class="rr-asm-quickrow">
                         <label class="rr-asm-chk"><input type="checkbox" data-prop="mirrorX"${sel.mirrorX ? ' checked' : ''}${isRigOwner ? ' disabled' : ''}><span>${this._t('Mirror X Symmetry')}</span></label>
@@ -759,7 +788,7 @@ class AssemblyBuilder {
                     ${sliderRow('pos.1', 'Pos', sel.pos[1], -2, 10, 0.05, '', 'y')}
                     ${sliderRow('pos.2', 'Pos', sel.pos[2], -8, 8, 0.05, '', 'z')}
                     <div class="rr-asm-subgrp">${this._t('Rotation (Degrees)')}</div>
-                    ${sliderRow('rot.0', 'Pitch', sel.rot[0], -180, 180, 1, '', 'x')}
+                    ${sliderRow('rot.0', 'Pitch¦angle', sel.rot[0], -180, 180, 1, '', 'x')}
                     ${sliderRow('rot.1', 'Yaw', sel.rot[1], -180, 180, 1, '', 'y')}
                     ${sliderRow('rot.2', 'Roll', sel.rot[2], -180, 180, 1, '', 'z')}
                     <div class="rr-asm-subgrp rr-asm-subgrp-row">
@@ -774,7 +803,7 @@ class AssemblyBuilder {
                         <button class="rr-btn-chip rr-asm-mini" data-act="scale-up">×1.25</button>
                         <button class="rr-btn-chip rr-asm-mini" data-act="scale-down">×0.8</button>
                         <button class="rr-btn-chip rr-asm-mini" data-act="reset-rot">${this._t('Zero Rot')}</button>
-                        <span class="rr-asm-unit" style="margin-left:auto">Avg ${avgScale}×</span>
+                        <span class="rr-asm-unit" style="margin-left:auto">${this._t('Avg {scale}×', { scale: avgScale })}</span>
                     </div>
                 </div>
             </div>
@@ -1082,9 +1111,10 @@ class AssemblyBuilder {
         if (!p) return;
 
         if (prop === 'name') {
-            p.name = el.value.slice(0, 48);
+            const typed = el.value.slice(0, 48);
+            if (typed !== this._partName(p)) p.name = typed;
             const rowName = this.root.querySelector(`.rr-asm-partrow[data-pid="${CSS.escape(p.id)}"] .rr-asm-partname`);
-            if (rowName) rowName.textContent = p.name;
+            if (rowName) rowName.textContent = this._partName(p);
             if (committed) this._commit();
             return;
         }
@@ -1118,6 +1148,13 @@ class AssemblyBuilder {
         }
         if (prop === 'motion') {
             p.motion = el.value;
+            this._commit();
+            this._renderRightColumn();
+            this._queueRebuild();
+            return;
+        }
+        if (prop === 'rootMotion') {
+            this.recipe.rootMotion = !!el.checked;
             this._commit();
             this._renderRightColumn();
             this._queueRebuild();
@@ -1788,15 +1825,21 @@ class AssemblyBuilder {
                 if (wasTrans !== mat.transparent) mat.needsUpdate = true;
             } else if (prop === 'emissive' && (slot === 'main' || slot === 'glow')) {
                 if (p.emissive > 0.01 || slot === 'glow' || p.material === 'glow' || p.material === 'screen') {
-                    if (slot === 'main' && p.material !== 'screen') mat.emissive.set(p.color);
+                    if (slot === 'main' && p.material === 'custom' && mat.map) {
+                        mat.emissive.set(0xffffff);
+                        if (mat.emissiveMap !== mat.map) { mat.emissiveMap = mat.map; mat.needsUpdate = true; }
+                    } else if (slot === 'main' && p.material !== 'screen') {
+                        mat.emissive.set(p.color);
+                    }
                     mat.emissiveIntensity = slot === 'glow' ? Math.max(1.05, p.emissive || 1.35) : Math.max(0, p.emissive);
                 } else {
                     mat.emissive.set(0x000000);
                     mat.emissiveIntensity = 0;
+                    if (slot === 'main' && p.material === 'custom' && mat.emissiveMap) { mat.emissiveMap = null; mat.needsUpdate = true; }
                 }
             } else if (prop === 'color' && (slot === 'main' || slot === 'glass' || (slot === 'glow' && p.material === 'glow'))) {
                 if (!mat.map && !mat.vertexColors) mat.color.set(p.color);
-                if (p.material === 'glow' || p.emissive > 0.01) mat.emissive.set(p.color);
+                if ((p.material === 'glow' || p.emissive > 0.01) && !(p.material === 'custom' && mat.emissiveMap)) mat.emissive.set(p.color);
             } else if (prop === 'trim' && slot === 'trim') {
                 if (!mat.map) mat.color.set(p.trim);
             }
@@ -1935,8 +1978,12 @@ class AssemblyBuilder {
         const sel = bar.querySelector('.rr-asm-anim-sel');
         if (sel) {
             const cur = this._animPlaying ? this._animClip : '';
+            const poseLabel = name => {
+                const pose = RRAssemblyModel.ASSEMBLY_POSES.find(p => p.name === name);
+                return !pose ? name : this._t(pose.id === 'attack' ? 'Attack¦motion' : pose.label);
+            };
             const opts = `<option value="">${this._t('Bind Pose')}</option>`
-                + clips.map(c => `<option value="${rrEscapeHtml(c.name)}"${cur === c.name ? ' selected' : ''}>${rrEscapeHtml(c.name)}</option>`).join('');
+                + clips.map(c => `<option value="${rrEscapeHtml(c.name)}"${cur === c.name ? ' selected' : ''}>${rrEscapeHtml(poseLabel(c.name))}</option>`).join('');
             if (sel._lastOpts !== opts) { sel.innerHTML = opts; sel._lastOpts = opts; }
             sel.value = cur;
         }

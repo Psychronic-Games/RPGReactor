@@ -1011,7 +1011,7 @@ class DatabaseSystem1Editor {
             <div class="system-battle-mode-grid">
                 <label for="system-battle-mode"${mapOff ? ' style="opacity: 0.5;"' : ''}${lit('Battle mode')}</label>
                 <select id="system-battle-mode" class="database-field-value system-battle-mode"${mapOff ? ' disabled style="opacity: 0.5;"' : ''}>
-                    ${options([['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action'], ['firstPerson', 'First Person']], mode)}
+                    ${options([['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action¦battle'], ['firstPerson', 'First Person']], mode)}
                 </select>
                 <div class="system-battle-mode-hint"${lit(mapOff ? 'On-map battles are off in Reactor Features, so every battle is fought on the battle screen.'
                     : 'Classic is the separate battle screen; Tactical, Action and First Person fight on the map.')}</div>

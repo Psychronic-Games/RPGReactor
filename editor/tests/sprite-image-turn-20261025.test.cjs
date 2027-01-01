@@ -216,6 +216,8 @@ test('the page editor writes page.rrImage from its controls, and nothing for a p
         const html = editor.imageTurnRow(pg, 0, 'Left');
         assert.match(html, /class="image-dir-select"/);
         assert.match(html, /<option value="4" selected>Left<\/option>/);
+        const widths = html => html.match(/image-fit-words[^>]*>.*?<\/span><\/span>/g);
+        assert.deepEqual(widths(editor.imageTurnRow({ image: { ...pg.image, direction: 6, rrDir8: 3 } }, 0, 'Lower Right')), widths(html), 'the dropdowns keep one width whichever direction is picked');
         assert.equal((html.match(/image-pattern-select[\s\S]*?<\/select>/)[0].match(/<option/g) || []).length, 3);
         assert.match(html, /<option value="1" selected>2<\/option>/, 'Frame counts from 1; the stored pattern stays 0-based');
         // The usual angles in the theme's dropdown (a <datalist> was the browser's own, unthemed list), Custom for any other.

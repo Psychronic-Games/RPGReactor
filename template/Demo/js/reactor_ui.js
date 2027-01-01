@@ -69,7 +69,9 @@
         actorCommand: ["attack", "skillTypes", "skillType", "guard", "item", "escape", "skill", "commonEvent"],
         partyCommand: ["fight", "escape", "commonEvent"]
     };
-    ReactorUI.GAUGE_KINDS = ["hp", "mp", "tp", "exp", "mhp", "mmp", "atk", "def", "mat", "mdf", "agi", "luk", "variable"];
+    ReactorUI.VEHICLE_GAUGES = ["vehicleHp", "vehicleMp", "vehicleTp", "vehicleSpeed", "vehicleThrottle", "vehicleAltitude"];
+    ReactorUI.GAUGE_KINDS = ["hp", "mp", "tp", "exp", "mhp", "mmp", "atk", "def", "mat", "mdf", "agi", "luk", "variable", ...ReactorUI.VEHICLE_GAUGES];
+    ReactorUI.VEHICLE_CONDITION_FILTERS = ["any", "ground", "water", "air", "flying", "armed", "motorcycle", "car", "tank", "boat", "airship", "shuttle", "plane", "hover"];
     ReactorUI.LIST_SOURCES = ["party", "vehicles", "inventory", "skills", "actorParameters", "actorEquipment", "actorStates", "options", "saveSlots", "variableRange", "literal",
         "itemCategories", "skillTypes", "equipCandidates", "shopGoods", "shopSell"];
     ReactorUI.INVENTORY_CATEGORIES = ["all", "item", "weapon", "armor", "keyItem"];
@@ -706,13 +708,14 @@
 
     ReactorUI.normalizeCondition = function(raw) {
         const source = raw && typeof raw === "object" ? raw : {};
-        const type = oneOf(source.type, ["always", "never", "saveExists", "switch", "variable", "script"], "always");
+        const type = oneOf(source.type, ["always", "never", "saveExists", "switch", "variable", "inVehicle", "script"], "always");
         return {
             type,
             id: Math.max(0, Math.floor(finite(source.id, 0))),
             on: source.on !== false,
             op: oneOf(source.op, ["==", "!=", ">", ">=", "<", "<="], "=="),
             value: finite(source.value, 0),
+            vehicleFilter: oneOf(source.vehicleFilter, this.VEHICLE_CONDITION_FILTERS, "any"),
             script: text(source.script, "")
         };
     };
@@ -1513,6 +1516,17 @@
                     case "<=": return value <= target;
                     default: return value === target;
                 }
+            }
+            case "inVehicle": {
+                const info = this.vehicleTelemetry();
+                if (!info.active) return false;
+                if (condition.id > 0) return info.id === condition.id;
+                const filter = condition.vehicleFilter || "any";
+                if (filter === "any") return true;
+                if (filter === "flying") return info.flying;
+                if (filter === "armed") return info.armed;
+                if (filter === "ground" || filter === "water" || filter === "air") return info.medium === filter;
+                return info.kind === filter;
             }
             case "script": {
                 const fn = this.compileCondition(condition.script);
@@ -2792,14 +2806,141 @@
         });
     };
 
+    // Reusable telemetry snapshot for {vehicle.*} text tokens, vehicle* gauges, and inVehicle visibility conditions.
+    ReactorUI._vehicleTelemetry = {
+        active: false, id: 0, name: "", kind: "", medium: "ground", flying: false, armed: false,
+        speed: 0, topSpeed: 0, speedPct: 0, throttle: 0, altitude: 0, ceiling: 100,
+        heading: 0, compass: "N", hp: 0, mhp: 0, mp: 0, mmp: 0, tp: 0,
+        seats: 1, riders: 1, warn: 0, warning: "", status: ""
+    };
+    const COMPASS_POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+    /** Live telemetry of the vehicle the player is currently riding (Reactor custom vehicle or stock boat/ship/airship). */
+    ReactorUI.vehicleTelemetry = function() {
+        const out = this._vehicleTelemetry;
+        out.active = false; out.id = 0; out.name = ""; out.kind = ""; out.medium = "ground";
+        out.flying = false; out.armed = false; out.speed = 0; out.topSpeed = 0; out.speedPct = 0;
+        out.throttle = 0; out.altitude = 0; out.ceiling = 100; out.heading = 0; out.compass = "N";
+        out.hp = 0; out.mhp = 0; out.mp = 0; out.mmp = 0; out.tp = 0;
+        out.seats = 1; out.riders = 1; out.warn = 0; out.warning = ""; out.status = "";
+
+        const p = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
+        if (!p || !p._vehicleType || p._vehicleType === "walk") return out;
+
+        const V = window.ReactorVehicles;
+        if (p._vehicleType === "reactor") {
+            const ride = V && typeof V.ridden === "function" ? V.ridden() : null;
+            if (!ride) return out;
+            const d = p._rrDrive || null;
+            const vType = V && typeof V.type === "function" && ride._rrVehicle ? V.type(ride._rrVehicle) : null;
+            const C = V && V.Combat;
+            let own = null;
+            const crafts = C && typeof C.crafts === "function" ? C.crafts() : null;
+            if (crafts) for (let i = 0; i < crafts.length; i++) if (crafts[i].event === ride) { own = crafts[i]; break; }
+            const battler = (own && own.battler) || ride._rrBattler || (typeof $gameParty !== "undefined" && $gameParty && $gameParty.leader ? $gameParty.leader() : null);
+            out.active = true;
+            out.id = Number(ride._rrVehicle) || (vType && vType.id) || 0;
+            out.name = (vType && vType.name) || (battler && battler.name ? battler.name() : "");
+            out.kind = (vType && vType.kind) || "motorcycle";
+            out.medium = (vType && vType.medium) || "ground";
+            out.flying = !!(d && (d.fly > 0 || d.air));
+            out.armed = !!(C && typeof C.isArmed === "function" && C.isArmed(ride));
+            out.speed = d ? Math.abs(finite(d.v, 0)) : Math.abs(finite(ride._rrSpeed, 0));
+            out.topSpeed = (own && own.top > 0) ? own.top : ((vType && vType.handling && vType.handling.speed > 0) ? vType.handling.speed : 0);
+            out.speedPct = out.topSpeed > 0 ? clamp(Math.round(out.speed / out.topSpeed * 100), 0, 100) : 0;
+            out.throttle = d ? clamp(Math.round(finite(d.thr, 0) * 100), 0, 100) : 0;
+            out.altitude = d ? finite(d.alt, 0) : finite(ride._reactorAlt, 0);
+            out.ceiling = (vType && vType.flight && vType.flight.ceiling > 0) ? vType.flight.ceiling : 200;
+            const fx = d && Number.isFinite(d.fx) ? d.fx : Math.sin(finite(ride._rrYaw, 0));
+            const fz = d && Number.isFinite(d.fz) ? d.fz : -Math.cos(finite(ride._rrYaw, 0));
+            let deg = Math.round((Math.atan2(fx, -fz) * 180 / Math.PI + 360) % 360);
+            if (deg >= 360) deg = 0;
+            out.heading = deg;
+            out.compass = COMPASS_POINTS[Math.round(deg / 45) % 8];
+            out.hp = battler ? Math.max(0, Math.round(battler.hp)) : 0;
+            out.mhp = battler ? Math.max(0, Math.round(battler.mhp)) : 0;
+            out.mp = battler ? Math.max(0, Math.round(battler.mp)) : 0;
+            out.mmp = battler ? Math.max(0, Math.round(battler.mmp)) : 0;
+            out.tp = battler ? Math.max(0, Math.round(battler.tp)) : 0;
+            out.seats = V && typeof V.seatsOf === "function" ? Math.max(1, Number(V.seatsOf(ride)) || 1) : Math.max(1, Number(vType && vType.seats) || 1);
+            const partySize = typeof $gameParty !== "undefined" && $gameParty && $gameParty.members ? $gameParty.members().length : 1;
+            out.riders = Math.min(out.seats, Math.max(1, partySize));
+            out.warn = d && d.air ? finite(d.warn, 0) : 0;
+            out.warning = out.warn === 2 ? "STALL" : out.warn === 1 ? "LOW SPEED" : "";
+            out.status = out.flying ? "Airborne" : out.medium === "water" ? "Water" : "Grounded";
+            return out;
+        }
+
+        // Stock RPG Maker vehicles (boat, ship, airship)
+        const vTypeKey = p._vehicleType;
+        if (vTypeKey === "boat" || vTypeKey === "ship" || vTypeKey === "airship") {
+            const stock = typeof $dataSystem !== "undefined" && $dataSystem ? $dataSystem[vTypeKey] : null;
+            const ext = stock && stock.reactorVehicle ? stock.reactorVehicle : null;
+            const leader = typeof $gameParty !== "undefined" && $gameParty && $gameParty.leader ? $gameParty.leader() : null;
+            const veh = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.vehicle === "function" ? $gameMap.vehicle(vTypeKey) : null;
+            out.active = true;
+            out.id = vTypeKey === "boat" ? -3 : vTypeKey === "ship" ? -2 : -1;
+            out.name = (ext && ext.name) || (vTypeKey === "boat" ? "Boat" : vTypeKey === "ship" ? "Ship" : "Airship");
+            out.kind = vTypeKey === "ship" ? "boat" : vTypeKey;
+            out.medium = vTypeKey === "airship" ? "air" : "water";
+            out.flying = vTypeKey === "airship" && (!veh || !veh._driving || veh._altitude > 0);
+            out.altitude = veh && Number.isFinite(veh._altitude) ? veh._altitude : 0;
+            out.ceiling = 48;
+            out.speed = p.isMoving && p.isMoving() ? (p.realMoveSpeed ? p.realMoveSpeed() * 3 : 12) : 0;
+            out.topSpeed = (p.moveSpeed ? p.moveSpeed() * 3 : 15);
+            out.speedPct = out.topSpeed > 0 ? clamp(Math.round(out.speed / out.topSpeed * 100), 0, 100) : 0;
+            const dir = p.direction ? p.direction() : 2;
+            out.heading = dir === 8 ? 0 : dir === 6 ? 90 : dir === 2 ? 180 : 270;
+            out.compass = COMPASS_POINTS[Math.round(out.heading / 45) % 8];
+            out.hp = leader ? leader.hp : 0; out.mhp = leader ? leader.mhp : 0;
+            out.mp = leader ? leader.mp : 0; out.mmp = leader ? leader.mmp : 0;
+            out.tp = leader ? leader.tp : 0;
+            const partySize = typeof $gameParty !== "undefined" && $gameParty && $gameParty.members ? $gameParty.members().length : 1;
+            out.seats = Math.max(4, partySize);
+            out.riders = partySize;
+            out.status = out.flying ? "Airborne" : out.medium === "water" ? "Water" : "Grounded";
+        }
+        return out;
+    };
+
+    ReactorUI.vehicleTextValue = function(token) {
+        const info = this.vehicleTelemetry();
+        if (!info.active) return "";
+        switch (String(token).toLowerCase()) {
+            case "name": return info.name;
+            case "kind": return info.kind;
+            case "medium": return info.medium;
+            case "speed": return String(Math.round(info.speed));
+            case "topspeed": return String(Math.round(info.topSpeed));
+            case "speedpct": return String(info.speedPct);
+            case "throttle": return String(info.throttle);
+            case "altitude": return String(Math.round(info.altitude));
+            case "heading": return String(info.heading).padStart(3, "0");
+            case "compass": return info.compass;
+            case "hp": return String(info.hp);
+            case "mhp": case "maxhp": return String(info.mhp);
+            case "mp": return String(info.mp);
+            case "mmp": case "maxmp": return String(info.mmp);
+            case "tp": return String(info.tp);
+            case "seats": return String(info.seats);
+            case "riders": return String(info.riders);
+            case "armed": return info.armed ? "Armed" : "Unarmed";
+            case "warning": return info.warning;
+            case "status": return info.status;
+            default: return "";
+        }
+    };
+
     ReactorUI.resolveActorTokens = function(value, node, scene) {
         // No brace, no token: nothing to look up (this runs for every label, every frame it may change).
         const source = String(value == null ? "" : value);
         if (source.indexOf("{") < 0) return source;
         const actor = this.resolveActor(node, scene);
         const contextBound = this.resolveContextTokens(value, node, scene);
-        return contextBound.replace(/\{actor\.(name|nickname|class|level|profile|hp|mp|tp|mhp|maxHp|mmp|maxMp|maxTp|currentExp|totalExp|nextExp|nextRequiredExp|atk|def|mat|mdf|agi|luk)\}/gi,
+        const actorBound = contextBound.replace(/\{actor\.(name|nickname|class|level|profile|hp|mp|tp|mhp|maxHp|mmp|maxMp|maxTp|currentExp|totalExp|nextExp|nextRequiredExp|atk|def|mat|mdf|agi|luk)\}/gi,
             (match, token) => this.actorTextValue(actor, token));
+        return actorBound.replace(/\{vehicle\.(name|kind|medium|speed|topSpeed|speedPct|throttle|altitude|heading|compass|hp|mhp|maxHp|mp|mmp|maxMp|tp|seats|riders|armed|warning|status)\}/gi,
+            (match, token) => this.vehicleTextValue(token));
     };
 
     // Party codes are slot-based like \P[n] and resolve before the stock
@@ -3492,7 +3633,7 @@
             this._uiGauge = new (ReactorUI.gaugeSpriteClass())(node);
             this.addInnerChild(this._uiGauge);
         }
-        const battler = node.gauge === "variable" ? null : ReactorUI.resolveActor(node, this._uiScene);
+        const battler = (node.gauge === "variable" || ReactorUI.VEHICLE_GAUGES.includes(node.gauge)) ? null : ReactorUI.resolveActor(node, this._uiScene);
         this._uiGauge.setup(battler, node.gauge);
         this._uiGaugeBattler = battler;
     };
@@ -3575,6 +3716,7 @@
             }
         };
         P.isVariable = function() { return this._uiNode.gauge === "variable"; };
+        P.isVehicleGauge = function() { return ReactorUI.VEHICLE_GAUGES.includes(this._uiNode.gauge); };
         P.isExp = function() { return this._uiNode.gauge === "exp"; };
         P.isActorParam = function() { return ReactorUI.ACTOR_PARAMS.includes(this._uiNode.gauge); };
         P.bitmapWidth = function() { return Math.max(1, this._uiNode.width); };
@@ -3586,6 +3728,9 @@
         P.gaugeX = function() { return this._uiNode.showLabel ? Sprite_Gauge.prototype.gaugeX.call(this) : 0; };
         P.label = function() {
             if (this._uiNode.label) return this._uiNode.label;
+            if (this.isVehicleGauge()) {
+                return { vehicleHp: "HP", vehicleMp: "MP", vehicleTp: "TP", vehicleSpeed: "SPD", vehicleThrottle: "THR", vehicleAltitude: "ALT" }[this._uiNode.gauge] || "";
+            }
             if (this.isExp()) return typeof TextManager !== "undefined" ? TextManager.expA : "EXP";
             if (this.isActorParam()) {
                 const id = ReactorUI.ACTOR_PARAMS.indexOf(this._uiNode.gauge);
@@ -3595,18 +3740,32 @@
         };
         P.measureLabelWidth = function() {
             if (this.label().includes("\\")) return Math.ceil(ReactorUI.gaugeLabelRenderer(this).textSizeEx(this.label()).width);
-            if (!this.isVariable()) return Sprite_Gauge.prototype.measureLabelWidth.call(this);
+            if (!this.isVariable() && !this.isVehicleGauge()) return Sprite_Gauge.prototype.measureLabelWidth.call(this);
             this.setupLabelFont();
             return Math.ceil(this.bitmap.measureTextWidth(this.label()));
         };
         P.isValid = function() {
             if (this.isVariable()) return true;
+            if (this.isVehicleGauge()) return ReactorUI.vehicleTelemetry().active;
             if (this.isExp() || this.isActorParam()) return !!this._battler;
             if (this._statusType === "tp") return !!this._battler;
             return Sprite_Gauge.prototype.isValid.call(this);
         };
         P.currentValue = function() {
             if (this.isVariable()) return Number($gameVariables.value(this._uiNode.variableId)) || 0;
+            if (this.isVehicleGauge()) {
+                const info = ReactorUI.vehicleTelemetry();
+                if (!info.active) return 0;
+                switch (this._uiNode.gauge) {
+                    case "vehicleHp": return info.hp;
+                    case "vehicleMp": return info.mp;
+                    case "vehicleTp": return info.tp;
+                    case "vehicleSpeed": return Math.round(info.speed);
+                    case "vehicleThrottle": return info.throttle;
+                    case "vehicleAltitude": return Math.max(0, Math.round(info.altitude));
+                    default: return 0;
+                }
+            }
             if (this.isExp()) {
                 if (!this._battler || (this._battler.isMaxLevel && this._battler.isMaxLevel())) return this._battler ? 1 : 0;
                 return Math.max(0, this._battler.currentExp() - this._battler.currentLevelExp());
@@ -3616,6 +3775,18 @@
         };
         P.currentMaxValue = function() {
             if (this.isVariable()) return this._uiNode.maxVariableId > 0 ? Math.max(1, Number($gameVariables.value(this._uiNode.maxVariableId)) || 0) : this._uiNode.max;
+            if (this.isVehicleGauge()) {
+                const info = ReactorUI.vehicleTelemetry();
+                switch (this._uiNode.gauge) {
+                    case "vehicleHp": return Math.max(1, info.mhp || 100);
+                    case "vehicleMp": return Math.max(1, info.mmp || 100);
+                    case "vehicleTp": return 100;
+                    case "vehicleSpeed": return Math.max(1, Math.round(info.topSpeed) || this._uiNode.max || 100);
+                    case "vehicleThrottle": return 100;
+                    case "vehicleAltitude": return Math.max(1, Math.round(info.ceiling) || this._uiNode.max || 200);
+                    default: return Math.max(1, this._uiNode.max || 100);
+                }
+            }
             if (this.isExp()) {
                 if (!this._battler || (this._battler.isMaxLevel && this._battler.isMaxLevel())) return 1;
                 return Math.max(1, this._battler.nextLevelExp() - this._battler.currentLevelExp());
@@ -8177,20 +8348,69 @@
     // The craft past which a pilot's mode is a wreck (reactor_vehicles_combat.js WRECK).
     const PILOT_WRECK = 4;
 
-    /** The ridden vehicle while the player drives or flies freely, else null. A battle on the map that is not in the air (a Tactical one aboard) has its own HUD. */
+    /** The ridden vehicle while the player drives or flies freely (or a stock boat/ship/airship with a bound Vehicle Interface), else null. A battle on the map that is not in the air (a Tactical one aboard) has its own HUD. */
     ReactorUI.flightNow = function() {
         const p = typeof $gamePlayer !== "undefined" ? $gamePlayer : null, d = p ? p._rrDrive : null;
-        if (!p || p._vehicleType !== "reactor" || !p._rrFree || !d) return null;
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
         if (fight && fight._active && !fight._air && typeof fight.isHere === "function" && fight.isHere()) return null;
+        const key = p && p._vehicleType;
+        if ((key === "boat" || key === "ship" || key === "airship") && typeof $dataSystem !== "undefined" && $dataSystem) {
+            const ext = $dataSystem[key] && $dataSystem[key].reactorVehicle;
+            if (ext && Number.isInteger(ext.interfaceId) && ext.interfaceId > 0) {
+                return { _rrStockVehicle: key, _realX: p._realX || 0, _realY: p._realY || 0, _reactorAlt: 0 };
+            }
+        }
+        if (!p || p._vehicleType !== "reactor" || !p._rrFree || !d) return null;
         const V = window.ReactorVehicles;
         return V && typeof V.ridden === "function" ? V.ridden() || null : null;
     };
 
-    /** Whether a Flight HUD is up on the map scene: the free flight's sights and the dogfight's own bars give way to it. */
+    /** Whether a Flight/Vehicle HUD is up on the map scene: the free flight's sights and the dogfight's own bars give way to it. */
     ReactorUI.flightHudShown = function() {
         const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
         return !!(scene && scene._reactorFlightHud);
+    };
+
+    /** True when the currently ridden vehicle explicitly chose "(None)" for its interface (interfaceId === -1). */
+    ReactorUI.vehicleHudSuppressed = function() {
+        const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
+        return !!(scene && scene._reactorFlightHudNone);
+    };
+
+    /**
+     * Resolve the User Interface record for the currently ridden vehicle:
+     *   - vehicle.interfaceId === -1  -> null (explicitly None; suppresses HUD)
+     *   - vehicle.interfaceId > 0     -> that UserInterfaces.json record (flight or overlay presentation)
+     *   - vehicle.interfaceId === 0 / unset -> System's default Flight/Vehicle HUD (`actionInterface("flight")`)
+     */
+    ReactorUI.vehicleInterfaceFor = function(ride) {
+        const V = window.ReactorVehicles;
+        const vId = ride && ride._rrVehicle ? Number(ride._rrVehicle) : 0;
+        const rawVehicle = vId > 0 && typeof $dataReactorVehicles !== "undefined" && Array.isArray($dataReactorVehicles)
+            ? $dataReactorVehicles[vId] : null;
+        const vType = V && typeof V.type === "function" && vId > 0 ? V.type(vId) : null;
+        let interfaceId = rawVehicle && Number.isInteger(rawVehicle.interfaceId)
+            ? rawVehicle.interfaceId
+            : (vType && Number.isInteger(vType.interfaceId) ? vType.interfaceId : 0);
+        // Stock vehicles (boat/ship/airship) can also bind an interface on System[key].reactorVehicle.interfaceId.
+        if (!vId && typeof $gamePlayer !== "undefined" && $gamePlayer && typeof $dataSystem !== "undefined" && $dataSystem) {
+            const key = $gamePlayer._vehicleType;
+            const ext = (key === "boat" || key === "ship" || key === "airship") && $dataSystem[key] && $dataSystem[key].reactorVehicle;
+            if (ext && Number.isInteger(ext.interfaceId)) interfaceId = ext.interfaceId;
+        }
+        if (interfaceId === -1) return { none: true, record: null, key: "none" };
+        if (interfaceId > 0) {
+            const list = window.$dataUserInterfaces;
+            const raw = Array.isArray(list) ? list[interfaceId] : null;
+            if (raw && typeof raw === "object") {
+                const record = this.normalizeInterface(raw);
+                if (record.id === interfaceId && (record.mode === "flight" || record.mode === "overlay")) {
+                    return { none: false, record, key: "id:" + interfaceId };
+                }
+            }
+        }
+        const fallback = this.actionInterface("flight");
+        return { none: false, record: fallback, key: fallback ? "default:" + fallback.id : "default:0" };
     };
 
     /** How far the aim cursor reaches (a share of the screen's smaller side) while a Flight HUD with a Reticle is up; 0 otherwise. */
@@ -8321,7 +8541,7 @@
 
     /** The flight object filled in place for this frame, from the ride, the map's craft and the map. */
     ReactorUI.fillFlight = function(hud, data, state, ride) {
-        const shared = ActionHud(), p = $gamePlayer, d = p._rrDrive, V = window.ReactorVehicles, SIDE = shared.SIDE;
+        const shared = ActionHud(), p = $gamePlayer, d = (p && p._rrDrive) || {}, V = window.ReactorVehicles, SIDE = shared.SIDE;
         const C = V && V.Combat, crafts = C && typeof C.crafts === "function" ? C.crafts() : null, num = finiteOr;
         let own = null;
         if (crafts) for (let i = 0; i < crafts.length; i++) if (crafts[i].event === ride) { own = crafts[i]; break; }
@@ -8781,18 +9001,28 @@
         }
     };
 
-    /** Once a frame on the map: the Flight HUD exists exactly while the player flies freely. */
+    /** Once a frame on the map: the Vehicle / Flight HUD exists while the player drives or flies a vehicle. */
     ReactorUI.updateFlightScene = function(scene) {
         const ride = this.flightNow();
         let hud = scene._reactorFlightHud;
         if (!ride) {
             if (hud) this.destroyFlightHud(scene, hud);
             scene._reactorFlightHud = null;
+            scene._reactorFlightHudNone = false;
+            scene._reactorFlightHudKey = null;
             return;
         }
+        const resolved = this.vehicleInterfaceFor(ride);
+        if (scene._reactorFlightHudKey !== resolved.key) {
+            if (hud) this.destroyFlightHud(scene, hud);
+            scene._reactorFlightHud = hud = null;
+            scene._reactorFlightHudNone = !!resolved.none;
+            scene._reactorFlightHudKey = resolved.key;
+        }
+        if (resolved.none) return;
         if (hud === null || hud === undefined) {
             if (!scene._windowLayer || !ActionHud()) return;
-            const record = this.actionInterface("flight");
+            const record = resolved.record;
             scene._reactorFlightHud = hud = record ? this.createFlightHud(scene, record) : false;
             // Made on this frame, drawn from the next.
             if (hud) { for (const window of hud._nodeWindows) window.visible = false; return; }

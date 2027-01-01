@@ -30,12 +30,12 @@ class DatabaseControlsEditor {
     static DEFAULT_GAMEPAD = { 0: 'ok', 1: 'cancel', 2: 'shift', 3: 'menu', 4: 'pageup', 5: 'pagedown', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
     // An Action battle's own keys and buttons (runtime/reactor_controls.js: the same names and defaults).
     static BATTLE_ACTIONS = [
-        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload'], ['weapon', 'Next weapon'], ['lock', 'Lock on'],
+        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload¦weapon'], ['weapon', 'Next weapon'], ['lock', 'Lock on'],
         ['hotbar1', 'Hotbar {n}'], ['hotbar2', 'Hotbar {n}'], ['hotbar3', 'Hotbar {n}'], ['hotbar4', 'Hotbar {n}'],
         ['hotbar5', 'Hotbar {n}'], ['hotbar6', 'Hotbar {n}'], ['hotbar7', 'Hotbar {n}'], ['hotbar8', 'Hotbar {n}']
     ];
     static BATTLE_PAD_ACTIONS = [
-        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload'], ['weapon', 'Next weapon'], ['lock', 'Lock on'], ['menu', 'Menu'],
+        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload¦weapon'], ['weapon', 'Next weapon'], ['lock', 'Lock on'], ['menu', 'Menu'],
         ['hotbar1', 'Hotbar {n}'], ['hotbar2', 'Hotbar {n}'], ['hotbar3', 'Hotbar {n}'], ['hotbar4', 'Hotbar {n}'],
         ['hotbar5', 'Hotbar {n}'], ['hotbar6', 'Hotbar {n}'], ['hotbar7', 'Hotbar {n}'], ['hotbar8', 'Hotbar {n}']
     ];
@@ -58,10 +58,10 @@ class DatabaseControlsEditor {
     static DEFAULT_TACTICAL_KEYS = { 33: 'viewLeft', 81: 'viewLeft', 34: 'viewRight', 69: 'viewRight', 87: 'panUp', 65: 'panLeft', 83: 'panDown', 68: 'panRight', 17: 'level', 18: 'level', 9: 'unit', 16: 'skip', 71: 'grapple' };
     static DEFAULT_TACTICAL_BUTTONS = { 4: 'viewLeft', 5: 'viewRight', 2: 'skip', 11: 'level', 10: 'unit' };
     // The keys of `reactorControls` this page writes; any other (a hand-written key) is kept as it is.
-    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'crouchKeys', 'crouchButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons', 'lookSensitivity', 'lookInvert'];
+    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'crouchKeys', 'crouchButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons', 'lookSensitivity', 'lookInvert', 'viewZoom'];
     // The look behind or through the player (runtime/reactor_3d.js `lookSetting`): how fast it turns, a multiplier
     // the game holds between these, and whether up and down are swapped. Not keys or buttons: the reset leaves them.
-    static LOOK = ['lookSensitivity', 'lookInvert'];
+    static LOOK = ['lookSensitivity', 'lookInvert', 'viewZoom'];
     static LOOK_SPEED = { min: 0.1, max: 5, step: 0.1, stock: 1 };
 
     /** The look speed a value stands for: within the game's range, the stock one for anything that is no number. */
@@ -139,7 +139,9 @@ class DatabaseControlsEditor {
             actionKeys: own.actionKeys && typeof own.actionKeys === 'object' ? Object.assign({}, own.actionKeys) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_KEYS),
             actionButtons: own.actionButtons && typeof own.actionButtons === 'object' ? Object.assign({}, own.actionButtons) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS),
             lookSensitivity: DatabaseControlsEditor.lookSpeedOf(own.lookSensitivity),
-            lookInvert: own.lookInvert === true
+            lookInvert: own.lookInvert === true,
+            // Whether the player may bring the third person view nearer or further off (the mouse wheel, + and -).
+            viewZoom: own.viewZoom !== false
         };
     }
 
@@ -163,6 +165,7 @@ class DatabaseControlsEditor {
         // The look's speed and its inversion are stored only where they differ from the game's own (1, not inverted).
         if (DatabaseControlsEditor.lookSpeedOf(controls.lookSensitivity) !== DatabaseControlsEditor.LOOK_SPEED.stock) next.lookSensitivity = DatabaseControlsEditor.lookSpeedOf(controls.lookSensitivity);
         if (controls.lookInvert === true) next.lookInvert = true;
+        if (controls.viewZoom === false) next.viewZoom = false;
         // A Tactical battle's are stored only where they differ from what the ordinary keys and buttons give it.
         if (controls.tacticalKeysOwn && controls.tacticalKeys && !same(controls.tacticalKeys, DatabaseControlsEditor.tacticalFrom(controls.keys, null, DatabaseControlsEditor.TACTICAL_VIEW_KEYS))) next.tacticalKeys = controls.tacticalKeys;
         if (controls.tacticalButtonsOwn && controls.tacticalButtons && !same(controls.tacticalButtons, DatabaseControlsEditor.tacticalFrom(controls.gamepad, DatabaseControlsEditor.DEFAULT_TACTICAL_BUTTONS))) next.tacticalButtons = controls.tacticalButtons;
@@ -289,6 +292,7 @@ class DatabaseControlsEditor {
                         <div class="rr-controls-form rr-controls-look">
                             <label>${rrEscapeHtml(tt('Look speed'))}</label><div><input type="number" class="database-field-value rr-controls-look-speed" min="${DatabaseControlsEditor.LOOK_SPEED.min}" max="${DatabaseControlsEditor.LOOK_SPEED.max}" step="${DatabaseControlsEditor.LOOK_SPEED.step}" value="${controls.lookSensitivity}"> <span class="rr-controls-unit">×</span></div>
                             <label class="rr-controls-check"><input type="checkbox" class="rr-controls-look-invert"${controls.lookInvert ? ' checked' : ''}> ${rrEscapeHtml(tt('Invert look'))}</label>
+                            <label class="rr-controls-check" title="${rrEscapeHtml(tt('The mouse wheel, or the + and - keys, move the third person camera nearer or further away. The choice is kept with the player’s options.'))}"><input type="checkbox" class="rr-controls-view-zoom"${controls.viewZoom ? ' checked' : ''}> ${rrEscapeHtml(tt('Players can zoom the third person view'))}</label>
                         </div>
                     </div>
                 </div>
@@ -421,6 +425,8 @@ class DatabaseControlsEditor {
         });
         const invert = root.querySelector('.rr-controls-look-invert');
         if (invert) invert.addEventListener('change', () => { const c = this.controls(); c.lookInvert = invert.checked; this.saveControls(c); });
+        const zoom = root.querySelector('.rr-controls-view-zoom');
+        if (zoom) zoom.addEventListener('change', () => { const c = this.controls(); c.viewZoom = zoom.checked; this.saveControls(c); });
     }
 
     /** The Physics and Swimming cards' controls, wherever they stand. */

@@ -89,6 +89,7 @@ test('a preset gives an existing light its look and nothing else; the Sun is one
     // Every locale names the preset and the two groups.
     const i18n = read('editor/src/I18nManager.js');
     for (const key of ['lit.preset.sun', 'lit.types', 'lit.presets']) {
-        assert.equal((i18n.match(new RegExp('"' + key.replace('.', '\\.') + '": "', 'g')) || []).length, 18, key + ' in 18 locales');
+        const named = new Set([...i18n.matchAll(/^Object\.assign\(RR_I18N_STRINGS\["([^"]+)"\], (.*)$/gm)].filter(m => m[2].includes('"' + key + '": "')).map(m => m[1]));
+        assert.equal(named.size, 18, key + ' in 18 locales');
     }
 });

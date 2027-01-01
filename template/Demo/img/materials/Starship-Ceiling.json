@@ -1,0 +1,8 @@
+{
+  "normal": "Starship-Ceiling_normal.png",
+  "roughness": "Starship-Ceiling_rough.png",
+  "scale": 5,
+  "gloss": 0.45,
+  "reflect": 0.08,
+  "normalStrength": 1
+}

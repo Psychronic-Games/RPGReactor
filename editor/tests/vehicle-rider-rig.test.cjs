@@ -20,7 +20,7 @@ test('the rider is a marker-only kind of five dots, listed with the others', () 
     assert.ok(rider.markers.every(marker => marker.surface), 'each lands on the surface under the pointer');
     assert.deepStrictEqual(rider.bones({}), [], 'nothing is bound');
     const listed = ModelRigger.templates();
-    assert.deepStrictEqual(listed.filter(entry => entry.vehicle).map(entry => entry.id), ['rider']);
+    assert.deepStrictEqual(listed.filter(entry => entry.vehicle).map(entry => entry.id), ['rider', 'sitter'], 'a rider, and someone on furniture');
     assert.strictEqual(listed.find(entry => entry.id === 'rider').bones, false);
     assert.strictEqual(listed.find(entry => entry.id === 'humanoid').vehicle, false);
 });
@@ -80,9 +80,9 @@ test('written through the shared model merge, the file keeps its other keys, in 
 
 test('every model opens the Rig tool on the full list of kinds; a skeleton on a model with carved parts is refused at Save, and said in the bar', () => {
     const source = fs.readFileSync(path.join(root, 'editor/src/database/Database3DEditor.js'), 'utf8');
-    const enter = source.slice(source.indexOf('    enterRigMode(faceOnly = false) {'), source.indexOf('    /** Whether the model\'s file gives a rider a seat'));
+    const enter = source.slice(source.indexOf('    enterRigMode(faceOnly = false) {'), source.indexOf('    /** Whether the dots are a piece of furniture'));
     assert.doesNotMatch(enter, /Remove carved parts before rigging/, 'the tool is not refused for carved parts');
-    assert.match(enter, /this\._rigTemplate = saved \|\| \(this\._hasRiderSeat\(\) \? 'rider' : \(this\._rigTemplate \|\| 'humanoid'\)\);/, 'it opens on the kind the model already has');
+    assert.match(enter, /this\._rigTemplate = saved \|\| \(this\._hasRiderSeat\('furniture'\) \? 'sitter' : this\._hasRiderSeat\(\) \? 'rider' : \(this\._rigTemplate \|\| 'humanoid'\)\);/, 'it opens on the kind the model already has');
     const bar = source.slice(source.indexOf('    renderRigBar() {'), source.indexOf('    /**', source.indexOf('    renderRigBar() {') + 10));
     assert.match(bar, /for \(const entry of ModelRigger\.templates\(\)\) \{\s+const option = document\.createElement\('option'\);/, 'no kind is left out of the list for any model');
     assert.match(bar, /bind\.disabled = carved;/);
@@ -94,6 +94,7 @@ test('every model opens the Rig tool on the full list of kinds; a skeleton on a 
     const seat = sidecar => Editor.prototype._hasRiderSeat.call({ _sidecarObject: () => sidecar });
     assert.strictEqual(seat({ vehicle: { seats: [{ seat: { at: [0, 1, 0] } }] } }), true);
     assert.strictEqual(seat({ vehicle: { forward: 'x' } }), false);
+    assert.strictEqual(seat({ furniture: { seats: [{ seat: { at: [0, 1, 0] } }] } }), false, 'a chair is no vehicle');
     assert.strictEqual(seat({ animations: [] }), false);
     assert.strictEqual(seat(null), false);
     // The kind a rider is guessed as: the Vehicles record that wears the model, else a motorcycle.

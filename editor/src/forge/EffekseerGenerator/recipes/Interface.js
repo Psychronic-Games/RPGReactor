@@ -2678,7 +2678,7 @@
                   { value: 'fill', label: 'Charge' },
                   { value: 'drain', label: 'Drain' },
                   { value: 'hold', label: 'Hold' },
-                  { value: 'short', label: 'Short' },
+                  { value: 'short', label: 'Short¦circuit' },
               ] },
             { key: 'segments', label: 'Segments', type: 'range', default: 10, min: 6, max: 14, step: 1 },
             { key: 'pulse', label: 'Pulse Rate', type: 'range', default: 8, min: 2, max: 20, step: 1 },

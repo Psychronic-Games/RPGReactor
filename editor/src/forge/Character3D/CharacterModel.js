@@ -45,15 +45,20 @@
     const BodyArt = (() => { try { return need('RRCharacterBodyArt', './CharacterBodyArt.js'); } catch (_) { return null; } })();
     const BodyMods = (() => { try { return need('RRCharacterBodyMods', './CharacterBodyMods.js'); } catch (_) { return null; } })();
 
+    const SHADING_STYLES = ['standard', 'toon', 'ps2'];
+    const normalizeShading = v => (SHADING_STYLES.includes(v) ? v : 'standard');
+
     /** A full recipe from a partial one; the plan decides which half it is. */
     function normalize(input) {
         const r = input || {};
-        if (r.plan === 'quadruped') return Object.assign(Creature.normalizeRecipe(r), { plan: 'quadruped' });
+        const shading = normalizeShading(r.shading);
+        if (r.plan === 'quadruped') return Object.assign(Creature.normalizeRecipe(r), { plan: 'quadruped', shading });
         // Slimefolk hook: a goo recipe of its own.
-        if (Slime && (r.plan === 'slime' || (r.plan == null && slimeSpecies(r.species)))) return Slime.normalizeRecipe(r);
+        if (Slime && (r.plan === 'slime' || (r.plan == null && slimeSpecies(r.species)))) return Object.assign(Slime.normalizeRecipe(r), { shading });
         const body = Body.normalizeRecipe(r);
         const out = Object.assign(body, {
             plan: 'human',
+            shading,
             species: Species.BY_ID.has(r.species) && !Species.BY_ID.get(r.species).plan ? r.species : 'human',
             features: Species.normalizeFeatures(r.features),
             skinPattern: Skin.normalizeSkin(r.skinPattern),
@@ -364,11 +369,17 @@
         const o = options || {};
         const r = normalize(recipe);
         // Slimefolk hook: the goo body, its eyes, bubbles and hats (RRSlimeBody.build).
-        if (r.plan === 'slime') return Slime.build(r, cache, o);
+        if (r.plan === 'slime') {
+            const res = Slime.build(r, cache, o);
+            if (res && r.shading && r.shading !== 'standard') res.sidecar = Object.assign({}, res.sidecar || {}, { shading: r.shading });
+            return res;
+        }
         if (r.plan === 'quadruped') {
             const built = Creature.build(r, { quality: o.quality || 'save', hairBudget: o.hairBudget, static: o.static, draft: o.draft, whole: o.whole });
             if (o.quality === 'save' || o.quality == null || o.shade) shade(built.parts, null);     // (an animal has none of a person's chest or face)
-            return { recipe: r, parts: built.parts, bones: built.bones, height: built.height, textures: built.textures || {}, clips: built.clips, sidecar: Creature.sidecar(built), plan: 'quadruped' };
+            const sidecar = Creature.sidecar(built);
+            if (r.shading && r.shading !== 'standard') sidecar.shading = r.shading;
+            return { recipe: r, parts: built.parts, bones: built.bones, height: built.height, textures: built.textures || {}, clips: built.clips, sidecar, plan: 'quadruped' };
         }
         const stageCache = api.STAGE_CACHE !== false;
         const bodyKey = stageCache ? JSON.stringify([r.species, r.gender, r.age, r.weight, r.muscle, r.height, r.cup, r.firmness, r.proportions, r.ancestry, r.shapes, r.headSize, r.anatomy, r.morph]) : '';
@@ -1130,7 +1141,7 @@
         // What grows from a person (horns, wings, a tail) keeps only the triangles that show, saved.
         if (o.quality === 'save' || o.quality == null) for (const p of parts) if (/^(Head |Head Left |Head Right )?(Horns|Horns and claws|Wings|Wing arms|Wing stalks|Tail|Claws|Growth roots|Secondary arm joints|Insect head)$/.test(p.name) && !(r.species === 'merfolk' && p.name === 'Tail') && !p.source && !p.interpolation) root.RRCharacterGrowths.economise(p, 1.7, 0.0006);
         if ((o.quality === 'save' && o.shade !== false) || o.shade) shade(parts, pack);
-        const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null, ...(useQuickOutfit ? { quickOutfit: true } : {}) };
+        const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null, ...(useQuickOutfit ? { quickOutfit: true } : {}), ...(r.shading && r.shading !== 'standard' ? { sidecar: { shading: r.shading } } : {}) };
         // Expressions hook: a saved file carries the expressions and visemes as named morph targets.
         if (Expressions && (o.quality === 'save' || o.quality == null || o.morphs)) result.morphs = Expressions.morphTargets(pack, result);
         return result;
@@ -2131,7 +2142,7 @@
         return Object.fromEntries(Object.entries(bounds).filter(([, b]) => Number.isFinite(b.min[0])));
     }
 
-    const api = { normalize, withSpecies, build, shade, toGlb, random, armAngle, clipsFor, previewBounds, fitsGarment, fitsProp, STAGE_CACHE: true };
+    const api = { normalize, withSpecies, build, shade, toGlb, random, armAngle, clipsFor, previewBounds, fitsGarment, fitsProp, SHADING_STYLES, STAGE_CACHE: true };
     root.RRCharacterModel = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

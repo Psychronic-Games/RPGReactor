@@ -738,6 +738,8 @@
     function blockOf(vehicleHolder) {
         const object = vehicleHolder && vehicleHolder.object, V = R.Vehicles;
         if (!object) return null;
+        // A seat of a piece of furniture is handed over as its own block (Reactor3D.Seats).
+        if (vehicleHolder.seatBlock) return vehicleHolder.seatBlock;
         return (V && typeof V.blockOf === "function" && V.blockOf(object)) || object.__reactorVehicle || vehicleHolder.vehicleBlock || null;
     }
 
@@ -785,6 +787,7 @@
         const k = state.seatIndex > 0 ? state.seatIndex : 0;
         const seat = block && Array.isArray(block.seats) ? block.seats[k] : null;
         state.seatPoint = seat && seat.seat && Array.isArray(seat.seat.at) ? seat.seat : null;
+        state.furniture = !!(block && block.furniture);
         state.posture = seat && typeof seat.posture === "string" ? seat.posture : "";
         state.seatedAuto = state.posture === "seated" || (!!state.seatPoint && state.posture !== "astride" && !seat.footL && !seat.footR);
         state.names = { seat: "ride." + k + ".seat", handL: "ride." + k + ".handL", handR: "ride." + k + ".handR", footL: "ride." + k + ".footL", footR: "ride." + k + ".footR" };
@@ -876,7 +879,7 @@
         const grips = R.HandGrip;
         for (const arm of state.arms) {
             if (!arm.grip || !grips || typeof grips.hold !== "function") continue;
-            if (close && arm.has) { grips.hold(arm.hand, null); arm.grip.pinned = true; continue; }
+            if (close && arm.has && !state.furniture) { grips.hold(arm.hand, null); arm.grip.pinned = true; continue; }
             if (!arm.grip.pinned) continue;
             // Open again at once: nothing eases a hand that nobody updates.
             arm.grip.pinned = false;
@@ -897,7 +900,7 @@
     /** A named rider point of the vehicle in the world: where its part carries it, else by arithmetic from the block. */
     function vehiclePoint(state, vehicle, name, steer, out) {
         const V = R.Vehicles;
-        if (V && typeof V.pointWorld === "function") {
+        if (!state.furniture && V && typeof V.pointWorld === "function") {
             const got = V.pointWorld(vehicle, state.names[name], out);
             if (got) return got;
         }
@@ -914,14 +917,17 @@
     }
 
     /** How much of the hold (hands and feet) and of the body's pose shows, by the hop in progress. */
+    /** The hop in progress: onto or off a vehicle, or into or out of a piece of furniture (Reactor3D.Seats). */
+    const mountOf = character => !character ? null : character._rrSit ? character._rrSit.hop : character._rrMount;
+
     function weights(character, out) {
-        const mount = character ? character._rrMount : null;
+        const mount = mountOf(character);
         if (mount && mount.n > 0) {
             const n = mount.n, t = clamp(Number(mount.t) || 0, 0, n), from = Math.min(Rider.HOLD_FROM, n - 1);
             out.hold = smooth(mount.on ? clamp((t - from) / (n - from), 0, 1) : clamp(1 - t / (n - from), 0, 1));
             out.body = smooth(mount.on ? t / n : 1 - t / n);
         } else {
-            const on = !character || !!character._rrSeated;
+            const on = !character || !!character._rrSeated || !!character._rrSit;
             out.hold = on ? 1 : 0; out.body = on ? 1 : 0;
         }
         return out;
@@ -959,7 +965,7 @@
             if (!state) return false;
         } else if (vehicle && (state.vehicleObject !== vehicle || state.vScale !== vehicle.scale.x || state.block !== blockOf(vehicleHolder)
             || (state.seatIndex || 0) !== passengerSeat(character))) { state.seatIndex = passengerSeat(character); bind(state, vehicleHolder); }
-        const w = work(), mount = character ? character._rrMount : null, hop = !!(mount && mount.n > 0);
+        const w = work(), mount = mountOf(character), hop = !!(mount && mount.n > 0);
         let fresh = false;
         if (vehicle && state.vehicleObject === vehicle && state.seatPoint) {
             vehicle.updateWorldMatrix(true, false);
@@ -973,7 +979,7 @@
                 state.seatPos.copy(P).addScaledVector(w.v2, Rider.HIPS_OVER * state.height).sub(w.v1);
                 // Enclosed seated vehicle (e.g. car/cockpit without explicit posture tuck): keep the seated rider's
                 // head below the vehicle's roof line so characters never clip through car roofs.
-                if (state.seatedAuto) {
+                if (state.seatedAuto && !state.furniture) {
                     const vSize = vehicle.userData && vehicle.userData.glbSize;
                     const vTall = vSize && finite(vSize.y) ? vSize.y * Math.abs(w.s1.y) : 0;
                     if (vTall > 0.5) {
@@ -1013,7 +1019,7 @@
             object.position.lerpVectors(state.seatPos, place, e);
             object.quaternion.copy(state.seatQuat).slerp(foot, e);
         }
-        object.position.y += Rider.HOP_HEIGHT * 4 * s * (1 - s);
+        object.position.y += (finite(mount.rise) ? mount.rise : Rider.HOP_HEIGHT) * 4 * s * (1 - s);
         return true;
     };
 
@@ -1099,7 +1105,7 @@
         const inHand = R.MapHeld;
         const free = !!character && (!!character._rrArmsFree || !!(inHand && typeof inHand.inUse === "function" && inHand.inUse(character)));
         if (free !== state.armsFree) { state.armsFree = free; state.key = NaN; state.solved = false; if (free) fingers(state, false); }
-        const mount = character ? character._rrMount : null, hop = !!(mount && mount.n > 0);
+        const mount = mountOf(character), hop = !!(mount && mount.n > 0);
         const vehicle = vehicleHolder && vehicleHolder.object && vehicleHolder.object === state.vehicleObject ? vehicleHolder.object : null;
         const w = work();
         if (!vehicle && hop && !mount.on) {
@@ -1363,10 +1369,11 @@
             const S = w.v0.setFromMatrixPosition(arm.upper.matrixWorld);
             let target = w.v3, oriented = false;
             if (autoArm) {
+                // (On furniture the hands rest on the thighs; in a cabin they are up at the wheel.)
                 target.copy(state.seatAt)
-                    .addScaledVector(F, state.height * 0.24)
-                    .addScaledVector(U, state.height * 0.22)
-                    .addScaledVector(L, arm.sign * state.height * 0.12);
+                    .addScaledVector(F, state.height * (state.furniture ? 0.17 : 0.24))
+                    .addScaledVector(U, state.height * (state.furniture ? 0.11 : 0.22))
+                    .addScaledVector(L, arm.sign * state.height * (state.furniture ? 0.075 : 0.12));
             } else {
                 const G = w.grip[i], C = w.tube[i];
                 // The hand lies half way between the arm's own line and the rider's front: the palm comes onto the grip from above.
@@ -1413,8 +1420,9 @@
                     .addScaledVector(F, state.height * 0.28)
                     .addScaledVector(U, -state.height * 0.28)
                     .addScaledVector(L, leg.sign * state.height * 0.085);
-                const floorY = state.groundY + Math.max(0.28, state.height * 0.12);
-                if (ankle.y < floorY) ankle.y = floorY;
+                const floorY = state.groundY + (state.furniture ? leg.ankleHeight : Math.max(0.28, state.height * 0.12));
+                // On furniture the feet stand on the floor.
+                if (state.furniture || ankle.y < floorY) ankle.y = floorY;
             }
             else ankle.setFromMatrixPosition(leg.foot.matrixWorld);
             if (down > 0 || judged) {
@@ -1577,12 +1585,283 @@
         if (R.ClothChains && !R.ClothChains.afterRider) R.ClothChains.afterRider = [];
         proto.syncCharacterModels = function() {
             const result = sync.apply(this, arguments);
-            try { Rider.pass(this); } finally { if (R.ClothChains) R.ClothChains.stepAfterRider(); }
+            try { Rider.pass(this); R.Seats.pass(this); } finally { if (R.ClothChains) R.ClothChains.stepAfterRider(); }
             return result;
         };
         proto.syncCharacterModels.__reactorRider = true;
         return true;
     };
+
+    //-------------------------------------------------------------------------
+    // Furniture: chairs, benches, stools, beds. A model says where a body sits on it as a vehicle does (model.json ›
+    // furniture › seats: `seat`, and if wished `handL`, `handR`, `footL`, `footR`, each `{ at }` in model space). A
+    // sitter faces from the seat toward the feet, so nothing else has to be said. The body is held to the points by
+    // the same arithmetic as a rider's; what the points leave out is made up: hands on the thighs, feet on the floor.
+    //
+    // A sitter is any character with `_rrSit`: { map, id (the event or prop it sits on), seat, from (where it stood),
+    // hop }. Plain numbers, so a save keeps it.
+
+    const Seats = {
+        /** The button seats the player on a free seat no farther than this (tiles), in front of them. */
+        REACH: 2.2,
+        /** A seat this near the tile of an event with Sits down on its page is that event's. */
+        NEAR: 1.6,
+        /** Updates to sit down or stand up, and how high the body rises on the way (tiles). */
+        TICKS: 30,
+        RISE: 0.06,
+        _models: new Map(),
+        _sitting: new Set()
+    };
+
+    /** A seat's front, in model space: from the seat toward the feet, level; else the model's own front. */
+    Seats.front = function(seat, forward) {
+        const at = name => seat && seat[name] && Array.isArray(seat[name].at) && seat[name].at.length >= 3 ? seat[name].at : null;
+        const from = at("seat"), l = at("footL") || at("footR"), r = at("footR") || l;
+        if (from && l) {
+            const x = (l[0] + r[0]) / 2 - from[0], z = (l[2] + r[2]) / 2 - from[2], size = Math.hypot(x, z);
+            if (size > 1e-3) return [x / size, 0, z / size];
+        }
+        const f = Array.isArray(forward) ? forward : AXES[forward];
+        return unit3(f, [0, 0, 1]);
+    };
+
+    /** A model file's seats, each as a block of its own the rider's arithmetic reads (its one seat, its front). */
+    Seats.read = function(json) {
+        const said = json && json.furniture;
+        if (!said || !Array.isArray(said.seats)) return [];
+        return said.seats.filter(seat => seat && seat.seat && Array.isArray(seat.seat.at) && seat.seat.at.length >= 3 && seat.seat.at.every(finite))
+            .map(seat => ({ furniture: true, f: Seats.front(seat, said.forward), seats: [Object.assign({ posture: "seated" }, seat)] }));
+    };
+
+    /** The seats of a model by name: a list (empty for none), or null while its file is still being read. */
+    Seats.ofModel = function(name) {
+        if (!name) return [];
+        let entry = Seats._models.get(name);
+        if (!entry) {
+            entry = { seats: null };
+            Seats._models.set(name, entry);
+            const settle = json => { entry.seats = Seats.read(json); };
+            if (typeof R.modelSidecarRead === "function") R.modelSidecarRead(name).then(settle, () => settle(null)); else settle(null);
+        }
+        return entry.seats;
+    };
+
+    const eventOf = id => typeof $gameMap !== "undefined" && $gameMap && $gameMap._events ? $gameMap._events[id] || null : null;
+    const sceneNow = () => {
+        const set = typeof SceneManager !== "undefined" && SceneManager._scene ? SceneManager._scene._spriteset : null;
+        return set && set._reactor3d ? set._reactor3d.scene : null;
+    };
+    const holderOf = (scene, character) => scene && scene._modelInstances ? scene._modelInstances.get(R.modelInstanceKey(character)) || null : null;
+
+    /** The seats of what stands on the map as this event or prop; as `ofModel`. */
+    Seats.ofEvent = function(event) {
+        if (!event || event._erased) return [];
+        const said = event.reactorProp || (event.event && event.event() && event.event().reactorProp);
+        const spec = said || (typeof R.characterModelSpec === "function" ? R.characterModelSpec(event) : null);
+        return Seats.ofModel(spec && spec.name);
+    };
+
+    /** Where a seat is in the world (`out` x, y, z) and the way it faces (returned, radians, 0 south); null while its model is not up. */
+    Seats.place = function(event, index, out) {
+        const seats = Seats.ofEvent(event), block = seats && seats[index], holder = block ? holderOf(sceneNow(), event) : null;
+        if (!holder || !holder.object) return null;
+        holder.object.updateWorldMatrix(true, false);
+        Rider.point(block, 0, "seat", 0, out);
+        out.applyMatrix4(holder.object.matrixWorld);
+        const e = holder.object.matrixWorld.elements, f = block.f;
+        return Math.atan2(e[0] * f[0] + e[8] * f[2], e[2] * f[0] + e[10] * f[2]);
+    };
+
+    /** Who sits on a seat now, or null. */
+    Seats.sitter = function(id, index) {
+        for (const who of Seats._sitting) if (who._rrSit && who._rrSit.id === id && who._rrSit.seat === index) return who;
+        return null;
+    };
+
+    /**
+     * The nearest free seat to a character within `reach` tiles: { event, seat, x, y, z, yaw }, or null. With `ahead`
+     * only what the character faces counts. `Seats.pending` is true after it when a model near by is still loading.
+     */
+    Seats.nearest = function(who, reach, ahead) {
+        Seats.pending = false;
+        if (typeof THREE === "undefined" || typeof $gameMap === "undefined" || !$gameMap || !sceneNow()) return null;
+        const at = Seats._v || (Seats._v = new THREE.Vector3()), x = who._realX + 0.5, y = who._realY + 0.5;
+        const d = who.direction(), fx = d === 6 ? 1 : d === 4 ? -1 : 0, fy = d === 2 ? 1 : d === 8 ? -1 : 0;
+        let best = null, least = reach;
+        for (const event of $gameMap.events()) {
+            if (!event || event === who || event._erased || Math.abs(event._realX - who._realX) > reach + 6 || Math.abs(event._realY - who._realY) > reach + 6) continue;
+            const seats = Seats.ofEvent(event);
+            if (!seats) { Seats.pending = true; continue; }
+            for (let i = 0; i < seats.length; i++) {
+                if (Seats.sitter(event._eventId, i)) continue;
+                const yaw = Seats.place(event, i, at);
+                if (yaw === null) { Seats.pending = true; continue; }
+                const dx = at.x - x, dy = at.z - y, away = Math.hypot(dx, dy);
+                if (away >= least) continue;
+                if (ahead && away > 0.4 && (dx * fx + dy * fy) / away < 0.35) continue;
+                // On this floor: a seat a storey up or down is not in reach.
+                const ground = finite(who._reactorGround) ? who._reactorGround : null;
+                if (ground !== null && Math.abs(at.y - ground) > 2.5) continue;
+                least = away;
+                best = { event, seat: i, x: at.x, y: at.z, z: at.y, yaw };
+            }
+        }
+        return best;
+    };
+
+    const facing = yaw => { const q = Math.round(yaw / (Math.PI / 2)); return [2, 6, 8, 4][((q % 4) + 4) % 4]; };
+
+    /** Seats a character on a found seat (`nearest`); `atOnce` skips the sitting down. */
+    Seats.sit = function(who, found, atOnce) {
+        if (!who || !found || who._rrSit || who._rrSeated || (who.isInVehicle && who.isInVehicle())) return false;
+        const from = [who._x, who._y, who._realX, who._realY], x = found.x - 0.5, y = found.y - 0.5;
+        const ground = finite(who._reactorGround) ? who._reactorGround : undefined;
+        who._rrSit = { map: $gameMap.mapId(), id: found.event._eventId, seat: found.seat, from, x, y, ground,
+            hop: atOnce ? null : { on: true, n: Seats.TICKS, t: 0, rise: Seats.RISE, fx: who._realX, fy: who._realY, fz: ground } };
+        who.setDirection(facing(found.yaw));
+        if (who._directionFix) who._direction = facing(found.yaw);
+        if (atOnce) { who._realX = x; who._realY = y; }
+        who._x = Math.round(x); who._y = Math.round(y);
+        Seats._sitting.add(who);
+        if (typeof ReactorEvents !== "undefined" && ReactorEvents.wants && ReactorEvents.wants("characterSat")) ReactorEvents.emit("characterSat", { character: who, eventId: found.event._eventId, seat: found.seat });
+        return true;
+    };
+
+    /** The nearest free seat, taken. */
+    Seats.sitNearest = function(who, reach, atOnce) {
+        const found = Seats.nearest(who, reach || Seats.REACH, false);
+        return found ? Seats.sit(who, found, atOnce) : false;
+    };
+
+    /** Stands a character up where it stood before it sat. */
+    Seats.stand = function(who, atOnce) {
+        const sit = who && who._rrSit;
+        if (!sit) return false;
+        if (!atOnce && sit.map === (typeof $gameMap !== "undefined" && $gameMap ? $gameMap.mapId() : 0)) {
+            if (!sit.hop || sit.hop.on) {
+                const t = sit.hop ? Math.max(0, sit.hop.n - sit.hop.t) : 0;
+                sit.hop = { on: false, n: Seats.TICKS, t, rise: Seats.RISE, tx: sit.from[2], ty: sit.from[3], tz: sit.ground };
+            }
+            return true;
+        }
+        up(who);
+        return true;
+    };
+
+    function up(who) {
+        const sit = who._rrSit;
+        who._rrSit = null;
+        Seats._sitting.delete(who);
+        if (!sit) return;
+        who._x = sit.from[0]; who._y = sit.from[1]; who._realX = sit.from[2]; who._realY = sit.from[3];
+        const holder = holderOf(sceneNow(), who);
+        if (holder && holder.rider) Rider.release(holder);
+    }
+
+    /** One update of a sitter; it stands in for the character's own walking. */
+    Seats.tick = function(who) {
+        const sit = who._rrSit;
+        if (!sit) return;
+        Seats._sitting.add(who);
+        const event = eventOf(sit.id), fighting = typeof $gameParty !== "undefined" && $gameParty && $gameParty.inBattle();
+        if (sit.map !== $gameMap.mapId()) { who._rrSit = null; Seats._sitting.delete(who); return; }
+        if (!event || event._erased || fighting) { up(who); return; }
+        const hop = sit.hop;
+        if (hop) {
+            hop.t++;
+            const e = smooth(clamp(hop.t / hop.n, 0, 1)), k = hop.on ? e : 1 - e;
+            who._realX = sit.from[2] + (sit.x - sit.from[2]) * k;
+            who._realY = sit.from[3] + (sit.y - sit.from[3]) * k;
+            if (hop.t >= hop.n) { if (hop.on) sit.hop = null; else { up(who); return; } }
+        } else if (who._moveRouteForcing) Seats.stand(who);
+        if (who.updateAnimation) who.updateAnimation();
+    };
+
+    /** After the sync, each drawn frame: every sitter's body on its seat. */
+    Seats.pass = function(scene) {
+        if (!Seats._sitting.size || !scene) return;
+        for (const who of Seats._sitting) {
+            const sit = who._rrSit;
+            if (!sit) { Seats._sitting.delete(who); continue; }
+            const holder = holderOf(scene, who), event = eventOf(sit.id), seats = event ? Seats.ofEvent(event) : null, block = seats && seats[sit.seat];
+            const seat = event ? holderOf(scene, event) : null;
+            if (!holder || !holder.object || !block || !seat || !seat.object || holder.object.visible === false) continue;
+            // Settled on a chair that stands still, its pose not written again since: it sits as it was left.
+            const at = seat.object.matrixWorld.elements, was = sit.settled;
+            if (was && !sit.hop && was.body === holder.object && was.chair === seat.object && holder.stillNow && holder.sampled === false
+                && was.x === at[12] && was.y === at[13] && was.z === at[14] && was.turn === at[0] && was.side === at[2]) continue;
+            const as = sit.seat ? (seat.seatAs || (seat.seatAs = []))[sit.seat] || (seat.seatAs[sit.seat] = {}) : seat.seatFirst || (seat.seatFirst = {});
+            as.object = seat.object; as.seatBlock = block;
+            Rider.seat(holder, who, holder.object, as);
+            if (!holder.rider) continue;
+            // A body the sync holds still keeps its matrices as they were, and its limbs would be worked out from the
+            // tile it was placed on (legs reaching back through the chair): let go while it is seated.
+            const body = holder.object, inner = body.__rrInnerHeld, heldStill = body.__rrHeld, walked = body.matrixWorldAutoUpdate;
+            body.__rrHeld = false; body.matrixWorldAutoUpdate = true;
+            if (inner) inner.__rrPoseHeld = false;
+            if (body.matrixAutoUpdate === false) body.updateMatrix();
+            body.updateMatrixWorld(true);
+            Rider.update(holder, as);
+            if (holder.binding) holder.binding._rrRide = { rider: holder.rider, vehicleHolder: as };
+            body.updateMatrixWorld(true);
+            body.__rrHeld = heldStill; body.matrixWorldAutoUpdate = walked;
+            if (inner) inner.__rrPoseHeld = true;
+            // Where it sits is where it is placed from here on, so the sync leaves it alone as it does one that stands.
+            if (sit.hop || !holder.placed || holder.placed.object !== holder.object || !R.StillModels) continue;
+            R.StillModels.noteRoot(holder.placed, holder.object);
+            const now = was || {};
+            now.body = holder.object; now.chair = seat.object; now.x = at[12]; now.y = at[13]; now.z = at[14]; now.turn = at[0]; now.side = at[2];
+            if (!was) Object.defineProperty(sit, "settled", { value: now, writable: true, configurable: true, enumerable: false });
+        }
+    };
+
+    /** The game's hooks, once its classes exist (this file loads before them). */
+    Seats.install = function() {
+        if (Seats._installed || typeof Game_Player === "undefined" || typeof Game_Event === "undefined") return;
+        Seats._installed = true;
+        const wrap = (proto, name, make) => { proto[name] = make(proto[name]); };
+        wrap(Game_CharacterBase.prototype, "update", old => function() { if (this._rrSit) { Seats.tick(this); return; } old.apply(this, arguments); });
+        wrap(Game_CharacterBase.prototype, "isMoving", old => function() { return this._rrSit ? false : old.apply(this, arguments); });
+        wrap(Game_Player.prototype, "canMove", old => function() { return this._rrSit ? false : old.apply(this, arguments); });
+        const idle = () => !$gameMap.isEventRunning() && !$gameMessage.isBusy();
+        wrap(Game_Player.prototype, "update", old => function(active) {
+            const sit = this._rrSit;
+            // The map's seats are read as it opens, so the first press finds them.
+            if (Seats._map !== $gameMap._mapId) { Seats._map = $gameMap._mapId; for (const event of $gameMap.events()) Seats.ofEvent(event); }
+            // A direction, a click on the floor, or OK with nothing in front to use: up again.
+            if (sit && active && !sit.hop && idle()) {
+                if (Input.dir8 > 0 || $gameTemp.isDestinationValid()) { $gameTemp.clearDestination(); Seats.stand(this); }
+                else if (Input.isTriggered("ok") && !this.triggerButtonAction()) Seats.stand(this);
+            }
+            return old.apply(this, arguments);
+        });
+        wrap(Game_Player.prototype, "triggerButtonAction", old => function() {
+            if (old.apply(this, arguments)) return true;
+            if (this._rrSit || !Input.isTriggered("ok") || !idle()) return false;
+            // A door in front is for the door.
+            const d = this.direction();
+            if (typeof R.doorAt === "function" && R.doorAt($dataMap, $gameMap.roundXWithDirection(this.x, d), $gameMap.roundYWithDirection(this.y, d))) return false;
+            const found = Seats.nearest(this, Seats.REACH, true);
+            return !!found && Seats.sit(this, found, false);
+        });
+        wrap(Game_Player.prototype, "performTransfer", old => function() { if (this._rrSit) up(this); Seats._sitting.clear(); return old.apply(this, arguments); });
+        // An event with Sits down on its page takes the seat it stands at.
+        wrap(Game_Event.prototype, "update", old => function() {
+            const page = this._rrSitPage;
+            if (page && !this._rrSit && !this._erased && !this._moveRouteForcing && ((Graphics.frameCount + this._eventId * 7) % 20) === 0) {
+                if (!Seats.sitNearest(this, Seats.NEAR, true) && !Seats.pending) this._rrSitPage = false;
+            }
+            return old.apply(this, arguments);
+        });
+        wrap(Game_Event.prototype, "setupPageSettings", old => function() {
+            const result = old.apply(this, arguments), page = this.page && this.page(), sits = !!(page && page.rrSit);
+            this._rrSitPage = sits;
+            if (!sits && this._rrSit) Seats.stand(this);
+            return result;
+        });
+    };
+
+    R.Seats = Seats;
 
     R.Rider = Rider;
     Rider.install();

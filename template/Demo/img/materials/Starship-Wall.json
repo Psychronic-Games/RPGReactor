@@ -1,0 +1,8 @@
+{
+  "normal": "Starship-Wall_normal.png",
+  "roughness": "Starship-Wall_rough.png",
+  "scale": 4.5,
+  "gloss": 0.5,
+  "reflect": 0.12,
+  "normalStrength": 1.1
+}

@@ -1,0 +1,8 @@
+{
+  "normal": "Starship-Accent_normal.png",
+  "roughness": "Starship-Accent_rough.png",
+  "scale": 4,
+  "gloss": 0.6,
+  "reflect": 0.18,
+  "normalStrength": 0.9
+}

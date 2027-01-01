@@ -146,7 +146,7 @@ RR_ANIMATION_REGISTRY.push({
     categoryId:   'effect',
     id:           'hypnotize',
     name:         'Hypnotize',
-    description:  'Classic spinning hypnosis spiral — alternating bands of colour curling outward from the centre. Tune Stripe Count for chunkier/finer bands and Spirality for circles → tight spiral.',
+    description:  'Classic spinning hypnosis spiral — alternating bands of colour curling outward from the centre. Tune Stripe Count for chunkier/finer bands and Twist for circles → tight spiral.',
     defaultBlend: 'source-over',
     noRandomize: ['centerX', 'centerY', 'opacity'],
     params: [

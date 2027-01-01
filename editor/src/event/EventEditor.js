@@ -354,7 +354,7 @@ class EventEditor {
         const pages = (event && event.pages) || [];
         for (let index = 0; index < pages.length; index++) {
             const spec = modelAt(index);
-            if (spec && spec.name) return { spec, direction: (pages[index] && pages[index].image && pages[index].image.direction) || 2 };
+            if (spec && spec.name) return { spec, direction: pages[index]?.image?.rrDir8 || pages[index]?.image?.direction || 2 };
         }
         const image = pages[0] && pages[0].image;
         if (event && event.rrVehicle && typeof RRVehicles !== 'undefined' && RRVehicles.modelOf

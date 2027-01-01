@@ -1760,7 +1760,10 @@ class EventManager {
         };
         const transfer = { code: 201, indent: 0, parameters: [
             0, destination.mapId, destination.x, destination.y,
-            Number(config.direction) || 0, Number.isFinite(config.fadeType) ? config.fadeType : 0
+            [1, 7].includes(config.direction) ? 4 : [3, 9].includes(config.direction) ? 6 : Number(config.direction) || 0,
+            Number.isFinite(config.fadeType) ? config.fadeType : 0,
+            // A diagonal, as Transfer Player keeps it.
+            ...([1, 3, 7, 9].includes(config.direction) ? [{ rrDir8: config.direction }] : [])
         ] };
         const end = { code: 0, indent: 0, parameters: [] };
 
@@ -1931,12 +1934,16 @@ class EventManager {
         overlay.className = 'modal-overlay quick-event-overlay';
         overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:10005;display:flex;align-items:center;justify-content:center;';
         const dialog = document.createElement('div');
-        dialog.style.cssText = 'width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--color-bg-surface);border:1px solid var(--color-border);border-radius:8px;box-shadow:var(--shadow-modal);';
+        dialog.className = 'rr-modal rr-quick-event-modal';
+        dialog.style.width = 'min(560px, calc(100vw - 24px))';
         const title = { transfer: 'Transfer', door: 'Door', treasure: 'Treasure', inn: 'Inn' }[kind];
         dialog.innerHTML = `
-            <div style="padding:14px 16px;border-bottom:1px solid var(--color-border);font-weight:700;color:var(--color-text-strong);">${tt('Quick Event Creation')}: ${tt(title)}</div>
-            <div class="quick-event-body" style="padding:16px;display:flex;flex-direction:column;gap:12px;"></div>
-            <div style="padding:12px 16px;border-top:1px solid var(--color-border);display:flex;justify-content:flex-end;gap:8px;">
+            <div class="rr-modal-header">
+                <div class="rr-modal-title">${tt('Quick Event Creation')}: ${tt(title)}</div>
+                <button type="button" class="rr-modal-close" aria-label="${tt('Close')}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+            </div>
+            <div class="rr-modal-body quick-event-body"></div>
+            <div class="rr-modal-footer">
                 <button class="quick-event-cancel rr-btn-secondary">${tt('Cancel')}</button>
                 <button class="quick-event-create rr-btn-primary">${tt('Create')}</button>
             </div>`;
@@ -1975,7 +1982,7 @@ class EventManager {
             const group = document.createElement('div');
             group.style.cssText = 'display:flex;gap:8px;align-items:center;min-width:0;';
             graphicName = document.createElement('span');
-            graphicName.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-text);';
+            graphicName.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere;color:var(--color-text);';
             graphicName.textContent = config.characterName || tt('(None)');
             const change = document.createElement('button');
             change.className = 'rr-btn-chip';
@@ -2019,7 +2026,9 @@ class EventManager {
             row(tt('Destination:'), destinationGroup);
             const direction = select([
                 { value: 0, label: 'Retain' }, { value: 2, label: 'Down' },
-                { value: 4, label: 'Left' }, { value: 6, label: 'Right' }, { value: 8, label: 'Up' }
+                { value: 4, label: 'Left' }, { value: 6, label: 'Right' }, { value: 8, label: 'Up' },
+                { value: 1, label: 'Lower Left' }, { value: 3, label: 'Lower Right' },
+                { value: 7, label: 'Upper Left' }, { value: 9, label: 'Upper Right' }
             ]);
             direction.addEventListener('change', () => { config.direction = Number(direction.value); });
             row(tt('Player Direction:'), direction);
@@ -2091,6 +2100,7 @@ class EventManager {
         document.body.appendChild(overlay);
         const close = () => overlay.remove();
         dialog.querySelector('.quick-event-cancel').addEventListener('click', close);
+        dialog.querySelector('.rr-modal-close')?.addEventListener('click', close);
         // A click on the backdrop no longer closes the dialog: close deliberately.
         overlay.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
         dialog.querySelector('.quick-event-create').addEventListener('click', () => {
@@ -3385,7 +3395,7 @@ class EventManager {
                 if (!side) continue;
                 const [firstX, firstY, w, h] = this._eventRect(event);
                 const page = event.pages && event.pages[this.getEventPreviewPage(event) ?? 0];
-                const facing = Number(page && page.image && page.image.direction) || 2;
+                const facing = Number(page?.image?.rrDir8 || page?.image?.direction) || 2;
                 EventManager.drawUnitRing(layer, (firstX + w / 2) * tw, (firstY + h / 2) * th, tw * w * EventManager.RING_REACH, th * h * EventManager.RING_REACH,
                     EventManager.colorNumber(side.color, 0xe6d15a), facing);
             }
@@ -3407,6 +3417,8 @@ class EventManager {
 
     /** One tile the way a facing points: `[dx, dy]`, down for anything that is no facing. */
     static facingStep(direction) {
+        const slant = Math.SQRT1_2;
+        if ([1, 3, 7, 9].includes(direction)) return [direction === 1 || direction === 7 ? -slant : slant, direction < 5 ? slant : -slant];
         return direction === 4 ? [-1, 0] : direction === 6 ? [1, 0] : direction === 8 ? [0, -1] : [0, 1];
     }
 
@@ -3477,7 +3489,7 @@ class EventManager {
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const of = EventManager.vehicleStartOf(event);
         if (!of) return event?.name || tt('Vehicle');
-        return [tt('Vehicle') + ' ' + of.type, of.record.name || tt('Unnamed'), of.units > 1 ? tt('Unit') + ' ' + of.unit : ''].filter(Boolean).join(' · ');
+        return [tt('Vehicle') + ' ' + of.type, of.record.name || tt('Unnamed'), of.units > 1 ? tt('Unit¦battle') + ' ' + of.unit : ''].filter(Boolean).join(' · ');
     }
 
     /**
@@ -3736,7 +3748,7 @@ class EventManager {
                 size: Number(spec.size) > 0 ? Number(spec.size) : 2,
                 scale: Number(spec.scale) > 0 ? Number(spec.scale) : 1,
                 z: Number(map.reactor3d?.eventZ?.[event.id]) || 0,
-                direction: event.pages[pageIndex].image?.direction || 2,
+                direction: event.pages[pageIndex].image?.rrDir8 || event.pages[pageIndex].image?.direction || 2,
                 // A vehicle stands at its heading along its model's own front, as in the 3D view and the game.
                 ...(vehicle ? { vehicle: { type: vehicle.type, yaw: vehicle.yaw } } : null) });
         }
@@ -3901,7 +3913,7 @@ class EventManager {
      * model at its footprint size, standing on the tile.
      */
     createModelPreviewSprite(event, page, pageIndex) {
-        return this.modelSpriteAt(this.previewModelRaw(event, pageIndex), page?.image?.direction || 2, event.x, event.y);
+        return this.modelSpriteAt(this.previewModelRaw(event, pageIndex), page?.image?.rrDir8 || page?.image?.direction || 2, event.x, event.y);
     }
 
     /** A model drawn flat on the 2D map, its ground origin on the middle of tile (x, y); null while it loads. */
@@ -3984,10 +3996,11 @@ class EventManager {
         const frames = RRAssetFiles.characterFrameCount ? RRAssetFiles.characterFrameCount(image.characterName) : 3;
         // A [1D] sheet has one row a character, whichever way it faces.
         const rows = RRAssetFiles.characterRows ? RRAssetFiles.characterRows(image.characterName) : 4;
-        const dirRow = rows === 1 ? 0 : ({ 2: 0, 4: 1, 6: 2, 8: 3 }[image.direction || 2] || 0);
+        const diagonal = RRAssetFiles.diagonalCell?.(image);
+        const dirRow = rows === 1 ? 0 : diagonal ? diagonal.row : ({ 2: 0, 4: 1, 6: 2, 8: 3 }[image.direction || 2] || 0);
         const width = big ? source.width / frames : source.width / (frames * 4);
         const height = big ? source.height / rows : source.height / (rows * 2);
-        const index = image.characterIndex || 0;
+        const index = diagonal ? diagonal.index : image.characterIndex || 0;
         const baseX = big ? 0 : (index % 4) * frames * width;
         const baseY = big ? dirRow * height : (Math.floor(index / 4) * rows + dirRow) * height;
         const pattern = patternOverride !== undefined ? patternOverride : (image.pattern === undefined ? 1 : image.pattern);

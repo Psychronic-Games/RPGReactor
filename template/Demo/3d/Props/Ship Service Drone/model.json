@@ -1,0 +1,112 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "vehicle": {
+    "forward": "+z"
+  },
+  "parts": [
+    {
+      "name": "Rotor 1",
+      "pivot": [
+        -0.4908,
+        0.3575,
+        -0.4908
+      ],
+      "meshes": {
+        "5": [
+          [
+            976,
+            396
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Rotor 2",
+      "pivot": [
+        -0.4908,
+        0.3575,
+        0.4908
+      ],
+      "meshes": {
+        "5": [
+          [
+            1372,
+            396
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Rotor 3",
+      "pivot": [
+        0.4908,
+        0.3575,
+        -0.4908
+      ],
+      "meshes": {
+        "5": [
+          [
+            1768,
+            396
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Rotor 4",
+      "pivot": [
+        0.4908,
+        0.3575,
+        0.4908
+      ],
+      "meshes": {
+        "5": [
+          [
+            2164,
+            396
+          ]
+        ]
+      }
+    }
+  ],
+  "animations": [
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Rotor 1",
+      "axis": "y",
+      "speed": 1440
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Rotor 2",
+      "axis": "y",
+      "speed": 1440
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Rotor 3",
+      "axis": "y",
+      "speed": 1440
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Rotor 4",
+      "axis": "y",
+      "speed": 1440
+    }
+  ]
+}

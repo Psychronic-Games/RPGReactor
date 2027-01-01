@@ -2432,7 +2432,34 @@ class LightingManager {
             this._addButtons[preset.key] = chip;
             tray.appendChild(chip);
         }
+        // These are light alone: a lamp that is seen is a model with its light in it.
+        const words = text => window.I18n ? window.I18n.tText(text) : text;
+        const fitting = this._el('button', 'rr-btn-secondary lit-fitting', words('Build a light fitting'));
+        fitting.type = 'button';
+        fitting.title = words('A lamp you can see, with its light inside: ceiling panels, pendants, wall lamps. Save it in the Prop Builder, then place it with the Models tool and it hangs itself.');
+        fitting.addEventListener('click', () => this._buildFitting());
+        card.body.appendChild(fitting);
         return card.section;
+    }
+
+    /** The Prop Builder, opened on its light fittings. */
+    _buildFitting() {
+        const manager = window.reactor?.forgeManager;
+        if (!manager || !window.RRLampProp || typeof PropBuilder === 'undefined') return;
+        const builder = manager.propBuilder || (manager.propBuilder = new PropBuilder());
+        if (builder.recipe?.kind !== 'lamp') {
+            builder._undo.push(JSON.stringify(builder.recipe));
+            builder.recipe = RRLampProp.normalize({ preset: 'panel' });
+            builder.name = window.I18n ? window.I18n.tText('Ceiling panel') : 'Ceiling panel';
+            builder._redo = [];
+            builder._committed = JSON.stringify(builder.recipe);
+        }
+        builder.search = '';
+        builder.folded['cat:lightfittings'] = false;
+        builder.tab = 'shape';
+        manager.openTool('prop-builder');
+        // (Once its window has laid the list out.)
+        setTimeout(() => builder.root?.querySelector('.rr-prop-type.is-active')?.scrollIntoView({ block: 'center' }), 300);
     }
 
     /** A hex colour pushed toward white (positive) or black (negative). */
@@ -2488,6 +2515,15 @@ class LightingManager {
             case 'spot': return glow('M25 24L8 57H56L39 24Z')
                 + line('M28 32L20 51M36 32L44 51', '#ffffff', 1)
                 + metal('M17 7H47L51 13L45 29H19L13 13Z') + glow('M22 19H42L39 26H25Z');
+            case 'downlight': return glow('M22 19L9 55H55L42 19Z') + line('M27 24L20 50M37 24L44 50', '#ffffff', 1)
+                + metal('M6 5H58V12H44L40 21H24L20 12H6Z') + glow('M25 16H39L37 21H27Z');
+            case 'focus': return glow('M29 26L22 50H42L35 26Z') + line('M32 28V46', '#ffffff', 1.5)
+                + line('M12 55C20 60 44 60 52 55', '#24bdf3', 3)
+                + metal('M29 3H35V9H29Z') + metal('M24 9H40V25L36 29H28L24 25Z') + glow('M27 23H37L35 28H29Z');
+            case 'glowstrip': return metal('M5 39H59V52H5Z') + glow('M10 42H54V48H10Z') + line('M14 45H50', '#ffffff', 1.5)
+                + line('M14 32V24M26 32V16M38 32V16M50 32V24', INK, 6) + line('M14 32V24M26 32V16M38 32V16M50 32V24', colour, 3);
+            case 'wallwash': return metal('M50 4H59V60H50Z') + glow('M18 15L50 12V54L46 50Z') + line('M24 17L49 40M27 16L49 26', '#ffffff', 1)
+                + metal('M4 5H22L25 11L18 21L4 13Z') + glow('M15 17L22 10L25 12L18 21Z');
             case 'candle': return base + metal('M22 31H42V50L37 55H27L22 50Z')
                 + glow('M31 4L43 19L38 30H25L21 21L28 15Z') + line('M32 15L29 25', '#ffffff', 2)
                 + line('M27 37V48M37 37V48', '#24bdf3');

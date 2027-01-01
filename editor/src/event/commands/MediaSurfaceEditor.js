@@ -50,7 +50,7 @@ class MediaSurfaceEditor {
             opacity: ['opacity', 'alpha'], loop: ['loop', 'repeat'],
             muted: ['muted'], volume: ['volume', 'audioVolume'],
             playbackRate: ['playbackRate', 'rate'], layer: ['layer', 'zIndex'],
-            depth: ['depth'], cullingDistance: ['cullingDistance', 'cullDistance', 'bufferDistance'],
+            depth: ['depth'], curve: ['curve', 'curveAngle'], cullingDistance: ['cullingDistance', 'cullDistance', 'bufferDistance'],
             scanlines: ['scanlines'], wait: ['wait'],
             rotationX: ['rotationX', 'rotateX'], rotationY: ['rotationY', 'rotateY'],
             rotationZ: ['rotationZ', 'rotateZ', 'rotation'],
@@ -62,7 +62,7 @@ class MediaSurfaceEditor {
     static get SHOW_FIELDS() {
         return ['target', 'movie', 'eventId', 'x', 'y', 'z', 'width', 'height', 'opacity',
             'loop', 'muted', 'volume', 'playbackRate', 'corners', 'worldCorners', 'rotationX', 'rotationY',
-            'rotationZ', 'scaleX', 'scaleY', 'layer', 'depth', 'cullingDistance', 'scanlines', 'wait'];
+            'rotationZ', 'scaleX', 'scaleY', 'layer', 'depth', 'curve', 'cullingDistance', 'scanlines', 'wait'];
     }
 
     static supports(name) {
@@ -115,6 +115,7 @@ class MediaSurfaceEditor {
             scaleY: 1,
             layer: 3,
             depth: 0,
+            curve: 0,
             cullingDistance: 0,
             scanlines: 0,
             wait: false
@@ -223,7 +224,7 @@ class MediaSurfaceEditor {
                 ? namedLayers[layer.value.trim().toLowerCase()]
                 : this.number(layer.value, data.layer, true);
             for (const key of ['x', 'y', 'z', 'width', 'height', 'volume',
-                'playbackRate', 'rotationX', 'rotationY', 'rotationZ', 'scaleX', 'scaleY', 'depth',
+                'playbackRate', 'rotationX', 'rotationY', 'rotationZ', 'scaleX', 'scaleY', 'depth', 'curve',
                 'cullingDistance', 'scanlines']) {
                 const found = this._field(rawArgs, key);
                 data[key] = this.number(found.value, data[key]);
@@ -308,6 +309,7 @@ class MediaSurfaceEditor {
             for (const key of this.SHOW_FIELDS) {
                 if (key === 'eventId' && data.target !== 'event') continue;
                 if (key === 'worldCorners' && data.worldCorners == null) continue;
+                if (key === 'curve' && !Number(data.curve)) continue;
                 // Corners that are just the width × height rectangle are left out: the game builds the
                 // same ones, and a later Transform of the width or height alone then resizes the surface
                 // (written out, the game takes them for hand-set corners and keeps them).
@@ -391,6 +393,7 @@ class MediaSurfaceEditor {
             ['rotationZ', -360000, 360000, 'Rotation Z'],
             ['scaleX', -1000, 1000, 'Scale X'], ['scaleY', -1000, 1000, 'Scale Y'],
             ['layer', -10000, 10000, 'Layer'], ['depth', -10000, 10000, 'Depth'],
+            ['curve', -360, 360, 'Curve'],
             ['cullingDistance', 0, 1000000, 'Culling distance'],
             ['scanlines', 0, 1, 'Scanlines']
         ]) check(key, value => Number.isFinite(value) && value >= min && value <= max,
@@ -641,7 +644,7 @@ class MediaSurfaceEditor {
         const image = MediaSurfaceEditor.isImageFile(data.movie);
         const probe = document.createElement(image ? 'img' : 'video');
         const event = image ? 'load' : 'loadedmetadata';
-        const geometry = () => JSON.stringify([data.width, data.height, data.scaleX, data.scaleY, data.corners, data.worldCorners]);
+        const geometry = () => JSON.stringify([data.width, data.height, data.scaleX, data.scaleY, data.curve, data.corners, data.worldCorners]);
         const before = geometry();
         return new Promise(resolve => {
             let active = true;
@@ -967,6 +970,8 @@ class MediaSurfaceEditor {
         this._field(visualGrid, 'Playback Rate', 'playbackRate', { min: 0.05, max: 16, step: 0.05 });
         this._field(visualGrid, 'Layer', 'layer', { min: -10000, max: 10000, step: 1, integer: true });
         this._field(visualGrid, 'Depth', 'depth', { min: -10000, max: 10000, step: 0.1 });
+        const curveInput = this._field(visualGrid, 'Curve (°)', 'curve', { min: -360, max: 360, step: 1 });
+        curveInput.closest('.vs-field').title = this._t('Horizontal bend in 3D (°): positive curves concave like a panoramic viewscreen, negative wraps convex.');
         const culling = this._field(visualGrid, 'Culling Distance', 'cullingDistance', { min: 0, max: 1000000, step: 0.1 });
         // The game reads this number in tiles on a 3D map and in pixels on a 2D one: the field says which.
         this.cullingHint = this._el('span', 'vs-culling-hint');

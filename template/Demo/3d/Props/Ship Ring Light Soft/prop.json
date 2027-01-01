@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "ring",
+    "w": 3.2,
+    "h": 0.14,
+    "d": 0.3,
+    "hang": 0.7,
+    "count": 4,
+    "tilt": 0,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#7fdcff",
+    "lit": true,
+    "reach": 16,
+    "spread": 110,
+    "power": 0.9,
+    "beam": true,
+    "haze": 0.4,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

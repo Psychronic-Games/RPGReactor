@@ -159,7 +159,7 @@ class EventModelPanel {
     rows() {
         const v = this.values();
         if (this.tab === 'rotate') {
-            return [['yaw', this._tx('Yaw'), -180, 180, 1, v.yaw], ['pitch', this._tx('Pitch'), -180, 180, 1, v.pitch], ['roll', this._tx('Roll'), -180, 180, 1, v.roll]];
+            return [['yaw', this._tx('Yaw'), -180, 180, 1, v.yaw], ['pitch', this._tx('Pitch¦angle'), -180, 180, 1, v.pitch], ['roll', this._tx('Roll'), -180, 180, 1, v.roll]];
         }
         if (this.tab === 'scale') return [['size', this._tx('Size'), 0.1, 32, 0.05, v.size]];
         const span = k => Math.max(2, Math.ceil(Math.abs(k)) + 1);
@@ -283,7 +283,7 @@ class EventModelPanel {
             object.scale.set(uniform * stretch[0], uniform * stretch[1], uniform * stretch[2]);
         }
         const page = event.pages?.[this.pageIndex(event)] || event.pages?.[0];
-        if (Reactor3D.applyEventModelPose) Reactor3D.applyEventModelPose(object, spec, page?.image?.direction || 2);
+        if (Reactor3D.applyEventModelPose) Reactor3D.applyEventModelPose(object, spec, page?.image?.rrDir8 || page?.image?.direction || 2);
         else object.rotation.set(spec.pitch || 0, spec.yaw || 0, spec.roll || 0);
         object.updateMatrixWorld(true);
         if (object.userData.pickBox && typeof THREE !== 'undefined') object.userData.pickBox = new THREE.Box3().setFromObject(object);

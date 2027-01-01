@@ -2052,8 +2052,8 @@
         const own = TGT.craft || (ride ? craftOf(ride) : null);
         // (While enemies fly, or a battle in the air lasts; under a message, the message's.)
         const message = root.$gameMessage, busy = !!message && message.isBusy();
-        // (The Flight HUD of Database › User Interfaces shows the hull itself: reactor_ui.js.)
-        const ui = root.ReactorUI, flightHud = !!ui && typeof ui.flightHudShown === "function" && ui.flightHudShown();
+        // (The Flight/Vehicle HUD of Database › User Interfaces shows the hull itself, or the vehicle chose None.)
+        const ui = root.ReactorUI, flightHud = !!ui && ((typeof ui.flightHudShown === "function" && ui.flightHudShown()) || (typeof ui.vehicleHudSuppressed === "function" && ui.vehicleHudSuppressed()));
         const show = !flightHud && !!own && !!own.battler && !busy && (Combat.last.awake > 0 || !!airFight()) && !!scene && !!scene._spriteset && !!scene._spriteset._reactor3d;
         if (!show) { if (hud && hudShown) { hud.layer.visible = false; hudShown = false; } return; }
         if (!hud) { buildHud(scene); if (!hud) return; }

@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "strip",
+    "w": 2.4,
+    "h": 0.17,
+    "d": 0.26,
+    "hang": 0,
+    "count": 2,
+    "tilt": 0,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#dcecff",
+    "lit": true,
+    "reach": 20,
+    "spread": 118,
+    "power": 2.2,
+    "beam": true,
+    "haze": 0.6,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

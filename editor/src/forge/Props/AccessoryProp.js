@@ -233,7 +233,7 @@
             let html=this._section('Shape')+this._slider({path:'scale',label:'Overall size',range:[.1,5],step:.05,format:'x'});
             if(PAIRED.has(r.accessory.id))html+=this._slider({path:'pairGap',label:'Pair spacing',range:[0,.5],step:.005,format:'m'});
             if(def.shapes)html+=this._select('accessory.shape','Style',def.shapes);
-            for(const key of ['size','height','length','width','up']) if(d[key]!=null) html+=this._slider({path:'accessory.'+key,label:{size:worn?'Fit':'Size',height:'Height',length:'Length',width:'Width',up:'Raised'}[key],range:[key==='up'?0:.05,3],step:.01});
+            for(const key of ['size','height','length','width','up']) if(d[key]!=null) html+=this._slider({path:'accessory.'+key,label:{size:worn?'Fit¦clothing':'Size',height:'Height',length:'Length',width:'Width',up:'Raised'}[key],range:[key==='up'?0:.05,3],step:.01});
             for(const [key,spec] of Object.entries(def.options||{})) {
                 const label=OPTION_LABELS[key]||key;
                 if(spec==='check')html+=this._check('accessory.'+key,label);
@@ -243,7 +243,7 @@
             if(r.accessory.id==='earScouter')html+=this._check('accessory.animate','Animated display')+`<label class="rr-c3d-row"><span class="rr-c3d-label">${this._t('Display readout')}</span><input class="rr-input rr-prop-text" data-path="accessory.displayText" maxlength="32" value="${String(r.accessory.displayText).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></label>`;
             html+=this._section('Look')+this._color('accessory.color','Color');
             // Cyberware leaves its colors empty for its style's own; its second color is its glow.
-            if((d.color2||def.cyber)&&usesAccent(r))html+=this._color('accessory.color2',def.cyber?def.labels.color2:'Accent');
+            if((d.color2||def.cyber)&&usesAccent(r))html+=this._color('accessory.color2',def.cyber?def.labels.color2:'Accent¦color');
             const names=slots(r),plain=names.filter(n=>n!=='Lenses');
             if(!names.length)html+=this._select('material','Material',MATERIAL_CHOICES);
             for(const name of names) {

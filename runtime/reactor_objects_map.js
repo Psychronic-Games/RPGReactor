@@ -1295,7 +1295,7 @@ Game_CharacterBase.LATE_FIELDS = [
     "_reactorChaseLater", "_reactorPosePitch", "_reactorFallYaw", "_reactorPush", "_reactorPushAlso", "_reactorPushDir",
     "_reactorPushFrames", "_reactorDriftX", "_reactorDriftY", "_rrSpin", "_rrSpinCount", "_rrVehicle", "_rrHome", "_rrYaw",
     "_rrStage", "_rrFade", "_rrDrop", "_rrVehicleTransfer", "_borderArrival", "_destinationCheckCounter",
-    "_reactorSpin", "_rrMirror", "_rrFlip", "_rrSpinPivot", "_rrPageImage",
+    "_reactorSpin", "_rrMirror", "_rrFlip", "_rrSpinPivot", "_rrPageImage", "_rrPageDir8", "_rrPrelockDir8",
     "_reactorRisen", "_reactorSplash", "_reactorRagdoll", "_reactorStepOff", "_reactorSplashSeen", "_reactorRippleAt",
     "_reactorPlay", "_reactorHeld", "_reactorEffectLights"
 ];
@@ -3919,6 +3919,20 @@ Game_Player.prototype.locate = function(x, y) {
         this.vehicle().refresh();
     }
     this._followers.synchronize(x, y, this.direction());
+    this.reactorLandWithRoom();
+};
+
+/**
+ * Set down on a 3D map, the party stands on the lowest floor of the tile that a body fits on: an arrival on a
+ * platform too low to stand under is on top of it, never shut in below.
+ */
+Game_Player.prototype.reactorLandWithRoom = function() {
+    if (typeof Reactor3D === "undefined" || typeof ReactorPhysics === "undefined" || !$dataMap || !Reactor3D.isMap3D($dataMap)) return;
+    const ground = Reactor3D.groundHeightAt($dataMap, this.x + 0.5, this.y + 0.5);
+    const floor = ReactorPhysics.standingAt($dataMap, this.x, this.y, ground, { water: "any" });
+    if (floor === null || Math.abs(floor - ground) < 0.01) return;
+    this._reactorGround = floor;
+    for (const follower of this._followers.data()) if (follower.pos(this.x, this.y)) follower._reactorGround = floor;
 };
 
 Game_Player.prototype.increaseSteps = function() {
@@ -4988,6 +5002,7 @@ Game_Event.prototype.isCollidedWithPlayerCharacters = function(x, y) {
 Game_Event.prototype.lock = function() {
     if (!this._locked) {
         this._prelockDirection = this.direction();
+        this._rrPrelockDir8 = Game_Event.diagonalOf(this._reactorDir8);
         this.turnTowardPlayer();
         this._locked = true;
     }
@@ -4997,7 +5012,14 @@ Game_Event.prototype.unlock = function() {
     if (this._locked) {
         this._locked = false;
         this.setDirection(this._prelockDirection);
+        // Back to the diagonal it faced before it was spoken to.
+        if (this._prelockDirection && this._rrPrelockDir8) this.reactorFace8(this._rrPrelockDir8);
     }
+};
+
+/** `d` when it is a diagonal (1 lower left, 3 lower right, 7 upper left, 9 upper right), else undefined. */
+Game_Event.diagonalOf = function(d) {
+    return d === 1 || d === 3 || d === 7 || d === 9 ? d : undefined;
 };
 
 Game_Event.prototype.updateStop = function() {
@@ -5239,11 +5261,15 @@ Game_Event.prototype.setupPageSettings = function() {
     } else {
         this.setImage(image.characterName, image.characterIndex);
     }
-    if (this._originalDirection !== image.direction) {
+    // A page's diagonal is kept beside RPG Maker's direction, which holds its four-way half (`image.rrDir8`).
+    const diagonal = Game_Event.diagonalOf(image.rrDir8);
+    if (this._originalDirection !== image.direction || this._rrPageDir8 !== diagonal) {
         this._originalDirection = image.direction;
+        this._rrPageDir8 = diagonal;
         this._prelockDirection = 0;
         this.setDirectionFix(false);
         this.setDirection(image.direction);
+        if (diagonal) this.reactorFace8(diagonal);
     }
     if (this._originalPattern !== image.pattern) {
         this._originalPattern = image.pattern;

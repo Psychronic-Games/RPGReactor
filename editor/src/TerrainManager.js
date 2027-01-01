@@ -1954,6 +1954,7 @@ class TerrainManager {
         const map = this.currentMap(), elevation = this.elevation();
         const room = elevation && map ? elevation.room(map) : null;
         return room ? { height: room.height, shape: room.shape || 'box', floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY,
+            skyUnlit: !!room.skyUnlit, skyMotion: room.skyMotion || '', skyHeading: room.skyHeading || 0, skySpeed: room.skySpeed ?? 8,
             floorTint: room.floorTint || '', floorScale: room.floorScale || 1 } : null;
     }
 
@@ -1987,7 +1988,7 @@ class TerrainManager {
     /** The room changed: a sky's drift alone moves at once in the view; a picture or the height builds the view again. */
     announceRoom(before) {
         this.syncHistoryButtons();
-        const after = this.roomLook(), only = before && after && ['height', 'shape', 'floor', 'walls', 'ceiling', 'sky', 'floorTint', 'floorScale'].every(key => before[key] === after[key]);
+        const after = this.roomLook(), only = before && after && ['height', 'shape', 'floor', 'walls', 'ceiling', 'sky', 'skyUnlit', 'floorTint', 'floorScale'].every(key => before[key] === after[key]);
         const mapEditor = window.reactor?.mapEditor;
         if (typeof mapEditor?.onElevationChanged === 'function') mapEditor.onElevationChanged(this.currentMap());
         if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;

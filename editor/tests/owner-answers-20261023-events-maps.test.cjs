@@ -555,7 +555,7 @@ test('the Event Editor keeps Options, Priority and Trigger out of the scrolling 
         assert.ok(fixed.textContent.includes('Priority') && fixed.textContent.includes('Trigger'));
         // A page with no picture keeps the full box too (2026-10-25): no short strip with a gap below it.
         const picture = settings.children[1];
-        assert.equal(picture.style.flex, '1 0 140px');
+        assert.equal(picture.style.flex, '1 0 auto');
         assert.equal(picture.style.minHeight, '140px');
         assert.equal(picture.querySelector('.image-preview-box').style.minHeight, '88px');
     } finally {

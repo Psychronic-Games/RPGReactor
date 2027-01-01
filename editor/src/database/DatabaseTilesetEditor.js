@@ -2362,7 +2362,7 @@ class DatabaseTilesetEditor {
             : '';
         return `<div class="rr-tileset-card">`
             + `<div class="rr-tileset-card-head">`
-            + `<h4>${tt('Key')}</h4>`
+            + `<h4>${tt('Key¦legend')}</h4>`
             + `<button type="button" class="flag-key-close" style="font-size:10px;padding:2px 7px;">${tt('Close')}</button></div>`
             + `<div class="rr-tileset-card-body">${items}${hint}</div></div>`;
     }

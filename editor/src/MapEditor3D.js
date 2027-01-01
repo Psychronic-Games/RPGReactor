@@ -241,6 +241,7 @@ class MapEditor3D {
      */
     /** Whether the 3D map editor should try WebGPU first (File > Options > 3D Renderer, on by default). */
     wantsWebGPU() {
+        if (this._webgpuOomFallback) return false;
         try {
             if (typeof location !== 'undefined' && /[?&](r3d=webgl|webgpu=0)\b/i.test(String(location.search || ''))) return false;
             if (typeof localStorage !== 'undefined' && localStorage.getItem('rr.editorRenderer3d') === 'webgl') return false;
@@ -291,18 +292,34 @@ class MapEditor3D {
     }
 
     /**
-     * The view's WebGPU device was lost (a driver reset, sometimes sleep): once there is an adapter again the view is
-     * switched off and on, which builds it on a new device and brings the camera back where it was. Left alone when
-     * the author has switched it meanwhile.
+     * The view's WebGPU device was lost (a driver reset, sometimes sleep, or VRAM exhaustion):
+     * - On first OOM, Tier 1 (`WGPU.enterLowVramMode`) already shed optional VRAM caches and retries WebGPU once.
+     * - On a second OOM (already in Low-VRAM mode), Tier 2 switches the 3D viewport to WebGL2 for this session
+     *   so the editor stays responsive instead of retrying a doomed WebGPU allocation loop.
      */
     async recoverDevice(renderer) {
         const WGPU = Reactor3D.WebGPU;
         const mine = () => this.enabled && this.renderer === renderer;
         if (!mine()) return false;
+        const isOom = !!renderer?.__rrOom;
+        const fallbackToWebGL = isOom && (WGPU._oomCount > 1 || this._webgpuOomFallback);
+        if (fallbackToWebGL) {
+            this._webgpuOomFallback = true;
+            WGPU._deviceLost = false;
+            console.warn('RPG Reactor Editor 3D: WebGPU still out of GPU memory in Low-VRAM mode — switching 3D view to WebGL2 for this session.');
+        }
         // The 2D map's WebGL context went with the same crash: switching over draws it once, so it has to be back first.
         const flat = () => !!this.projectController?.app?.renderer?.gl?.isContextLost?.();
-        const back = await WGPU.nextDevice(() => !flat(), mine);
-        if (!back || !mine()) return false;
+        if (!fallbackToWebGL) {
+            const back = await WGPU.nextDevice(() => !flat(), mine);
+            if (!back || !mine()) return false;
+        } else if (flat()) {
+            const waitEnd = Date.now() + 5000;
+            while (flat() && mine() && Date.now() < waitEnd) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            if (!mine()) return false;
+        }
         await this.setEnabled(false);
         // `teardown` gives the 2D map its size and picture back a moment later: switched on again before that, the 2D
         // map was black from then on.
@@ -310,6 +327,11 @@ class MapEditor3D {
         await new Promise(resolve => setTimeout(resolve, 100));
         if (generation !== this._lifecycleGeneration) return false;
         const on = await this.setEnabled(true);
+        if (isOom && on && !this._isWebGPU) {
+            // Low-VRAM WebGPU init failed and createCanvas() fell back to WebGL2 cleanly; keep WebGL2 for this session.
+            this._webgpuOomFallback = true;
+            WGPU._deviceLost = false;
+        }
         // Pictures let go of once sent are made again for the models kept across it.
         if (on) { WGPU._recoveries++; Reactor3D.LayeredParts?.restored?.(); this.requestRender?.(); }
         return on;
@@ -1008,7 +1030,8 @@ class MapEditor3D {
                 console.info('RPG Reactor Editor 3D backend: WebGPU (' + label + ')');
             }
             this.reportGpuTier();
-            this.renderer.setPixelRatio(this._isWeakGpu() ? 1 : Math.min(2, window.devicePixelRatio || 1));
+            const lowVram = typeof Reactor3D !== 'undefined' && !!Reactor3D.WebGPU?._lowVram;
+            this.renderer.setPixelRatio((lowVram || this._isWeakGpu()) ? 1 : Math.min(2, window.devicePixelRatio || 1));
             this.camera = Reactor3D.createCamera({ fov: 40 });
             this.resize();
             this.attachInput();
@@ -1042,7 +1065,8 @@ class MapEditor3D {
             });
             if (typeof RRModelRelease !== 'undefined') RRModelRelease.track(this.renderer, 'map-3d');
             this.reportGpuTier();
-            this.renderer.setPixelRatio(this._isWeakGpu() ? 1 : Math.min(2, window.devicePixelRatio || 1));
+            const lowVram = typeof Reactor3D !== 'undefined' && !!Reactor3D.WebGPU?._lowVram;
+            this.renderer.setPixelRatio((lowVram || this._isWeakGpu()) ? 1 : Math.min(2, window.devicePixelRatio || 1));
             if (THREE.SRGBColorSpace) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.camera = Reactor3D.createCamera({ fov: 40 });
             this.resize();
@@ -1963,7 +1987,9 @@ class MapEditor3D {
             // Outer, next outer, inner; then inner, next outer, next inner: both face up (+y).
             index.push(a, a + 1, b, b, a + 1, b + 1);
         }
-        const [dx, dz] = direction === 4 ? [-1, 0] : direction === 6 ? [1, 0] : direction === 8 ? [0, -1] : [0, 1];
+        const slant = Math.SQRT1_2;
+        const [dx, dz] = [1, 3, 7, 9].includes(direction) ? [direction === 1 || direction === 7 ? -slant : slant, direction < 5 ? slant : -slant]
+            : direction === 4 ? [-1, 0] : direction === 6 ? [1, 0] : direction === 8 ? [0, -1] : [0, 1];
         const reach = dx ? rx : rz, half = MapEditor3D.RING_NOTCH * 0.6, tip = reach + MapEditor3D.RING_NOTCH, base = reach - band;
         const at = positions.length / 3;
         // The arrowhead: its tip outside the ring, its base across the band.
@@ -1990,7 +2016,7 @@ class MapEditor3D {
         ring.renderOrder = MapEditor3D.RING_ORDER;
         ring.userData.event = event;
         ring.userData.unitRing = true;
-        ring.userData.facing = Number(page?.image?.direction) || 2;
+        ring.userData.facing = Number(page?.image?.rrDir8 || page?.image?.direction) || 2;
         marker.userData.ring = ring;
         this.shapeUnitRing(ring, footprint[0] * reach, footprint[1] * reach);
         const [shiftX, , shiftZ] = MapEditor3D.eventBoxShift(footprint, origin);
@@ -2711,8 +2737,7 @@ class MapEditor3D {
         if (!mesh) return !sky;
         const image = mesh.material && mesh.material.map && mesh.material.map.image;
         if (!sky || !image || !mesh.userData.sky) return false;
-        mesh.userData.sky.driftX = (Number(sky.scrollX) || 0) / Math.max(1, image.width || 1);
-        mesh.userData.sky.driftY = (Number(sky.scrollY) || 0) / Math.max(1, image.height || 1);
+        Reactor3D.setSkyMotion(mesh, sky, image.width, image.height);
         this.requestRender();
         return true;
     }
@@ -3698,7 +3723,7 @@ class MapEditor3D {
         RREventPreviewModels.templateFor(project, spec, this).then(template => {
             if (!template || !this.rebuildIsCurrent(request) || this.eventGroup !== group) return;
             const vehicle = typeof RRVehicles !== 'undefined' ? RRVehicles.vehicleOf(event) : null;
-            const direction = vehicle ? RRVehicles.dir8OfYaw(vehicle.yaw) : page?.image?.direction || 2;
+            const direction = vehicle ? RRVehicles.dir8OfYaw(vehicle.yaw) : page?.image?.rrDir8 || page?.image?.direction || 2;
             const object = RREventPreviewModels.instance(template, spec, direction);
             // Where the event's box stands: the ground under its tile, the terrain's rise and fall with it.
             const elevation = MapEditor3D.eventFeet(mapData, event);
@@ -4317,6 +4342,62 @@ class MapEditor3D {
     }
 
     /**
+     * Where the model in hand goes on the wall under the pointer: flat against it, facing out, its middle at the
+     * pointer's height. `{ x, y, z, yaw, normal, at, width }`, or null off a wall (or with nothing that hangs).
+     */
+    wallMountAt(clientX, clientY) {
+        const manager = this.propsManager(), mapData = this.currentMap();
+        if (!manager?.placing?.() || !manager.onWalls?.() || !mapData || !this.groundPointAt(clientX, clientY)) return null;
+        const hit = this.raycastMapMeshes();
+        const position = hit?.object?.geometry?.attributes?.position;
+        if (!position || !(hit.triangle >= 0)) return null;
+        const { index, drawRange } = hit.object.geometry, first = (drawRange?.start || 0) + hit.triangle * 3;
+        const corner = k => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(first + k) : first + k).applyMatrix4(hit.object.matrixWorld);
+        const a = corner(0), normal = corner(1).sub(a).cross(corner(2).sub(a)).normalize();
+        if (!(Math.abs(normal.y) < 0.5)) return null;
+        if (normal.dot(this._raycaster.ray.direction) > 0) normal.negate();
+        normal.y = 0;
+        normal.normalize();
+        const facing = Math.atan2(normal.x, normal.z);
+        // The model's own box as it stands turned to the front; known once the ghost is made.
+        const box = this.placementGhost?.userData.restBox, size = manager.fields.size;
+        const back = box ? -box.min.z : 0, middle = box ? (box.min.y + box.max.y) / 2 : size / 2, width = box ? box.max.x - box.min.x : size;
+        return this.wallMountFrom({ normal, facing, back, middle, width }, hit.point);
+    }
+
+    /** Where the model in hand hangs from the ceiling over the ground pointed at: `{ x, y, z }`, or null with no ceiling there. */
+    ceilingMountAt(point) {
+        const manager = this.propsManager();
+        if (!point || !manager?.placing?.() || !manager.onCeiling?.()) return null;
+        const box = this.placementGhost?.userData.restBox, z = manager.ceilingZ(point.x, point.y, box ? box.max.y - Math.min(0, box.min.y) : 0);
+        return z === null ? null : { x: point.x, y: point.y, z };
+    }
+
+    /** That place with the wall and the model known, for a point on the wall. */
+    wallMountFrom(wall, at) {
+        const round = v => Math.round(v * 100) / 100, manager = this.propsManager(), mapData = this.currentMap();
+        const x = round(at.x + wall.normal.x * wall.back - 0.5), y = round(at.z + wall.normal.z * wall.back - 0.5);
+        if (x < -0.5 || y < -0.5 || x > mapData.width - 0.5 || y > mapData.height - 0.5) return null;
+        const ground = Reactor3D.groundHeightAt ? Reactor3D.groundHeightAt(mapData, x + 0.5, y + 0.5) : Reactor3D.elevationAt(mapData, Math.round(x), Math.round(y));
+        const turn = wall.facing * 180 / Math.PI + (Number(manager.fields.yaw) || 0);
+        return Object.assign({}, wall, { x, y, z: Math.max(RRMapElevation.propLeast(mapData), round(at.y - wall.middle - ground)), yaw: Math.round((((turn % 360) + 360) % 360) * 10) / 10, at: at.clone() });
+    }
+
+    /** A drag along the wall lines up more of the same, edge to edge and level with the first; one undo step in all. */
+    extendWallRow(clientX, clientY) {
+        const last = this.pointer.propWall, manager = this.propsManager();
+        const now = last && this.wallMountAt(clientX, clientY);
+        if (!now || now.normal.dot(last.normal) < 0.98 || !(last.width > 0.05)) return;
+        const along = new THREE.Vector3(last.normal.z, 0, -last.normal.x);
+        const gap = now.at.clone().sub(last.at).dot(along), way = Math.sign(gap);
+        for (let left = Math.min(40, Math.floor(Math.abs(gap) / last.width)); left > 0; left--) {
+            const next = this.wallMountFrom(last, this.pointer.propWall.at.clone().addScaledVector(along, way * last.width));
+            if (!next || !manager.place(next.x, next.y, { z: next.z, yaw: next.yaw, direction: 2, record: false })) return;
+            this.pointer.propWall = next;
+        }
+    }
+
+    /**
      * A half-seen copy of the chosen model where a click would place it,
      * following the cursor over the ground. Built once per model and pose,
      * hidden when the cursor is over a prop or off the map.
@@ -4346,6 +4427,13 @@ class MapEditor3D {
                 });
                 ghost.userData.__reactorOverlay = true;
                 ghost.userData.placementGhost = true;
+                // As it stands facing the front, for hanging it on a wall (wallMountAt).
+                ghost.userData.standingYaw = ghost.rotation.y;
+                ghost.userData.restYaw = ghost.rotation.y - Reactor3D.dir8Yaw(manager.fields.direction);
+                ghost.rotation.y = ghost.userData.restYaw;
+                ghost.updateMatrixWorld(true);
+                ghost.userData.restBox = new THREE.Box3().setFromObject(ghost);
+                ghost.rotation.y = ghost.userData.standingYaw;
                 this.mapScene.scene().add(ghost);
                 this.placementGhost = ghost;
                 this.requestRender();
@@ -4353,6 +4441,19 @@ class MapEditor3D {
             }).catch(() => {});
         }
         this._ghostPoint = point;
+        const mount = this.wallMountAt(clientX, clientY);
+        if (this.placementGhost) this.placementGhost.rotation.y = mount ? this.placementGhost.userData.restYaw + mount.facing : this.placementGhost.userData.standingYaw;
+        if (mount && this.placementGhost) {
+            this.placementGhost.visible = true;
+            this.placeProp(this.placementGhost, { x: mount.x, y: mount.y, z: mount.z }, mapData);
+            return;
+        }
+        const hung = this.ceilingMountAt(point);
+        if (hung && this.placementGhost) {
+            this.placementGhost.visible = true;
+            this.placeProp(this.placementGhost, hung, mapData);
+            return;
+        }
         const baseGround = Reactor3D.groundHeightAt
             ? Reactor3D.groundHeightAt(mapData, point.x + 0.5, point.y + 0.5)
             : Reactor3D.elevationAt(mapData, Math.round(point.x), Math.round(point.y));
@@ -5186,7 +5287,9 @@ class MapEditor3D {
         const big = window.RRAssetFiles?.isBigCharacter
             ? window.RRAssetFiles.isBigCharacter(image.characterName)
             : /^[!$]*\$/.test(image.characterName) && !/\[8D\]/i.test(image.characterName);
-        const directionRow = { 2: 0, 4: 1, 6: 2, 8: 3 }[image.direction || 2] || 0;
+        const diagonal = window.RRAssetFiles?.diagonalCell?.(image);
+        const directionRow = diagonal ? diagonal.row : { 2: 0, 4: 1, 6: 2, 8: 3 }[image.direction || 2] || 0;
+        const block = diagonal ? diagonal.index : image.characterIndex || 0;
 
         let frameWidth, frameHeight, baseX, baseY;
         if (big) {
@@ -5197,8 +5300,8 @@ class MapEditor3D {
         } else {
             frameWidth = sheet.width / 12;
             frameHeight = sheet.height / 8;
-            baseX = ((image.characterIndex || 0) % 4) * 3 * frameWidth;
-            baseY = (Math.floor((image.characterIndex || 0) / 4) * 4 + directionRow) * frameHeight;
+            baseX = (block % 4) * 3 * frameWidth;
+            baseY = (Math.floor(block / 4) * 4 + directionRow) * frameHeight;
         }
 
         const canvas = document.createElement('canvas');
@@ -6149,9 +6252,16 @@ class MapEditor3D {
                                 : Reactor3D.elevationAt(mapData, Math.round(point.x), Math.round(point.y));
                             if (point.hitY > baseGround + 0.05) surfaceLift = Math.round((point.hitY - baseGround) * 100) / 100;
                         }
-                        if (point && isPlacing && manager.scatter && manager.scatter.on) {
+                        const mount = isPlacing ? this.wallMountAt(event.clientX, event.clientY) : null;
+                        if (mount) {
+                            // On the wall; a drag from here lines up more along it.
+                            if (manager.place(mount.x, mount.y, { z: mount.z, yaw: mount.yaw, direction: 2 })) { this.pointer.propPlaced = true; this.pointer.propWall = mount; }
+                        } else if (point && isPlacing && manager.scatter && manager.scatter.on) {
                             // Scatter: this one, then more as the drag goes (one undo step).
                             if (manager.scatterAt(point, true)) { this.pointer.propPlaced = true; this.pointer.propScatter = true; }
+                        } else if (point && isPlacing && this.ceilingMountAt(point)) {
+                            const hung = this.ceilingMountAt(point);
+                            if (manager.place(hung.x, hung.y, { z: hung.z })) this.pointer.propPlaced = true;
                         } else if (point && isPlacing) {
                             const prevZ = manager.fields.z;
                             if (surfaceLift > 0) manager.fields.z = Math.round(((prevZ || 0) + surfaceLift) * 100) / 100;
@@ -6352,6 +6462,8 @@ class MapEditor3D {
                         y: Math.round((point.y - pd.offsetY) * 100) / 100
                     });
                 }
+            } else if (this.pointer.propWall) {
+                this.extendWallRow(event.clientX, event.clientY);
             } else if (this.pointer.propScatter) {
                 const point = this.groundPointAt(event.clientX, event.clientY);
                 if (point) this.propsManager()?.scatterAt(point, false);
@@ -7290,7 +7402,9 @@ class MapEditor3D {
         const paused = (typeof window !== 'undefined' && window.RRDetachedWindow?.previewActive?.() === false)
             || MapEditor3D.playtestRunning();
         if (paused && MapEditor3D.PARK_AFTER_MS > 0 && MapEditor3D.playtestRunning() && !this._parked && !this._previewParkTimer) {
-            const parkDelay = this._isWeakGpu?.() ? Math.min(1500, MapEditor3D.PARK_AFTER_MS) : MapEditor3D.PARK_AFTER_MS;
+            // On WebGPU, park immediately (0 ms) when Playtest takes the GPU so the Editor's Vulkan textures/RTs
+            // are freed right before Playtest allocates its own initial WebGPU swapchain and 2048x2048 buffers.
+            const parkDelay = this._isWebGPU ? 0 : (this._isWeakGpu?.() ? Math.min(1500, MapEditor3D.PARK_AFTER_MS) : MapEditor3D.PARK_AFTER_MS);
             this._previewParkTimer = setTimeout(() => {
                 this._previewParkTimer = null;
                 if (this.enabled && (this._previewPaused || MapEditor3D.playtestRunning()) && MapEditor3D.playtestRunning()) this.park();
@@ -7356,6 +7470,9 @@ class MapEditor3D {
         try { this.clearScene(); } catch (error) { console.error('Could not completely clear the 3D scene:', error); }
         try { globalThis.RRMapNeighborView?.dispose(this); globalThis.RRMapLevelView?.dispose(this); globalThis.RRMapOpeningView?.dispose(this); } catch (error) { console.error('Could not clear the neighboring maps:', error); }
         try { this.lastPark = this.releaseGraphics(this.renderer); } catch (error) { console.error('Could not release the 3D view\'s models:', error); }
+        if (this._isWebGPU && typeof Reactor3D !== 'undefined' && Reactor3D.WebGPU?.flushTransientVram) {
+            try { Reactor3D.WebGPU.flushTransientVram(); } catch (error) { console.error('Could not flush WebGPU transient VRAM:', error); }
+        }
         try { this.unbindGraphics(); } catch (error) { console.error('Could not unbind the 3D view\'s graphics:', error); }
         // A frame from each renderer: the GPU process gives deleted things back when a frame is
         // drawn, and the 2D view collects what it has not drawn for a minute only on its own draws
@@ -7363,9 +7480,11 @@ class MapEditor3D {
         // The view shows its clear color until the editor is back.
         try {
             if (!this._released2D) this.projectController?.app?.render?.();
-            this.renderer.resetState?.();
-            this.renderer.setRenderTarget(null);
-            this.renderer.clear(true, true, true);
+            if (!(this._isWebGPU && (this.renderer.__rrOom || (typeof Reactor3D !== 'undefined' && Reactor3D.WebGPU?._deviceLost)))) {
+                this.renderer.resetState?.();
+                this.renderer.setRenderTarget(null);
+                this.renderer.clear(true, true, true);
+            }
             this._sharedPixiRenderer?.resetState?.();
             this._sharedPixiRenderer?.textureGC?.run?.();
         } catch (error) { console.error('Could not clear the parked 3D view:', error); }
@@ -8022,6 +8141,9 @@ class MapEditor3D {
 
     /** One frame's passes, with the world matrices already current (see render). */
     renderFrame(scene) {
+        if (this._isWebGPU && (this.renderer?.__rrOom || this.renderer?.__rrRetired || (typeof Reactor3D !== 'undefined' && Reactor3D.WebGPU?._deviceLost))) {
+            return;
+        }
         const wasWarming = !!this._warmupPending;
         this._warmupPending = false;
         const warmup = typeof Reactor3D !== 'undefined' ? Reactor3D.ShaderWarmup : null;

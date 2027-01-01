@@ -81,7 +81,7 @@ RR_ANIMATION_REGISTRY.push({
     params: [
         // Base shape params, then helix-specific params before texture params.
         ...SHAPE3D_BASE_PARAMS.slice(0, -2),
-        { key: 'turns', label: 'Turns',
+        { key: 'turns', label: 'Turns¦coil',
             description: 'Number of full rotations from bottom to top of the helix.',
             type: 'slider', min: 1, max: 8, step: 1, default: 3 },
         { key: 'segmentsPerTurn', label: 'Segments / Turn',

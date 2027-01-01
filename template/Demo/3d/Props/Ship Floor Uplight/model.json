@@ -1,0 +1,36 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "effects": [
+    {
+      "name": "Light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          0.2622,
+          -0.0372
+        ]
+      },
+      "light": {
+        "type": "spot",
+        "color": "#7fdcff",
+        "intensity": 1.8,
+        "body": true,
+        "haze": 0.6,
+        "angle": 50,
+        "yaw": 180,
+        "pitch": 70,
+        "radius": 18.546
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.0278
+    ]
+  },
+  "animations": [
+    {
+      "type": "clip",
+      "trigger": "always",
+      "name": "Instrument telemetry",
+      "clip": "Instrument telemetry",
+      "part": ""
+    }
+  ]
+}

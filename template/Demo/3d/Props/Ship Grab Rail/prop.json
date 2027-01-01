@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "rail",
+    "w": 1.6,
+    "h": 0.12,
+    "d": 0.16,
+    "count": 4,
+    "body": "#c89a30",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#46d8ff",
+    "lit": false,
+    "stripes": false,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

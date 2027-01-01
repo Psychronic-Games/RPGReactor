@@ -137,8 +137,8 @@ test('the room floor takes a tint and a scale, kept by both readers, and left ou
 
 test('every slot\'s name wraps onto two lines rather than being cut', () => {
     const css = read('editor/css/styles.css');
-    assert.match(css, /\.rr-build-slot \.rr-build-slot-label, [^{]+\{\s*white-space: normal;[^}]*-webkit-line-clamp: 2;/);
-    assert.match(css, /\.rr-build-hotbar\.is-compact \.rr-build-slot \{ font-size: 10px; height: 52px; \}/);
+    assert.match(css, /\.rr-build-slot \.rr-build-slot-label, [^{]+\{\s*white-space: normal;/);
+    assert.match(css, /\.rr-build-hotbar\.is-compact \.rr-build-slot \{ font-size: 10px; min-height: 52px; height: auto; \}/);
 });
 
 test('the room floor\'s tint and scale are one undo step from the panel, and undo puts them back', () => {

@@ -117,7 +117,7 @@ test('the map audio choice goes through the audio picker', () => {
 });
 
 test('room shape supports rectangular box, round dome, and round cylinder with box omitted by default', () => {
-    assert.deepEqual(Elevation.ROOM_SHAPES, ['box', 'dome', 'cylinder']);
+    assert.deepEqual(Elevation.ROOM_SHAPES, ['box', 'dome', 'cylinder', 'pyramid']);
     assert.equal(Elevation.ROOM_DEFAULT_SHAPE, 'box');
     assert.equal(Elevation.normalizeRoomShape('dome'), 'dome');
     assert.equal(Elevation.normalizeRoomShape(' CYLINDER '), 'cylinder');
@@ -158,7 +158,7 @@ test('Map Properties, Build bar, and runtime wire round dome and cylinder rooms'
     assert.match(terrain, /shape:\s*room\.shape\s*\|\|\s*'box'/);
 
     const runtime = source3D();
-    assert.match(runtime, /Reactor3D\.ROOM_SHAPES = \["box", "dome", "cylinder"\]/);
+    assert.match(runtime, /Reactor3D\.ROOM_SHAPES = \["box", "dome", "cylinder", "pyramid"\]/);
     assert.match(runtime, /Reactor3D\.buildRoundRoomGeometry = function/);
 
     // Execute Reactor3D.buildRoundRoomGeometry directly with a lightweight THREE stub and verify inward normals + valid UVs.

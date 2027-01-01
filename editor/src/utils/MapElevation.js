@@ -545,6 +545,13 @@
             sky: name(source.sky),
             skyScrollX: scroll(source.skyScrollX),
             skyScrollY: scroll(source.skyScrollY),
+            // A sky that keeps its full brightness in a dark room, and one that streams past toward a heading.
+            ...(source.skyUnlit === true ? { skyUnlit: true } : {}),
+            ...(source.skyMotion === 'stream' ? {
+                skyMotion: 'stream',
+                skyHeading: Number.isFinite(Number(source.skyHeading)) ? ((Math.round(Number(source.skyHeading)) % 360) + 360) % 360 : 0,
+                skySpeed: source.skySpeed !== undefined && Number.isFinite(Number(source.skySpeed)) ? Math.max(0, Math.min(180, Math.round(Number(source.skySpeed) * 10) / 10)) : 8
+            } : {}),
             ...(shape !== ROOM_DEFAULT_SHAPE ? { shape } : {}),
             ...(cliff !== ROOM_CLIFF ? { cliff } : {}),
             ...(cliffSlope !== ROOM_CLIFF_SLOPE ? { cliffSlope } : {}),
@@ -563,7 +570,7 @@
     });
 
     const isDefaultRoom = room =>
-        !room.floor && !room.walls && !room.ceiling && !room.sky && !room.skyScrollX && !room.skyScrollY
+        !room.floor && !room.walls && !room.ceiling && !room.sky && !room.skyScrollX && !room.skyScrollY && !room.skyUnlit && !room.skyMotion
         && room.height === ROOM_DEFAULT_HEIGHT && room.shape === undefined && room.cliff === undefined && room.cliffSlope === undefined && room.cliffTint === undefined
         && room.floorTint === undefined && room.floorScale === undefined;
 
@@ -678,7 +685,8 @@
     /** The lowest a prop sits: the ground, or as far below as above on a map with none (space, an open sky). */
     const propLeast = mapData => {
         const sidecar = mapData && mapData.reactor3d;
-        return sidecar && (sidecar.space === true || sidecar.noGround === true) ? -PROP_MAX_LIFT : 0;
+        // (A built map too: beside a thick wall the height underfoot is the wall's top, and what hangs on the wall is below it.)
+        return sidecar && (sidecar.space === true || sidecar.noGround === true || (Array.isArray(sidecar.pieces) && sidecar.pieces.length > 0)) ? -PROP_MAX_LIFT : 0;
     };
 
     const normalizeProp = (raw, mapData) => {
@@ -794,8 +802,11 @@
      * and stands characters on their tops. One piece per cell and level: a
      * new one there replaces the old.
      */
-    const SHAPE_KINDS = ['box', 'wedge', 'pyramid', 'prism', 'hull', 'spike', 'cylinder', 'capsule', 'tube', 'cone', 'dome', 'sphere', 'dish', 'fin', 'arch', 'tunnel', 'ring', 'rock'];
-    const SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 } };
+    const SHAPE_KINDS = ['box', 'wedge', 'pyramid', 'prism', 'hull', 'spike', 'cylinder', 'capsule', 'tube', 'cone', 'dome', 'sphere', 'dish', 'fin', 'arch', 'tunnel', 'ring', 'viewport', 'spiral', 'rock'];
+    const ARCH_STYLES = ['round', 'angular', 'pointed', 'flat'];
+    const VIEWPORT_STYLES = ['beveled', 'curved', 'round', 'oval', 'triangle', 'arched', 'pointed', 'rect'];
+    const SPIRAL_STYLES = ['pole', 'solid', 'open'];
+    const SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 }, arch: { style: 'round' }, tunnel: { style: 'round' }, viewport: { style: 'beveled', sweep: 60, thick: 0.12, mullions: 0 }, spiral: { style: 'pole', sweep: 270, thick: 0.72, steps: 12, turn: 'ccw' } };
     /**
      * Sized events. `reactor3d.eventSize[id] = [w, h]` is a footprint set by hand, in tiles;
      * `reactor3d.eventSizeAnchor: "center"` says the footprints are centred on their events (tiles
@@ -934,7 +945,7 @@
     const DOOR_STYLES = ['plank', 'panelled', 'arched', 'double', 'gate', 'sliding'];
     const DOOR_OPENS = ['auto', 'action', 'locked'];
     const DOOR_SOUND_KEYS = ['open', 'close', 'locked'];
-    const WINDOW_STYLES = ['cottage', 'two', 'arched', 'plain'];
+    const WINDOW_STYLES = ['cottage', 'two', 'arched', 'plain', 'beveled', 'round', 'oval', 'triangle', 'pointed'];
     const SHUTTER_COLOUR = '#3f5f3a';
     const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const trimmed = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -985,6 +996,8 @@
         if (shutters) out.shutters = shutters;
         if (shutters && raw.closed === true) out.closed = true;
         if (raw.flowerBox === true) out.flowerBox = true;
+        if (raw.glass === true) out.glass = true;
+        else { const g = colour(raw.glass); if (g) out.glass = g; }
         return out;
     };
     const normalizePiece = (raw, mapData) => {
@@ -1043,9 +1056,26 @@
             const own = SHAPE_PARAMS[raw.kind] || {};
             if ('sides' in own && Number.isFinite(Number(raw.sides))) piece.sides = Math.max(3, Math.min(32, Math.round(Number(raw.sides))));
             if ('taper' in own && Number.isFinite(Number(raw.taper))) piece.taper = Math.max(0, Math.min(1, Math.round(Number(raw.taper) * 100) / 100));
-            if ('sweep' in own && Number.isFinite(Number(raw.sweep))) piece.sweep = Math.max(1, Math.min(360, Math.round(Number(raw.sweep))));
+            if ('sweep' in own && Number.isFinite(Number(raw.sweep))) piece.sweep = Math.max(raw.kind === 'spiral' ? 15 : 1, Math.min(raw.kind === 'spiral' ? 720 : 360, Math.round(Number(raw.sweep))));
             if ('thick' in own && Number.isFinite(Number(raw.thick))) piece.thick = Math.max(0.02, Math.min(1, Math.round(Number(raw.thick) * 100) / 100));
             if ('rough' in own && Number.isFinite(Number(raw.rough))) piece.rough = Math.max(0, Math.min(1, Math.round(Number(raw.rough) * 100) / 100));
+            if ('style' in own) {
+                const valid = raw.kind === 'viewport' ? VIEWPORT_STYLES : raw.kind === 'spiral' ? SPIRAL_STYLES : ARCH_STYLES;
+                if (typeof raw.style === 'string' && valid.includes(raw.style) && raw.style !== own.style) piece.style = raw.style;
+            }
+            if ('mullions' in own && Number.isFinite(Number(raw.mullions))) {
+                const m = Math.max(0, Math.min(12, Math.round(Number(raw.mullions))));
+                if (m !== own.mullions) piece.mullions = m;
+            }
+            if ('steps' in own && Number.isFinite(Number(raw.steps))) {
+                const s = Math.max(3, Math.min(48, Math.round(Number(raw.steps))));
+                if (s !== own.steps) piece.steps = s;
+            }
+            if ('turn' in own && raw.turn === 'cw') piece.turn = 'cw';
+            if (raw.kind === 'viewport') {
+                if (raw.glass === false) piece.glass = false;
+                else if (typeof raw.glass === 'string' && /^#[0-9a-f]{6}$/i.test(raw.glass)) piece.glass = raw.glass.toLowerCase();
+            }
         }
         // A door's leaf, how it opens and sounds; a window's frame.
         if (raw.kind === 'door') Object.assign(piece, normalizeDoor(raw));
@@ -1995,7 +2025,7 @@
         resizeSidecar,
         WATER_MAX_LEVEL, normalizeWater, water, hasWater, addWater, waterCovers, waterAt, removeWaterAt, removeWaterRegion, styleWaterRegion, waterWalls, waterBasin, fillWaterAt, setWaterLevel, waterRange, refitWater, waterSnapshot, restoreWater,
         normalizeRiverPath, riverLevelAt, sheetLevelAt, carveRiver,
-        EVENT_SIZE_MAX, eventSize, eventSizeEntry, eventSizeAuto, eventSizeCentered, eventFootprintOrigin, eventMarkerOffset, markEventSizes, convertEventSizes, setEventSize, setEventSizeAuto, footprintOfTiles, PIECE_KINDS, PIECE_FINISHES, SHAPE_KINDS, SHAPE_PARAMS, PIECE_MAX_LEVEL, normalizePiece, normalizeDoor, normalizeWindowFrame, DOOR_STYLES, DOOR_OPENS, WINDOW_STYLES, pieces, hasPieces, pieceAt, setPiece, removePiece,
+        EVENT_SIZE_MAX, eventSize, eventSizeEntry, eventSizeAuto, eventSizeCentered, eventFootprintOrigin, eventMarkerOffset, markEventSizes, convertEventSizes, setEventSize, setEventSizeAuto, footprintOfTiles, PIECE_KINDS, PIECE_FINISHES, SHAPE_KINDS, SHAPE_PARAMS, ARCH_STYLES, VIEWPORT_STYLES, SPIRAL_STYLES, PIECE_MAX_LEVEL, normalizePiece, normalizeDoor, normalizeWindowFrame, DOOR_STYLES, DOOR_OPENS, WINDOW_STYLES, pieces, hasPieces, pieceAt, setPiece, removePiece,
         piecesSnapshot, restorePieces, clearPieces, pieceMaterials,
         nextPieceGroup, pieceGroup, pieceGroupBounds, pieceGroupAt, groupConnectedPieces, movePieceGroup, removePieceGroup, rotatePieceGroup,
         structures, structureOf, setStructure, restoreStructures, removeStructure, relocatePropsOff,

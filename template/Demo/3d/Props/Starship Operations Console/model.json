@@ -1,0 +1,41 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0.0073
+    ]
+  },
+  "effects": [
+    {
+      "name": "Ops Screen Glow",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          1.9,
+          0.45
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#74d6ff",
+        "radius": 5,
+        "intensity": 0.9,
+        "occlude": true,
+        "shadow": false,
+        "body": false
+      }
+    }
+  ]
+}

@@ -13,7 +13,7 @@ const root = path.join(__dirname, '..');
 global.THREE = require(path.join(root, 'node_modules', 'three'));
 global.rrEscapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const props = path.join(root, 'src', 'forge', 'Props');
-const FILES = ['PropCloth', 'PropPaint', 'PropMesh', 'PropRandom', 'PropCatalog', 'FlagDesign', 'FlagProp', 'PropModel', 'SpanProp', 'FramedProp', 'PictureProp', 'AccessoryProp', 'SwordProp', 'GunProp', 'ContainerProp', 'FurnitureProp', 'ElevatorProp', 'VehicleProp', 'WeaponKit', 'HaftedProp', 'StaffProp', 'RangedProp', 'ShieldProp', 'InstrumentProp', 'CableProp', 'SpeakerProp'];
+const FILES = ['PropCloth', 'PropPaint', 'PropMesh', 'PropRandom', 'PropCatalog', 'FlagDesign', 'FlagProp', 'PropModel', 'SpanProp', 'FramedProp', 'PictureProp', 'AccessoryProp', 'SwordProp', 'GunProp', 'ContainerProp', 'FurnitureProp', 'ElevatorProp', 'VehicleProp', 'WeaponKit', 'HaftedProp', 'StaffProp', 'RangedProp', 'ShieldProp', 'InstrumentProp', 'CableProp', 'SpeakerProp', 'WallProp', 'LampProp'];
 const present = FILES.filter(f => fs.existsSync(path.join(props, f + '.js')));
 for (const f of present) require(path.join(props, f + '.js'));
 const Catalog = require(path.join(props, 'PropCatalog.js'));
@@ -226,7 +226,7 @@ function page() {
     vm.runInContext(fs.readFileSync(path.join(props, 'PropBuilder.js'), 'utf8') + '\n;globalThis.PB = PropBuilder;', box, { filename: 'PropBuilder.js' });
     return { box, store };
 }
-const SIZE = /(^|\.)(size|scale|length|height|width)$/;
+const SIZE = /(^|\.)(size|scale|length|height|width|w)$/;
 const LOOKS = /data-act="color"|data-path="[^"]*(material|metal|trim|frame|furniture|surface|fabric|wood|style|back)"/;
 
 test('every entry has real settings: a size, a color or material, and no empty section', () => {

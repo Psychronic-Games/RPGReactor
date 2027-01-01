@@ -28,7 +28,7 @@
         { id: 'saltire', label: 'Saltire', regions: ['Background', 'Cross'] },
         { id: 'quartered', label: 'Quartered', regions: ['Upper hoist', 'Upper fly', 'Lower hoist', 'Lower fly'] },
         { id: 'checker', label: 'Checkered', regions: ['Background', 'Second color'] },
-        { id: 'bend', label: 'Diagonal bend', regions: ['Upper part', 'Bend', 'Lower part'] },
+        { id: 'bend', label: 'Diagonal bend', regions: ['Upper part', 'Bend¦heraldry', 'Lower part'] },
         { id: 'canton', label: 'Canton', regions: ['Background', 'Canton', 'Stars'] },
         { id: 'triangle', label: 'Hoist triangle', regions: ['Top band', 'Bottom band', 'Hoist triangle'] },
         { id: 'border', label: 'Border', regions: ['Background', 'Border'] },

@@ -734,12 +734,33 @@
             return hud.stockRecord({ width: m.width, height: m.height });
         },
 
+        /** Additional Vehicle HUD presets available in the UI Editor's Stock Layout menu (not added to fresh-project default records). */
+        VEHICLE_PRESET_KINDS: ['vehicleMotorcycle', 'vehicleTank', 'vehicleCar'],
+
+        vehicleMotorcycle(data) {
+            const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
+            const m = this.metrics(data.system || {});
+            return hud.vehiclePresetRecord('vehicleMotorcycle', this.hudMetrics(data, m));
+        },
+
+        vehicleTank(data) {
+            const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
+            const m = this.metrics(data.system || {});
+            return hud.vehiclePresetRecord('vehicleTank', this.hudMetrics(data, m));
+        },
+
+        vehicleCar(data) {
+            const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
+            const m = this.metrics(data.system || {});
+            return hud.vehiclePresetRecord('vehicleCar', this.hudMetrics(data, m));
+        },
+
         /**
          * One baseline by kind (for Stock Layout on an existing record). It names the screen it was laid out
          * for, so a project that changes its resolution later has the record fitted to the new screen.
          */
         buildOne(kind, data) {
-            if (!this.KINDS.includes(kind)) return null;
+            if (!this.KINDS.includes(kind) && !this.VEHICLE_PRESET_KINDS.includes(kind)) return null;
             const source = data && typeof data === 'object' ? data : {};
             const m = this.metrics(source.system || {});
             return Object.assign(this[kind](source), { design: { width: m.width, height: m.height } });

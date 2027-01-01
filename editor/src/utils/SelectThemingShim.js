@@ -457,9 +457,9 @@
             font-weight: 600;
             cursor: pointer;
             user-select: none;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: break-word;
             overflow: hidden;
-            text-overflow: ellipsis;
             transition: border-color var(--ease-base);
             min-width: 60px;
             box-sizing: border-box;

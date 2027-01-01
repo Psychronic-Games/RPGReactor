@@ -1,0 +1,41 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0.1554
+    ]
+  },
+  "effects": [
+    {
+      "name": "Console Glow",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          1.5,
+          0.2
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#58d8ff",
+        "radius": 4.5,
+        "intensity": 0.72,
+        "occlude": true,
+        "shadow": false,
+        "body": false
+      }
+    }
+  ]
+}

@@ -299,6 +299,24 @@
             },
             bones() { return []; }
         },
+        // Where a person sits on a chair, a bench or a bed (model.json > furniture > seats), placed with the rider's
+        // own dots, arrows and fields (`vehicle`). The cushion alone will do: hands then rest on the thighs and feet on
+        // the floor; armrests and footrests are added where the furniture has them.
+        sitter: {
+            label: 'Furniture seat',
+            markersOnly: true,
+            vehicle: true,
+            furniture: true,
+            markers: [
+                { key: 'seat', label: 'Seat', surface: true },
+                { key: 'handL', label: 'Left hand', mirror: 'handR', surface: true },
+                { key: 'handR', label: 'Right hand', mirror: 'handL', surface: true },
+                { key: 'footL', label: 'Left foot', mirror: 'footR', surface: true },
+                { key: 'footR', label: 'Right foot', mirror: 'footL', surface: true }
+            ],
+            defaults(h) { return { seat: [0, h * 0.45, 0] }; },
+            bones() { return []; }
+        },
         // Things held in a hand carry markers only: they say which part is which (the grip, the tip, the
         // barrel), and a hand reads them. Nothing is bound: no bones, no weights. `surface` markers snap
         // onto the surface under the pointer; the rest into the middle of the model there (a muzzle picked on
@@ -449,7 +467,8 @@
         // A rider as a stick figure: from the seat to each hand and each foot.
         rider(m) {
             return [[m.seat, m.handL], [m.seat, m.handR], [m.seat, m.footL], [m.seat, m.footR]];
-        }
+        },
+        sitter(m) { return PREVIEW_LINKS.rider(m); }
     };
     function previewLinks(markers, template) {
         const build = PREVIEW_LINKS[template in TEMPLATES ? template : 'humanoid'];

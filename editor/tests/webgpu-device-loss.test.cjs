@@ -127,3 +127,197 @@ test('three.js is not called loaded while its WebGPU renderer starts', () => {
     assert.equal(loaded({}, undefined), true);
     assert.equal(loaded(undefined, undefined), false);
 });
+
+test('WebGPU OOM pauses draws, suppresses cascading invalid-buffer spam, backs off recovery, and guards popErrorScope', async () => {
+    const { W } = load();
+    const listeners = {};
+    let origErrors = 0, lostCalls = 0, prevented = 0, loseDevice;
+    const device = {
+        lost: new Promise(resolve => { loseDevice = msg => resolve({ message: msg, reason: 'unknown' }); }),
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        popErrorScope() {
+            const err = new Error('Instance dropped in popErrorScope');
+            err.name = 'OperationError';
+            return Promise.reject(err);
+        },
+        createShaderModule() {
+            return {
+                getCompilationInfo() {
+                    const err = new Error('Instance dropped error in getCompilationInfo');
+                    err.name = 'OperationError';
+                    return Promise.reject(err);
+                }
+            };
+        }
+    };
+    const renderer = {
+        onError() { origErrors++; }
+    };
+    W.watchDevice(renderer, device, () => { lostCalls++; });
+
+    // popErrorScope and shader module getCompilationInfo must resolve cleanly instead of leaking unhandled rejections
+    const scoped = await device.popErrorScope();
+    assert.equal(scoped, null);
+    const compInfo = await device.createShaderModule({}).getCompilationInfo();
+    assert.ok(compInfo && compInfo.messages && compInfo.messages.length === 0);
+
+    // First OOM trips __rrOom, _deviceLost, longest recovery wait, and triggers lost() once
+    const ev1 = { error: { constructor: { name: 'GPUOutOfMemoryError' }, message: 'vkAllocateMemory failed with VK_ERROR_OUT_OF_DEVICE_MEMORY' }, preventDefault() { prevented++; } };
+    listeners.uncapturederror.forEach(fn => fn(ev1));
+    assert.equal(renderer.__rrOom, true);
+    assert.equal(W._deviceLost, true);
+    assert.equal(lostCalls, 1);
+    assert.equal(prevented, 1);
+    assert.equal(W.prepareFrame(renderer, {}, {}), false);
+    assert.equal(W.recoverWait(0, performance.now()), W.RECOVER_WAITS[W.RECOVER_WAITS.length - 1], 'OOM immediately uses longest backoff');
+
+    // Cascading [Invalid Buffer] errors on both device and renderer.onError are silenced
+    const ev2 = { error: { constructor: { name: 'GPUValidationError' }, message: '[Invalid Buffer (unlabeled)] is invalid due to a previous error.' }, preventDefault() { prevented++; } };
+    listeners.uncapturederror.forEach(fn => fn(ev2));
+    renderer.onError({ api: 'WebGPU', type: 'GPUValidationError', message: '[Invalid CommandBuffer]', originalEvent: ev2 });
+    assert.equal(origErrors, 0);
+    assert.equal(prevented, 3);
+
+    // Subsequent device.lost resolution does not double-trigger recovery
+    loseDevice('VK_ERROR_OUT_OF_DEVICE_MEMORY');
+    await settle();
+    assert.equal(lostCalls, 1);
+
+    // Tier 1 entered Low-VRAM mode automatically on the first OOM
+    assert.equal(W._lowVram, true);
+    assert.equal(W._bitmapLruMax, 16);
+    assert.equal(W.EnvProbe._enabled, false);
+    assert.equal(W.PlanarMirror._enabled, false);
+    assert.ok(W.Shadows._size <= 512 && W.Shadows._dynSize <= 512 && W.Shadows._spotSize <= 512);
+});
+
+test('Tier 2 WebGPU OOM in Low-VRAM mode automatically falls back to WebGL2 with clean session URL', async () => {
+    const env = load();
+    const { W } = env;
+    // Simulate a second OOM on a Low-VRAM device in the game runtime (not Editor)
+    const replaced = [];
+    const store = new Map();
+    const closedImgs = [];
+    W._bitmapLru = [{ __rrBitmap: { close() { closedImgs.push(1); } } }];
+    W.enterLowVramMode();
+    assert.equal(closedImgs.length, 1, 'enterLowVramMode closes cached ImageBitmaps');
+    assert.equal(W._bitmapLru.length, 0);
+
+    // Verify URL helper preserves ?test and strips previous r3d/webgpu params
+    assert.equal(
+        W.buildWebGLFallbackUrl('chrome-extension://abc/index.html?test&r3d=webgpu&webgpu=1#map'),
+        'chrome-extension://abc/index.html?test&r3d=webgl#map'
+    );
+    assert.equal(W.buildWebGLFallbackUrl('about:blank'), '');
+
+    // Trigger Tier 2 OOM on a second renderer -> calls fallbackToWebGLOnOom instead of retrying WebGPU forever
+    const listeners = {};
+    let lostCalls = 0;
+    const device2 = {
+        lost: new Promise(() => {}),
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); }
+    };
+    const origFallback = W.fallbackToWebGLOnOom.bind(W);
+    W.fallbackToWebGLOnOom = reason => {
+        replaced.push(reason);
+        store.set(W.OOM_SESSION_KEY, '1');
+        return origFallback(reason);
+    };
+    W.watchDevice({}, device2, () => { lostCalls++; });
+    listeners.uncapturederror.forEach(fn => fn({
+        error: { constructor: { name: 'GPUOutOfMemoryError' }, message: 'VK_ERROR_OUT_OF_DEVICE_MEMORY' },
+        preventDefault() {}
+    }));
+    assert.equal(replaced.length, 1, 'second OOM in Low-VRAM mode triggers automatic WebGL2 fallback');
+    assert.equal(lostCalls, 0, 'does not spin-retry WebGPU once Tier 2 fallback fires');
+    assert.equal(W._oomFallbackTriggered, true);
+    assert.equal(store.get(W.OOM_SESSION_KEY), '1');
+});
+
+test('Editor parks WebGPU immediately on Playtest and switches to WebGL2 on repeated OOM', () => {
+    const mapEdSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'MapEditor3D.js'), 'utf8');
+    assert.match(mapEdSrc, /if \(this\._webgpuOomFallback\) return false;/, 'wantsWebGPU honors session WebGPU OOM fallback to WebGL2');
+    assert.match(mapEdSrc, /const fallbackToWebGL = isOom && \(WGPU\._oomCount > 1 \|\| this\._webgpuOomFallback\);/, 'Editor recoverDevice escalates repeated OOM to WebGL2');
+    assert.match(mapEdSrc, /const parkDelay = this\._isWebGPU \? 0 :/, 'Editor WebGPU parks immediately when Playtest claims the GPU');
+    assert.match(mapEdSrc, /Reactor3D\.WebGPU\.flushTransientVram\(\)/, 'Editor park flushes WebGPU transient VRAM caches');
+});
+
+test('WebGPU OOM fallback snapshots active map state into sessionStorage and resumes straight into Scene_Map', () => {
+    const store = new Map();
+    const sessionStorage = {
+        getItem: k => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: k => store.delete(k)
+    };
+    let extracted = null, gotoTarget = null, afterLoadCalls = 0, beforeSaveCalls = 0;
+    const Scene_Map = function Scene_Map() {};
+    const Scene_Title = function Scene_Title() {};
+    const Scene_Boot = function Scene_Boot() {};
+    const $gameSystem = {
+        _saveCount: 3,
+        onBeforeSave() { beforeSaveCalls++; this._saveCount++; },
+        onAfterLoad() { afterLoadCalls++; }
+    };
+    const DataManager = {
+        makeSaveContents() { return { mapId: 21, x: 55, y: 66 }; },
+        createGameObjects() {},
+        extractSaveContents(c) { extracted = c; },
+        correctDataErrors() {}
+    };
+    const JsonEx = { stringify: JSON.stringify, parse: JSON.parse };
+    const SceneManager = { _scene: new Scene_Map(), goto(sc) { gotoTarget = sc; } };
+    const Reactor3D = { Viewport: function() {}, contextRestoredHandlers: [], EXTENSIONS: [] };
+    const context = {
+        Reactor3D, sessionStorage, DataManager, JsonEx, SceneManager, Scene_Map, Scene_Title, Scene_Boot,
+        $gameSystem, $gameMap: { mapId: () => 21 }, $gameParty: { isAllDead: () => false },
+        console: { info() {}, warn() {}, error() {} }, performance, setImmediate
+    };
+    context.window = context.globalThis = context;
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+    const W = Reactor3D.WebGPU;
+
+    // Captures state without incrementing saveCount
+    assert.equal(W.captureResumeState(), true);
+    assert.equal(beforeSaveCalls, 1);
+    assert.equal($gameSystem._saveCount, 3, 'saveCount is preserved across OOM snapshot');
+    assert.ok(store.has(W.OOM_RESUME_KEY));
+
+    // One-shot resume restores state straight into Scene_Map and clears sessionStorage key
+    assert.equal(W.tryResumeFromOomFallback(), true);
+    assert.equal(store.has(W.OOM_RESUME_KEY), false, 'one-shot resume clears key so reload loops are impossible');
+    assert.equal(extracted.mapId, 21);
+    assert.equal(extracted.x, 55);
+    assert.equal(gotoTarget, Scene_Map);
+    assert.equal(afterLoadCalls, 1);
+    assert.equal(W.tryResumeFromOomFallback(), false, 'second call is a no-op');
+
+    // Scene_Boot wires tryResumeFromOomFallback ahead of Title Screen
+    const scenesSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime', 'reactor_scenes.js'), 'utf8');
+    assert.match(scenesSrc, /Reactor3D\.WebGPU\.tryResumeFromOomFallback\(\)/);
+});
+
+test('SceneManager.onReject ignores dropped WebGPU popErrorScope rejections without crashing the game', () => {
+    const mgrPath = path.join(__dirname, '..', '..', 'runtime', 'reactor_managers.js');
+    const source = fs.readFileSync(mgrPath, 'utf8');
+    let fatalErrors = 0, prevented = 0, warnings = 0;
+    const scope = {
+        SceneManager: { onError() { fatalErrors++; } },
+        console: { warn() { warnings++; } }
+    };
+    vm.runInNewContext(source.slice(source.indexOf('SceneManager.onReject ='), source.indexOf('SceneManager.onUnload =')), scope);
+    const err = new Error('Instance dropped in popErrorScope');
+    err.name = 'OperationError';
+    scope.SceneManager.onReject({ reason: err, preventDefault() { prevented++; } });
+    const err2 = new Error('Instance dropped error in getCompilationInfo');
+    err2.name = 'OperationError';
+    scope.SceneManager.onReject({ reason: err2, preventDefault() { prevented++; } });
+    assert.equal(fatalErrors, 0);
+    assert.equal(prevented, 2);
+    assert.equal(warnings, 2);
+
+    // Other OperationErrors still surface as real errors
+    const other = new Error('IndexedDB transaction failed');
+    other.name = 'OperationError';
+    scope.SceneManager.onReject({ reason: other, preventDefault() { prevented++; } });
+    assert.equal(fatalErrors, 1);
+});

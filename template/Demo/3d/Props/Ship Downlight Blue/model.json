@@ -1,0 +1,38 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "mount": "ceiling",
+  "hang": 0.183,
+  "effects": [
+    {
+      "name": "Light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "light": {
+        "type": "spot",
+        "color": "#6fb4ff",
+        "intensity": 2.4,
+        "body": true,
+        "haze": 0.65,
+        "angle": 46,
+        "yaw": 0,
+        "pitch": -90,
+        "radius": 17.473
+      }
+    }
+  ]
+}

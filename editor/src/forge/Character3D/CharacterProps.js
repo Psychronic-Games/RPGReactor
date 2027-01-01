@@ -409,7 +409,7 @@
         // A launcher on the right forearm. Its harpoon is a part of its own ('Grapple spike'): a battle's grapple
         // fires it from the barrel on the line and the barrel stands empty until it is wound back.
         { id: 'grappler', label: 'Grappler', slot: 'grappler', group: 'Bags and tools', defaults: { color: '#3d434a', color2: '#c4762a', shape: 'tactical', size: 1 },
-            shapes: [['tactical', 'Tactical'], ['brass', 'Brass'], ['salvaged', 'Salvaged']], make: (m, L, o) => grappler(m, L, o) },
+            shapes: [['tactical', 'Tactical'], ['brass', 'Brass¦metal'], ['salvaged', 'Salvaged']], make: (m, L, o) => grappler(m, L, o) },
         { id: 'bowtie', label: 'Bow tie', slot: 'tie', group: 'Jewelry', defaults: { color: '#141416' }, make: (m, L, o) => bowtie(m, L, o) },
         { id: 'necktie', label: 'Tie', slot: 'tie', group: 'Jewelry', defaults: { color: '#6a1a2a', color2: '#2a1018', shape: 'straight', length: 1 },
             shapes: [['straight', 'Straight'], ['bow', 'Bow tie'], ['cravat', 'Cravat']], make: (m, L, o) => necktie(m, L, o) },

@@ -5721,6 +5721,284 @@ Reactor3D._renderScene = function(renderer, scene, camera) {
 };
 
 /**
+ * What stands behind something solid. The frustum says what is in the view's direction; in a building most of that
+ * is in other rooms, and all of it was drawn, posed and placed (a ship's deck: people and machines three rooms off).
+ * This is the one place that knows better, and everything that asks "is it in view" asks it too: the draw
+ * (FrustumCullHolders), and through `animationDue` the pose, the placement and the sprite (CrowdTiers).
+ *
+ * The graphics card answers. After the solid things of the view's own draw are down, a plain box round each model due
+ * a question is tested against them (an occlusion query: nothing is painted), and the answer is read a frame or two
+ * later, never waited for. A model is left out only while its answer holds:
+ * - its box, `PAD` tiles larger all round and more with distance, showed nowhere twice running;
+ * - neither it nor the camera has moved farther than that since it was asked;
+ * - it stayed in the view's cone meanwhile (one that comes in from the side is drawn until it is known hidden).
+ * One in sight is asked less and less often (to every `SEEN_MOST` draws), so a map with nothing to hide pays next to
+ * nothing. It still casts its shadow and shows in mirrors: those are other draws. Only in a game: the editor draws a
+ * frame when something changes, and an answer would wait for the next one. On WebGPU the questions are put by
+ * `WGPU.Sight` (reactor_3d_webgpu.js), in a pass of their own.
+ */
+Reactor3D.Sight = {
+    /** The kill switch: false draws whatever is in the view's cone, as before. */
+    enabled: true,
+    PAD: 0.5,
+    PAD_FAR: 0.05,
+    BOX_PAD: 0.25,
+    /**
+     * Draws between questions: of a hidden model while nothing moves (a door may open), and of one in sight
+     * (doubling from the first to the last).
+     */
+    HIDDEN_EVERY: 12,
+    /** Draws an answer holds at most, should the questions stop being put. */
+    STALE: 120,
+    SEEN_LEAST: 4,
+    SEEN_MOST: 64,
+    /** Questions a draw at most; the rest wait their turn. */
+    BUDGET: 40,
+    /** A model lighter than this (triangles, with fewer than MESHES meshes) costs less to draw than to ask about. */
+    TRIANGLES: 1200,
+    MESHES: 3,
+    _tick: 0,
+    _records: new WeakMap(),
+    /** Set on WebGPU: the boxes are its to draw, and the still cells stay whole (their draws are recorded bundles). */
+    gpu: false,
+    _due: [],
+    _free: [],
+    _gl: null,
+    _generation: -1,
+    _camera: null,
+    /** For a look from the console: how many models the last draw left out, and how many questions it asked. */
+    last: { hidden: 0, asked: 0 },
+
+    active() {
+        return this.enabled && typeof Graphics !== "undefined" && typeof SceneManager !== "undefined" && typeof THREE !== "undefined";
+    },
+
+    /** A draw begins; true when it is the view's own (not a mirror's, a capture's or another camera's). */
+    begin(scene, camera) {
+        const view = Reactor3D.WaterSight && Reactor3D.WaterSight._camera;
+        if (!this.active() || !view || camera !== view || (Reactor3D.Mirrors && Reactor3D.Mirrors._rendering)
+            || (Reactor3D.Reflections && Reactor3D.Reflections._capturing)) return false;
+        this._camera = camera;
+        this._tick++;
+        const e = camera.matrixWorld.elements;
+        this._x = e[12]; this._y = e[13]; this._z = e[14];
+        this._count = 0;
+        if (!this.gpu) {
+            const probe = this.probe();
+            if (probe.parent !== scene) scene.add(probe);
+        }
+        return true;
+    },
+
+    /** Whether a thing of the scene, in the view's cone, is behind something solid; its next question is put when due. */
+    behind(object) {
+        let r = this._records.get(object);
+        if (!r) this._records.set(object, r = this.measure(object));
+        if (r.never) return false;
+        if (r.all) {
+            if (r.all.isEmpty()) return false;
+            this.span(r, r.all);
+        }
+        const e = object.matrixWorld.elements;
+        if (!this.judge(r, e[12] + r.x, e[13], e[14] + r.z, this.PAD, this.PAD_FAR)) return false;
+        this._count++;
+        return true;
+    },
+
+    /**
+     * The same for a box of the world (a mirror's pane), known by `key`: whoever would draw for it asks first. A tighter
+     * box than a model's: a flat pool's, a tile larger all round, stands over the ground that hides the pool.
+     */
+    boxBehind(key, box, camera) {
+        // (Another view's camera, as a battle's own: nothing is known of what it sees.)
+        if (!this.active() || !camera || camera !== this._camera || box.isEmpty()) return false;
+        let r = this._records.get(key);
+        if (!r) this._records.set(key, r = this.blank());
+        this.span(r, box);
+        return this.judge(r, r.x, 0, r.z, this.BOX_PAD, 0);
+    },
+
+    span(r, box) {
+        r.x = (box.min.x + box.max.x) / 2; r.z = (box.min.z + box.max.z) / 2;
+        r.wide = (box.max.x - box.min.x) / 2; r.deep = (box.max.z - box.min.z) / 2; r.low = box.min.y; r.high = box.max.y;
+    },
+
+    judge(r, x, y, z, near, far) {
+        const tick = this._tick;
+        // Out of the cone (or not drawn) meanwhile: what was known of it is old.
+        if (tick - r.tick > 3) { r.hidden = false; r.misses = 0; r.every = this.SEEN_LEAST; r.next = 0; }
+        r.tick = tick;
+        const dx = x - this._x, dz = z - this._z, dy = Math.max(0, y + r.low - this._y, this._y - y - r.high);
+        const pad = near + far * Math.hypot(dx, dz);
+        if (r.query && !this.gpu) this.read(r);
+        if (Math.abs(dx) < r.wide + pad + 1 && Math.abs(dz) < r.deep + pad + 1 && dy < pad + 1) { r.hidden = false; r.misses = 0; return false; }
+        if (r.hidden) {
+            const cx = this._x - r.cx, cy = this._y - r.cy, cz = this._z - r.cz, mx = x - r.ox, my = y - r.oy, mz = z - r.oz;
+            const turned = cx * cx + cy * cy + cz * cz, went = (mx * mx + my * my + mz * mz) * 4;
+            if (turned > pad * pad || went > pad * pad || tick - r.asked > this.STALE) this.found(r);
+            // A third of the way out of its answer: asked again now, before it runs out.
+            else if (turned * 9 > pad * pad || went * 9 > pad * pad) r.next = 0;
+        }
+        r.bx = x; r.by = y; r.bz = z; r.pad = pad;
+        if (!r.query && !r.due && tick >= r.next && this._due.length < this.BUDGET) { r.due = true; this._due.push(r); }
+        return r.hidden;
+    },
+
+    /**
+     * Whether a model is hidden for the view through `camera`, as its last draw found: for its pose and placement.
+     * One casting a shadow goes on moving: the shadow may fall where it is seen.
+     */
+    hides(object, camera) {
+        if (!this.enabled || camera !== this._camera) return false;
+        const r = this._records.get(object);
+        return !!r && r.hidden && this._tick - r.tick <= 3 && !(object.userData && object.userData.rrShadowCasts);
+    },
+
+    /** What to wake when the model comes in sight: its placement would otherwise wait for its next beat (CrowdTiers). */
+    waking(object, crowd) {
+        const r = this._records.get(object);
+        if (r) r.crowd = crowd;
+    },
+
+    found(r) {
+        r.hidden = false; r.misses = 0;
+        if (r.crowd) { r.crowd.off = false; r.crowd = null; }
+    },
+
+    blank() {
+        return { never: false, hidden: false, due: false, misses: 0, tick: -9, next: 0, asked: 0, every: this.SEEN_LEAST, query: null, crowd: null, all: null, x: 0, z: 0, wide: 0, deep: 0, low: 0, high: 0,
+            cx: 0, cy: 0, cz: 0, ox: 0, oy: 0, oz: 0, bx: 0, by: 0, bz: 0, pad: 0 };
+    },
+
+    /** The room a thing takes round its origin, whichever way it turns, and whether it is worth a question. */
+    measure(object) {
+        const r = this.blank();
+        // One shape at many places (StillInstances), or a still cell: the box round them all, which grows as more join.
+        const all = object.isInstancedMesh ? object.boundingBox : object.userData && object.userData.rrCellBox;
+        if (all) { r.all = all; return r; }
+        if (object.isInstancedMesh) { r.never = true; return r; }
+        const size = object.userData && object.userData.glbSize, e = object.matrixWorld.elements, scale = object.scale;
+        if (!size) { r.never = true; return r; }
+        let reach = 0.6 * Math.hypot(size.x * scale.x, size.z * scale.z);
+        r.high = size.y * Math.abs(scale.y);
+        let triangles = 0, meshes = 0, skinned = false;
+        const sphere = this._sphere || (this._sphere = new THREE.Sphere());
+        object.traverse(node => {
+            if (node.isPoints || node.isLine || node.isInstancedMesh || node.isBatchedMesh) { r.never = true; return; }
+            const geometry = node.geometry;
+            if (node.isSkinnedMesh) skinned = true;
+            if (!geometry || !(node.isMesh || node.isSprite)) return;
+            if (node.isMesh) { meshes++; triangles += (geometry.index ? geometry.index.count : geometry.attributes.position ? geometry.attributes.position.count : 0) / 3; }
+            if (node.isSkinnedMesh) return;
+            if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+            sphere.copy(geometry.boundingSphere).applyMatrix4(node.matrixWorld);
+            // (A light's cone, a glow or a hologram hung on it counts with it: it shows round a corner by itself.)
+            reach = Math.max(reach, Math.hypot(sphere.center.x - e[12], sphere.center.z - e[14]) + sphere.radius);
+            r.low = Math.min(r.low, sphere.center.y - sphere.radius - e[13]);
+            r.high = Math.max(r.high, sphere.center.y + sphere.radius - e[13]);
+        });
+        r.wide = r.deep = reach;
+        if (!(reach < 1e4) || (!skinned && meshes < this.MESHES && triangles < this.TRIANGLES)) r.never = true;
+        return r;
+    },
+
+    /** A question answered, if it has been. */
+    read(r) {
+        const gl = this._gl;
+        if (!gl || r.generation !== this._generation) { r.query = null; return; }
+        if (!gl.getQueryParameter(r.query, gl.QUERY_RESULT_AVAILABLE)) return;
+        const seen = !!gl.getQueryParameter(r.query, gl.QUERY_RESULT);
+        this._free.push(r.query);
+        r.query = null;
+        this.answer(r, seen);
+    },
+
+    answer(r, seen) {
+        if (seen) {
+            r.every = Math.min(this.SEEN_MOST, r.hidden || r.misses ? this.SEEN_LEAST : r.every * 2);
+            this.found(r);
+            r.next = this._tick + r.every;
+        } else {
+            if (++r.misses >= 2) r.hidden = true;
+            r.next = this._tick + (r.hidden ? this.HIDDEN_EVERY : 0);
+        }
+    },
+
+    /**
+     * The one mesh that puts the questions: drawn first of the see-through things, so every solid one is down. three
+     * binds its program, its box and its state (nothing written, depth tested); the boxes are then drawn with those.
+     */
+    probe() {
+        if (this._probe) return this._probe;
+        const material = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, depthTest: true, colorWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
+            vertexShader: "uniform vec3 rrLow;\nuniform vec3 rrHigh;\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(mix(rrLow, rrHigh, position), 1.0); }",
+            fragmentShader: "void main() { gl_FragColor = vec4(0.0); }"
+        });
+        material.name = "rr-sight";
+        const box = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5), geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", box.attributes.position);
+        geometry.setIndex(box.index);
+        const mesh = this._probe = new THREE.Mesh(geometry, material);
+        mesh.name = "rr-sight";
+        mesh.frustumCulled = false;
+        mesh.renderOrder = -1000;
+        mesh.matrixAutoUpdate = false;
+        mesh.userData.__reactorOverlay = true;
+        mesh.onAfterRender = (renderer, scene, camera) => this.ask(renderer, camera);
+        return mesh;
+    },
+
+    /** The box a question is asked about, written at `at` (low corner, high corner), and where all stood when it was. */
+    box(r, out, at) {
+        const wide = r.wide + r.pad, deep = r.deep + r.pad;
+        r.asked = this._tick;
+        r.due = false;
+        r.cx = this._x; r.cy = this._y; r.cz = this._z;
+        r.ox = r.bx; r.oy = r.by; r.oz = r.bz;
+        out[at] = r.bx - wide; out[at + 1] = r.by + r.low - r.pad; out[at + 2] = r.bz - deep;
+        out[at + 3] = r.bx + wide; out[at + 4] = r.by + r.high + r.pad; out[at + 5] = r.bz + deep;
+    },
+
+    /** The questions waiting are not put this time. */
+    drop() {
+        for (const r of this._due) r.due = false;
+        this._due.length = 0;
+    },
+
+    ask(renderer, camera) {
+        if (camera !== this._camera || !this.active()) return;
+        const gl = renderer.getContext(), due = this._due;
+        this.last.asked = 0;
+        if (!gl || typeof gl.beginQuery !== "function" || gl.isContextLost()) { this.drop(); return; }
+        // A query belongs to the context that made it.
+        if (this._gl !== gl || this._generation !== (Reactor3D.contextGeneration | 0)) { this._gl = gl; this._generation = Reactor3D.contextGeneration | 0; this._free.length = 0; this._program = null; }
+        if (!due.length) return;
+        const program = renderer.properties.get(this._probe.material).currentProgram;
+        if (!program || !program.program) { this.drop(); return; }
+        if (this._program !== program.program) {
+            this._program = program.program;
+            this._low = gl.getUniformLocation(this._program, "rrLow");
+            this._high = gl.getUniformLocation(this._program, "rrHigh");
+        }
+        const box = this._box || (this._box = new Float32Array(6));
+        for (let i = 0; i < due.length; i++) {
+            const r = due[i];
+            r.query = this._free.pop() || gl.createQuery();
+            r.generation = this._generation;
+            this.box(r, box, 0);
+            gl.uniform3f(this._low, box[0], box[1], box[2]);
+            gl.uniform3f(this._high, box[3], box[4], box[5]);
+            gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, r.query);
+            gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+            gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+        }
+        this.last.asked = due.length;
+        due.length = 0;
+    }
+};
+
+/**
  * Coarse per-holder frustum cull on `character-models` before Three.js
  * `projectObject` walks hundreds of off-screen model nodes and meshes.
  * Temporarily hides holders wholly outside the camera frustum (with a generous
@@ -5739,6 +6017,8 @@ Reactor3D.FrustumCullHolders = {
     _sphere: null,
     begin(scene, camera) {
         if (!this.enabled || !scene || !camera || !camera.isPerspectiveCamera || typeof THREE === "undefined") return 0;
+        // Behind walls is out of view too, for the view's own draw. (Begun on a map of few models as well: mirrors ask it.)
+        const sight = Reactor3D.Sight.begin(scene, camera) ? Reactor3D.Sight : null;
         let cg = scene._rrModelsGroup;
         if (!cg || cg.parent !== scene) cg = scene._rrModelsGroup = scene.getObjectByName("character-models") || (scene.userData && scene.userData.rrModelsGroup);
         if (!cg || !cg.visible) return 0;
@@ -5834,6 +6114,8 @@ Reactor3D.FrustumCullHolders = {
                 const trueRad = rad - margin;
                 if (trueRad < 3.5 && depth > trueRad * 4 && trueRad * fy < minShare * depth) cull = true;
             }
+            // (Its still parts, drawn beside it, follow it: `rrStillPartsFor` above.)
+            if (!cull && sight && !obj.isMesh && sight.behind(obj)) cull = true;
             if (cull) {
                 obj.visible = false;
                 obj.__rrFrustumHidden = true;
@@ -5873,14 +6155,25 @@ Reactor3D.FrustumCullHolders = {
                     || p2x * cx + p2y * cy + p2z * cz + p2d < negR
                     || p3x * cx + p3y * cy + p3z * cz + p3d < negR
                     || p4x * cx + p4y * cy + p4z * cz + p4d < negR
-                    || p5x * cx + p5y * cy + p5z * cz + p5d < negR) {
+                    || p5x * cx + p5y * cy + p5z * cz + p5d < negR || (sight && sight.gpu && sight.behind(nb))) {
                     nb.visible = false;
                     nb.__rrFrustumHidden = true;
                     hidden[count++] = nb;
+                } else if (sight && !sight.gpu) {
+                    // A cell is many rooms wide: what stands in it is asked about one by one (three has their frustum).
+                    const held = nb.children;
+                    for (let k = 0, m = held.length; k < m; k++) {
+                        const one = held[k], owner = one.userData.rrStillPartsFor;
+                        if (one.visible === false || !(owner ? owner.__rrFrustumHidden && !owner.__rrFullyPooled : sight.behind(one))) continue;
+                        one.visible = false;
+                        one.__rrFrustumHidden = true;
+                        hidden[count++] = one;
+                    }
                 }
             }
         }
         this._count = count;
+        if (sight) sight.last.hidden = sight._count;
         return count;
     },
     end() {
@@ -10943,6 +11236,12 @@ Reactor3D.roomFor = function(mapData) {
         sky: name(room.sky),
         skyScrollX: scroll(room.skyScrollX),
         skyScrollY: scroll(room.skyScrollY),
+        skyUnlit: room.skyUnlit === true,
+        // "stream": the sky runs past from ahead to behind, as seen from a ship under way, toward `skyHeading`
+        // (degrees, 0 up the map, clockwise) at `skySpeed` degrees a second abeam. Else it turns by its scroll.
+        skyMotion: room.skyMotion === "stream" ? "stream" : "",
+        skyHeading: Number.isFinite(Number(room.skyHeading)) ? ((Number(room.skyHeading) % 360) + 360) % 360 : 0,
+        skySpeed: room.skySpeed !== undefined && Number.isFinite(Number(room.skySpeed)) ? Math.max(0, Math.min(180, Number(room.skySpeed))) : 8,
         cliff: typeof room.cliff === "string" ? room.cliff.trim() : this.GROUND_CLIFF,
         cliffSlope: this.clampCliffSlope(room.cliffSlope),
         cliffTint: typeof room.cliffTint === "string" && /^#[0-9a-f]{6}$/i.test(room.cliffTint) ? room.cliffTint.toLowerCase() : "",
@@ -10962,7 +11261,11 @@ Reactor3D.roomFor = function(mapData) {
  */
 Reactor3D.skyFor = function(mapData) {
     const room = this.roomFor(mapData);
-    if (room && room.sky) return { name: room.sky, scrollX: room.skyScrollX, scrollY: room.skyScrollY };
+    if (room && room.sky) {
+        const sky = { name: room.sky, scrollX: room.skyScrollX, scrollY: room.skyScrollY, unlit: !!room.skyUnlit };
+        if (room.skyMotion) { sky.motion = room.skyMotion; sky.heading = room.skyHeading; sky.speed = room.skySpeed; }
+        return sky;
+    }
     const name = mapData && typeof mapData.parallaxName === "string" ? mapData.parallaxName.trim() : "";
     if (!name || this.parallaxIsGround(mapData)) return null;
     return { name, scrollX: Number(mapData.parallaxSx) || 0, scrollY: Number(mapData.parallaxSy) || 0 };
@@ -12122,6 +12425,58 @@ Reactor3D.applyAdditiveFog = function(shader) {
 };
 Reactor3D.SKY_REPEATS = 4;
 
+/**
+ * A sky that streams past: the picture stands upright out of both sides and is laid along the line of travel by
+ * the logarithm of the angle from it, so it keeps its shape everywhere, grows small ahead and behind, and moving it
+ * along carries every star from ahead to behind, out of every window. `way` is the direction travelled (w: 1
+ * streaming, 0 turning); `lay` is the times round, the picture's width as an angle, and how far it has run (the
+ * texture's own offset, read whenever it is uploaded, so the easing between ticks and the editor's carrying on
+ * hold for it too).
+ */
+Reactor3D.skyStreamUniforms = function(texture) {
+    const way = new THREE.Vector4(0, 0, -1, 0), lay = new THREE.Vector4(1, 1, 0, 0);
+    Object.defineProperty(lay, "z", { get: () => texture.offset.x, set() {}, enumerable: true, configurable: true });
+    return { way, lay };
+};
+
+/** Sets how the sky moves, from what `skyFor` says, on the dome as it stands. */
+Reactor3D.setSkyMotion = function(mesh, sky, width, height) {
+    const state = mesh && mesh.userData.sky, stream = mesh && mesh.material.userData.rrSkyStream;
+    if (!state || !stream || !sky) return;
+    const wide = Math.max(1, width || 1), high = Math.max(1, height || 1), on = sky.motion === "stream";
+    // Image pixels a frame, as texture units: one image is one unit.
+    state.driftX = on ? 0 : (Number(sky.scrollX) || 0) / wide;
+    state.driftY = on ? 0 : (Number(sky.scrollY) || 0) / high;
+    stream.way.w = on ? 1 : 0;
+    if (!on) return;
+    // (Upright on the left as on the right, and to and fro overhead and underfoot, so no edge of it shows.)
+    const heading = (Number(sky.heading) || 0) * Math.PI / 180, around = Math.max(2, this.SKY_REPEATS * wide / high);
+    stream.way.set(Math.sin(heading), 0, -Math.cos(heading), 1);
+    stream.lay.x = around;
+    stream.lay.y = 2 * Math.PI / around * wide / high;
+    state.driftX = (Number(sky.speed) || 0) * Math.PI / 180 / 60 / stream.lay.y;
+};
+
+Reactor3D.SKY_STREAM_GLSL = [
+    "uniform vec4 rrSkyWay;",
+    "uniform vec4 rrSkyLay;",
+    "vec4 rrSkyStream(sampler2D picture, vec3 ray) {",
+    "\tvec3 dir = normalize(ray);",
+    "\tfloat along = clamp(dot(dir, rrSkyWay.xyz), -0.99999, 0.99999);",
+    "\tfloat off = sqrt(1.0 - along * along);",
+    "\tvec3 side = vec3(-rrSkyWay.z, 0.0, rrSkyWay.x);",
+    "\tfloat turn = atan(dir.y, abs(dot(dir, side))) / 6.28318531 * rrSkyLay.x;",
+    "\tturn = abs(mod(turn + 0.5, 2.0) - 1.0);",
+    "\tfloat run = 0.5 * log((1.0 + along) / (1.0 - along)) / rrSkyLay.y + rrSkyLay.z;",
+    // The same scale both ways at every point (so one number, and no seam where the angle comes round).
+    "\tfloat grain = max(length(dFdx(dir)), length(dFdy(dir))) / off;",
+    "\tvec4 seen = textureGrad(picture, vec2(run, turn), vec2(grain / rrSkyLay.y, 0.0), vec2(0.0, grain * rrSkyLay.x / 6.28318531));",
+    // Dead ahead and behind it would repeat into rings: there it fades into its own average.
+    "\treturn mix(textureLod(picture, vec2(run, turn), 12.0), seen, smoothstep(0.04, 0.4, off));",
+    "}",
+    ""
+].join("\n");
+
 Reactor3D.MapScene.prototype.addSky = function(sky, load, tileSize) {
     if (!sky || !sky.name || typeof load !== "function") return;
     let bitmap = null;
@@ -12166,6 +12521,7 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     const material = new THREE.MeshBasicMaterial({
         map: texture, side: THREE.BackSide, depthWrite: false, depthTest: true
     });
+    const stream = material.userData.rrSkyStream = Reactor3D.skyStreamUniforms(texture);
     // Seen from under the water, the sky hazes like everything else above the surface.
     if (Reactor3D.waterVolumeMaterial) Reactor3D.waterVolumeMaterial(material);
     // Drawn at infinity: the background, whatever planes clip the view. A mirror's view has its
@@ -12189,6 +12545,10 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
             "gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rrSkyFog);",
             "#endif"
         ].join("\n"));
+        shader.uniforms.rrSkyWay = { value: stream.way };
+        shader.uniforms.rrSkyLay = { value: stream.lay };
+        shader.fragmentShader = Reactor3D.SKY_STREAM_GLSL + shader.fragmentShader.replace("#include <map_fragment>",
+            "#include <map_fragment>\n\tif (rrSkyWay.w > 0.5) diffuseColor = vec4(diffuse, opacity) * rrSkyStream(map, rrSkyRay);");
         // The sky of the map over this one (Reactor3D.Levels) is seen only through the openings up to it: where
         // the line from the eye meets that map's ground inside one. Off (0) for a map's own sky.
         const levels = Reactor3D.Levels;
@@ -12217,12 +12577,12 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
                 // its own colour far blurred, the average of the sky round it.
                 "#ifdef USE_MAP",
                 "\tfloat rrPole = smoothstep(0.62, 0.93, abs(normalize(vRRSkyAt - cameraPosition).y));",
-                "\tif (rrPole > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv, 12.0).rgb, rrPole);",
+                "\tif (rrPole > 0.0 && rrSkyWay.w < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv, 12.0).rgb, rrPole);",
                 "#endif"
             ].join("\n"));
         }
     };
-    material.customProgramCacheKey = function() { return (typeof skyKey === "function" ? skyKey.call(this) : "") + "|sky-infinite"; };
+    material.customProgramCacheKey = function() { return (typeof skyKey === "function" ? skyKey.call(this) : "") + "|sky-infinite-2"; };
     this._materials.push(material);
     const geometry = new THREE.SphereGeometry(radius, 48, 24);
     const mesh = new THREE.Mesh(geometry, material);
@@ -12234,11 +12594,12 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     mesh.receiveShadow = false;
     mesh.userData.roomPiece = "sky";
     mesh.userData.sky = {
-        // Image pixels a frame, as texture units: one image is one unit.
-        driftX: (Number(sky.scrollX) || 0) / Math.max(1, bitmap.width || 1),
-        driftY: (Number(sky.scrollY) || 0) / Math.max(1, bitmap.height || 1),
+        driftX: 0,
+        driftY: 0,
+        unlit: !!sky.unlit,
         frame: null
     };
+    Reactor3D.setSkyMotion(mesh, sky, bitmap.width, bitmap.height);
     if (!this._skyGroup) {
         this._skyGroup = new THREE.Group();
         this._skyGroup.name = "sky-dome";
@@ -12287,11 +12648,16 @@ Reactor3D.MapScene.prototype.updateSky = function(camera, frame) {
         mesh.updateMatrixWorld(true);
     }
     // The sky at the map's time of day: deep blue at night, warm at dusk (a uniform, nothing rebuilt).
-    if (Reactor3D.daylight && mesh.material && mesh.material.color) {
-        const sky = Reactor3D.daylight().skyLinear;
-        mesh.material.color.setRGB(sky[0], sky[1], sky[2]);
-    }
+    // When `skyUnlit` is set (e.g., deep space outside a moody indoor starship), keep full vivid brightness.
     const drift = mesh.userData.sky;
+    if (mesh.material && mesh.material.color) {
+        if (drift && drift.unlit) {
+            mesh.material.color.setRGB(1, 1, 1);
+        } else if (Reactor3D.daylight) {
+            const sky = Reactor3D.daylight().skyLinear;
+            mesh.material.color.setRGB(sky[0], sky[1], sky[2]);
+        }
+    }
     if (!drift || !Number.isFinite(frame)) return;
     if (drift.frame !== null && (drift.driftX || drift.driftY)) {
         const elapsed = Math.max(0, Math.min(60, frame - drift.frame));
@@ -14095,7 +14461,7 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
             const body = this._bodyLight || (this._bodyLight = {});
             body.x = x; body.y = y; body.z = z; body.radius = reach; body.spot = spot; body.beam = beam; body.width = width;
             body.r = r; body.g = g; body.b = b; body.angle = angle; body.ax = ax; body.ay = ay; body.az = az; body.hit = hit;
-            body.intensity = light.intensity === undefined ? 1 : light.intensity;
+            body.intensity = (light.intensity === undefined ? 1 : light.intensity) * (light.haze === undefined ? 1 : light.haze);
             bodies.place(bodyCount, body);
             bodyCount++;
         }
@@ -15184,7 +15550,7 @@ Reactor3D.beamBodyGeometry = function() {
 /** A unit cone with its apex at the origin, opening along -Y; scaled and aimed per light. */
 Reactor3D.coneBodyGeometry = function() {
     if (!this._coneBody) {
-        const cone = new THREE.ConeGeometry(1, 1, 32, 1, true);
+        const cone = new THREE.ConeGeometry(1, 1, 96, 1, true);
         cone.translate(0, -0.5, 0);
         this._coneBody = cone;
     }
@@ -15718,6 +16084,7 @@ Reactor3D.MapScene.prototype.clear = function() {
     // Counted per build: a load listener taken out during one build must not
     // lay its quad into the next.
     this._build = (this._build || 0) + 1;
+    for (const mesh of this._pieceMeshes || []) if (mesh.userData.rrSight) Reactor3D.WaterSight.forget(mesh);
     this._pieceMeshes = [];
     this._pieceGhosts = [];
     this._cutCaps = [];
@@ -16378,6 +16745,48 @@ Reactor3D.renderBlocker = function(mapData) {
         look.pitch = Math.max(range[0], Math.min(range[1], base + dy * speed * up));
     }
 
+    /**
+     * How near the player likes the third person view: times the distance the map or a command gives it. The mouse
+     * wheel changes it a notch at a time, and so do the + and - keys; it is kept with the game's options
+     * (`ConfigManager.viewZoom`). `System.json › reactorControls.viewZoom: false` keeps the view as the project set it.
+     */
+    const VIEW_ZOOM = { least: 0.5, most: 2.5, notch: 1.15, ease: 0.2, saveAfter: 60 };
+    const viewZoom = { now: 0, save: 0, keys: 0 };
+    const zoomWanted = () => {
+        const kept = typeof ConfigManager !== "undefined" && ConfigManager ? Number(ConfigManager.viewZoom) : 1;
+        return kept > 0 ? Math.max(VIEW_ZOOM.least, Math.min(VIEW_ZOOM.most, kept)) : 1;
+    };
+    const zoomAllowed = () => {
+        const own = typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.reactorControls;
+        return !own || own.viewZoom !== false;
+    };
+
+    /** Bring the view `notches` nearer (below 0) or further off (above 0). */
+    function zoomView(notches) {
+        if (!notches || !zoomAllowed() || typeof ConfigManager === "undefined" || !ConfigManager) return;
+        let next = zoomWanted() * Math.pow(VIEW_ZOOM.notch, notches);
+        // Past the project's own distance it stops there first, so that is easy to find again.
+        if ((zoomWanted() - 1) * (next - 1) < -1e-9 || Math.abs(next - 1) < 0.04) next = 1;
+        ConfigManager.viewZoom = Math.max(VIEW_ZOOM.least, Math.min(VIEW_ZOOM.most, next));
+        viewZoom.save = VIEW_ZOOM.saveAfter;
+    }
+
+    /** The wheel and the keys, a frame of the map in third person: not while a message, a list or a fight by turns has them. */
+    function updateViewZoom(state) {
+        const keys = viewZoom.keys;
+        viewZoom.keys = 0;
+        const wheel = typeof TouchInput !== "undefined" ? TouchInput.wheelY : 0;
+        if ((wheel || keys) && state.mode === "thirdPerson" && !(typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy())
+            && typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene.constructor === Scene_Map) {
+            zoomView(keys || (wheel > 0 ? 1 : -1));
+        }
+        const wanted = zoomAllowed() ? zoomWanted() : 1;
+        // The first picture of a game opens where the player left it.
+        viewZoom.now = viewZoom.now > 0 && Math.abs(wanted - viewZoom.now) > 0.002 ? viewZoom.now + (wanted - viewZoom.now) * VIEW_ZOOM.ease : wanted;
+        // Written once the wheel has been still a moment, not at every notch.
+        if (viewZoom.save > 0 && --viewZoom.save === 0 && ConfigManager.save) ConfigManager.save();
+    }
+
     /** How far the character leans with the look, in degrees (positive looks down). */
     function lookLean() {
         const mode = currentState().mode;
@@ -16627,6 +17036,9 @@ Reactor3D.renderBlocker = function(mapData) {
         const chute = normal.mode === "thirdPerson" && focus === "player" && typeof $gamePlayer !== "undefined" && $gamePlayer ? $gamePlayer._rrChute : null;
         if (chute && distance > 0) distance += 6 * chute.spread;
         if (distance === null) distance = frameDistance(fov);
+        // The player's own zoom (the game's context has one; the editor's previews show the distance as it was set).
+        const own = distance;
+        if (normal.mode === "thirdPerson" && focus === "player" && context.zoom) distance *= context.zoom();
         const eyePoint = eye && anchor.eyes;
         const y = eyePoint ? eyePoint.y : (anchor.elevation || 0) + (normal.height !== null && normal.height !== undefined ? normal.height : (defaults.lift || 0));
         if (playerRelative && !eye && pitch < 0) {
@@ -16634,6 +17046,8 @@ Reactor3D.renderBlocker = function(mapData) {
             distance = Math.max(MIN_THIRD_PERSON_DISTANCE, distance * (1 - LOOK_UP_CLOSE * t));
         }
         return {
+            // The distance without the player's zoom (`holdZoom`).
+            own: own,
             mode: normal.mode,
             eye: eye,
             hidePlayer: eye,
@@ -16761,6 +17175,7 @@ Reactor3D.renderBlocker = function(mapData) {
                 ez - Math.cos(yaw) * Math.cos(pitch)
             );
             camera.updateMatrixWorld();
+            holdZoom(camera, resolved, scale);
             keepOutOfWalls(camera, resolved);
             return;
         }
@@ -16768,6 +17183,7 @@ Reactor3D.renderBlocker = function(mapData) {
             aimFocus.x = resolved.x; aimFocus.y = resolved.y; aimFocus.z = resolved.z;
             aimSettings.pitch = resolved.pitch; aimSettings.yaw = resolved.yaw; aimSettings.distance = resolved.distance / scale;
             Reactor3D.aimCamera(camera, aimFocus, aimSettings);
+            holdZoom(camera, resolved, scale);
             keepOutOfWalls(camera, resolved);
             const p = camera.position;
             Reactor3D.fitCameraDepth(camera, Math.hypot(p.x - resolved.x - 0.5, p.y - resolved.y, p.z - resolved.z - 0.5));
@@ -16775,6 +17191,26 @@ Reactor3D.renderBlocker = function(mapData) {
     }
     // What `place` hands `aimCamera`, kept: it is asked every frame and keeps neither.
     const aimFocus = { x: 0, y: 0, z: 0 }, aimSettings = { pitch: 0, yaw: 0, distance: 0 };
+
+    /**
+     * Zoomed out, the camera goes only as far as the way is open: the part the player added to the project's own
+     * distance stops at the first wall, ceiling or bank, so a view from a corridor stays in the corridor. In it comes
+     * quickly, and out again slowly.
+     */
+    const zoomHold = { part: 1, from: { x: 0, y: 0, z: 0 } };
+    function holdZoom(camera, resolved, scale) {
+        if (!(resolved.distance > resolved.own * 1.01) || !Reactor3D.cameraArm || typeof $dataMap === "undefined" || !$dataMap) { zoomHold.part = 1; return; }
+        const from = zoomHold.from, to = camera.position;
+        from.x = resolved.x + 0.5; from.y = resolved.y; from.z = resolved.z + 0.5;
+        const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+        if (!(length > 0.5)) return;
+        const open = Math.min(1, Reactor3D.cameraArm($dataMap, from, to, Math.min(length, resolved.own / scale)) / length);
+        zoomHold.part += (open - zoomHold.part) * (open < zoomHold.part ? 0.35 : 0.08);
+        if (Math.abs(open - zoomHold.part) < 0.002) zoomHold.part = open;
+        if (zoomHold.part >= 1) return;
+        to.set(from.x + (to.x - from.x) * zoomHold.part, from.y + (to.y - from.y) * zoomHold.part, from.z + (to.z - from.z) * zoomHold.part);
+        camera.updateMatrixWorld();
+    }
 
     // A camera on the player never stands inside a built wall or roof: it
     // comes in along its own line of sight until it is clear.
@@ -16807,6 +17243,7 @@ Reactor3D.renderBlocker = function(mapData) {
         const display = { x: 0, y: 0, elevation: 0 };
         const player = { x: 0, y: 0, elevation: 0, direction: 2, eyes: null };
         return {
+            zoom: () => viewZoom.now || 1,
             displayPosition: () => {
                 const focus = spriteset && spriteset.reactor3DCameraFocus ? spriteset.reactor3DCameraFocus() : null;
                 display.x = focus ? focus.x : 0;
@@ -16987,6 +17424,7 @@ Reactor3D.renderBlocker = function(mapData) {
         // the pointer and the squares under it showed only once leaving full screen had dropped the lock.
         const state = currentState();
         if (look.locked && !isRelativeMode(state.mode)) { look.locked = false; releaseLook(); }
+        updateViewZoom(state);
         // (The context only reads the spriteset and the game's globals: made once for the spriteset.)
         const target = resolve(state, spriteset._reactorCameraContext || (spriteset._reactorCameraContext = gameContext(spriteset)));
         if (snapNext) {
@@ -17349,6 +17787,9 @@ Reactor3D.renderBlocker = function(mapData) {
                     return;
                 }
                 if (event.code === "Escape" || event.keyCode === 27) look.escapeAt = Date.now();
+                // (Left to the project where it has given the key a use of its own.)
+                const nearer = event.code === "Equal" || event.code === "NumpadAdd", further = event.code === "Minus" || event.code === "NumpadSubtract";
+                if ((nearer || further) && !event.ctrlKey && !event.metaKey && typeof Input !== "undefined" && !Input.keyMapper[event.keyCode]) viewZoom.keys = nearer ? -1 : 1;
                 const key = KEYS[event.code];
                 if (!key) return;
                 held.add(key);
@@ -17446,6 +17887,8 @@ Reactor3D.renderBlocker = function(mapData) {
         LIMITS: LIMITS,
         EYE_HEIGHT: EYE_HEIGHT,
         EYE: EYE,
+        VIEW_ZOOM: VIEW_ZOOM,
+        zoomView: zoomView,
         modeName: modeName,
         normalizeState: normalizeState,
         isDefaultState: isDefaultState,

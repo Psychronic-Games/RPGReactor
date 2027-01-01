@@ -155,6 +155,7 @@ Reactor3D.readEffectLight = function(raw) {
         occlude: entry.occlude !== false,
         shadow: entry.shadow === true,
         body: entry.body !== false,
+        haze: number(entry.haze, 1, 0, 4),
         flicker: number(entry.flicker, 0, 0, 1),
         pulse: entry.pulse && typeof entry.pulse === "object" ? {
             min: number(entry.pulse.min, 0.6, 0, 10),
@@ -233,7 +234,7 @@ Reactor3D.effectLight = function(object, effect, key) {
         x: world.x - 0.5, y: world.z - 1, height: world.y, groundY: 0,
         radius: spec.radius * grow, colour: spec.colour, intensity: spec.intensity,
         angle: spec.angle, width: spec.width * grow, yaw, pitch,
-        occlude: spec.occlude, shadow: spec.shadow, body: spec.body,
+        occlude: spec.occlude, shadow: spec.shadow, body: spec.body, haze: spec.haze,
         // The model the light rides. Its own geometry stands at the light's
         // origin — a screen glow sits on the screen — and must not shadow
         // the light it carries.
@@ -809,6 +810,7 @@ Reactor3D.spawnVideoEffect = function(effect, character, holder) {
     const curMapId = typeof $gameMap !== "undefined" && $gameMap && typeof $gameMap.mapId === "function" ? $gameMap.mapId() : 0;
     if (curMapId && character._mapId && character._mapId !== curMapId) return;
     const video = effect.video;
+    if (surfaces.manager.refused && surfaces.manager.refused(video.file)) return;
     const id = this.videoEffectId(character, effect);
     const axes = this.scaleAxes(effect.scale);
     // The surface itself is sized in pixels; the anchor carries the model

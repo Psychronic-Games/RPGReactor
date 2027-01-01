@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "downlight",
+    "w": 0.62,
+    "h": 0.34,
+    "d": 0.3,
+    "hang": 0,
+    "count": 8,
+    "tilt": 0,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#ffe4bc",
+    "lit": true,
+    "reach": 26,
+    "spread": 46,
+    "power": 2.4,
+    "beam": true,
+    "haze": 0.65,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

@@ -63,6 +63,16 @@
           ] } },
         { key: 'fluorescent', labelKey: 'lit.preset.fluorescent',
           template: { key: 'fluorescent', type: 'point', color: '#d9f3ff', radius: 7, intensity: 1.15, height: 3, flicker: 0.06 } },
+        // The lights of a room with a mood: a pool on the floor under a ceiling lamp, a tight one on a chair or a
+        // console, a wall lit from above. A light fades to its radius, so these reach well past what they light.
+        { key: 'downlight', labelKey: 'lit.preset.downlight',
+          template: { key: 'downlight', type: 'spot', color: '#e4eeff', radius: 13.5, angle: 52, intensity: 2.4, height: 5, pitch: -90 } },
+        { key: 'focus', labelKey: 'lit.preset.focus',
+          template: { key: 'focus', type: 'spot', color: '#ffe2b8', radius: 13.5, angle: 30, intensity: 3.2, height: 5, pitch: -90 } },
+        { key: 'wallwash', labelKey: 'lit.preset.wallwash',
+          template: { key: 'wallwash', type: 'spot', color: '#9fd0ff', radius: 11, angle: 70, intensity: 2, height: 5, pitch: -55 } },
+        { key: 'glowstrip', labelKey: 'lit.preset.glowstrip',
+          template: { key: 'glowstrip', type: 'point', color: '#4fd8ff', radius: 3, intensity: 0.8, height: 0.4 } },
         // High and far-reaching: lights the ground under it out to its radius
         // however high it hangs, and casts one set of long shadows.
         { key: 'sun', labelKey: 'lit.preset.sun',

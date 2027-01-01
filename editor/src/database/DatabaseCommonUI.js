@@ -99,7 +99,7 @@ class DatabaseCommonUI {
         } else if (trait.code === 53) { // Lock Equip
             const equipTypes = this.databaseManager.getSystem()?.equipTypes || [];
             const equipTypeName = equipTypes[trait.dataId] || `${tt('Equip')} ${trait.dataId}`;
-            return `${tt('Lock')} ${equipTypeName}`;
+            return `${tt('Lock¦equip')} ${equipTypeName}`;
         } else if (trait.code === 54) { // Seal Equip
             const equipTypes = this.databaseManager.getSystem()?.equipTypes || [];
             const equipTypeName = equipTypes[trait.dataId] || `${tt('Equip')} ${trait.dataId}`;
@@ -121,7 +121,7 @@ class DatabaseCommonUI {
             // 3 No Disappear, 4 Ash, 5 Ember, 6 Wisp, 7 Shatter, 8 Corpse.
             const effects = ['Normal Collapse', 'Boss Collapse', 'Instant Collapse', 'No Disappear',
                 'Ash Collapse', 'Ember Collapse', 'Wisp Collapse', 'Shatter Collapse', 'Corpse Collapse'];
-            return effects[trait.dataId] ? tt(effects[trait.dataId]) : `${tt('Collapse')} ${trait.dataId}`;
+            return effects[trait.dataId] ? tt(effects[trait.dataId]) : `${tt('Collapse Effect')} ${trait.dataId}`;
         } else if (trait.code === 64) { // Party Ability
             const abilities = ['Encounter Half', 'Encounter None', 'Cancel Surprise', 'Raise Preemptive', 'Gold Double', 'Drop Item Double'];
             return abilities[trait.dataId] ? tt(abilities[trait.dataId]) : `${tt('Party Ability')} ${trait.dataId}`;

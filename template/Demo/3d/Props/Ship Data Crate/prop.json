@@ -1,0 +1,63 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "container",
+    "preset": "data-crate",
+    "form": "cargo",
+    "height": null,
+    "width": 0.8,
+    "proportions": "cube",
+    "bulge": 0.55,
+    "hoops": 6,
+    "ribs": 2,
+    "top": "lid",
+    "caps": "domed",
+    "valves": true,
+    "core": false,
+    "brace": "x",
+    "slats": false,
+    "handles": true,
+    "finish": "natural",
+    "lid": "domed",
+    "corners": true,
+    "lock": true,
+    "gold": false,
+    "bumpers": true,
+    "latches": true,
+    "lying": false,
+    "cradle": true,
+    "open": false,
+    "stack": "one",
+    "color": "#2c333b",
+    "trim": "#15181c",
+    "accent": "#3ad0ff",
+    "wear": 0.15,
+    "marks": {
+      "text": "DC-77B",
+      "style": "stencil",
+      "color": "#9aa6b2",
+      "symbol": "none",
+      "hazard": false,
+      "image": ""
+    },
+    "lights": {
+      "count": 4,
+      "color": "#4dff7a",
+      "pattern": "chase"
+    },
+    "strips": {
+      "on": true,
+      "color": "#2f8cff",
+      "pattern": "steady"
+    },
+    "display": {
+      "mode": "text",
+      "text": "DATA CORE 77-B  ENCRYPTED",
+      "style": "led",
+      "color": "#3ae0ff",
+      "image": ""
+    },
+    "seed": 7
+  }
+}

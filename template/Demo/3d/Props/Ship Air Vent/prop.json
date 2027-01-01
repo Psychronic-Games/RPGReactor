@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "vent",
+    "w": 1.2,
+    "h": 0.7,
+    "d": 0.12,
+    "count": 6,
+    "body": "#3d4856",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#46d8ff",
+    "lit": false,
+    "stripes": false,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

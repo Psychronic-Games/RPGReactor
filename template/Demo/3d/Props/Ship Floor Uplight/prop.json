@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "uplight",
+    "w": 0.7,
+    "h": 0.32,
+    "d": 0.5,
+    "hang": 0,
+    "count": 5,
+    "tilt": 20,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#7fdcff",
+    "lit": true,
+    "reach": 10,
+    "spread": 50,
+    "power": 1.8,
+    "beam": true,
+    "haze": 0.6,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

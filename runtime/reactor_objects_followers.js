@@ -80,8 +80,17 @@
     /** A rank is at most this many abreast. */
     Game_Followers.RANK_WIDTH = 5;
     /** Frames a scattered follower keeps a spot while the leader stands: the least, and how much longer it may be. */
-    Game_Followers.ROAM_FRAMES = 150;
-    Game_Followers.ROAM_SPREAD = 240;
+    Game_Followers.ROAM_FRAMES = 1200;
+    Game_Followers.ROAM_SPREAD = 2400;
+    /** Tiles of the leader's way its heading is read over: a corner is turned over as many steps, not swung round at once. */
+    Game_Followers.HEADING_TILES = 5;
+    /** How much faster (in Move Speed) a follower goes for each tile it is behind its place by, the first left out, and at most. */
+    Game_Followers.HURRY_STEP = 0.25;
+    Game_Followers.HURRY_MOST = 1;
+    /** The most that hurry changes from one step to the next. */
+    Game_Followers.HURRY_EASE = 0.15;
+    /** A scattered follower this near its spot when the leader stops stays where it is. */
+    Game_Followers.SETTLE_DISTANCE = 2;
     /** Looseness the loose and the scattered formations have before any straggle is asked for. */
     Game_Followers.LOOSE_STRAGGLE = 60;
     Game_Followers.SCATTER_STRAGGLE = 70;
@@ -329,7 +338,7 @@
         if (this._rrTrail) return this._rrTrail;
         const cap = this.rrTrailLength(), player = $gamePlayer, data = this._data;
         const trail = this._rrTrail = {
-            cap: cap, n: 0, head: -1, seq: -1, d: player.direction(), dirty: true, stale: false, still: 0,
+            cap: cap, n: 0, head: -1, seq: -1, d: player.direction(), dirty: true, stale: false, still: 0, formed: false,
             x: new Array(cap).fill(0), y: new Array(cap).fill(0), h: new Array(cap).fill(0),
             wl: new Array(cap).fill(-1), wr: new Array(cap).fill(-1)
         };
@@ -373,6 +382,9 @@
         if (follower._rrOn === undefined) follower._rrOn = -1;
         if (follower._rrGo === undefined) follower._rrGo = false;
         if (follower._rrRun === undefined) follower._rrRun = false; follower._rrCatchUp = false;
+        if (follower._rrHurry === undefined) follower._rrHurry = 0;
+        // On its way to another spot while the leader stands.
+        if (follower._rrStroll === undefined) follower._rrStroll = false;
         if (follower._rrWait === undefined) follower._rrWait = 0;
         if (follower._rrDelay === undefined) follower._rrDelay = -1;
         if (follower._rrStuck === undefined) follower._rrStuck = 0;
@@ -429,6 +441,7 @@
         follower._rrOn = -1;
         follower._rrGo = false;
         follower._rrRun = false; follower._rrCatchUp = false;
+        follower._rrHurry = 0;
         follower._rrWait = 0;
         follower._rrDelay = -1;
         follower._rrStuck = 0;
@@ -455,16 +468,20 @@
         follower._rrRound = 0;
     };
 
-    // The way the leader was going at a trail tile, as a step of -1, 0 or 1 each way: over two tiles of the
-    // trail, so a zigzag reads as the diagonal it is and a corner is turned over two steps.
+    // The way the leader was going at a trail tile, as a step of -1, 0 or 1 each way: the nearest of the eight ways
+    // to the line over the last few tiles, so a zigzag reads as the way it goes and a corner is turned over steps.
+    // With the leader standing (`trail.formed`) over two only: the party forms up the way it ended.
     const heading = { x: 0, y: 0 };
     const headingAt = function(trail, back) {
         const at = entryOf(trail, back);
         let dx = 0, dy = 0;
-        if (back + 2 < trail.n) {
-            const far = entryOf(trail, back + 2);
-            dx = sign($gameMap.deltaX(trail.x[at], trail.x[far]));
-            dy = sign($gameMap.deltaY(trail.y[at], trail.y[far]));
+        const over = Math.min(trail.formed ? 2 : Game_Followers.HEADING_TILES, trail.n - 1 - back);
+        if (over > 1) {
+            const far = entryOf(trail, back + over);
+            const wx = $gameMap.deltaX(trail.x[at], trail.x[far]), wy = $gameMap.deltaY(trail.y[at], trail.y[far]);
+            const ax = Math.abs(wx), ay = Math.abs(wy), most = Math.max(ax, ay);
+            // Within 22.5 degrees of an axis it is that axis.
+            if (most > 0) { dx = ax > most * 0.4142 ? sign(wx) : 0; dy = ay > most * 0.4142 ? sign(wy) : 0; }
         }
         if (!dx && !dy && back + 1 < trail.n) {
             const near = entryOf(trail, back + 1);
@@ -583,6 +600,16 @@
             follower._rrRoam = Game_Followers.ROAM_FRAMES + Math.floor(share(index, this._rrSeed % 13) * Game_Followers.ROAM_SPREAD);
         }
         return follower._rrSpot;
+    };
+
+    /** Whether the tile a follower stands on is another's too: where that one stands, or the place it is going to. */
+    Game_Followers.prototype.rrTaken = function(follower) {
+        const data = this._data;
+        for (let i = 0; i < data.length; i++) {
+            const other = data[i];
+            if (other !== follower && other.isVisible() && (other.pos(follower.x, follower.y) || (other._rrTx === follower.x && other._rrTy === follower.y))) return true;
+        }
+        return false;
     };
 
     /** Whether a tile is the place of a follower already given one this round, or under one that stays put. */
@@ -1023,12 +1050,21 @@
             trail.h[head] = groundOf(player);
             trail.still++;
         }
+        // Walking and standing read the way differently (`headingAt`): what was found beside the trail is looked for again.
+        const formed = trail.still > Game_Followers.CLOSE_FRAMES;
+        if (!!trail.formed !== formed) {
+            trail.formed = formed;
+            if (this.formation().formation !== "scattered" || !formed) trail.dirty = true;
+            trail.wl.fill(-1);
+            trail.wr.fill(-1);
+        }
         if (this.formation().formation === "scattered" && trail.still > 30) {
             // While the leader stands, a scattered follower moves to another spot now and then.
             for (let i = 0; i < data.length; i++) {
                 const follower = data[i];
                 if (follower._rrOrder || !follower._rrSpot || --follower._rrRoam > 0) continue;
                 follower._rrSpot = null;
+                follower._rrStroll = true;
                 follower._rrTraded = 0;
                 trail.dirty = true;
             }
@@ -1055,9 +1091,11 @@
             }
             if (follower.isMoving() || follower.isJumping() || follower.isMoveRouteForcing()) { settled = false; continue; }
             if (inPlace(follower)) {
-                follower._rrGo = false;
+                // While the leader walks on, its place moves with the next step: it does not stop and set off anew.
+                if (trail.still > Game_Followers.CLOSE_FRAMES) { follower._rrGo = false; follower._rrHurry = 0; }
                 follower._rrRun = false; follower._rrCatchUp = false;
                 follower._rrStuck = 0;
+                follower._rrStroll = false;
                 follower._rrRefused = 0;
                 // In its place, what a walk of its own once failed at is history: the next is asked for at once.
                 // (Written only when there is something to forget: this runs every frame the follower stands.)
@@ -1129,6 +1167,12 @@
             }
             return;
         }
+        if (settings.formation === "scattered" && trail.still > 256 / Math.pow(2, player.realMoveSpeed()) + 3 && far <= Game_Followers.SETTLE_DISTANCE && !follower._rrStroll
+            && !player.pos(follower.x, follower.y) && !this.rrTaken(follower) && sameFloor(heightOf(follower), groundOf(player))) {
+            // Near enough: where it stands is its spot until the leader walks on. Nobody shuffles the last step.
+            follower._rrTx = follower.x; follower._rrTy = follower.y; follower._rrTh = heightOf(follower);
+            return;
+        }
         // It lets its place get ahead by its own slack, and takes its own time to start.
         const loose = settings.formation === "loose" ? Game_Followers.LOOSE_STRAGGLE
             : settings.formation === "scattered" ? Game_Followers.SCATTER_STRAGGLE : 0;
@@ -1156,8 +1200,8 @@
             if (follower._rrByTrail || back > goal || trail.still > Game_Followers.CLOSE_FRAMES) this.rrTrailStep(follower, trail, back, goal);
             return;
         }
-        if (follower._rrTl === 0 && trail.still <= Game_Followers.CLOSE_FRAMES) {
-            // Beside the trail with its place in the file behind it: it lets the place come level before it steps in.
+        if (trail.still <= Game_Followers.CLOSE_FRAMES && goal >= 0 && goal < trail.n) {
+            // Its place is behind it, the way the party goes: it lets the place come level before it steps in.
             const way = headingAt(trail, goal);
             if (dx * way.x + dy * way.y < 0) return;
         }
@@ -1357,10 +1401,30 @@
         return false;
     };
 
-    /** The pace of a follower's step: the leader's, a notch faster while it runs to catch up. */
+    /**
+     * The speed nearest one asked for that crosses a tile in a whole number of frames. Any other ends each step on a
+     * part of a frame's way, which shows as a hitch on every tile. (The hair over keeps a rounding error from adding a frame.)
+     */
+    Game_Followers.evenSpeed = function(speed) {
+        return Math.log2(256 / Math.max(1, Math.round(256 / Math.pow(2, Math.min(6, speed))))) + 1e-9;
+    };
+
+    /**
+     * The pace of a follower's step: the leader's, and a little faster for each tile it is behind, so it draws level
+     * the way people do and does not sprint, stop and sprint again. Kept as what it is over the leader's.
+     */
     Game_Followers.prototype.rrPace = function(follower) {
         const pace = $gamePlayer.realMoveSpeed();
-        follower.setMoveSpeed(follower._rrRun ? Math.min(6, pace + (follower._rrCatchUp ? 1.5 : 1)) : pace);
+        if (follower._rrCatchUp) {
+            follower._rrHurry = 1.5;
+        } else {
+            const dx = $gameMap.deltaX(follower._rrTx, follower.x), dy = $gameMap.deltaY(follower._rrTy, follower.y);
+            const behind = Math.max(Math.abs(dx), Math.abs(dy)) - 1, was = Math.min(Game_Followers.HURRY_MOST, follower._rrHurry), ease = Game_Followers.HURRY_EASE;
+            const hurry = behind > 0 ? Math.min(Game_Followers.HURRY_MOST, behind * Game_Followers.HURRY_STEP) : 0;
+            // Eased from step to step: nobody's feet change pace all at once.
+            follower._rrHurry = Math.max(was - ease, Math.min(was + ease, hurry));
+        }
+        follower.setMoveSpeed(follower._rrHurry > 0 ? Game_Followers.evenSpeed(pace + follower._rrHurry) : pace);
     };
 
     /**
@@ -1964,7 +2028,8 @@
             this._rrLeave = Game_Followers.APPEAR_FRAMES;
         }
         stockFollowerUpdate.call(this);
-        if (this._rrRun) this.setMoveSpeed(Math.min(6, $gamePlayer.realMoveSpeed() + (this._rrCatchUp ? 1.5 : 1)));
+        // The pace its step was begun at, over the leader's (`rrPace`): one speed for the whole step.
+        if (this._rrHurry > 0) this.setMoveSpeed(Game_Followers.evenSpeed($gamePlayer.realMoveSpeed() + this._rrHurry));
         if (this._rrAppear > 0) {
             this._rrAppear--;
             this.setOpacity(Math.round($gamePlayer.opacity() * (1 - this._rrAppear / Game_Followers.APPEAR_FRAMES)));

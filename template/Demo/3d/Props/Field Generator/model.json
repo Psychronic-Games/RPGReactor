@@ -1,1 +1,5 @@
-{}
+{
+  "animations": [
+    {"name":"Motion 1","part":"Assembly","type":"pose","trigger":"idle","period":9,"keys":[]}
+  ]
+}

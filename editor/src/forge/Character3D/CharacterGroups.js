@@ -92,7 +92,7 @@
         const B = Body(), M = (B && B.MACRO_RANGES) || {}, macro = (key, label) => ({ key, label, natural: M[key] ? M[key].natural : [0, 1], extreme: M[key] ? M[key].extreme : [0, 1] });
         const shapes = section => ((B && B.SLIDERS) || []).filter(x => x.section === section).map(x => ({ key: 'shapes.' + x.key, label: x.label, natural: x.paired ? [-1, 1] : [0, 1], extreme: x.paired ? [-x.extreme, x.extreme] : [0, x.extreme] }));
         const body = [
-            { section: 'Build', items: [macro('proportions', 'Proportions'), { key: 'headSize', label: 'Head size', natural: [0.8, 1.25], extreme: [0.5, 2.2] }, macro('fatBounce', 'Fat bounce')] },
+            { section: 'Build¦body', items: [macro('proportions', 'Proportions'), { key: 'headSize', label: 'Head size', natural: [0.8, 1.25], extreme: [0.5, 2.2] }, macro('fatBounce', 'Fat bounce')] },
             { section: 'Proportions', items: shapes('Proportions') },
             { section: 'Torso', items: shapes('Torso').concat([macro('buttBounce', 'Butt bounce')]) },
             { section: 'Bust', items: [macro('cup', 'Bust size'), macro('firmness', 'Firmness'), macro('bustBounce', 'Bust bounce')].concat(shapes('Bust')) },

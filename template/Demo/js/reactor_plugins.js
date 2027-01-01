@@ -1198,5 +1198,26 @@ var $plugins =
             "nightStart": "19",
             "nightEnd": "6"
         }
+    },
+    {
+        "name": "RR_Arcade",
+        "status": true,
+        "description": "Arcade framework: game selection menu, scoring, and a base scene for mini-games.",
+        "parameters": {
+            "highScoreVariable": "3"
+        }
+    },
+    {
+        "name": "RR_ArcadeTetris",
+        "status": true,
+        "description": "Classic Tetris for the RPG Reactor arcade. Stack falling blocks to clear lines.",
+        "parameters": {
+            "dropRate": "60",
+            "cellSize": "24",
+            "bgm": "Psychronic - Pixel Party",
+            "seLineClear": "",
+            "seGameOver": "",
+            "seMove": ""
+        }
     }
 ];

@@ -901,12 +901,12 @@ class MusicGenerator {
                             </div>
                         </section>
                         <section class="rr-mg-section">
-                            <div class="rr-sfx-cat lit-section-header rr-gen-cat rr-mg-head"><span>${t('Track')}</span></div>
+                            <div class="rr-sfx-cat lit-section-header rr-gen-cat rr-mg-head"><span>${t('Track¦music')}</span></div>
                             <div class="rr-mg-section-body">
                                 <div class="rr-vo-row rr-mg-row">
                                     <label class="rr-mg-seconds-box"${this._modelInfo().noLength ? ' hidden' : ''}>${t('Length (s)')}<input type="number" class="rr-input rr-mg-seconds" min="5" max="${this._modelInfo().maxSeconds}" step="1" value="${this.seconds}"></label>
                                     <label>${t('Tempo (BPM)')}<input type="number" class="rr-input rr-mg-bpm" min="30" max="240" step="1" value="${this.bpm}" placeholder="${t('Any')}"></label>
-                                    <label class="rr-mg-key-box"${this._modelInfo().keyscale ? '' : ' hidden'}>${t('Key')}<input type="text" class="rr-input rr-mg-key" value="${esc(this.keyscale)}" placeholder="${t('e.g. D minor')}"></label>
+                                    <label class="rr-mg-key-box"${this._modelInfo().keyscale ? '' : ' hidden'}>${t('Key¦music')}<input type="text" class="rr-input rr-mg-key" value="${esc(this.keyscale)}" placeholder="${t('e.g. D minor')}"></label>
                                     <label title="${t('A seamless loop is cut from the take where its end leads back into its start the way the music itself goes on, so a player never hears it restart. With intro, the opening plays once first.')}">${t('Loop')}<select class="rr-input rr-mg-loop">${MG_LOOPS.map(l => `<option value="${l.id}"${l.id === this.loopMode ? ' selected' : ''}>${rrEscapeHtml(this._t(l.name))}</option>`).join('')}</select></label>
                                     <label>${t('Seed')}<input type="number" class="rr-input rr-mg-seed" min="0" step="1" value="${this.seed}" placeholder="${t('Random')}" title="${t('Empty: a new track each time. A number: the same track again, for the same description and settings (each take shows its seed).')}"></label>
                                     <button class="rr-btn-chip rr-sfx-primary rr-mg-action rr-mg-generate"${supported ? '' : ' disabled'}>${t('Generate')}</button>
@@ -1046,7 +1046,7 @@ class MusicGenerator {
             ['mid',        'Mid',             -12,  12,   0.5,  'Midrange EQ at 1.2 kHz (double-click to reset)'],
             ['treble',     'Treble',          -12,  12,   0.5,  'High-shelf EQ at 5 kHz (double-click to reset)'],
             ['lowpass',    'Muffle',          0,    100,  1,    'Low-pass filter for underwater, pause menu, or behind-a-door music (double-click to reset)'],
-            ['highpass',   'Thin',            0,    100,  1,    'High-pass filter to trim bass or create old radio / lo-fi sound (double-click to reset)'],
+            ['highpass',   'Thin¦audio',            0,    100,  1,    'High-pass filter to trim bass or create old radio / lo-fi sound (double-click to reset)'],
             ['reverb',     'Reverb',          0,    100,  1,    'Room/hall reverb mix: wraps seamlessly when looping (double-click to reset)'],
             ['reverbSize', 'Room Size',       0,    100,  1,    'Decay length of the reverb space, from a tight room to a cavern (double-click to reset)'],
             ['fadeIn',     'Fade In',         0,    8,    0.2,  'Smooth fade-in applied when saving (double-click to reset)'],

@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "lamp",
+    "w": 0.7,
+    "h": 0.2,
+    "d": 0.2,
+    "count": 4,
+    "body": "#2c343e",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#ffe2b0",
+    "lit": true,
+    "stripes": false,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

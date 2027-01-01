@@ -345,7 +345,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(modelsSrc, /if \(!renderer \|\| renderer\.isWebGPURenderer \|\| typeof THREE === "undefined"\) return;/, 'warmLoadedTemplates skips synchronous WebGL compile/initTexture stall on WebGPU');
     assert.match(modelsSrc, /cell\.name = "static-props:" \+ cellKey;/, 'StaticPropCells mounts settled rigid props and StillInstances pools into unified 64x64 static-props:cx,cz RenderBundle cells');
     assert.match(modelsSrc, /if \(!activelyMoving && !isParty\) holder\.skipIdleBlend = true;/, 'Stationary non-party NPCs skip FramePacing pose interpolation via skipIdleBlend while player and visible party keep 144Hz SLERP');
-    assert.match(modelsSrc, /if \(holder\.matricesHeld && holder\.stillNow && holder\.sampled === false && object\.visible/, 'holdModelMatrices fast-exits in O(1) for already-held stationary models');
+    assert.match(modelsSrc, /if \(holder\.matricesHeld && holder\.stillNow && holder\.sampled === false && shown/, 'holdModelMatrices fast-exits in O(1) for already-held stationary models');
     assert.match(modelsSrc, /chain\._settled = !colChanged && maxVelSq < 1e-9;/, 'ClothChains uses velocity-based chain._settled fast-sleep with cached local quaternion re-apply instead of 15Hz throttling');
     assert.match(modelsSrc, /const resizeSmall = \(width > 0 && height > 0 && width <= 256/, 'LayeredParts.pixels paces and downscales live createImageBitmap calls to eliminate main-thread decode spikes');
 
@@ -516,4 +516,11 @@ test('System 2 and Options warn concisely when Vulkan or OpenGL is paired with W
     assert.match(optSrc, /class="rr-opt-note rr-opt-graphics-warning"/, 'Options renders a live graphics compatibility warning container');
     assert.match(optSrc, /syncEditorGraphicsWarning\(\)/, 'Options updates graphics compatibility warning when either dropdown changes');
     assert.match(wgpuSrc, /\^--use-angle=\(gl\|vulkan\)\$/i, 'WebGPU adapter probe reports --use-angle=vulkan/gl specifically when fallback occurs');
+});
+
+test('WebGPU singleton fallback textures cannot be disposed by caller cleanup and zero-vertex draws are guarded', () => {
+    const wgpuSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_webgpu.js'), 'utf8');
+    assert.match(wgpuSrc, /w\.userData = \{ shared: true, rrSingleton: true \};\s*w\.dispose = function\(\) \{\};\s*this\._white1x1 = w;/, '_white1x1 is marked shared and disposal-proof so MapEditor3D.disposeOwnPictures never destroys it out from under active GPUBindGroups');
+    assert.match(wgpuSrc, /da\.userData = \{ shared: true, rrSingleton: true \};\s*da\.dispose = function\(\) \{\};\s*this\._dummyArr1x1 = da;/, '_dummyArr1x1 is marked shared and disposal-proof');
+    assert.match(wgpuSrc, /geometry\.drawRange && geometry\.drawRange\.count <= 0/, 'renderObject skips zero-vertex drawRange draws before Dawn emits a vertex-count-0 warning');
 });

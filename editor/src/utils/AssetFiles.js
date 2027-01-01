@@ -285,6 +285,12 @@
         isEightDirCharacter(name) {
             return /\[8D\]/i.test(normalizeRelative(name).split('/').pop() || '');
         },
+        /** Where a picture facing a diagonal (`image.rrDir8`) is on its "[8D]" sheet, as the game draws it: `{ index, row }`; else null. */
+        diagonalCell(image) {
+            const row = { 1: 0, 3: 1, 7: 2, 9: 3 }[image && image.rrDir8], index = Number(image && image.characterIndex) || 0;
+            return row !== undefined && [0, 2, 4].includes(index) && /\[8D\]/i.test(normalizeRelative(image.characterName).split('/').pop() || '')
+                ? { index: index + 1, row } : null;
+        },
         /** A "[1D]" sheet: one row per character, shown whichever way it faces ([8D] wins over it). */
         isOneDirCharacter(name) {
             const base = normalizeRelative(name).split('/').pop() || '';

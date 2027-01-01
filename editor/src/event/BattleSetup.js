@@ -172,7 +172,7 @@
 
     /** Turns an event to face `direction` on every page. */
     function face(event, direction) {
-        for (const page of (event && event.pages) || []) if (page && page.image) page.image.direction = direction;
+        for (const page of (event && event.pages) || []) if (page && page.image) { page.image.direction = direction; delete page.image.rrDir8; }
         return event;
     }
 

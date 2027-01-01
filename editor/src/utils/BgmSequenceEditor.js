@@ -299,7 +299,7 @@ class RRBgmSequenceEditor {
         } else if (status.type === 'silence') {
             parts.push(this.tt('Silence'));
         } else {
-            parts.push(`${this.tt('Track')}: ${status.track || ''}`);
+            parts.push(`${this.tt('Track¦music')}: ${status.track || ''}`);
         }
         return parts.join(' · ');
     }
@@ -440,7 +440,7 @@ class RRBgmSequenceEditor {
             // Properties' column, so they take their own line, as a palette's do.
             return `<div class="bgm-seq-row bgm-seq-depth-1">
                 <div style="display: flex; gap: 6px; align-items: center;">${head}
-                    <span style="flex: 0 0 52px; font-size: 12px;">${this.escape(this.tt('Track'))}</span>
+                    <span style="flex: 0 0 52px; font-size: 12px;">${this.escape(this.tt('Track¦music'))}</span>
                     ${nameBox(path, entry.name, entry)}
                     ${this.rowTools(path, entry.once)}
                 </div>

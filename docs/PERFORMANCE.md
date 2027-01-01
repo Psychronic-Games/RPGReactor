@@ -2,6 +2,21 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## Linux desktop, RTX 5070: nothing drawn behind a wall (2026-12-31, runtime 20261231.6)
+
+Hidden test display, which tops out near 113 fps, so the figures are work per frame and not frame rates. Not run on the Iris Xe or the MSI laptop.
+
+| What | Switch | Measured |
+|---|---|---|
+| Models behind something solid are left out: a padded box round each is asked about with an occlusion query, and the answer is read on a later frame. On WebGPU the boxes are drawn in a pass of their own after the view's, because three runs its recorded bundles (the walls) last. | `Reactor3D.Sight.enabled` | Starship corridor, OpenGL: whole frame 1.57M to 0.85M triangles, 462 to 297 draws |
+| Mirrors behind a wall draw no picture, and a WebGPU mirror's picture is culled to its own view. | the same | WebGPU, starship: about 390 draws and 1.85M triangles a frame to 0 |
+| A pooled still prop that is hidden stays in its pool. | none | Starship: buffer uploads about 730 KB to 45 KB a frame |
+| A missing movie is not reopened every update. | `REFUSED_FOR` in `reactor_media_surfaces.js` | 291 tries a screen in 5 s to 0 |
+
+- The same frame drawn with the check on and off, while walking: in most runs no look differs. In some, 1 to 3 looks of about 85 differ by a few hundred of 129,600 pixels, for one frame, as a thing comes into sight.
+- Smaller still-prop cells on WebGPU (24 tiles for 64) gained about 5% in North Haven, so they stay at 64.
+- Known difference, not changed here: a mirror seen in a mirror shows one bounce on WebGPU and several on OpenGL.
+
 ## RTX 3060 Laptop: Native WebGPU 3D renderer, texture/bundle architecture, and stall elimination (2026-12-26)
 
 MSI laptop (i5-10500H, RTX 3060 Laptop GPU, Dawn Direct3D 12, NW.js 0.120.0), measured live in `template/Demo` under `--rr-renderer=webgpu`. Full technical breakdown in [editor/changelog/0.99.8.7.md](../editor/changelog/0.99.8.7.md).

@@ -1,0 +1,37 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "mount": "wall",
+  "effects": [
+    {
+      "name": "Light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          1.7664,
+          0.2607
+        ]
+      },
+      "light": {
+        "type": "spot",
+        "color": "#dcecff",
+        "intensity": 2,
+        "body": true,
+        "haze": 0.6,
+        "angle": 48,
+        "yaw": 0,
+        "pitch": -65,
+        "radius": 7.024
+      }
+    }
+  ]
+}

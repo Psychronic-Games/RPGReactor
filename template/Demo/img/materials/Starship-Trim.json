@@ -1,0 +1,8 @@
+{
+  "normal": "Starship-Trim_normal.png",
+  "roughness": "Starship-Trim_rough.png",
+  "scale": 6,
+  "gloss": 0.6,
+  "reflect": 0.18,
+  "normalStrength": 0.9
+}

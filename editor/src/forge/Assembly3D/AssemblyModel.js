@@ -165,6 +165,7 @@
             kind: 'assembly',
             version: 1,
             groundOnExport: r.groundOnExport !== false,
+            rootMotion: r.rootMotion !== false,
             parts
         };
     }
@@ -1628,8 +1629,20 @@
                 const rawW = list.length === 1 ? list[0].weights : null;
                 if (slot === 'main') {
                     const uvMul = p.uvScale || 1;
+                    const isScreenBlock = p.block === 'screen' || p.block === 'monitor_arm' || p.block === 'desktop_monitor' || p.block === 'crt_monitor';
                     if (p.material === 'custom' && p.customTex && p.customTex.b64) {
-                        if (p.block !== 'glb' && p.block !== 'ai3d') {
+                        if (isScreenBlock) {
+                            let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
+                            for (let i = 0; i < merged.positions.length; i += 3) {
+                                lx0 = Math.min(lx0, merged.positions[i]); lx1 = Math.max(lx1, merged.positions[i]);
+                                ly0 = Math.min(ly0, merged.positions[i + 1]); ly1 = Math.max(ly1, merged.positions[i + 1]);
+                            }
+                            const lsx = Math.max(1e-4, lx1 - lx0), lsy = Math.max(1e-4, ly1 - ly0);
+                            for (let i = 0; i < merged.positions.length / 3; i++) {
+                                merged.uvs[i * 2] = ((merged.positions[i * 3] - lx0) / lsx) * uvMul;
+                                merged.uvs[i * 2 + 1] = (1 - (merged.positions[i * 3 + 1] - ly0) / lsy) * uvMul;
+                            }
+                        } else if (p.block !== 'glb' && p.block !== 'ai3d') {
                             applyLocalUv(merged, p.scale, 0.72 * uvMul);
                         } else if (Math.abs(uvMul - 1) > 1e-3 && merged.uvs) {
                             for (let i = 0; i < merged.uvs.length; i++) merged.uvs[i] *= uvMul;
@@ -1683,6 +1696,11 @@
                             textures[normKey] = { mime: p.customNormal.mime, b64: p.customNormal.b64, repeat: true };
                             matProps.normalTexture = normKey;
                             matProps.normalScale = 0.85;
+                        }
+                        if (p.emissive > 0.01) {
+                            matProps.emissive = '#ffffff';
+                            matProps.emissiveTexture = texKey;
+                            matProps.emissiveIntensity = p.emissive;
                         }
                     } else if (firstMesh.colors && (p.block === 'glb' || p.block === 'ai3d') && p.material === 'smooth') {
                         matProps = { roughness: p.roughness, metalness: p.metalness, opacity: p.opacity, doubleSided: p.opacity < 1 };
@@ -1809,14 +1827,26 @@
             }
         } else if (compiledParts.length) {
             const rootBaseT = (bones[0] && bones[0].localTranslation) ? bones[0].localTranslation : (bones[0] ? bones[0].head : [0, 0, 0]);
-            for (const sp of ASSEMBLY_POSES) {
-                const tracks = buildRootPoseTracks(sp.id, sp.dur, bodyH, rootBaseT);
-                const speedScale = sp.id === 'run' ? 2.4 : sp.id === 'walk' ? 1.5 : sp.id === 'cast' ? 1.8 : sp.id === 'attack' ? 1.4 : 1.0;
-                for (const mb of motionBones) {
-                    if (mb.motion === 'recoil' && sp.id !== 'attack') continue;
-                    tracks.push(...buildMotionTracks(mb, sp.dur, speedScale, sp.id));
+            if (r.rootMotion !== false) {
+                for (const sp of ASSEMBLY_POSES) {
+                    const tracks = buildRootPoseTracks(sp.id, sp.dur, bodyH, rootBaseT);
+                    const speedScale = sp.id === 'run' ? 2.4 : sp.id === 'walk' ? 1.5 : sp.id === 'cast' ? 1.8 : sp.id === 'attack' ? 1.4 : 1.0;
+                    for (const mb of motionBones) {
+                        if (mb.motion === 'recoil' && sp.id !== 'attack') continue;
+                        tracks.push(...buildMotionTracks(mb, sp.dur, speedScale, sp.id));
+                    }
+                    clips.push({ name: sp.name, tracks });
                 }
-                clips.push({ name: sp.name, tracks });
+            } else if (motionBones.length) {
+                for (const sp of ASSEMBLY_POSES) {
+                    const tracks = [];
+                    const speedScale = sp.id === 'run' ? 2.4 : sp.id === 'walk' ? 1.5 : sp.id === 'cast' ? 1.8 : sp.id === 'attack' ? 1.4 : 1.0;
+                    for (const mb of motionBones) {
+                        if (mb.motion === 'recoil' && sp.id !== 'attack') continue;
+                        tracks.push(...buildMotionTracks(mb, sp.dur, speedScale, sp.id));
+                    }
+                    if (tracks.length) clips.push({ name: sp.name, tracks });
+                }
             }
         }
 

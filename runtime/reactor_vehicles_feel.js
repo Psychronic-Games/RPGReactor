@@ -798,8 +798,8 @@
     /** The sights shown over the map scene while the player flies freely in third person, hidden otherwise. */
     function showSights(on) {
         sights.ground = false;
-        // (The Flight HUD of Database › User Interfaces draws its own reticle: reactor_ui.js.)
-        if (on && typeof ReactorUI !== "undefined" && ReactorUI.flightHudShown && ReactorUI.flightHudShown()) on = false;
+        // (The Flight/Vehicle HUD of Database › User Interfaces draws its own reticle, or the vehicle chose None.)
+        if (on && typeof ReactorUI !== "undefined" && ((ReactorUI.flightHudShown && ReactorUI.flightHudShown()) || (ReactorUI.vehicleHudSuppressed && ReactorUI.vehicleHudSuppressed()))) on = false;
         if (!on) { if (sights.ring) { sights.ring.visible = false; sights.cursor.visible = false; } return; }
         const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
         if (!scene || typeof scene.addChild !== "function") return;
@@ -825,6 +825,7 @@
 
     /** Subtle center aiming reticle while driving an armed ground vehicle (tank cannon, motorcycle cannons). */
     function showGroundSights(on) {
+        if (on && typeof ReactorUI !== "undefined" && ((ReactorUI.flightHudShown && ReactorUI.flightHudShown()) || (ReactorUI.vehicleHudSuppressed && ReactorUI.vehicleHudSuppressed()))) on = false;
         if (!on) { sights.ground = false; showSights(false); return; }
         const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
         if (!scene || typeof scene.addChild !== "function") return;

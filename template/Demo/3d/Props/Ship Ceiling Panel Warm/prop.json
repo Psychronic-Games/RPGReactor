@@ -1,0 +1,28 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "lamp",
+    "preset": "panel",
+    "w": 1.7,
+    "h": 0.13,
+    "d": 0.8,
+    "hang": 0,
+    "count": 3,
+    "tilt": 0,
+    "body": "#39434f",
+    "trim": "#8b98a6",
+    "glow": "#ffe4bc",
+    "lit": true,
+    "reach": 20,
+    "spread": 105,
+    "power": 2,
+    "beam": true,
+    "haze": 0.5,
+    "shadow": false,
+    "spill": true,
+    "mood": "steady",
+    "wear": 0.25,
+    "seed": 7
+  }
+}

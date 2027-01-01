@@ -524,6 +524,23 @@ test('3D media geometry pins UV corners to their own vertices and leaves legacy 
     assert.deepEqual(points,[[-2.8,1.6,0],[2,1,0],[-2,-1,0],[2,-1,0]]);assert.equal(position.needsUpdate,true);assert.deepEqual(calls,['normals','box','sphere']);
 });
 
+test('3D media surfaces support horizontal cylindrical curve (-360..360) with center anchored at z=0', () => {
+    const flat = runtime.normalizeShowArgs({ id: 1, file: 'Warp-Drive-01.mp4', width: 960, height: 360 });
+    assert.equal(flat.curve, 0);
+    const curved = runtime.normalizeShowArgs({ id: 2, file: 'Warp-Drive-01.mp4', width: 960, height: 360, curve: 44 });
+    assert.equal(curved.curve, 44);
+    const updated = runtime.normalizeTransformArgs({ id: 2, curve: -60 }, curved);
+    assert.equal(updated.curve, -60);
+    assert.equal(runtime.normalizeShowArgs({ id: 3, file: 'Warp-Drive-01.mp4', curve: 500 }), null, 'rejects out-of-range curve');
+    const MediaSurfaceEditor = require(path.join(__dirname, '..', 'src', 'event', 'commands', 'MediaSurfaceEditor.js'));
+    const parsed = MediaSurfaceEditor.parse({ code: 357, parameters: ['RPGReactor', 'ShowVideoSurface', '', { id: 1, movie: 'Warp-Drive-01.mp4', target: 'map', width: 960, height: 360, curve: 44 }] }, 'ShowVideoSurface');
+    assert.equal(parsed.curve, 44);
+    const built = MediaSurfaceEditor.build('ShowVideoSurface', parsed);
+    assert.equal(built.parameters[3].curve, 44);
+    const flatBuilt = MediaSurfaceEditor.build('ShowVideoSurface', Object.assign({}, parsed, { curve: 0 }));
+    assert.equal('curve' in flatBuilt.parameters[3], false, 'omits default curve=0 from serialized commands');
+});
+
 test('a video off screen stops uploading frames and uploads the current one when it returns', () => {
     const descriptor = runtime.normalizeShowArgs({ id: 3, file: 'panel.mp4', target: 'screen', x: 100, y: 100, width: 100, height: 50 });
     const owner = Object.create(runtime.VideoSurfaceOwner.prototype);

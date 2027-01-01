@@ -23,7 +23,7 @@ function loadSky() {
 test('the sky is the room\'s, else the backdrop parallax, never a ground parallax', () => {
     const R = loadSky();
     const map = (room, parallaxName, extra = {}) => ({ width: 10, height: 10, parallaxName, parallaxSx: 3, parallaxSy: -1, reactor3d: room ? { room } : undefined, ...extra });
-    assert.deepEqual({ ...R.skyFor(map({ floor: '!Grass', sky: 'Sky-02', skyScrollX: 2, skyScrollY: 0 }, 'Sky-01')) }, { name: 'Sky-02', scrollX: 2, scrollY: 0 });
+    assert.deepEqual({ ...R.skyFor(map({ floor: '!Grass', sky: 'Sky-02', skyScrollX: 2, skyScrollY: 0 }, 'Sky-01')) }, { name: 'Sky-02', scrollX: 2, scrollY: 0, unlit: false });
     assert.deepEqual({ ...R.skyFor(map({ floor: '!Grass' }, 'Sky-01')) }, { name: 'Sky-01', scrollX: 3, scrollY: -1 }, 'a backdrop parallax stands in');
     assert.equal(R.skyFor(map({ floor: '!Grass' }, '!Grass-01')), null, 'a pinned parallax is ground, not sky');
     assert.equal(R.skyFor(map(null, '')), null);
@@ -79,7 +79,7 @@ test('the dome follows the camera, drifts, and both frame loops tick it; a paral
     // The sky and the room are set on the map, in Build › Terrain › Room and Sky (live, one undo step a drag): Map Properties keeps them as they are.
     assert.match(controller, /readMap3DForm\(\) \{\s*const elevation = this\.mapElevation\(\), map = this\.currentEditingMap;/);
     const bar = read('editor/src/BuildHotbar.js');
-    assert.match(bar, /range\('rr-build-skysx', tt\('Drift X'\), room\.skyScrollX, -32, 32, 0\.05,/, 'the drift steps by a twentieth of a pixel, as far as the data allows');
+    assert.match(bar, /range\('rr-build-skysx', tt\('Drift X'\), room\.skyScrollX, -8, 8, 0\.05,/, 'the drift steps by a twentieth of a pixel');
     assert.match(bar, /tile\('sky', 'Picture'\)/);
     const html = read('editor/index.html');
     for (const id of ['map-3d-sky-select', 'map-3d-sky-browse-btn', 'map-3d-sky-sx-input', 'map-3d-sky-sy-input']) assert.ok(!html.includes(`id="${id}"`), id);

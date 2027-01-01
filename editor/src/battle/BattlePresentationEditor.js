@@ -514,7 +514,7 @@ class BattlePresentationEditor {
             if(!api){host.append(this.element('p','rr-battle-help','Shown once the preview is drawn.'));return;}
             const {side,index}=api.selection(),p=api.position(side,index),members=troopEditor.currentTroop.members;
             const units=[...Array(api.counts.actors)].map((_,i)=>['actors:'+i,this.message('Party Slot {n}',{n:i+1})]).concat([...Array(api.counts.enemies)].map((_,i)=>['enemies:'+i,this.message('Enemy {n}: {name}',{n:i+1,name:this.db.data.enemies?.[members[i]?.enemyId]?.name||''})]));
-            this.field(host,'Unit',this.select(units,side+':'+index,value=>{const [s,i]=value.split(':');api.select(s,Number(i));}));
+            this.field(host,'Unit¦battle',this.select(units,side+':'+index,value=>{const [s,i]=value.split(':');api.select(s,Number(i));}));
             const grid=this.element('div','rr-battle-unit-grid');host.append(grid);
             for(const key of ['x','y','z','facing'])this.number(grid,key==='facing'?'Facing':key.toUpperCase(),Math.round((p[key]||0)*100)/100,value=>api.set(side,index,{[key]:value}),key==='facing'?15:.1);
             if(api.ground){const g=api.ground(p.x,p.y);const b=this.button('Stand on Ground',()=>api.set(side,index,{z:g}));b.disabled=g===null||Math.abs((p.z||0)-g)<.001;host.append(b);}
@@ -862,7 +862,7 @@ class BattlePresentationEditor {
                 if(draft.cameraSource==='custom'&&draft.camera.mode==='cinematic')inspector.append(this.element('p','rr-battle-help','Cuts to the acting battler, then to the target as the hit lands, and back to this overview after the action.'));
                 const numbers=this.element('details','rr-battle-camera-numbers');numbers.append(this.element('summary','','Exact camera values'));numbers.open=cameraNumbersOpen;numbers.ontoggle=()=>{cameraNumbersOpen=numbers.open;};inspector.append(numbers);
                 for(const key of ['x','y','z','yaw','pitch','distance','fov']){
-                    const input=this.number(numbers,({yaw:'Yaw',pitch:'Pitch',distance:'Distance',fov:'Field of View'})[key]||key.toUpperCase(),Math.round((draft.cameraSource==='map'?effective[key]:draft.camera[key]??effective[key])*1000)/1000,value=>draft.camera[key]=key==='distance'?Math.max(.5,value):key==='fov'?Math.max(5,Math.min(150,value)):key==='pitch'?Math.max(-89,Math.min(89,value)):value);
+                    const input=this.number(numbers,({yaw:'Yaw',pitch:'Pitch¦angle',distance:'Distance',fov:'Field of View'})[key]||key.toUpperCase(),Math.round((draft.cameraSource==='map'?effective[key]:draft.camera[key]??effective[key])*1000)/1000,value=>draft.camera[key]=key==='distance'?Math.max(.5,value):key==='fov'?Math.max(5,Math.min(150,value)):key==='pitch'?Math.max(-89,Math.min(89,value)):value);
                     input.dataset.cameraField=key;input.disabled=draft.cameraSource==='map'&&['yaw','pitch','distance','fov'].includes(key);
                 }
                 inspector.append(this.button('Reset Formation',()=>{draft.actors=[];draft.enemies=[];materializeFormation();moved=true;drawInspector();}));

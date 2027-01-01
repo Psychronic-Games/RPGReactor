@@ -1,0 +1,37 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "effects": [
+    {
+      "name": "Glow light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          0.07,
+          0.22
+        ]
+      },
+      "light": {
+        "type": "point",
+        "radius": 3.2,
+        "color": "#ffe2b0",
+        "intensity": 0.9,
+        "pulse": {
+          "min": 0.75,
+          "max": 1,
+          "period": 150
+        }
+      }
+    }
+  ],
+  "mount": "wall"
+}

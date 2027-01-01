@@ -550,7 +550,11 @@
             }
             event.name = entry.name;
             event.note = eventTag(group, entry.key) + (typeof event.note === 'string' && event.note && !EVENT_TAG.test(event.note) ? ' ' + event.note : '');
-            for (const page of event.pages) if (page && page.image) page.image.direction = entry.direction;
+            for (const page of event.pages) if (page && page.image) {
+                // Turned with its building, the diagonal it had no longer holds.
+                if (page.image.direction !== entry.direction) delete page.image.rrDir8;
+                page.image.direction = entry.direction;
+            }
             while (mapData.events.length <= id) mapData.events.push(null);
             mapData.events[id] = event;
             placed.push(event);

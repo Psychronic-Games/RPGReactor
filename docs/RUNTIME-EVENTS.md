@@ -463,6 +463,18 @@ Sent when a door starts to open: someone walks up to an automatic door, presses 
 
 Sent when the door's leaves come to rest shut. The same fields as `doorOpened`; `by` is whoever last opened it.
 
+**Furniture.** This event comes from seats on 3D maps (`reactor_3d_rider.js`).
+
+### `characterSat`
+
+Sent when someone sits on a seat: the player by the action button, or an event whose page has **Sits down** ticked.
+
+| Field | |
+|---|---|
+| `character` | `Game_CharacterBase`: who sat |
+| `eventId` | `number`: the event or prop that has the seat |
+| `seat` | `number`: which of its seats, from `0` |
+
 ## Vehicle events
 
 Vehicles (`reactor_vehicles.js`, `reactor_vehicles_drive.js`) send these events through `ReactorEvents` in the same way. Every payload has `vehicle` (the vehicle's identity, as `ReactorVehicles.idOf` gives it), `type` (its vehicle type id) and `eventId`.

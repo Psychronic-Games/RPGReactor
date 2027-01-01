@@ -1,0 +1,8 @@
+{
+  "normal": "Starship-Deck_normal.png",
+  "roughness": "Starship-Deck_rough.png",
+  "scale": 5,
+  "gloss": 0.62,
+  "reflect": 0.16,
+  "normalStrength": 1
+}

@@ -1,0 +1,63 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "container",
+    "preset": "cargo-crate",
+    "form": "cargo",
+    "height": null,
+    "width": 1.1,
+    "proportions": "long",
+    "bulge": 0.55,
+    "hoops": 6,
+    "ribs": 2,
+    "top": "lid",
+    "caps": "domed",
+    "valves": true,
+    "core": false,
+    "brace": "x",
+    "slats": false,
+    "handles": true,
+    "finish": "natural",
+    "lid": "domed",
+    "corners": true,
+    "lock": true,
+    "gold": false,
+    "bumpers": true,
+    "latches": true,
+    "lying": false,
+    "cradle": true,
+    "open": false,
+    "stack": "one",
+    "color": "#d3d7db",
+    "trim": "#2a2e33",
+    "accent": "#f29a1f",
+    "wear": 0.25,
+    "marks": {
+      "text": "CRG-0417",
+      "style": "stencil",
+      "color": "#2a2e33",
+      "symbol": "none",
+      "hazard": true,
+      "image": ""
+    },
+    "lights": {
+      "count": 3,
+      "color": "#4dff7a",
+      "pattern": "blink"
+    },
+    "strips": {
+      "on": true,
+      "color": "#3ad0ff",
+      "pattern": "steady"
+    },
+    "display": {
+      "mode": "none",
+      "text": "CARGO 4417",
+      "style": "led",
+      "color": "#ffb340",
+      "image": ""
+    },
+    "seed": 7
+  }
+}

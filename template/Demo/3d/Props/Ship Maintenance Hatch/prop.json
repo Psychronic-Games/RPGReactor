@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "hatch",
+    "w": 1.1,
+    "h": 1.3,
+    "d": 0.15,
+    "count": 4,
+    "body": "#3d4856",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#ffb040",
+    "lit": true,
+    "stripes": true,
+    "loose": false,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

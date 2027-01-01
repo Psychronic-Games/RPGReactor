@@ -1248,6 +1248,8 @@ class PropBuilder {
         const mid = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() * 0.6 + 0.5;
         view.floor.position.y = ['accessory','garment'].includes(result.kind) ? box.min.y - .001 : 0;
         view.blob.position.y = view.floor.position.y + .002;
+        // What hangs from a ceiling is looked up at: no floor in the way.
+        view.floor.visible = view.blob.visible = !result.previewHung;
         view.key.target.position.copy(mid);
         view.key.position.copy(mid).add(new THREE.Vector3(2.2, 4, 3).normalize().multiplyScalar(r * 3));
         if (view.key.castShadow) {

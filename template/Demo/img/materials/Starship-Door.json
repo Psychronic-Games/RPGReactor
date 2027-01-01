@@ -1,0 +1,7 @@
+{
+  "normal": "Starship-Door_normal.png",
+  "roughness": "Starship-Door_rough.png",
+  "tile": 1,
+  "relief": 0.9,
+  "rough": 0.36
+}

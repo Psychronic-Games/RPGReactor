@@ -281,6 +281,16 @@
         return true;
     }
 
+    /** The categories in use, each once whatever its capitals, in alphabetical order. */
+    function categories(storage = defaultStorage()) {
+        const seen = new Map();
+        for (const item of load(storage)) {
+            const key = (item.category || '').toLowerCase();
+            if (key && !seen.has(key)) seen.set(key, item.category);
+        }
+        return [...seen.values()].sort((a, b) => a.localeCompare(b));
+    }
+
     function exportBundle(templates) {
         const clean = (Array.isArray(templates) ? templates : [templates])
             .map(normalizeTemplate).filter(Boolean);
@@ -404,7 +414,7 @@
         overlay.className = 'rr-modal-overlay';
         overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:10020;display:flex;align-items:center;justify-content:center;';
         const box = document.createElement('div');
-        box.className = 'rr-modal';
+        box.className = 'rr-modal rr-quick-event-modal';
         box.style.cssText = `width:min(${width}, calc(100vw - 24px));max-height:88vh;display:flex;flex-direction:column;`;
         const header = document.createElement('div');
         header.className = 'rr-modal-header';
@@ -414,7 +424,8 @@
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'rr-modal-close';
-        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', tt('Close'));
+        closeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
         header.append(titleEl, closeBtn);
         const body = document.createElement('div');
         body.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0;';
@@ -452,7 +463,39 @@
         };
 
         const nameField = makeField(tt('Name:'), event.name || '', tt('Custom Event'));
-        const catField = makeField(tt('Category:'), '', tt('Optional'));
+        // The categories in use, and New category, which opens a name field under the list.
+        const catField = makeField(tt('Category:'), '');
+        const catSelect = document.createElement('select');
+        catSelect.className = 'quick-event-category';
+        catSelect.style.cssText = catField.input.style.cssText;
+        const addOption = (value, text) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text;
+            catSelect.appendChild(option);
+        };
+        const known = categories();
+        addOption('none', tt('No category'));
+        known.forEach((name, index) => addOption(String(index), name));
+        addOption('new', tt('New category...'));
+        const newCategory = catField.input;
+        newCategory.className = 'quick-event-new-category';
+        newCategory.placeholder = tt('Name of the new category');
+        newCategory.setAttribute('aria-label', tt('Name of the new category'));
+        newCategory.maxLength = 48;
+        newCategory.style.display = 'none';
+        catField.wrap.insertBefore(catSelect, newCategory);
+        catSelect.addEventListener('change', () => {
+            newCategory.style.display = catSelect.value === 'new' ? '' : 'none';
+            if (catSelect.value === 'new') newCategory.focus();
+        });
+        const chosenCategory = () => {
+            if (catSelect.value === 'none') return '';
+            if (catSelect.value !== 'new') return known[Number(catSelect.value)] || '';
+            const typed = newCategory.value.trim();
+            // One already in use, typed in other capitals, is that one.
+            return known.find(name => name.toLowerCase() === typed.toLowerCase()) || typed;
+        };
         const descField = makeField(tt('Description:'), '', tt('Optional'));
         const hint = document.createElement('div');
         hint.style.cssText = 'font-size:11px;color:var(--color-text-muted);';
@@ -475,9 +518,13 @@
                 nameField.input.focus();
                 return;
             }
+            if (catSelect.value === 'new' && !newCategory.value.trim()) {
+                newCategory.focus();
+                return;
+            }
             const saved = add(fromEvent(event, {
                 name,
-                category: catField.input.value.trim(),
+                category: chosenCategory(),
                 description: descField.input.value.trim()
             }));
             close();
@@ -534,7 +581,10 @@
         status.style.cssText = 'font-size:12px;color:var(--color-text-muted);min-height:16px;';
         const listWrap = document.createElement('div');
         listWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;';
-        body.append(listWrap, status);
+        const about = document.createElement('div');
+        about.style.cssText = 'font-size:12px;color:var(--color-text-muted);line-height:1.45;';
+        about.textContent = tt('Export saves Quick Events to a .rrquickevent.json file. Import reads that file, to bring them to another computer or take in ones someone shared with you.');
+        body.append(listWrap, about, status);
 
         const render = () => {
             listWrap.innerHTML = '';
@@ -652,6 +702,7 @@
         add,
         update,
         remove,
+        categories,
         exportBundle,
         parseImportJson,
         importTemplates,

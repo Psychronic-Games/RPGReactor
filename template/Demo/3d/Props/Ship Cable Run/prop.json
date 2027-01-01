@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "cables",
+    "w": 2.5,
+    "h": 0.42,
+    "d": 0.14,
+    "count": 5,
+    "body": "#3d4856",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#46d8ff",
+    "lit": true,
+    "stripes": false,
+    "loose": true,
+    "upright": false,
+    "bolts": false,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

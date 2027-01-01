@@ -1,4 +1,11 @@
 {
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.0044
+    ]
+  },
   "effects": [
     {
       "name": "Screen Light",
@@ -7,8 +14,8 @@
         "part": "",
         "offset": [
           0,
-          2.2,
-          0.5
+          2,
+          0.55
         ]
       },
       "scale": 1,
@@ -22,9 +29,9 @@
       "trigger": "always",
       "light": {
         "type": "point",
-        "color": "#7fd0ff",
-        "radius": 5,
-        "intensity": 1.1,
+        "color": "#6ad4ff",
+        "radius": 5.5,
+        "intensity": 1.05,
         "occlude": true,
         "shadow": false,
         "body": false

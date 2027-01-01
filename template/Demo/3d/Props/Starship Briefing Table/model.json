@@ -1,0 +1,41 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "effects": [
+    {
+      "name": "Table Glow",
+      "animation": 0,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0,
+          1.4,
+          0
+        ]
+      },
+      "scale": 1,
+      "loop": false,
+      "rotate": [
+        0,
+        0,
+        0
+      ],
+      "type": "light",
+      "trigger": "always",
+      "light": {
+        "type": "point",
+        "color": "#42d8ff",
+        "radius": 5.5,
+        "intensity": 0.75,
+        "occlude": true,
+        "shadow": false,
+        "body": false
+      }
+    }
+  ]
+}

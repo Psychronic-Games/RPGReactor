@@ -245,7 +245,13 @@
             if (!imageIndex.has(name)) {
                 json.images = json.images || []; json.textures = json.textures || []; json.samplers = json.samplers || [{ magFilter: 9729, minFilter: 9987 }];
                 json.images.push({ name, mimeType: 'image/png', bufferView: view(images[name]) });
-                json.textures.push({ sampler: 0, source: json.images.length - 1 });
+                // (A picture that tiles says so: a file that says nothing holds its edge pixels.)
+                let sampler = 0;
+                if (options && options.repeat && options.repeat.has(name)) {
+                    sampler = json.samplers.findIndex(s => s.wrapS === 10497);
+                    if (sampler < 0) sampler = json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }) - 1;
+                }
+                json.textures.push({ sampler, source: json.images.length - 1 });
                 imageIndex.set(name, json.textures.length - 1);
             }
             return imageIndex.get(name);

@@ -358,8 +358,7 @@ class EventPageEditor {
         section.style.minHeight = '0';
 
         // Get direction name
-        const directionNames = { 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up' };
-        const directionName = directionNames[image.direction] || 'Down';
+        const directionName = EventPageEditor.directionName(image);
         // A sheet of eight characters names the one used beside the file, in brackets: not part of the file name.
         const sheetCharacter = !use3d && !worn && image.characterName && !(typeof RRAssetFiles !== 'undefined' && RRAssetFiles.isBigCharacter && RRAssetFiles.isBigCharacter(image.characterName))
             ? ` (${tt('Character')} ${(Number(image.characterIndex) || 0) + 1})` : '';
@@ -396,16 +395,11 @@ class EventPageEditor {
                            style="flex: 1; min-width: 0; padding: 3px 6px; background: var(--color-bg-surface); color: var(--color-text); border: 1px solid var(--color-border-input); font-size: 11px;">
                 </div>
 
-                <div style="font-size: 10px; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;">
+                <div style="font-size: 11px; color: var(--color-text-muted); flex-shrink: 0;">
                     ${use3d
                         ? `${tt('Model size')} <strong style="color: var(--color-text);">${model.size || 2}</strong>
-                            <span style="margin-left:6px;">${this._t('event.dir')}</span>
-                            ${[2, 4, 6, 8].map(dir => {
-                                const label = { 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up' }[dir];
-                                const on = (image.direction || 2) === dir;
-                                return `<button type="button" class="image-dir-btn" data-dir="${dir}"
-                                    style="margin-left:3px;padding:1px 5px;font-size:10px;border-radius:3px;cursor:pointer;border:1px solid ${on ? 'var(--color-accent-bright)' : 'var(--color-border-input)'};background:${on ? 'var(--color-accent-tint-30)' : 'var(--color-bg-surface)'};color:var(--color-text);">${tt(label)}</button>`;
-                            }).join('')}`
+                            <label style="display:inline-flex;align-items:center;gap:3px;margin-left:8px;color:var(--color-text);">${rrEscapeHtml(tt('Direction'))}
+                                ${this.directionSelect(image, pageIndex)}</label>`
                         : ''}
                 </div>
                 ${use3d || worn ? '' : this.imageTurnRow(page, pageIndex, directionName)}
@@ -525,7 +519,8 @@ class EventPageEditor {
 
             // Direction mapping: 2=down, 4=left, 6=right, 8=up
             const directionRow = { 2: 0, 4: 1, 6: 2, 8: 3 };
-            const dirRow = rows === 1 ? 0 : (directionRow[image.direction] || 0);
+            const diagonal = RRAssetFiles.diagonalCell?.(image);
+            const dirRow = rows === 1 ? 0 : diagonal ? diagonal.row : (directionRow[image.direction] || 0);
 
             if (isBigCharacter) {
                 characterWidth = img.width / frameCount;
@@ -536,8 +531,9 @@ class EventPageEditor {
                 characterWidth = img.width / (frameCount * 4);
                 characterHeight = img.height / (rows * 2);
 
-                const charCol = (image.characterIndex || 0) % 4;
-                const charRow = Math.floor((image.characterIndex || 0) / 4);
+                const block = diagonal ? diagonal.index : image.characterIndex || 0;
+                const charCol = block % 4;
+                const charRow = Math.floor(block / 4);
 
                 baseX = charCol * frameCount * characterWidth;
                 baseY = (charRow * rows + dirRow) * characterHeight;
@@ -611,6 +607,41 @@ class EventPageEditor {
         img.src = imgPath;
     }
 
+    /** The way a page's picture faces, among eight: its diagonal, else RPG Maker's direction. */
+    static direction8(image) {
+        const d = Number(image && image.rrDir8);
+        return [1, 3, 7, 9].includes(d) ? d : Number(image && image.direction) || 2;
+    }
+
+    static directionName(image) {
+        const found = EventPageEditor.DIRECTIONS.find(([d]) => d === EventPageEditor.direction8(image));
+        return found ? found[1] : 'Down';
+    }
+
+    /**
+     * Stores the way a picture faces. A diagonal is kept as `image.rrDir8` beside RPG Maker's own direction, which
+     * holds its left or right half: that is what a four-way sheet, and RPG Maker, show.
+     */
+    static setDirection8(image, d) {
+        const diagonal = [1, 3, 7, 9].includes(d);
+        image.direction = diagonal ? (d === 1 || d === 7 ? 4 : 6) : d || 2;
+        if (diagonal) image.rrDir8 = d; else delete image.rrDir8;
+    }
+
+    /** The Direction dropdown, for a sprite sheet and a 3D model alike. */
+    directionSelect(image, pageIndex) {
+        const now = EventPageEditor.direction8(image);
+        const hint = 'Diagonals show on 3D models and 8-direction [8D] sheets. Other sheets show Left or Right.';
+        const names = EventPageEditor.DIRECTIONS.map(([, label]) => this._tt(label));
+        return EventPageEditor.steadySelect(names, `<select class="image-dir-select" data-page-index="${pageIndex}" title="${rrEscapeHtml(this._tt(hint))}" style="padding:0 2px;height:20px;background:var(--color-bg-surface);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:3px;font-size:11px;">${EventPageEditor.DIRECTIONS
+            .map(([d, label]) => `<option value="${d}"${d === now ? ' selected' : ''}>${rrEscapeHtml(this._tt(label))}</option>`).join('')}</select>`);
+    }
+
+    /** A dropdown as wide as the longest of `words`, whichever is picked, so a choice never moves what stands beside it. */
+    static steadySelect(words, select) {
+        return `<span class="image-fit-select"><span class="image-fit-words" aria-hidden="true">${words.map(word => `<span>${rrEscapeHtml(word)}</span>`).join('')}</span>${select}</span>`;
+    }
+
     /**
      * The controls under the page's picture, in one row that wraps where it is narrow: the frame it
      * starts on (Direction, and Frame 1-3, or 1-N for an [NF] sheet; stored as MZ's pattern, 0-based), then
@@ -630,17 +661,17 @@ class EventPageEditor {
         let first;
         if (image.characterName) {
             const frames = typeof RRAssetFiles !== 'undefined' && RRAssetFiles.characterFrameCount ? RRAssetFiles.characterFrameCount(image.characterName) : 3;
-            const dirs = [[2, 'Down'], [4, 'Left'], [6, 'Right'], [8, 'Up']];
             // (Which character of an eight-character sheet is shown with the file name above.)
             first = `<label style="display:flex;align-items:center;gap:3px;">${rrEscapeHtml(tt('Direction'))}
-                    <select class="image-dir-select" data-page-index="${pageIndex}" style="${field}">${dirs.map(([d, label]) => option(d, tt(label), image.direction || 2)).join('')}</select></label>
+                    ${this.directionSelect(image, pageIndex)}</label>
                 <label style="display:flex;align-items:center;gap:3px;">${rrEscapeHtml(tt('Frame'))}
-                    <select class="image-pattern-select" data-page-index="${pageIndex}" style="${field}">${Array.from({ length: Math.max(1, frames) }, (_, i) => option(i, String(i + 1), image.pattern || 0)).join('')}</select></label>`;
+                    ${EventPageEditor.steadySelect([String(Math.max(1, frames))], `<select class="image-pattern-select" data-page-index="${pageIndex}" style="${field}">${Array.from({ length: Math.max(1, frames) }, (_, i) => option(i, String(i + 1), image.pattern || 0)).join('')}</select>`)}</label>`;
         } else {
             first = `<span>${this._t('event.tile')} <strong style="color: var(--color-text);">${image.tileId}</strong></span>`;
         }
-        const box = (cls, on, text, hint) => `<label title="${rrEscapeHtml(tt(hint))}" style="display:flex;align-items:center;gap:3px;cursor:pointer;">
-            <input type="checkbox" class="${cls}" data-page-index="${pageIndex}" ${on ? 'checked' : ''} style="margin:0;">${rrEscapeHtml(tt(text))}</label>`;
+        // Icon toggles, lit while on: with the words beside them the row was too long for one line.
+        const box = (cls, on, text, hint, icon) => `<label class="image-turn-toggle" title="${rrEscapeHtml(`${tt(text)}: ${tt(hint)}`)}">
+            <input type="checkbox" class="${cls}" data-page-index="${pageIndex}" ${on ? 'checked' : ''} aria-label="${rrEscapeHtml(tt(text))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${icon}</svg></label>`;
         // The theme's dropdown for the usual angles; Custom opens a themed number field for any other.
         // (A <datalist> showed the browser's own list, which no theme reaches.)
         const angles = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -650,19 +681,19 @@ class EventPageEditor {
         const features = typeof window !== 'undefined' ? window.ReactorFeatures : null;
         const turns = !features || features.on('spriteTransforms', this.databaseManager?.getSystem?.() || {});
         // The two groups share one row (display: contents), wrapping only where the column is too narrow.
-        return `<div class="image-turn-rows" title="${rrEscapeHtml(words)}" style="display:flex;align-items:center;gap:3px 8px;flex-wrap:wrap;font-size:11px;color:var(--color-text);flex-shrink:0;">
+        return `<div class="image-turn-rows" title="${rrEscapeHtml(words)}" style="display:flex;align-items:center;gap:3px 5px;flex-wrap:wrap;font-size:11px;color:var(--color-text);flex-shrink:0;">
             <div class="image-frame-row" style="display:contents;">${first}</div>
             ${turns ? `<div class="image-turn-row" style="display:contents;">
-                ${box('image-turn-mirror', turn.mirror, 'Mirror', 'Faces the other way (flipped left to right)')}
-                ${box('image-turn-flip', turn.flip, 'Flip', 'Upside down (flipped top to bottom)')}
+                ${box('image-turn-mirror', turn.mirror, 'Mirror', 'Faces the other way (flipped left to right)', '<path d="M8 2v2M8 7v2M8 12v2M5.5 4v8h-4zM10.5 4v8h4z"/>')}
+                ${box('image-turn-flip', turn.flip, 'Flip', 'Upside down (flipped top to bottom)', '<path d="M2 8h2M7 8h2M12 8h2M4 5.5h8v-4zM4 10.5h8v4z"/>')}
                 <label title="${rrEscapeHtml(tt('Turned clockwise in place, about its middle; 90 lays it on its side'))}" style="display:flex;align-items:center;gap:3px;">
                     ${rrEscapeHtml(tt('Rotation'))}
-                    <select class="image-turn-angle-pick" data-page-index="${pageIndex}" style="${field}">${angles.map(a => `<option value="${a}"${a === angle && preset ? ' selected' : ''}>${a}°</option>`).join('')}
-                        <option value="custom"${preset ? '' : ' selected'}>${rrEscapeHtml(tt('Custom'))}</option></select>
+                    <span class="image-turn-angle-group">${EventPageEditor.steadySelect(['-360°'], `<select class="image-turn-angle-pick" data-page-index="${pageIndex}" style="${field}">${angles.map(a => `<option value="${a}"${a === angle && preset ? ' selected' : ''}>${a}°</option>`).join('')}
+                        <option value="custom"${preset ? '' : ' selected'}>${rrEscapeHtml(tt('Custom'))}</option></select>`)}
+                    <span class="image-turn-angle-custom" style="display:${preset ? 'none' : 'flex'};">
+                        <input type="number" class="image-turn-angle" data-no-stepper data-page-index="${pageIndex}" min="-360" max="360" step="1" value="${angle}">
+                    </span></span>
                 </label>
-                <span class="image-turn-angle-custom" style="display:${preset ? 'none' : 'flex'};align-items:center;gap:3px;">
-                    <input type="number" class="image-turn-angle" data-page-index="${pageIndex}" min="-360" max="360" step="1" value="${angle}" style="width:72px;height:22px;font-size:11px;">°
-                </span>
             </div>` : ''}
         </div>`;
     }
@@ -694,11 +725,12 @@ class EventPageEditor {
 
     /** The Image box grows into the height there is, with or without a picture, so no gap opens below it. */
     _sizeImageSection(section) {
-        section.style.flex = '1 0 140px';
+        // Never less than its controls take: where the column is short the sections scroll, and Direction is not cut off.
+        section.style.flex = '1 0 auto';
         section.style.minHeight = '140px';
         const box = section.querySelector('.image-preview-box');
         if (box) {
-            box.style.flex = '1';
+            box.style.flex = '1 0 88px';
             box.style.height = '';
             box.style.minHeight = '88px';
         }
@@ -1036,6 +1068,15 @@ class EventPageEditor {
                            data-page-index="${pageIndex}"
                            ${page.through ? 'checked' : ''}>
                     <label style="font-size: 12px;">${this._t('event.through')}</label>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 6px;" title="${this._t('event.sitsDownHelp')}">
+                    <input type="checkbox"
+                           class="option-checkbox"
+                           data-field="rrSit"
+                           data-page-index="${pageIndex}"
+                           ${page.rrSit ? 'checked' : ''}>
+                    <label style="font-size: 12px;">${this._t('event.sitsDown')}</label>
                 </div>
             </div>
         `;
@@ -1375,6 +1416,7 @@ class EventPageEditor {
     _disposeModelPreview() {
         // A model still loading must not build its preview after this.
         this._modelPreviewGen = (this._modelPreviewGen || 0) + 1;
+        this._turnModelPreview = null;
         if (this._modelPreviewRaf) cancelAnimationFrame(this._modelPreviewRaf);
         this._modelPreviewRaf = 0;
         this._modelPreviewUnwatch?.();
@@ -1456,12 +1498,13 @@ class EventPageEditor {
             }
             const object = new THREE.Group();
             object.add(mesh);
-            Reactor3D.applyEventModelPose(object, {
+            const pose = () => Reactor3D.applyEventModelPose(object, {
                 pitch: (Number(model.pitch) || 0) * Math.PI / 180,
                 yaw: (Number(model.yaw) || 0) * Math.PI / 180,
                 roll: (Number(model.roll) || 0) * Math.PI / 180,
                 faces: model.faces
-            }, (page && page.image && page.image.direction) || 2, { preview: true, faceYaw: 0 });
+            }, EventPageEditor.direction8(page && page.image), { preview: true, faceYaw: 0 });
+            pose();
             const scene = new THREE.Scene();
             ModelPreview3D.updateBackground(scene);
             ModelPreview3D.isolateLighting(object);
@@ -1482,6 +1525,8 @@ class EventPageEditor {
             const textures = ModelPreview3D.collectTextures(template, object);
             let dirty = true, sizeDirty = true, theme = null, textureVersion = -1;
             const unwatchSize = ModelPreview3D.watchSize(canvas, () => { sizeDirty = true; });
+            // Another Direction turns the model that is drawn: nothing is loaded again.
+            this._turnModelPreview = () => { pose(); dirty = true; };
             this._modelPreviewUnwatch = unwatchSize;
             const tick = () => {
                 if (gen !== this._modelPreviewGen || !canvas.isConnected || !this._modelPreviewRenderer) {
@@ -1564,12 +1609,17 @@ class EventPageEditor {
         const frameSelect = (selector, key) => section.querySelectorAll(selector).forEach(select => {
             select.addEventListener('change', () => {
                 if (!page.image) page.image = {};
-                page.image[key] = Number(select.value) || 0;
-                if (key === 'direction') page.image.direction = page.image.direction || 2;
+                if (key === 'direction') EventPageEditor.setDirection8(page.image, Number(select.value));
+                else page.image[key] = Number(select.value) || 0;
+                if (key === 'direction' && threeD && threeD.checked) {
+                    // A model's footprint turns with it.
+                    this.parentEditor.refreshAutoSize?.();
+                    this._turnModelPreview?.();
+                    return;
+                }
                 this.renderCharacterPreview(section, page);
                 const rows = section.querySelector('.image-turn-rows');
-                const names = { 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up' };
-                if (rows && page.image.characterName) rows.title = this.frameWords(page.image, names[page.image.direction] || 'Down');
+                if (rows && page.image.characterName) rows.title = this.frameWords(page.image, EventPageEditor.directionName(page.image));
             });
         });
         frameSelect('.image-dir-select', 'direction');
@@ -1577,15 +1627,6 @@ class EventPageEditor {
         EventPageEditor.turnPreview(section, page);
 
         // Browse button for character selection
-        section.querySelectorAll('.image-dir-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                if (!page.image) page.image = {};
-                page.image.direction = Number(btn.dataset.dir) || 2;
-                this.parentEditor.refreshAutoSize?.();
-                this.parentEditor.renderCurrentPage();
-            });
-        });
-
         const browseButton = section.querySelector('.image-browse-button');
         if (browseButton) {
             // Add hover effects
@@ -1615,7 +1656,8 @@ class EventPageEditor {
                         page.image.characterName = result.characterName;
                         page.image.characterIndex = result.characterIndex;
                         page.image.pattern = result.pattern;
-                        page.image.direction = result.direction;
+                        // The picker shows four ways: a frame picked there replaces a diagonal.
+                        EventPageEditor.setDirection8(page.image, result.direction);
 
                         // Re-render the page configuration to show updated values
                         this.parentEditor.renderCurrentPage();
@@ -1638,6 +1680,8 @@ class EventPageEditor {
                 const page = this.parentEditor.currentEvent.pages[pageIndex];
 
                 page[field] = e.target.checked;
+                // Reactor's own: only a page that uses it carries it.
+                if (field === 'rrSit' && !page.rrSit) delete page.rrSit;
 
                 // If stepAnime changed, update the character preview animation
                 if (field === 'stepAnime') {
@@ -1776,6 +1820,8 @@ class EventPageEditor {
 }
 
 // Export for use in other modules
+EventPageEditor.DIRECTIONS = Object.freeze([[2, 'Down'], [4, 'Left'], [6, 'Right'], [8, 'Up'], [1, 'Lower Left'], [3, 'Lower Right'], [7, 'Upper Left'], [9, 'Upper Right']]);
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = EventPageEditor;
 }

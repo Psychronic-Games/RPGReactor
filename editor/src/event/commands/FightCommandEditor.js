@@ -51,7 +51,7 @@ class FightCommandEditor {
         return target;
     }
 
-    static MODES = [['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action'], ['firstPerson', 'First Person']];
+    static MODES = [['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action¦battle'], ['firstPerson', 'First Person']];
     /** The modes that fight on the map. */
     static ON_MAP = ['tactical', 'action', 'firstPerson'];
     static SCOPES = [['game', 'The whole game'], ['map', 'This map'], ['next', 'The next battle']];

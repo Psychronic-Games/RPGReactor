@@ -33,7 +33,7 @@
     const pick = (v, list, d) => (list.includes(v) ? v : d);
     const text = (v, d, max) => (typeof v === 'string' ? v.slice(0, max || 40) : d);
 
-    const FORMS = [['barrel', 'Wooden barrel'], ['drum', 'Steel drum'], ['canister', 'Sci-fi canister'], ['crate', 'Wooden crate'], ['chest', 'Chest'], ['cargo', 'Sci-fi cargo crate']];
+    const FORMS = [['barrel', 'Wooden barrel'], ['drum', 'Steel drum'], ['canister', 'Sci-fi canister'], ['crate', 'Wooden crate'], ['chest', 'Chest¦box'], ['cargo', 'Sci-fi cargo crate']];
     const FUTURE = new Set(['canister', 'cargo']);
     const ROUND = new Set(['barrel', 'drum', 'canister']);
     const PROPORTIONS = [['cube', 'Cube'], ['long', 'Long'], ['flat', 'Flat']];

@@ -1,0 +1,18 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "animations": [
+    {
+      "type": "clip",
+      "trigger": "always",
+      "name": "Lights",
+      "clip": "Lights",
+      "part": ""
+    }
+  ]
+}

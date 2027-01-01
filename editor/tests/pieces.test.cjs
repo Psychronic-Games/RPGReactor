@@ -910,8 +910,13 @@ test('the round pieces: a shape has a size and a turn, blocks its round footprin
     const arch = 1 - (0.7 * 0.5 + Math.PI * 0.35 * 0.35 / 2);
     // An octagon fitted to the cell has apothem one half; a hexagon fitted to it is three quarters of the cell.
     const octagon = 8 * 0.25 * Math.tan(Math.PI / 8);
+    // Default beveled viewport: unit cube minus chamfered octagon hole (m=0.12, c0=0.24-0.12*(sqrt(2)-1)).
+    const vpC0 = 0.24 - 0.12 * (Math.SQRT2 - 1);
+    const viewport = 1 - (0.76 * 0.76 - 2 * vpC0 * vpC0);
+    // Default spiral staircase: 12 steps sweeping 270 deg (rIn=0.14) plus central pole.
+    const spiral = 0.5 * (1.5 * Math.PI / 12) * (0.25 - 0.14 * 0.14) + Math.PI * 0.14 * 0.14;
     const volumes = { box: 1, wedge: 0.5, pyramid: 1 / 3, prism: 0.5, cylinder: Math.PI / 4, tube: Math.PI / 4 * (1 - 0.49), cone: Math.PI / 12, dome: Math.PI / 6, sphere: Math.PI / 6, arch, tunnel: arch, ring: 2 * Math.PI * Math.PI * 0.4 * 0.1 * 0.5,
-        hull: (octagon + octagon * 0.64 + octagon * 0.8) / 3, spike: 0.75 / 3, capsule: Math.PI / 8 + 2 * (2 / 3 * Math.PI * 0.25 * 0.25), dish: 0.0886, fin: 0.7, rock: 1 };
+        hull: (octagon + octagon * 0.64 + octagon * 0.8) / 3, spike: 0.75 / 3, capsule: Math.PI / 8 + 2 * (2 / 3 * Math.PI * 0.25 * 0.25), dish: 0.0886, fin: 0.7, viewport, spiral, rock: 1 };
     assert.deepEqual(Object.keys(volumes).sort(), [...R.SHAPE_KINDS].sort(), 'every shape kind has a known volume');
     for (const kind of R.SHAPE_KINDS) {
         const out = { positions: [], uvs: [], colors: [] };

@@ -499,3 +499,66 @@ test('AssemblyBuilder renders real PBR 3D part & template previews with persiste
     assert.match(src, /this\._stopThumbStage\(\);\s*this\._stopTplThumbStage\(\);/, 'disposes thumbnail WebGL renderers cleanly on detach without leaking contexts');
     assert.match(src, /stage\.renderer\.forceContextLoss\?\.\(\);/, 'releases thumbnail WebGL context on completion and detach');
 });
+
+test('rootMotion: false eliminates whole-body root sway while keeping part motion bones spinning cleanly', async () => {
+    const Opt = require(path.join(root, 'src', 'utils', 'GlbOptimizer.js'));
+    const fakePng = async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+    // Static prop (console, locked machinery): zero clips emitted when rootMotion is false and no motion bones exist
+    const staticProp = Model.build({
+        rootMotion: false,
+        parts: [Model.newPart('box', { name: 'Console', pos: [0, 0.5, 0] })]
+    }, {}, { textureSize: 64, ground: true });
+    assert.equal(staticProp.clips.length, 0, 'static prop with rootMotion:false emits zero animation clips');
+
+    // Animated machinery (stargate): spinning child bone animates in Idle/Walk with ZERO bone-0 root sway tracks
+    const gate = Model.build({
+        rootMotion: false,
+        parts: [
+            Model.newPart('ring', { name: 'Outer Frame', pos: [0, 2, 0] }),
+            Model.newPart('ring', { name: 'Inner Dial', pos: [0, 2, 0], motion: 'spin_z', motionSpeed: 1 })
+        ]
+    }, {}, { textureSize: 64, ground: false });
+    assert.ok(gate.clips.length > 0, 'animated prop still emits clips for its motion bones');
+    for (const clip of gate.clips) {
+        assert.ok(clip.tracks.length > 0, `${clip.name} has motion bone track`);
+        assert.ok(clip.tracks.every(t => t.bone > 0), `${clip.name} never animates root bone 0`);
+    }
+    const glb = await Model.toGlb(gate, 'StaticBaseGate', fakePng);
+    const parsed = Opt.parseGlb(glb);
+    for (const anim of parsed.json.animations || []) {
+        assert.ok(anim.channels.every(ch => ch.target.node !== 0), `${anim.name} GLB has no root sway channel`);
+    }
+});
+
+test('custom texture on screen blocks fits 0..1 UVs and uses custom texture as emissiveTexture when glowing', async () => {
+    const Opt = require(path.join(root, 'src', 'utils', 'GlbOptimizer.js'));
+    const tinyPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
+    const built = Model.build({
+        rootMotion: false,
+        parts: [
+            Model.newPart('screen', {
+                name: 'Telemetry Screen',
+                material: 'custom',
+                emissive: 1.35,
+                scale: [2.4, 1.2, 0.2],
+                customTex: { name: 'telemetry.png', mime: 'image/png', b64: tinyPng }
+            })
+        ]
+    }, {}, { textureSize: 64, ground: false });
+    const main = built.parts.find(p => p.slot === 'main');
+    assert.ok(main, 'main display mesh built');
+    assert.equal(main.emissive, '#ffffff', 'emissive uses white multiplier so custom screen colors stay true');
+    assert.equal(main.emissiveTexture, main.texture, 'custom screen texture is bound as emissiveTexture');
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (let i = 0; i < main.uvs.length; i += 2) {
+        minU = Math.min(minU, main.uvs[i]); maxU = Math.max(maxU, main.uvs[i]);
+        minV = Math.min(minV, main.uvs[i + 1]); maxV = Math.max(maxV, main.uvs[i + 1]);
+    }
+    assert.ok(Math.abs(minU) < 1e-4 && Math.abs(maxU - 1) < 1e-4, `screen U spans 0..1 (${minU}..${maxU})`);
+    assert.ok(Math.abs(minV) < 1e-4 && Math.abs(maxV - 1) < 1e-4, `screen V spans 0..1 (${minV}..${maxV})`);
+    const glb = await Model.toGlb(built, 'TelemetryScreen', async tex => Buffer.from(tex.b64, 'base64'));
+    const parsed = Opt.parseGlb(glb);
+    const screenMat = parsed.json.materials.find(m => m.emissiveTexture);
+    assert.ok(screenMat, 'exported GLB material binds emissiveTexture for glowing custom screen');
+});

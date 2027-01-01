@@ -827,6 +827,8 @@ ConfigManager.touchUI = true;
 ConfigManager.graphicsQuality = "auto";
 // Frames held to the refresh of the monitor the window is on (Graphics.FrameLimit); false draws every frame the machine can.
 ConfigManager.frameLimit = true;
+// How near the player likes the third person view, times the project's own distance (the mouse wheel changes it).
+ConfigManager.viewZoom = 1;
 ConfigManager.graphicsAuto = null;
 ConfigManager.reactor3dSeen = false;
 ConfigManager._isLoaded = false;
@@ -905,6 +907,8 @@ ConfigManager.makeData = function() {
     config.reactor3dSeen = this.reactor3dSeen;
     // Whether frames are held to the monitor's refresh (Graphics.FrameLimit).
     config.frameLimit = this.frameLimit;
+    // How near the player likes the third person view (Reactor3D.Camera zoomView).
+    config.viewZoom = this.viewZoom;
     return config;
 };
 
@@ -918,6 +922,7 @@ ConfigManager.applyData = function(config) {
     this.seVolume = this.readVolume(config, "seVolume");
     this.graphicsQuality = ["auto", "high", "medium", "low"].includes(config.graphicsQuality) ? config.graphicsQuality : "auto";
     this.frameLimit = this.readFlag(config, "frameLimit", true);
+    this.viewZoom = Number(config.viewZoom) > 0 ? Number(config.viewZoom) : 1;
     this.graphicsAuto = config.graphicsAuto && typeof config.graphicsAuto === "object" ? config.graphicsAuto : null;
     this.reactor3dSeen = config.reactor3dSeen === true;
 };
@@ -5037,6 +5042,16 @@ SceneManager.onReject = function(event) {
     if (event.reason?.name === "AbortError" &&
         /^The play\(\) request was interrupted\b/.test(String(event.reason.message || ""))) {
         event.preventDefault?.();
+        return;
+    }
+    // Three.js WebGPUBackend can leave device.popErrorScope() and
+    // module.getCompilationInfo() promises unchained when Dawn drops the GPU
+    // process (OOM, driver reset, sleep). Let WebGPU's device-loss recovery
+    // handle it instead of halting the game on an error screen.
+    if (event.reason?.name === "OperationError" &&
+        /Instance dropped|valid external Instance reference no longer exists/i.test(String(event.reason.message || ""))) {
+        event.preventDefault?.();
+        console.warn("RPG Reactor WebGPU: ignored dropped-device promise rejection (" + String(event.reason.message || "") + ").");
         return;
     }
     // Catch uncaught exception in Promise

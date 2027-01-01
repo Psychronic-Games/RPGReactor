@@ -297,27 +297,212 @@ Reactor3D.displaceByTerrain = function(built, mapData) {
  * cover block like a wall of its height; a tube, a ring, an arch and a
  * tunnel are hollow, walked into and through.
  */
-Reactor3D.SHAPE_KINDS = ["box", "wedge", "pyramid", "prism", "hull", "spike", "cylinder", "capsule", "tube", "cone", "dome", "sphere", "dish", "fin", "arch", "tunnel", "ring", "rock"];
+Reactor3D.SHAPE_KINDS = ["box", "wedge", "pyramid", "prism", "hull", "spike", "cylinder", "capsule", "tube", "cone", "dome", "sphere", "dish", "fin", "arch", "tunnel", "ring", "viewport", "spiral", "rock"];
 /**
  * The settings a kind can carry beyond its size: `sides` (how many flat
  * faces round a hull, a spike, a capsule or a dish) and `taper` (how wide
  * the top is against the bottom, 0 a point, 1 straight; a fin's tip
  * against its root). A shape without them wears its kind's own.
  */
-Reactor3D.SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 } };
+/** The opening shapes an `arch` or `tunnel` can cut: classic semicircle, chamfered futuristic angular bulkhead, Gothic pointed, or modern flat portal. */
+Reactor3D.ARCH_STYLES = ["round", "angular", "pointed", "flat"];
+/** The shapes a freeform `viewport` window can take: chamfered sci-fi beveled, curved panoramic arc, round porthole, oval, triangular gable, arched, Gothic pointed, or clean rectangular. */
+Reactor3D.VIEWPORT_STYLES = ["beveled", "curved", "round", "oval", "triangle", "arched", "pointed", "rect"];
+/** The structural styles a curved / spiral staircase (`spiral`) can wear: classic central newel pole, monumental solid base, or floating cantilevered open treads. */
+Reactor3D.SPIRAL_STYLES = ["pole", "solid", "open"];
+Reactor3D.SHAPE_PARAMS = { hull: { sides: 8, taper: 0.8 }, spike: { sides: 6, taper: 0 }, capsule: { sides: 24 }, dish: { sides: 32 }, fin: { taper: 0.4 }, cylinder: { sweep: 360 }, tube: { sweep: 360, thick: 0.3 }, ring: { sweep: 360, thick: 0.2 }, rock: { rough: 0.5 }, arch: { style: "round" }, tunnel: { style: "round" }, viewport: { style: "beveled", sweep: 60, thick: 0.12, mullions: 0 }, spiral: { style: "pole", sweep: 270, thick: 0.72, steps: 12, turn: "ccw" } };
 Reactor3D.shapeParams = function(piece) {
     const own = this.SHAPE_PARAMS[piece.kind] || {};
     const out = {};
     if ("sides" in own) { const n = Math.round(Number(piece.sides)); out.sides = Number.isFinite(n) ? Math.max(3, Math.min(32, n)) : own.sides; }
     if ("taper" in own) { const t = Number(piece.taper); out.taper = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : own.taper; }
     // How much of the circle a round shape goes round, in degrees, the arc centred on its
-    // back (+v) so the opening faces forward: a horseshoe deck, a curved console, a bent pipe.
-    if ("sweep" in own) { const a = Number(piece.sweep); out.sweep = Number.isFinite(a) ? Math.max(1, Math.min(360, Math.round(a))) : own.sweep; }
+    // back (+v) so the opening faces forward: a horseshoe deck, a curved console, a bent pipe (up to 720° for multi-turn spirals).
+    if ("sweep" in own) { const maxSweep = piece.kind === "spiral" ? 720 : 360; const a = Number(piece.sweep); out.sweep = Number.isFinite(a) ? Math.max(piece.kind === "spiral" ? 15 : 1, Math.min(maxSweep, Math.round(a))) : own.sweep; }
     // How thick a hollow shape's wall is, as a fraction of its half width: a rail is thin, a silo thick.
     if ("thick" in own) { const t = Number(piece.thick); out.thick = Number.isFinite(t) ? Math.max(0.02, Math.min(1, t)) : own.thick; }
     // How craggy a rock is, 0 smooth to 1 broken.
     if ("rough" in own) { const t = Number(piece.rough); out.rough = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : own.rough; }
+    if ("style" in own) {
+        const valid = piece.kind === "viewport" ? this.VIEWPORT_STYLES : piece.kind === "spiral" ? this.SPIRAL_STYLES : this.ARCH_STYLES;
+        out.style = typeof piece.style === "string" && valid.includes(piece.style) ? piece.style : own.style;
+    }
+    if ("mullions" in own) { const m = Math.round(Number(piece.mullions)); out.mullions = Number.isFinite(m) ? Math.max(0, Math.min(12, m)) : own.mullions; }
+    if ("steps" in own) { const s = Math.round(Number(piece.steps)); out.steps = Number.isFinite(s) ? Math.max(3, Math.min(48, s)) : own.steps; }
+    if ("turn" in own) out.turn = piece.turn === "cw" ? "cw" : "ccw";
     return out;
+};
+/** Whether a ground point `(lx, lz)` in a `spiral` stair's own frame lies within its angular sweep from South (+v). */
+Reactor3D.withinSpiralSweep = function(sweep, turn, lx, lz, slack) {
+    if (!(sweep < 360)) return true;
+    const dir = turn === "cw" ? 1 : -1;
+    const a = Math.atan2(lz, lx);
+    let d = dir * (a - Math.PI / 2);
+    d = ((d % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const arc = (sweep * Math.PI) / 180;
+    const pad = slack || 0;
+    return d <= arc + pad || d >= Math.PI * 2 - pad;
+};
+/** Walkable top height of a `spiral` / curved stair over world `(wx, wz)`, choosing the turn nearest `near` for multi-turn spirals. */
+Reactor3D.spiralTopAt = function(piece, wx, wz, near) {
+    const [w, h, d] = this.shapeSize(piece);
+    const [cx, cz] = this.shapeCentre(piece);
+    const params = this.shapeParams(piece);
+    const hw = Math.max(0.05, w / 2), hd = Math.max(0.05, d / 2);
+    const yaw = ((Number(piece.angle) || 0) + (Number(piece.rot) || 0) * 90) * Math.PI / 180;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const px = wx - cx, pz = wz - cz;
+    const lx = px * cos + pz * sin, lz = -px * sin + pz * cos;
+    const nx = lx / hw, nz = lz / hd;
+    const r = Math.hypot(nx, nz);
+    const rIn = Math.max(0.02, 1 - Math.max(0.1, Math.min(0.95, params.thick)));
+    // Standing right on the central newel pole in `pole` style blocks climbing through it.
+    if (params.style === "pole" && r < rIn * 0.85) return piece.z + h;
+    const dir = params.turn === "cw" ? 1 : -1;
+    const a = Math.atan2(nz, nx);
+    let delta = dir * (a - Math.PI / 2);
+    delta = ((delta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const arc = Math.max(0.05, (params.sweep * Math.PI) / 180);
+    // For single-turn or partial curved stairs, snap just-past-end slack to 0 or 1.
+    if (arc <= Math.PI * 2 + 1e-6) {
+        let theta = delta;
+        if (theta > arc) theta = (Math.PI * 2 - theta) < (theta - arc) ? 0 : arc;
+        const t = Math.max(0, Math.min(1, theta / arc));
+        return piece.z + h * t;
+    }
+    // Multi-turn spiral (> 360°): pick the turn whose tread height is closest to the walker's `near` height.
+    const ref = Number.isFinite(near) ? near : piece.z;
+    let best = piece.z, bestDist = Infinity;
+    for (let k = 0; delta + k * Math.PI * 2 <= arc + 0.25; k++) {
+        const theta = Math.min(arc, delta + k * Math.PI * 2);
+        const y = piece.z + h * (theta / arc);
+        const dist = Math.abs(y - ref);
+        if (dist < bestDist) { bestDist = dist; best = y; }
+    }
+    return best;
+};
+/**
+ * A 2D CCW contour inside [0..w] x [0..h] for a window or viewport opening (`style`), inset from the
+ * perimeter by `inset` (world or normalized units). Shared by grid-cell framed windows and freeform viewports.
+ */
+Reactor3D.windowProfile = function(style, w, h, inset) {
+    const m = Math.max(0, Number(inset) || 0);
+    const cx = w / 2, cy = h / 2;
+    const minSide = Math.min(w, h);
+    if (style === "round") {
+        const r = Math.max(minSide * 0.08, minSide * 0.5 - m), n = 24, pts = [];
+        for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+        return pts;
+    }
+    if (style === "oval") {
+        const rx = Math.max(w * 0.08, w * 0.5 - m), ry = Math.max(h * 0.08, h * 0.5 - m), n = 24, pts = [];
+        for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); }
+        return pts;
+    }
+    if (style === "beveled") {
+        const c = Math.max(0.02, minSide * 0.24);
+        const mx = Math.min(w * 0.38, m), my = Math.min(h * 0.38, m);
+        const d = mx * (Math.SQRT2 - 1);
+        const c0 = Math.max(0.01, c - d);
+        return [
+            [mx + c0, my], [w - mx - c0, my], [w - mx, my + c0], [w - mx, h - my - c0],
+            [w - mx - c0, h - my], [mx + c0, h - my], [mx, h - my - c0], [mx, my + c0]
+        ];
+    }
+    if (style === "triangle") {
+        const leg = Math.hypot(w / 2, h);
+        const baseY = Math.min(h * 0.35, m);
+        const u0 = Math.min(cx - w * 0.08, m * (leg + w / 2) / Math.max(1e-4, h));
+        const apexY = Math.max(baseY + h * 0.16, h - m * leg / Math.max(1e-4, w / 2));
+        return [[u0, baseY], [w - u0, baseY], [cx, apexY]];
+    }
+    if (style === "arched") {
+        const mx = Math.min(w * 0.35, m), my = Math.min(h * 0.35, m);
+        const rx = Math.max(w * 0.08, w * 0.5 - mx);
+        const rise = Math.min(h * 0.48, w * 0.5);
+        const spring = Math.max(my + h * 0.08, h - rise);
+        const ry = Math.max(h * 0.08, h - my - spring);
+        const pts = [[mx, my], [w - mx, my]];
+        const segs = 16;
+        for (let i = 0; i <= segs; i++) {
+            const a = (i / segs) * Math.PI;
+            pts.push([cx + Math.cos(a) * rx, spring + Math.sin(a) * ry]);
+        }
+        return pts;
+    }
+    if (style === "pointed") {
+        const mx = Math.min(w * 0.35, m), my = Math.min(h * 0.35, m);
+        const a = Math.max(w * 0.08, w * 0.5 - mx);
+        const rise = Math.min(h * 0.56, w * 0.65);
+        const spring = Math.max(my + h * 0.08, h - rise);
+        const b = Math.max(h * 0.08, h - my - spring);
+        const R = (a * a + b * b) / (2 * a);
+        const segs = 8;
+        const pts = [[mx, my], [w - mx, my]];
+        // Right ogive arc from (cx + a, spring) up to apex (cx, spring + b), centered at (cx + a - R, spring).
+        const rCx = cx + a - R, rEnd = Math.atan2(b, R - a);
+        for (let i = 0; i <= segs; i++) {
+            const ang = (i / segs) * rEnd;
+            pts.push([rCx + Math.cos(ang) * R, spring + Math.sin(ang) * R]);
+        }
+        // Left ogive arc from apex down to (cx - a, spring), centered at (cx - a + R, spring).
+        const lCx = cx - a + R, lStart = Math.PI - rEnd;
+        for (let i = 1; i <= segs; i++) {
+            const ang = lStart + (i / segs) * rEnd;
+            pts.push([lCx + Math.cos(ang) * R, spring + Math.sin(ang) * R]);
+        }
+        return pts;
+    }
+    const mx = Math.min(w * 0.4, m), my = Math.min(h * 0.4, m);
+    return [[mx, my], [w - mx, my], [w - mx, h - my], [mx, h - my]];
+};
+/**
+ * Pairs a CCW inner contour inside [0..w] x [0..h] with a matching CCW outer loop hugging the
+ * rectangle boundary [0..w] x [0..h] (inserting box corners cleanly so `ring2d` is always watertight).
+ */
+Reactor3D.ringLoops = function(w, h, inner) {
+    const cx = w / 2, cy = h / 2;
+    const corners = [[w, 0], [w, h], [0, h], [0, 0]];
+    const hit = p => {
+        const dx = p[0] - cx, dy = p[1] - cy;
+        let t = Infinity, edge = 0, ox = p[0], oy = p[1];
+        if (dy < -1e-9) { const s = -cy / dy; if (s < t) { t = s; edge = 0; ox = cx + dx * s; oy = 0; } }
+        if (dx > 1e-9) { const s = (w - cx) / dx; if (s < t) { t = s; edge = 1; ox = w; oy = cy + dy * s; } }
+        if (dy > 1e-9) { const s = (h - cy) / dy; if (s < t) { t = s; edge = 2; ox = cx + dx * s; oy = h; } }
+        if (dx < -1e-9) { const s = -cx / dx; if (s < t) { t = s; edge = 3; ox = 0; oy = cy + dy * s; } }
+        return { pt: [Math.max(0, Math.min(w, ox)), Math.max(0, Math.min(h, oy))], edge };
+    };
+    const outerOut = [], innerOut = [], n = inner.length;
+    const hits = inner.map(hit);
+    for (let i = 0; i < n; i++) {
+        const a = inner[i], ra = hits[i], rb = hits[(i + 1) % n];
+        outerOut.push(ra.pt);
+        innerOut.push(a);
+        let e = ra.edge;
+        while (e !== rb.edge) {
+            outerOut.push(corners[e]);
+            innerOut.push(a);
+            e = (e + 1) % 4;
+        }
+    }
+    return [outerOut, innerOut];
+};
+/** A window piece's vertical opening [sill, top]: [1.5, min(S,H)-1.4] for full storeys, scaled for short clerestory windows. */
+Reactor3D.windowSpan = function(piece) {
+    const S = this.PIECE_STOREY, H = this.pieceHeight("window", piece);
+    if (H < 3.6) {
+        const pad = Math.max(0.15, Math.min(1.4, Math.round(H * 0.14 * 100) / 100));
+        return [pad, Math.max(pad + 0.2, Math.round((H - pad) * 100) / 100)];
+    }
+    return [1.5, Math.min(S, H) - 1.4];
+};
+/** Normalized opening roof height (0..1) of an arch or tunnel at horizontal offset `du` from center (|du| <= 0.35). */
+Reactor3D.archRoofAt = function(du, style) {
+    const a = Math.abs(du);
+    if (style === "angular") return Math.min(0.88, 0.56 + (0.35 - a) * (0.32 / 0.15));
+    if (style === "flat") return 0.86;
+    if (style === "pointed") return 0.5 + 0.40 * Math.sqrt(Math.max(0, 1 - Math.pow((a + 0.35) / 0.70, 2))) / Math.sqrt(0.75);
+    return 0.5 + Math.sqrt(Math.max(0, 0.1225 - du * du));
 };
 /** Whether a ground point of a swept shape, at `lx`, `lz` from its middle in its own frame, lies within the arc. */
 Reactor3D.withinSweep = function(sweep, lx, lz, slack) {
@@ -413,14 +598,24 @@ Reactor3D.SHAPE_SOLID_ROUND = ["cylinder", "cone", "dome", "sphere", "hull", "sp
  * an arch or tunnel in its posts. `slack` widens the solid part so the
  * rim's cells block too.
  */
-Reactor3D.shapeSolidAt = function(kind, lx, lz, hw, hd, slack, sweep, thick) {
+Reactor3D.shapeSolidAt = function(kind, lx, lz, hw, hd, slack, sweep, thick, style, turn) {
     const s = slack || 0;
-    if (sweep < 360 && !this.withinSweep(sweep, lx, lz, 0.1)) return false;
+    const isCurvedVp = kind === "viewport" && style === "curved";
+    if (kind === "spiral") {
+        const wall = Math.max(0.1, Math.min(0.95, Number.isFinite(thick) ? thick : 0.72));
+        const inside = (kw, kd, grow) => { const a = hw * kw + grow, b = hd * kd + grow; return a > 0 && b > 0 && (lx * lx) / (a * a) + (lz * lz) / (b * b) <= 1; };
+        if (!inside(1, 1, s)) return false;
+        if (style === "pole" && inside(1 - wall, 1 - wall, s * 0.5)) return true;
+        if (inside(1 - wall, 1 - wall, -s)) return false;
+        return this.withinSpiralSweep(sweep || 270, turn || "ccw", lx, lz, 0.14);
+    }
+    if ((kind !== "viewport" || isCurvedVp) && sweep < 360 && !this.withinSweep(sweep, lx, lz, 0.1)) return false;
     const wall = Number.isFinite(thick) ? thick : (kind === "ring" ? 0.2 : 0.3);
     const inside = (kw, kd, grow) => { const a = hw * kw + grow, b = hd * kd + grow; return a > 0 && b > 0 && (lx * lx) / (a * a) + (lz * lz) / (b * b) <= 1; };
     switch (kind) {
         case "cylinder": case "cone": case "dome": case "sphere": case "hull": case "spike": case "capsule": case "dish": return inside(1, 1, s);
         case "tube": return inside(1, 1, s) && !inside(1 - wall, 1 - wall, -s);
+        case "viewport": return isCurvedVp ? (inside(1, 1, s) && !inside(1 - Math.max(0.04, wall), 1 - Math.max(0.04, wall), -s)) : (Math.abs(lx) <= hw + s && Math.abs(lz) <= hd + s);
         case "ring": return inside(1, 1, s) && !inside(1 - 2 * wall, 1 - 2 * wall, -s);
         case "arch": case "tunnel": return Math.abs(lx) <= hw + s && Math.abs(lz) <= hd + s && Math.abs(lx) >= hw * 0.7 - s;
         default: return Math.abs(lx) <= hw + s && Math.abs(lz) <= hd + s;
@@ -465,7 +660,7 @@ Reactor3D.pieceFootprint = function(piece) {
         // Whether a ground point, seen from the shape's own frame, is under a solid part (or within the slack of one).
         const solid = (wx, wz) => {
             const px = wx - cx, pz = wz - cz;
-            return this.shapeSolidAt(piece.kind, px * cos + pz * sin, -px * sin + pz * cos, hw, hd, SLACK, params.sweep, params.thick);
+            return this.shapeSolidAt(piece.kind, px * cos + pz * sin, -px * sin + pz * cos, hw, hd, SLACK, params.sweep, params.thick, params.style, params.turn);
         };
         // A cell counts when its middle is under a solid part.
         const cols = x1 - x0 + 1, rows = y1 - y0 + 1;
@@ -481,7 +676,7 @@ Reactor3D.pieceFootprint = function(piece) {
         // the way to both middles takes both; something thin lying on the border itself takes neither (a cell is
         // all there is to give it, and that would shut a row beside a rail).
         // An upright box at least a cell each way, square to the grid, cannot pass between two middles.
-        const boxy = !this.HOLLOW_KINDS.includes(piece.kind) && this.SHAPE_SOLID_ROUND.indexOf(piece.kind) < 0;
+        const boxy = !this.HOLLOW_KINDS.includes(piece.kind) && this.SHAPE_SOLID_ROUND.indexOf(piece.kind) < 0 && piece.kind !== "spiral" && !(piece.kind === "viewport" && params.style === "curved");
         const narrow = !boxy || ((turn % 90) + 90) % 90 !== 0 || w + 2 * SLACK < 1 || d + 2 * SLACK < 1;
         if (narrow && under) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
             if (x < 0 || y < 0 || under[(y - y0) * cols + (x - x0)]) continue;
@@ -624,9 +819,26 @@ Reactor3D.normalizePiece = function(raw, mapData) {
         const own = this.SHAPE_PARAMS[kind] || {};
         if ("sides" in own && Number.isFinite(Number(raw.sides))) piece.sides = Math.max(3, Math.min(32, Math.round(Number(raw.sides))));
         if ("taper" in own && Number.isFinite(Number(raw.taper))) piece.taper = Math.max(0, Math.min(1, Math.round(Number(raw.taper) * 100) / 100));
-        if ("sweep" in own && Number.isFinite(Number(raw.sweep))) piece.sweep = Math.max(1, Math.min(360, Math.round(Number(raw.sweep))));
+        if ("sweep" in own && Number.isFinite(Number(raw.sweep))) piece.sweep = Math.max(kind === "spiral" ? 15 : 1, Math.min(kind === "spiral" ? 720 : 360, Math.round(Number(raw.sweep))));
         if ("thick" in own && Number.isFinite(Number(raw.thick))) piece.thick = Math.max(0.02, Math.min(1, Math.round(Number(raw.thick) * 100) / 100));
         if ("rough" in own && Number.isFinite(Number(raw.rough))) piece.rough = Math.max(0, Math.min(1, Math.round(Number(raw.rough) * 100) / 100));
+        if ("style" in own) {
+            const valid = kind === "viewport" ? this.VIEWPORT_STYLES : kind === "spiral" ? this.SPIRAL_STYLES : this.ARCH_STYLES;
+            if (typeof raw.style === "string" && valid.includes(raw.style) && raw.style !== own.style) piece.style = raw.style;
+        }
+        if ("mullions" in own && Number.isFinite(Number(raw.mullions))) {
+            const m = Math.max(0, Math.min(12, Math.round(Number(raw.mullions))));
+            if (m !== own.mullions) piece.mullions = m;
+        }
+        if ("steps" in own && Number.isFinite(Number(raw.steps))) {
+            const s = Math.max(3, Math.min(48, Math.round(Number(raw.steps))));
+            if (s !== own.steps) piece.steps = s;
+        }
+        if ("turn" in own && raw.turn === "cw") piece.turn = "cw";
+        if (kind === "viewport") {
+            if (raw.glass === false) piece.glass = false;
+            else if (typeof raw.glass === "string" && /^#[0-9a-f]{6}$/i.test(raw.glass)) piece.glass = raw.glass.toLowerCase();
+        }
     }
     // A door's leaf, how it opens and sounds; a window's frame (reactor_3d_doors.js).
     if (kind === "door" && this.normalizeDoor) Object.assign(piece, this.normalizeDoor(raw));
@@ -891,7 +1103,7 @@ Reactor3D.pieceLocal = function(piece, u, v) {
  * How high a piece's walkable top stands over the cell's ground at a
  * point of the cell.
  */
-Reactor3D.pieceTop = function(piece, u, v) {
+Reactor3D.pieceTop = function(piece, u, v, near) {
     switch (piece.kind) {
         case "floor": return piece.z + this.PIECE_FLOOR_THICKNESS;
         case "stair":
@@ -908,6 +1120,9 @@ Reactor3D.pieceTop = function(piece, u, v) {
             // A rock's column: the height of the rock you see over that cell (rockColumns).
             if (piece.kind === "rock" && Number.isFinite(piece.rockTop)) return piece.rockTop;
             if (this.isShapeKind(piece.kind)) {
+                if (piece.kind === "spiral" && !this.shapeTurned(piece)) {
+                    return this.spiralTopAt(piece, piece.x + (Number.isFinite(u) ? u : 0.5), piece.y + (Number.isFinite(v) ? v : 0.5), near);
+                }
                 // A wedge is a ramp: its top rises along its own +v, so a long low wedge is a
                 // slope walked in steps under the limit.
                 if (piece.kind === "wedge" && !this.shapeTurned(piece)) {
@@ -1064,7 +1279,7 @@ Reactor3D.pieceSurfaceAt = function(mapData, wx, wz, near, base) {
             surface = topVal > 0 ? topVal : 0;
             continue;
         }
-        const height = this.pieceTop(piece, u, v) + anchorDelta;
+        const height = this.pieceTop(piece, u, v, standing - anchorDelta) + anchorDelta;
         if (height > surface) surface = height;
     }
     return surface;
@@ -1701,6 +1916,13 @@ Reactor3D.pieceShapes = function(kind, piece) {
             if (!join.hi) parts.push(box(0.78, 0, 0.84, 0.86, 1, 0.94));
             return parts;
         }
+        case "spiral": {
+            const wall = Math.max(0.1, Math.min(0.95, params.thick));
+            const rIn = 0.5 * (1 - wall);
+            const parts = [{ spiral: [0.5, 0.5, 0.5, rIn, params.steps, params.sweep, params.turn === "cw" ? 1 : -1, params.style] }];
+            if (params.style === "pole" && rIn > 0.02) parts.push({ column: [0.5, 0.5, rIn, 0, 1, 24, 360] });
+            return parts;
+        }
         // A doorway is a wall with its bottom gone: a lintel band across the
         // top and nothing under it, the whole cell wide. The walls either
         // side are the posts, so two doorways side by side are one opening
@@ -1711,7 +1933,10 @@ Reactor3D.pieceShapes = function(kind, piece) {
         // In a wall of another height a doorway's and a window's opening keeps its size (a lower wall's comes down
         // with it): the wall above the opening reaches the wall's top.
         case "doorway": return [box(0, Math.min(S, H) - 0.6, 0, 1, H, 1)];
-        case "window": return [box(0, 0, 0, 1, 1.5, 1), box(0, Math.min(S, H) - 1.4, 0, 1, H, 1)];
+        case "window": {
+            const [sill, top] = this.windowSpan(piece);
+            return [box(0, 0, 0, 1, sill, 1), box(0, top, 0, 1, H, 1)];
+        }
         // A pane the height of a wall, thin, in the middle of the cell: a viewport, or
         // the glass a plan sets in every window's hole.
         case "glass": return [box(0, 0, 0.45, 1, H, 0.55)];
@@ -1741,9 +1966,61 @@ Reactor3D.pieceShapes = function(kind, piece) {
         case "cone": return [{ cone: [0.5, 0.5, 0.5, 0, 1, 32] }];
         case "dome": return [{ dome: [0.5, 0.5, 0.5, 0, 32, 10] }];
         case "sphere": return [{ sphere: [0.5, 0.5, 0.5, 0.5, 32, 16] }];
-        // An arch is a wall with a round-topped opening through it; a tunnel is the same, deep.
-        case "arch": case "tunnel": return [{ arch: [0.15, 0.5, 0.35, 24] }];
+        // An arch is a wall with an opening through it (round, angular chamfered, pointed, or flat); a tunnel is the same, deep.
+        case "arch": case "tunnel": return [{ arch: [0.15, 0.5, 0.35, 24, params.style] }];
         case "ring": return [{ torus: [0.5, 0.5, 0.5, 0.5 - params.thick / 2, params.thick / 2, 0.5, 32, 16, params.sweep] }];
+        case "viewport": {
+            const [w, h] = this.shapeSize(piece || { kind: "viewport", size: [4, 3, 0.6] });
+            const st = params.style || "beveled";
+            const isGlassMat = piece && this.materialLook(piece.material).glass;
+            if (st === "curved") {
+                const wallT = Math.max(0.02, Math.min(0.45, params.thick));
+                const rOut = 0.5, rIn = 0.5 * (1 - wallT), rMid = 0.5 * (1 - wallT * 0.5);
+                if (isGlassMat) return [{ curvedGlass: [0.5, 0.5, rMid, 0, 1, 32, params.sweep] }];
+                const railH = Math.max(0.04, Math.min(0.22, wallT * 0.7));
+                const parts = [
+                    { tube: [0.5, 0.5, rOut, rIn, 0, railH, 32, params.sweep] },
+                    { tube: [0.5, 0.5, rOut, rIn, 1 - railH, 1, 32, params.sweep] }
+                ];
+                // Vertical structural mullions at both ends of the arc + any intermediate mullions.
+                const arc = (params.sweep || 60) * Math.PI / 180, start = Math.PI / 2 - arc / 2;
+                const count = (params.mullions || 0) + (params.sweep < 360 ? 2 : 0);
+                const postW = Math.max(0.012, wallT * 0.38);
+                for (let i = 0; i < count; i++) {
+                    const f = params.sweep < 360 ? (count > 1 ? i / (count - 1) : 0.5) : i / count;
+                    const a = start + f * arc;
+                    const ca = Math.cos(a), sa = Math.sin(a);
+                    parts.push({ beam: [0.5 + ca * rIn, 0.5 + sa * rIn, 0.5 + ca * rOut, 0.5 + sa * rOut, railH, 1 - railH, postW] });
+                }
+                return parts;
+            }
+            const inset = Math.min(Math.min(w, h) * 0.42, Math.min(w, h) * Math.max(0.03, Math.min(0.45, params.thick)));
+            if (isGlassMat) {
+                const pts = this.windowProfile(st, w, h, 0).map(([u, y]) => [u / w, y / h]);
+                return [{ poly2d: [pts, 0.49, 0.51] }];
+            }
+            const inner = this.windowProfile(st, w, h, inset).map(([u, y]) => [u / w, y / h]);
+            const [outer, innerPaired] = this.ringLoops(1, 1, inner);
+            const parts = [{ ring2d: [outer, innerPaired, 0, 1, true] }];
+            // Optional vertical mullions inside flat viewports, clipped cleanly inside the profile height.
+            const mCount = params.mullions || 0;
+            if (mCount > 0) {
+                const bw = Math.max(0.01, Math.min(0.04, 0.08 / Math.max(1, w)));
+                for (let i = 1; i <= mCount; i++) {
+                    const u = i / (mCount + 1);
+                    const yLo = inset / Math.max(0.1, h), yHi = 1 - yLo;
+                    if (yHi > yLo + 0.05) parts.push(box(u - bw / 2, yLo, 0.35, u + bw / 2, yHi, 0.65));
+                }
+            }
+            return parts;
+        }
+        case "spiral": {
+            const wall = Math.max(0.1, Math.min(0.95, params.thick));
+            const rIn = 0.5 * (1 - wall);
+            const parts = [{ spiral: [0.5, 0.5, 0.5, rIn, params.steps, params.sweep, params.turn === "cw" ? 1 : -1, params.style] }];
+            if (params.style === "pole" && rIn > 0.02) parts.push({ column: [0.5, 0.5, rIn, 0, 1, 24, 360] });
+            return parts;
+        }
         // Ship parts: a hull segment and a spike are sided prisms that taper (flats touch
         // the cell), a capsule a column with domed ends, a dish a shallow bowl, a fin a
         // swept plate standing on its root.
@@ -1771,7 +2048,7 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
     const rot = piece.rot;
     const skip = hidden || {};
     // A shape is the unit cell stretched to its size, turned, tilted and rolled about its middle.
-    const placeShape = this.isShapeKind(piece.kind) ? this.shapePlacer(piece, base) : null;
+    const placeShape = piece.shapeOf ? this.shapePlacer(piece.shapeOf, base) : (this.isShapeKind(piece.kind) ? this.shapePlacer(piece, base) : null);
     const place = (x, y, v) => {
         if (placeShape) return placeShape(x, y, v);
         let dx = x - 0.5, dz = v - 0.5;
@@ -2059,11 +2336,35 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
             quad(p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)); // trailing edge
             quad(p(0, 0, 0), p(0, 0, 1), p(u0, 1, 1), p(u0, 1, 0)); // leading edge
         } else if (shape.arch) {
-            // A wall (the unit cell) with an opening through it along v: posts `post` wide, the
-            // opening straight up to `spring` and a half circle of `r` above, the band over it solid.
-            const [post, spring, r, segs] = shape.arch;
-            const p = place, segments = segs || 16;
-            const arc = i => { const t = Math.PI - (i / segments) * Math.PI; return [0.5 + Math.cos(t) * r, spring + Math.sin(t) * r]; }; // left to right
+            // A wall (the unit cell) with an opening through it along v: posts `post` wide, opening
+            // straight up to `spring`, and a crown profile matching `style` (round, angular, pointed, or flat).
+            const [post, baseSpring, r, segs, style] = shape.arch;
+            const p = place;
+            let pts;
+            let spring = baseSpring;
+            if (style === "angular") {
+                spring = 0.56;
+                pts = [[post, spring], [post + 0.15, 0.88], [1 - post - 0.15, 0.88], [1 - post, spring]];
+            } else if (style === "flat") {
+                spring = 0.86;
+                pts = [[post, spring], [1 - post, spring]];
+            } else if (style === "pointed") {
+                const n = Math.max(8, segs || 24);
+                pts = [];
+                for (let i = 0; i <= n; i++) {
+                    const u = post + (i / n) * (1 - 2 * post);
+                    pts.push([u, this.archRoofAt(u - 0.5, "pointed")]);
+                }
+            } else {
+                const n = segs || 16;
+                pts = [];
+                for (let i = 0; i <= n; i++) {
+                    const t = Math.PI - (i / n) * Math.PI;
+                    pts.push([0.5 + Math.cos(t) * r, spring + Math.sin(t) * r]);
+                }
+            }
+            const segments = pts.length - 1;
+            const arc = i => pts[i]; // left to right
             // A face in the u-y plane at v: `south` order is bottom-left, bottom-right, top-right, top-left.
             const south = (a, b, c, d) => quad(p(a[0], a[1], 1), p(b[0], b[1], 1), p(c[0], c[1], 1), p(d[0], d[1], 1));
             const north = (a, b, c, d) => quad(p(b[0], b[1], 0), p(a[0], a[1], 0), p(d[0], d[1], 0), p(c[0], c[1], 0));
@@ -2084,6 +2385,90 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
             for (let i = 0; i < segments; i++) { // the underside of the arc, facing into the opening
                 const a = arc(i), b = arc(i + 1);
                 quad(p(a[0], a[1], 0), p(b[0], b[1], 0), p(b[0], b[1], 1), p(a[0], a[1], 1));
+            }
+        } else if (shape.ring2d) {
+            // An extruded 2D frame/spandrel between matching CCW outer and inner contours in (u, y), depth v0..v1.
+            const [outer, inner, v0, v1, capOuter] = shape.ring2d;
+            const n = Math.min(outer.length, inner.length);
+            const same = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+            for (let i = 0; i < n; i++) {
+                const j = (i + 1) % n;
+                const o0 = outer[i], o1 = outer[j], n0 = inner[i], n1 = inner[j];
+                const dO = !same(o0, o1), dN = !same(n0, n1);
+                if (dO && dN) {
+                    quad(place(o0[0], o0[1], v1), place(o1[0], o1[1], v1), place(n1[0], n1[1], v1), place(n0[0], n0[1], v1));
+                    quad(place(o1[0], o1[1], v0), place(o0[0], o0[1], v0), place(n0[0], n0[1], v0), place(n1[0], n1[1], v0));
+                } else if (dO) {
+                    tri(place(o0[0], o0[1], v1), place(o1[0], o1[1], v1), place(n0[0], n0[1], v1));
+                    tri(place(o1[0], o1[1], v0), place(o0[0], o0[1], v0), place(n0[0], n0[1], v0));
+                } else if (dN) {
+                    tri(place(o0[0], o0[1], v1), place(n1[0], n1[1], v1), place(n0[0], n0[1], v1));
+                    tri(place(o0[0], o0[1], v0), place(n0[0], n0[1], v0), place(n1[0], n1[1], v0));
+                }
+                if (dN) quad(place(n0[0], n0[1], v1), place(n1[0], n1[1], v1), place(n1[0], n1[1], v0), place(n0[0], n0[1], v0));
+                if (capOuter && dO) quad(place(o0[0], o0[1], v0), place(o1[0], o1[1], v0), place(o1[0], o1[1], v1), place(o0[0], o0[1], v1));
+            }
+        } else if (shape.poly2d) {
+            // A convex CCW 2D pane in (u, y) — single midplane sheet for thin glass panes (avoids double-alpha).
+            const [pts, v0, v1] = shape.poly2d;
+            const n = pts.length;
+            if (n >= 3) {
+                let cu = 0, cy = 0;
+                for (let i = 0; i < n; i++) { cu += pts[i][0]; cy += pts[i][1]; }
+                cu /= n; cy /= n;
+                const vm = (v0 + v1) * 0.5;
+                const cMid = place(cu, cy, vm);
+                if (v1 - v0 <= 0.04) {
+                    for (let i = 0; i < n; i++) {
+                        const a = pts[i], b = pts[(i + 1) % n];
+                        tri(cMid, place(a[0], a[1], vm), place(b[0], b[1], vm));
+                    }
+                } else {
+                    const cF = place(cu, cy, v1), cB = place(cu, cy, v0);
+                    for (let i = 0; i < n; i++) {
+                        const a = pts[i], b = pts[(i + 1) % n];
+                        tri(cF, place(a[0], a[1], v1), place(b[0], b[1], v1));
+                        tri(cB, place(b[0], b[1], v0), place(a[0], a[1], v0));
+                        quad(place(a[0], a[1], v0), place(b[0], b[1], v0), place(b[0], b[1], v1), place(a[0], a[1], v1));
+                    }
+                }
+            }
+        } else if (shape.curvedGlass) {
+            // A single-sheet curved cylindrical glass arc (zero double-layer alpha stacking on DoubleSide glass).
+            const [ccx, ccv, r, y0, y1, segs, sweep] = shape.curvedGlass;
+            const segments = segs || 32, arc = (sweep || 60) * Math.PI / 180, start = Math.PI / 2 - arc / 2;
+            const at = i => { const a = start + (i / segments) * arc; return [ccx + Math.cos(a) * r, ccv + Math.sin(a) * r]; };
+            for (let i = 0; i < segments; i++) {
+                const [x0, v0] = at(i), [x1, v1] = at(i + 1);
+                quad(place(x0, y0, v0), place(x0, y1, v0), place(x1, y1, v1), place(x1, y0, v1));
+            }
+        } else if (shape.spiral) {
+            // Curved / spiral staircase: `steps` smooth annular wedges sweeping `sweep` degrees from South (+v).
+            const [ccx, ccv, rOut, rIn, stepCount, sweepDeg, dir, style] = shape.spiral;
+            const n = Math.max(3, stepCount || 12);
+            const arc = ((sweepDeg || 270) * Math.PI) / 180;
+            const start = Math.PI / 2;
+            const stepArc = arc / n;
+            const sub = Math.max(2, Math.min(8, Math.ceil(((stepArc * 180) / Math.PI) / 10)));
+            const pt = (a, rad) => [ccx + Math.cos(a) * rad, ccv + Math.sin(a) * rad];
+            for (let i = 0; i < n; i++) {
+                const y1 = (i + 1) / n;
+                const y0 = style === "solid" ? 0 : (i / n);
+                const raw0 = start + dir * i * stepArc;
+                const raw1 = start + dir * (i + 1) * stepArc;
+                const lo = Math.min(raw0, raw1), hi = Math.max(raw0, raw1);
+                // Start & end radial riser caps (lo faces -theta outward, hi faces +theta outward).
+                const ol0 = pt(lo, rOut), il0 = pt(lo, rIn), oh0 = pt(hi, rOut), ih0 = pt(hi, rIn);
+                quad(place(il0[0], y0, il0[1]), place(il0[0], y1, il0[1]), place(ol0[0], y1, ol0[1]), place(ol0[0], y0, ol0[1]));
+                quad(place(oh0[0], y0, oh0[1]), place(oh0[0], y1, oh0[1]), place(ih0[0], y1, ih0[1]), place(ih0[0], y0, ih0[1]));
+                for (let j = 0; j < sub; j++) {
+                    const a0 = lo + (j / sub) * (hi - lo), a1 = lo + ((j + 1) / sub) * (hi - lo);
+                    const o0 = pt(a0, rOut), o1 = pt(a1, rOut), n0 = pt(a0, rIn), n1 = pt(a1, rIn);
+                    quad(place(o0[0], y0, o0[1]), place(o0[0], y1, o0[1]), place(o1[0], y1, o1[1]), place(o1[0], y0, o1[1])); // outer curved wall
+                    quad(place(n1[0], y0, n1[1]), place(n1[0], y1, n1[1]), place(n0[0], y1, n0[1]), place(n0[0], y0, n0[1])); // inner curved wall
+                    quad(place(o0[0], y1, o0[1]), place(n0[0], y1, n0[1]), place(n1[0], y1, n1[1]), place(o1[0], y1, o1[1])); // top tread
+                    quad(place(o0[0], y0, o0[1]), place(o1[0], y0, o1[1]), place(n1[0], y0, n1[1]), place(n0[0], y0, n0[1])); // bottom underside
+                }
             }
         }
     }
@@ -4338,6 +4723,11 @@ Reactor3D.MapScene.prototype.addPieceChunkMesh = function(key, name, surface, ge
     mesh.matrixAutoUpdate = false;
     this._meshes.push(mesh);
     this._pieceMeshes.push(mesh);
+    // A mirror finish: its picture is drawn only while some of it shows, asked after the walls before it are down.
+    if (surface && Reactor3D.WaterSight && !Reactor3D.materialLook(name).glass && Reactor3D.isMirrorFinish(mesh)) {
+        mesh.renderOrder = -4;
+        Reactor3D.WaterSight.watch(mesh);
+    }
     if (Reactor3D.Shadows && Reactor3D.Shadows.markCaster) Reactor3D.Shadows.markCaster(mesh, false);
     if (Reactor3D.DrawBatches) Reactor3D.DrawBatches.add(this, mesh, Math.floor(key / 65536) * Reactor3D.PIECE_CHUNK, (key % 65536) * Reactor3D.PIECE_CHUNK);
     // The chunk again for the ghost pass: the same geometry, drawn translucent where a wall is in the way, shown only while a cut is on.
@@ -5797,6 +6187,7 @@ Reactor3D.MapScene.prototype.updatePieces = function(mapData, load, region) {
     for (const mesh of this._pieceMeshes || []) {
         if (wanted && !wanted.has(mesh.userData.pieceChunk)) { kept.push(mesh); continue; }
         if (mesh.parent) mesh.parent.remove(mesh);
+        if (mesh.userData.rrSight) Reactor3D.WaterSight.forget(mesh);
         mesh.geometry.dispose();
         const at = this._meshes.indexOf(mesh);
         if (at >= 0) this._meshes.splice(at, 1);
@@ -7879,11 +8270,12 @@ Reactor3D.lineIndex = function(mapData) {
         if (!this.isShapeKind(piece.kind) || piece.kind === "rock") continue;
         const place = this.shapePlacer(piece, this.pieceBaseAt(mapData, piece.x, piece.y));
         const params = this.shapeParams(piece);
-        const code = this.LINE_CODES[piece.kind] || LINE_BOX;
+        const isCurvedVp = piece.kind === "viewport" && params.style === "curved";
+        const code = isCurvedVp ? LINE_TUBE : (this.LINE_CODES[piece.kind] || LINE_BOX);
         const solid = this.lineSolid(place, 0, 0, 0, 1, 1, 1, code,
             code === LINE_TAPER || code === LINE_FIN ? params.taper : params.thick,
             code === LINE_TAPER ? params.sides : params.sweep === undefined ? 360 : params.sweep);
-        solid.glass = this.materialLook(piece.material).glass;
+        solid.glass = this.materialLook(piece.material).glass || piece.kind === "viewport";
         let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
         for (let corner = 0; corner < 8; corner++) {
             const q = place(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
@@ -7948,12 +8340,14 @@ Reactor3D.lineCellPiece = function(mapData, piece, stack, list) {
         case "ramp": add(0, 0, 0, 1, 1, 1, LINE_WEDGE); break;
         case "roof": add(0, 0, 0, 1, H, 1, LINE_GABLE); break;
         case "doorway": add(0, Math.min(S, H) - 0.6, 0, 1, H, 1); break;
-        case "window":
-            add(0, 0, 0, 1, 1.5, 1);
-            add(0, Math.min(S, H) - 1.4, 0, 1, H, 1);
+        case "window": {
+            const [sill, top] = this.windowSpan(piece);
+            add(0, 0, 0, 1, sill, 1);
+            add(0, top, 0, 1, H, 1);
             // Shutters drawn shut fill the hole, on the cell's outer face where they hang.
-            if (piece.frame && piece.frame.closed) add(0, 1.5, 0.94, 1, Math.min(S, H) - 1.4, 1).glass = false;
+            if (piece.frame && piece.frame.closed) add(0, sill, 0.94, 1, top, 1).glass = false;
             break;
+        }
         case "glass": add(0, 0, 0.45, 1, H, 0.55).glass = true; break;
         case "fence": {
             // Joined (fenceJoins), as it is drawn: a post in the middle, rails toward each neighbour (a diagonal

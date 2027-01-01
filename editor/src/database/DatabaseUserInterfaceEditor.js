@@ -109,7 +109,9 @@ class DatabaseUserInterfaceEditor {
     static angleOf(node) {
         return node && DatabaseUserInterfaceEditor.TURNABLE_TYPES.includes(node.type) ? Number(node.angle) || 0 : 0;
     }
-    static get GAUGE_KINDS() { return ['hp', 'mp', 'tp', 'exp', 'mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk', 'variable']; }
+    static get VEHICLE_GAUGES() { return ['vehicleHp', 'vehicleMp', 'vehicleTp', 'vehicleSpeed', 'vehicleThrottle', 'vehicleAltitude']; }
+    static get GAUGE_KINDS() { return ['hp', 'mp', 'tp', 'exp', 'mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk', 'variable', ...DatabaseUserInterfaceEditor.VEHICLE_GAUGES]; }
+    static get VEHICLE_CONDITION_FILTERS() { return ['any', 'ground', 'water', 'air', 'flying', 'armed', 'motorcycle', 'car', 'tank', 'boat', 'airship', 'shuttle', 'plane', 'hover']; }
     static get LIST_SOURCES() { return ['party', 'vehicles', 'inventory', 'skills', 'actorParameters', 'actorEquipment', 'actorStates', 'options', 'saveSlots', 'variableRange', 'literal',
         'itemCategories', 'skillTypes', 'equipCandidates', 'shopGoods', 'shopSell']; }
     /** Sources whose rows follow another list's selection (filterContext). */
@@ -748,7 +750,7 @@ class DatabaseUserInterfaceEditor {
             else delete merged.angle;
             if (!DatabaseUserInterfaceEditor.ACTOR_SOURCES.includes(node.actorSource)) merged.actorSource = node.actorMode === 'actor' ? 'actorId' : 'partySlot';
             if (!merged.actorContextName) merged.actorContextName = 'selection';
-            merged.visible = Object.assign({ type: 'always', id: 1, on: true, op: '==', value: 0, script: '' }, merged.visible || {});
+            merged.visible = Object.assign({ type: 'always', id: 1, on: true, op: '==', value: 0, vehicleFilter: 'any', script: '' }, merged.visible || {});
             if (type === 'input') {
                 if (!['variable', 'actorName', 'actorNickname'].includes(merged.inputTarget)) merged.inputTarget = 'variable';
                 merged.maxLength = Math.min(99, Math.max(1, Math.round(Number(merged.maxLength)) || 16));
@@ -760,7 +762,7 @@ class DatabaseUserInterfaceEditor {
             if (DatabaseUserInterfaceEditor.isControl(type)) {
                 merged.action = Object.assign(DatabaseUserInterfaceEditor.defaultAction(type === 'button' ? 'close' : 'none'), merged.action || {});
                 if (!merged.action.contextName) merged.action.contextName = 'selection';
-                merged.enabled = Object.assign({ type: 'always', id: 1, on: true, op: '==', value: 0, script: '' }, merged.enabled || {});
+                merged.enabled = Object.assign({ type: 'always', id: 1, on: true, op: '==', value: 0, vehicleFilter: 'any', script: '' }, merged.enabled || {});
                 for (const key of ['focusedFillColor', 'focusedTextColor', 'focusedBorderColor', 'disabledFillColor', 'disabledTextColor']) {
                     if (!/^#[0-9a-f]{6}$/i.test(merged[key] || '')) merged[key] = '';
                 }
@@ -1488,7 +1490,10 @@ class DatabaseUserInterfaceEditor {
         const stock = typeof RRStockInterfaces !== 'undefined' ? RRStockInterfaces : null;
         if (!stock) return [];
         const labels = Object.fromEntries(DatabaseUserInterfaceEditor.REPLACEMENT_ROLES.map(([role, label]) => [role, label]));
-        return stock.KINDS.map(kind => [kind, this._t(labels[kind] || kind)]);
+        const vehicleLabels = { vehicleMotorcycle: 'Motorcycle HUD', vehicleTank: 'Tank Combat HUD', vehicleCar: 'Car Dashboard HUD' };
+        const base = stock.KINDS.map(kind => [kind, this._t(labels[kind] || kind)]);
+        const presets = (stock.VEHICLE_PRESET_KINDS || []).map(kind => [kind, this._t(vehicleLabels[kind] || kind)]);
+        return [...base, ...presets];
     }
 
     /**
@@ -2296,8 +2301,14 @@ class DatabaseUserInterfaceEditor {
 
     conditionMarkup(prefix, condition) {
         const tt = text => this._t(text);
-        const types = [['always', tt('Always')], ['never', tt('Never')], ['saveExists', tt('Continue')], ['switch', tt('Switch')], ['variable', tt('Variable')], ['script', tt('Script')]];
+        const types = [['always', tt('Always')], ['never', tt('Never')], ['saveExists', tt('Continue')], ['switch', tt('Switch')], ['variable', tt('Variable')], ['inVehicle', tt('In Vehicle')], ['script', tt('Script')]];
         const ops = ['==', '!=', '>', '>=', '<', '<='].map(op => [op, op]);
+        const vFilters = [
+            ['any', tt('Any vehicle')], ['ground', tt('Ground')], ['water', tt('Water')], ['air', tt('Air')],
+            ['flying', tt('Flying')], ['armed', tt('Armed')],
+            ['motorcycle', tt('Motorcycle')], ['car', tt('Car')], ['tank', tt('Tank')], ['boat', tt('Boat')],
+            ['airship', tt('Airship')], ['shuttle', tt('Shuttle')], ['plane', tt('Plane')], ['hover', tt('Hover')]
+        ];
         return `<div class="rr-ui-condition" data-prefix="${prefix}">
             ${this.selectControl(prefix + '-type', condition.type, types)}
             <div class="rr-ui-condition-switch"${condition.type === 'switch' ? '' : ' hidden'}>
@@ -2308,6 +2319,9 @@ class DatabaseUserInterfaceEditor {
                 ${this.numberControl(prefix + '-vid', condition.id, 1, 9999)}
                 ${this.selectControl(prefix + '-op', condition.op, ops)}
                 ${this.numberControl(prefix + '-value', condition.value, -999999999, 999999999)}
+            </div>
+            <div class="rr-ui-condition-vehicle"${condition.type === 'inVehicle' ? '' : ' hidden'}>
+                ${this.selectControl(prefix + '-vfilter', condition.vehicleFilter || 'any', vFilters)}
             </div>
             <div class="rr-ui-condition-script"${condition.type === 'script' ? '' : ' hidden'}>
                 <textarea class="database-field-value ${prefix}-script" rows="2" placeholder="return $gameParty.gold() > 0;">${this.escapeHTML(condition.script)}</textarea>
@@ -2326,6 +2340,9 @@ class DatabaseUserInterfaceEditor {
             target.id = Math.max(1, Math.floor(Number(q('vid').value) || 1));
             target.op = q('op').value;
             target.value = Number(q('value').value) || 0;
+        } else if (target.type === 'inVehicle') {
+            target.id = 0;
+            target.vehicleFilter = q('vfilter') ? q('vfilter').value : 'any';
         } else if (target.type === 'script') {
             target.script = q('script').value;
         }
@@ -2333,6 +2350,8 @@ class DatabaseUserInterfaceEditor {
         if (block) {
             block.querySelector('.rr-ui-condition-switch').hidden = target.type !== 'switch';
             block.querySelector('.rr-ui-condition-variable').hidden = target.type !== 'variable';
+            const vBlock = block.querySelector('.rr-ui-condition-vehicle');
+            if (vBlock) vBlock.hidden = target.type !== 'inVehicle';
             block.querySelector('.rr-ui-condition-script').hidden = target.type !== 'script';
         }
     }
@@ -2636,6 +2655,7 @@ class DatabaseUserInterfaceEditor {
                 html += this.row(`${tt('List context')} ${tt('Name')}`, this.textControl('p-contextName', node.contextName || 'selection', 'selection'));
                 references.push(
                     [tt('Actor'), '{actor.name}, {actor.nickname}, {actor.class}, {actor.level}, {actor.profile}, {actor.hp}, {actor.mp}, {actor.tp}, {actor.maxHp}, {actor.currentExp}, {actor.totalExp}, {actor.nextExp}, {actor.nextRequiredExp}, {actor.atk}'],
+                    [tt('Vehicle'), '{vehicle.name}, {vehicle.kind}, {vehicle.medium}, {vehicle.speed}, {vehicle.topSpeed}, {vehicle.speedPct}, {vehicle.throttle}, {vehicle.altitude}, {vehicle.heading}, {vehicle.compass}, {vehicle.hp}, {vehicle.maxHp}, {vehicle.mp}, {vehicle.tp}, {vehicle.riders}, {vehicle.seats}, {vehicle.armed}, {vehicle.warning}, {vehicle.status}'],
                     [tt('List context'), '{context.name}, {context.value}, {context.valueText}, {context.title}, {context.playtime}, {context.date}, {context.existing}']
                 );
             }
@@ -2831,14 +2851,17 @@ class DatabaseUserInterfaceEditor {
         }
         if (node.type === 'gauge') {
             const variable = node.gauge === 'variable';
+            const vehicleGauge = DatabaseUserInterfaceEditor.VEHICLE_GAUGES.includes(node.gauge);
             const scaled = variable || ['mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk'].includes(node.gauge);
             html += this.group(tt('Gauge'));
             html += this.row(tt('Gauge'), this.selectControl('p-gauge', node.gauge, [
                 ['hp', tt('HP')], ['mp', tt('MP')], ['tp', tt('TP')], ['exp', `${tt('EXP')} / ${tt('Level')}`],
                 ['mhp', tt('Max HP')], ['mmp', tt('Max MP')], ['atk', tt('ATK')], ['def', tt('DEF')], ['mat', tt('MAT')],
-                ['mdf', tt('MDF')], ['agi', tt('AGI')], ['luk', tt('LUK')], ['variable', tt('Variable')]
+                ['mdf', tt('MDF')], ['agi', tt('AGI')], ['luk', tt('LUK')], ['variable', tt('Variable')],
+                ['vehicleHp', tt('Vehicle HP')], ['vehicleMp', tt('Vehicle MP')], ['vehicleTp', tt('Vehicle TP')],
+                ['vehicleSpeed', tt('Vehicle Speed')], ['vehicleThrottle', tt('Vehicle Throttle')], ['vehicleAltitude', tt('Vehicle Altitude')]
             ]));
-            html += `<div class="rr-ui-sub rr-ui-gauge-party"${variable ? ' hidden' : ''}>`;
+            html += `<div class="rr-ui-sub rr-ui-gauge-party"${variable || vehicleGauge ? ' hidden' : ''}>`;
             html += this.group(tt('Actor source')) + this.actorBindingMarkup(node);
             html += `</div><div class="rr-ui-sub rr-ui-gauge-variable"${variable ? '' : ' hidden'}>`;
             html += this.row(tt('Variable ID'), this.numberControl('p-variableId', node.variableId, 1, 9999));
@@ -3208,7 +3231,7 @@ class DatabaseUserInterfaceEditor {
             node.gaugeColor2 = customColors ? q('p-gaugeColor2').value : '';
             node.gaugeBackColor = customColors ? q('p-gaugeBackColor').value : '';
             node.gaugeHeight = num('p-gaugeHeight', 0, 240, node.gaugeHeight);
-            panel.querySelector('.rr-ui-gauge-party').hidden = node.gauge === 'variable';
+            panel.querySelector('.rr-ui-gauge-party').hidden = node.gauge === 'variable' || DatabaseUserInterfaceEditor.VEHICLE_GAUGES.includes(node.gauge);
             panel.querySelector('.rr-ui-gauge-variable').hidden = node.gauge !== 'variable';
             panel.querySelector('.rr-ui-gauge-scaled').hidden = !(['variable', 'mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk'].includes(node.gauge));
         }
@@ -4874,6 +4897,21 @@ class DatabaseUserInterfaceEditor {
         return String(values[key] ?? '');
     }
 
+    /** Stand-in values for `{vehicle.*}` tokens on the editor canvas. */
+    previewVehicleValue(token) {
+        const vehicles = (this.databaseManager && this.databaseManager.data && this.databaseManager.data.vehicles) || [];
+        const sample = vehicles.find(entry => entry && entry.name) || { name: 'Motorcycle', kind: 'motorcycle', medium: 'ground', seats: 2 };
+        const values = {
+            name: sample.name || 'Vehicle', kind: sample.kind || 'motorcycle', medium: sample.medium || 'ground',
+            speed: '34', topspeed: '60', speedpct: '57', throttle: '60', altitude: '42',
+            heading: '045', compass: 'NE', hp: '720', mhp: '1000', maxhp: '1000',
+            mp: '40', mmp: '60', maxmp: '60', tp: '25',
+            seats: String(Math.max(1, Number(sample.seats) || 2)), riders: '1',
+            armed: 'Armed', warning: '', status: sample.medium === 'air' ? 'Airborne' : 'Grounded'
+        };
+        return String(values[String(token).toLowerCase()] ?? '');
+    }
+
     /** Preview value of a party code for a starting-party slot: level and class from the actor, HP/MP from the class at that level. */
     startingStat(code, slot) {
         const member = this.startingMember(slot);
@@ -4912,6 +4950,8 @@ class DatabaseUserInterfaceEditor {
             });
         text = text.replace(/\{actor\.(name|nickname|class|level|profile|hp|mp|tp|mhp|maxHp|mmp|maxMp|maxTp|currentExp|totalExp|nextExp|nextRequiredExp|atk|def|mat|mdf|agi|luk)\}/gi,
             (m, token) => this.startingActorValue(this.startingActor(node), token));
+        text = text.replace(/\{vehicle\.(name|kind|medium|speed|topSpeed|speedPct|throttle|altitude|heading|compass|hp|mhp|maxHp|mp|mmp|maxMp|tp|seats|riders|armed|warning|status)\}/gi,
+            (m, token) => this.previewVehicleValue(token));
         text = text.replace(/\\V\[(\d+)\]/gi, (m, n) => (system.variables && system.variables[Number(n)]) ? '{' + system.variables[Number(n)] + '}' : '0');
         text = text.replace(/\\N\[(\d+)\]/gi, (m, n) => (actors[Number(n)] && actors[Number(n)].name) || '');
         text = text.replace(/\\P\[(\d+)\]/gi, (m, n) => { const member = this.startingMember(Number(n) - 1); return member ? member.name : ''; });
@@ -5612,7 +5652,8 @@ class DatabaseUserInterfaceEditor {
         let html = this.group(this.typeLabel(node.type));
         for (const [key, kind, name, , a, b] of hud.SETTINGS[node.type]) {
             // MP and TP are the game's own abbreviations, shown as they are.
-            const label = name;
+            // "Turns" is a word of its own for the radar: which way it turns, not turns of a battle.
+            const label = key === 'radarTurn' ? 'Turns¦radar' : name;
             if (kind === 'check') html += this.row('', this.checkControl('p-action-' + key, !!node[key], /^[A-Z]{2,3}$/.test(name) ? name : tt(name)));
             else if (kind === 'number') html += this.row(tt(label), this.numberControl('p-action-' + key, node[key], a, b));
             else if (kind === 'color') html += this.row(tt(label), this.colorControl('p-action-' + key, node[key]));
@@ -7151,20 +7192,27 @@ class DatabaseUserInterfaceEditor {
         const labelSize = node.rowLayout === 'actorPanel' ? Math.min(node.fontSize || main, h - 4) : Math.max(DatabaseUserInterfaceEditor.MIN_FONT_SIZE, Math.round((main - 2) * h / 24));
         const valueSize = node.rowLayout === 'actorPanel' ? labelSize : Math.max(DatabaseUserInterfaceEditor.MIN_FONT_SIZE, Math.round((main - 6) * h / 24));
         const variable = node.gauge === 'variable';
+        const vehicleGauge = DatabaseUserInterfaceEditor.VEHICLE_GAUGES.includes(node.gauge);
         const actor = this.startingActor(node);
         const paramNames = (data.system && data.system.terms && data.system.terms.params) || ['Max HP', 'Max MP', 'ATK', 'DEF', 'MAT', 'MDF', 'AGI', 'LUK'];
-        const labels = { hp: basic[3] || 'HP', mp: basic[5] || 'MP', tp: basic[7] || 'TP', exp: basic[9] || 'EXP' };
+        const labels = {
+            hp: basic[3] || 'HP', mp: basic[5] || 'MP', tp: basic[7] || 'TP', exp: basic[9] || 'EXP',
+            vehicleHp: 'HP', vehicleMp: 'MP', vehicleTp: 'TP', vehicleSpeed: 'SPD', vehicleThrottle: 'THR', vehicleAltitude: 'ALT'
+        };
         DatabaseUserInterfaceEditor.GAUGE_KINDS.slice(4, 12).forEach((kind, id) => { labels[kind] = paramNames[id] || kind.toUpperCase(); });
         const label = node.label || (variable ? '' : labels[node.gauge]);
         ctx.save();
         ctx.font = `${labelSize}px ${this.fontFamily()}`;
         const labelWidth = Math.ceil(ctx.measureText(label || '').width);
         const gaugeX = node.showLabel ? labelWidth + 6 : 0;
-        const colors = { hp: [20, 21], mp: [22, 23], tp: [28, 29] }[node.gauge] || [0, 0];
+        const colors = { hp: [20, 21], mp: [22, 23], tp: [28, 29], vehicleHp: [20, 21], vehicleMp: [22, 23], vehicleTp: [28, 29], vehicleSpeed: [22, 23], vehicleThrottle: [20, 21], vehicleAltitude: [22, 23] }[node.gauge] || [0, 0];
         let current = 0, maximum = 1;
         if (variable) {
             maximum = node.max;
             current = Math.round(maximum / 2);
+        } else if (vehicleGauge) {
+            const sample = { vehicleHp: [720, 1000], vehicleMp: [40, 60], vehicleTp: [25, 100], vehicleSpeed: [34, 60], vehicleThrottle: [60, 100], vehicleAltitude: [42, 200] }[node.gauge] || [50, 100];
+            [current, maximum] = sample;
         } else if (node.gauge === 'hp' || node.gauge === 'mhp') {
             current = this.startingParam(actor, 0); maximum = node.gauge === 'hp' ? current : node.max;
         } else if (node.gauge === 'mp' || node.gauge === 'mmp') {

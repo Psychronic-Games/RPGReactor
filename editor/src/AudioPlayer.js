@@ -713,7 +713,7 @@ class AudioPlayer {
         const audioPath = path.join(this.currentProject.path, 'audio', type);
 
         if (!fs.existsSync(audioPath)) {
-            document.getElementById('audio-track-list').innerHTML = `<p style="color: var(--color-text-muted); padding: 20px; text-align: center;">${tt('No')} ${type.toUpperCase()} ${tt('folder found')}</p>`;
+            document.getElementById('audio-track-list').innerHTML = `<p style="color: var(--color-text-muted); padding: 20px; text-align: center;">${tt('Directory not found:')} audio/${type}</p>`;
             document.getElementById('audio-alphabet-tabs').innerHTML = '';
             return;
         }
@@ -721,7 +721,7 @@ class AudioPlayer {
         const audioFiles = RRAssetFiles.listUnique(audioPath, RRAssetFiles.AUDIO_EXTENSIONS);
 
         if (audioFiles.length === 0) {
-            document.getElementById('audio-track-list').innerHTML = `<p style="color: var(--color-text-muted); padding: 20px; text-align: center;">${tt('No')} ${type.toUpperCase()} ${tt('files found')}</p>`;
+            document.getElementById('audio-track-list').innerHTML = `<p style="color: var(--color-text-muted); padding: 20px; text-align: center;">${tt('No files found in:')} audio/${type}</p>`;
             document.getElementById('audio-alphabet-tabs').innerHTML = '';
             return;
         }

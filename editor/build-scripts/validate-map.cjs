@@ -56,6 +56,7 @@ if (raw.length !== pieces.length) problems.push(`${raw.length - pieces.length} p
 const materialsDir = path.join(project, 'img', 'materials');
 for (const name of E.pieceMaterials(map)) {
     if (/^glass/i.test(name)) continue; // drawn see-through, no image wanted
+    if (/^invisible$/i.test(name)) continue; // solid collision-only piece, never drawn
     if (/glow$/i.test(name)) continue; // lit from within in a colour read from its name, no image wanted
     const found = ['.png', '.jpg', '.jpeg', '.webp'].some(ext => fs.existsSync(path.join(materialsDir, name + ext)));
     if (!found) problems.push(`material "${name}" has no image under img/materials (pieces draw plain grey)`);

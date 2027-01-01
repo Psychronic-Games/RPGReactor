@@ -1221,7 +1221,10 @@ class MediaSurfacePreviewManager {
             owner.listeners = [];
             this._keepPlaying(owner, owner.video);
             const tileSize = this.tilemapManager?.TILE_SIZE || 48;
-            owner.geometry = new THREE.PlaneGeometry(state.width / tileSize, state.height / tileSize);
+            owner.geometry = MediaSurfacePreviewManager._buildSurfaceGeometry(
+                state.width / tileSize, state.height / tileSize,
+                MediaSurfacePreviewManager._editorClass().worldQuad(state), state.curve);
+            owner.curve = Number(state.curve) || 0;
             owner.material = new THREE.MeshBasicMaterial({
                 map: owner.texture,
                 transparent: true,
@@ -1254,6 +1257,49 @@ class MediaSurfacePreviewManager {
      * above-characters overlay, which the viewport composites over the whole
      * map (MZ's z=5 draws over star tiles and characters alike).
      */
+    static _buildSurfaceGeometry(width, height, corners, curveDeg) {
+        const deg = Number(curveDeg) || 0;
+        if (Math.abs(deg) < 0.01) {
+            const geometry = new THREE.PlaneGeometry(width, height);
+            if (corners && corners.length === 4) {
+                const positions = geometry.getAttribute('position');
+                [0, 1, 3, 2].forEach((corner, index) => positions.setXYZ(index,
+                    corners[corner].x * width, -corners[corner].y * height, 0));
+                positions.needsUpdate = true;
+                geometry.computeVertexNormals();
+                geometry.computeBoundingBox();
+                geometry.computeBoundingSphere();
+            }
+            return geometry;
+        }
+        const clamped = Math.max(-360, Math.min(360, deg));
+        const arc = clamped * Math.PI / 180;
+        const segs = Math.max(8, Math.min(64, Math.ceil(Math.abs(clamped) / 4)));
+        const geometry = new THREE.PlaneGeometry(width, height, segs, 1);
+        const positions = geometry.getAttribute('position');
+        const radius = width / arc;
+        const c0 = corners && corners[0], c1 = corners && corners[1], c2 = corners && corners[2], c3 = corners && corners[3];
+        for (let i = 0; i < positions.count; i++) {
+            const vx = positions.getX(i), vy = positions.getY(i);
+            let lx = vx, ly = vy;
+            if (c0 && c1 && c2 && c3) {
+                const u = width ? (vx / width + 0.5) : 0.5;
+                const v = height ? (0.5 - vy / height) : 0.5;
+                const tx = c0.x + (c1.x - c0.x) * u, ty = c0.y + (c1.y - c0.y) * u;
+                const bx = c3.x + (c2.x - c3.x) * u, by = c3.y + (c2.y - c3.y) * u;
+                lx = (tx + (bx - tx) * v) * width;
+                ly = -(ty + (by - ty) * v) * height;
+            }
+            const theta = width ? (lx / width) * arc : 0;
+            positions.setXYZ(i, radius * Math.sin(theta), ly, radius * (1 - Math.cos(theta)));
+        }
+        positions.needsUpdate = true;
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+        return geometry;
+    }
+
     _threeGroupFor(mapScene, layer) {
         if (!mapScene) return null;
         if (Number(layer) >= 5) return mapScene.aboveBillboardsGroup?.() || mapScene.aboveGroup?.() || null;
@@ -1296,7 +1342,7 @@ class MediaSurfacePreviewManager {
             const v5 = point ? 1 : 0, v6 = point ? point.x : 0, v7 = point ? point.y : 0, v8 = point ? point.z : 0;
             const v9 = Number(state.rotationX), v10 = Number(state.rotationY), v11 = Number(state.rotationZ);
             const v12 = Number(state.scaleX), v13 = Number(state.scaleY), v14 = Number(state.opacity), v15 = Number(state.cullingDistance) || 0;
-            const v16 = Number(state.scanlines) || 0, v17 = wc ? 1 : 0;
+            const v16 = Number(state.scanlines) || 0, v17 = wc ? 1 : 0, vCurve = Number(state.curve) || 0;
             const v18 = wc ? Number(wc[0].x) : 0, v19 = wc ? Number(wc[0].y) : 0, v20 = wc ? Number(wc[1].x) : 0, v21 = wc ? Number(wc[1].y) : 0;
             const v22 = wc ? Number(wc[2].x) : 0, v23 = wc ? Number(wc[2].y) : 0, v24 = wc ? Number(wc[3].x) : 0;
             const v25 = wc ? Number(wc[3].y) : 0;
@@ -1305,7 +1351,7 @@ class MediaSurfacePreviewManager {
                 && nums[9] === v9 && nums[10] === v10 && nums[11] === v11 && nums[12] === v12 && nums[13] === v13
                 && nums[14] === v14 && nums[15] === v15 && nums[16] === v16 && nums[17] === v17
                 && nums[18] === v18 && nums[19] === v19 && nums[20] === v20 && nums[21] === v21
-                && nums[22] === v22 && nums[23] === v23 && nums[24] === v24 && owner._threeWc3y === v25) {
+                && nums[22] === v22 && nums[23] === v23 && nums[24] === v24 && owner._threeWc3y === v25 && owner._threeCurve === vCurve) {
                 if (point && v15 > 0 && this.mapEditor3D?.camera?.position) {
                     const vis = this.mapEditor3D.camera.position.distanceTo(owner.mesh.position) <= v15 + Math.hypot(v1, v2) / 96;
                     owner.mesh.visible = vis;
@@ -1319,30 +1365,23 @@ class MediaSurfacePreviewManager {
             nums[9] = v9; nums[10] = v10; nums[11] = v11; nums[12] = v12; nums[13] = v13;
             nums[14] = v14; nums[15] = v15; nums[16] = v16; nums[17] = v17;
             nums[18] = v18; nums[19] = v19; nums[20] = v20; nums[21] = v21;
-            nums[22] = v22; nums[23] = v23; nums[24] = v24; owner._threeWc3y = v25;
+            nums[22] = v22; nums[23] = v23; nums[24] = v24; owner._threeWc3y = v25; owner._threeCurve = vCurve;
         } else {
             owner._threeSynced = false;
         }
-        if (owner.width !== Number(state.width) || owner.height !== Number(state.height)) {
-            const geometry = new THREE.PlaneGeometry(state.width / tileSize, state.height / tileSize);
+        const curveVal = Number(state.curve) || 0;
+        const shape = simpleWc
+            ? (!wc ? 'null' : `${wc[0].x},${wc[0].y};${wc[1].x},${wc[1].y};${wc[2].x},${wc[2].y};${wc[3].x},${wc[3].y}`)
+            : JSON.stringify(wc);
+        if (owner.width !== Number(state.width) || owner.height !== Number(state.height) || owner.curve !== curveVal || owner.worldShape !== shape) {
+            const corners = MediaSurfacePreviewManager._editorClass().worldQuad(state);
+            const geometry = MediaSurfacePreviewManager._buildSurfaceGeometry(state.width / tileSize, state.height / tileSize, corners, curveVal);
             owner.geometry?.dispose?.();
             owner.geometry = geometry;
             owner.mesh.geometry = geometry;
             owner.width = Number(state.width);
             owner.height = Number(state.height);
-            owner.worldShape = undefined;
-        }
-        const shape = simpleWc
-            ? (!wc ? 'null' : `${wc[0].x},${wc[0].y};${wc[1].x},${wc[1].y};${wc[2].x},${wc[2].y};${wc[3].x},${wc[3].y}`)
-            : JSON.stringify(wc);
-        if (owner.worldShape !== shape) {
-            const corners = MediaSurfacePreviewManager._editorClass().worldQuad(state);
-            const positions = owner.geometry.getAttribute('position');
-            [0,1,3,2].forEach((corner,index) => positions.setXYZ(index,
-                corners[corner].x * state.width / tileSize, -corners[corner].y * state.height / tileSize, 0));
-            positions.needsUpdate = true;
-            owner.geometry.computeVertexNormals();
-            owner.geometry.computeBoundingBox();owner.geometry.computeBoundingSphere();
+            owner.curve = curveVal;
             owner.worldShape = shape;
         }
         const upper = Number(state.layer) >= 5;

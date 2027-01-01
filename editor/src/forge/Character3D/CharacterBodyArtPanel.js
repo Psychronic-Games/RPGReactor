@@ -77,7 +77,7 @@
                 + `<button class="rr-c3d-clear" data-act="art-up" data-id="${k}" title="${this._t('Move up')}"${k ? '' : ' disabled'}>▲</button><button class="rr-c3d-clear" data-act="art-down" data-id="${k}" title="${this._t('Move down')}"${k < layers.length - 1 ? '' : ' disabled'}>▼</button><button class="rr-c3d-remove" data-act="art-remove" data-id="${k}" title="${this._t('Remove')}">✕</button></div>`;
         }).join('')}</div>`;
         const full = layers.length >= A.MAX_LAYERS ? ' disabled' : '';
-        html += `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0">${A.KINDS.map(([kind, label]) => `<button class="rr-btn-chip" style="flex:1 1 0;min-width:0" data-act="art-add" data-id="${kind}"${full}>＋ ${this._t(label)}</button>`).join('')}</div>`;
+        html += `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0">${A.KINDS.map(([kind, label]) => `<button class="rr-btn-chip" style="flex:1 1 auto" data-act="art-add" data-id="${kind}"${full}>＋ ${this._t(label)}</button>`).join('')}</div>`;
         if (!layers.length) html += `<p class="rr-c3d-note">${this._t('Add a tattoo, paint, a scar or an implant, or start from a look above.')}</p>`;
         if (layers.length) html += this._artLayerControls(layers[sel], sel);
         html += this._artPiercings(art);

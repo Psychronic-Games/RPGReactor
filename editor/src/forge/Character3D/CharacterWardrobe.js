@@ -43,7 +43,7 @@
         turtle: (a) => 4.6 - 0.05 * front(a),
         strapless: (a) => 3.3 - 0.05 * front(a)
     };
-    const NECKLINE_CHOICES = [['crew', 'Round'], ['scoop', 'Scoop'], ['v', 'V'], ['deepv', 'Deep V'], ['boat', 'Wide'], ['high', 'High collar'], ['turtle', 'Turtleneck'], ['strapless', 'Strapless']];
+    const NECKLINE_CHOICES = [['crew', 'Round'], ['scoop', 'Scoop'], ['v', 'V¦neckline'], ['deepv', 'Deep V'], ['boat', 'Wide'], ['high', 'High collar'], ['turtle', 'Turtleneck'], ['strapless', 'Strapless']];
 
     // Materials: [roughness, metalness]. Each cut garment's cloth also takes a woven, knitted or grained tile by its
     // material (and plain cloth by what the garment is: jeans denim, a T-shirt jersey), RRCharacterFabric.kindFor.

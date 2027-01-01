@@ -54,6 +54,7 @@ const EXPECTED_EMITS = {
     stateRemoved: 1,
     doorOpened: 1,
     doorClosed: 1,
+    characterSat: 1,
     mapBattleStart: 1,
     // Once from the turn queue, once from an action battle's four-second turn (reactor_fight_action.js).
     mapBattleTurnStart: 2,

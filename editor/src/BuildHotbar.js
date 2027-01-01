@@ -81,7 +81,9 @@ class BuildHotbar {
     /** A door's choices, value and label. */
     static DOOR_STYLES = [['plank', 'Plank'], ['panelled', 'Paneled'], ['arched', 'Arched'], ['double', 'Double'], ['gate', 'Gate'], ['sliding', 'Sliding']];
     static DOOR_OPENS = [['auto', 'On approach'], ['action', 'OK button'], ['locked', 'Locked']];
-    static WINDOW_FRAMES = [['', 'None'], ['cottage', 'Cottage'], ['two', 'Two panes'], ['arched', 'Arched'], ['plain', 'Plain']];
+    static WINDOW_FRAMES = [['', 'None'], ['cottage', 'Cottage'], ['two', 'Two panes'], ['arched', 'Arched'], ['plain', 'Plain'], ['beveled', 'Beveled'], ['round', 'Round'], ['oval', 'Oval'], ['triangle', 'Triangle'], ['pointed', 'Pointed']];
+    static VIEWPORT_STYLES = [['beveled', 'Beveled'], ['curved', 'Curved'], ['round', 'Round'], ['oval', 'Oval'], ['triangle', 'Triangle'], ['arched', 'Arched'], ['pointed', 'Pointed'], ['rect', 'Flat']];
+    static SPIRAL_STYLES = [['pole', 'Center pole'], ['solid', 'Solid base'], ['open', 'Open treads']];
 
     _t(key, params) { return window.I18n ? window.I18n.t(key, params) : key; }
     _tt(text) { return window.I18n ? window.I18n.tText(text) : text; }
@@ -790,7 +792,7 @@ class BuildHotbar {
             if (kind === 'pillar' || kind === 'roof') {
                 const pillar = kind === 'pillar', value = pillar ? (piece ? piece.thick || 0.4 : manager.pillarThick) : (piece ? piece.rise || 1 : manager.roofRise);
                 const shown = pillar ? Math.round(value * 100) / 100 : value;
-                body += section(tt(pillar ? 'Shape' : 'Pitch'), `<label class="rr-build-range"><span>${tt(pillar ? 'Thickness' : 'Ridge height')}</span><input type="range" class="rr-build-pshape" data-key="${pillar ? 'thick' : 'rise'}" min="${pillar ? 0.1 : 0.25}" max="${pillar ? 1 : 6}" step="${pillar ? 0.05 : 0.25}" value="${value}" data-no-stepper><b class="rr-build-pshape-value">${shown}</b></label>`
+                body += section(tt(pillar ? 'Shape' : 'Pitch¦roof'), `<label class="rr-build-range"><span>${tt(pillar ? 'Thickness' : 'Ridge height')}</span><input type="range" class="rr-build-pshape" data-key="${pillar ? 'thick' : 'rise'}" min="${pillar ? 0.1 : 0.25}" max="${pillar ? 1 : 6}" step="${pillar ? 0.05 : 0.25}" value="${value}" data-no-stepper><b class="rr-build-pshape-value">${shown}</b></label>`
                     + `<div class="rr-build-note rr-build-wrap">${escape(tt(pillar ? 'Across, in tiles: 0.1 a pole, 1 a column a tile wide.' : 'In tiles over the eaves: 1 is a 45° gable; less a flat roof, more a steep one.'))}</div>`);
             }
             if (kind === 'door') body += this.doorSections(piece, section);
@@ -798,7 +800,8 @@ class BuildHotbar {
             // A flight's steps and width, in hand or placed (a placed flight is laid again from its foot).
             const flight = kind === 'stair' && s.placed && manager.stairFlight ? manager.stairFlight(piece) : null;
             if (kind === 'stair') body += section(tt('Size'), num('rr-build-steps', this._t('build.steps'), flight ? flight.steps : manager.stairSteps, 1, BuildHotbar.MAX_RUN, 1, 'steps')
-                + num('rr-build-stairwidth', this._t('build.stairWidth'), flight ? flight.width : manager.stairWidth, 1, 20, 1, 'width'));
+                + num('rr-build-stairwidth', this._t('build.stairWidth'), flight ? flight.width : manager.stairWidth, 1, 20, 1, 'width')
+                + (!s.placed ? `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-switch-spiral"><span>${escape(tt('Curved / Spiral Stairs…'))}</span></button></div>` : ''));
             // A ladder's height and width, in hand or placed (a placed one is laid again from its foot).
             const ladder = kind === 'ladder' && piece && manager.ladderFlight ? manager.ladderFlight(piece) : null;
             if (kind === 'ladder') body += section(tt('Size'), num('rr-build-ladderheight', tt('Height'), ladder ? ladder.height : manager.ladderHeight, 0.5, BuildHotbar.MAX_RUN, 0.1, 'height')
@@ -811,9 +814,30 @@ class BuildHotbar {
                 let settings = '';
                 if ('sides' in own) settings += num('rr-build-param', tt('Sides'), piece?.sides ?? manager.params?.[kind]?.sides ?? own.sides, 3, 32, 1, 'sides');
                 if ('taper' in own) settings += num('rr-build-param', tt('Top') + ' %', Math.round((piece?.taper ?? manager.params?.[kind]?.taper ?? own.taper) * 100), 0, 100, 5, 'taper');
-                if ('sweep' in own) settings += num('rr-build-param', tt('Around') + ' °', piece?.sweep ?? manager.params?.[kind]?.sweep ?? own.sweep, 15, 360, 15, 'sweep');
-                if ('thick' in own) settings += num('rr-build-param', tt('Wall') + ' %', Math.round((piece?.thick ?? manager.params?.[kind]?.thick ?? own.thick) * 100), 2, 100, 2, 'thick');
+                if ('style' in own) {
+                    const curStyle = piece?.style ?? manager.params?.[kind]?.style ?? own.style;
+                    const styles = kind === 'viewport' ? BuildHotbar.VIEWPORT_STYLES : kind === 'spiral' ? BuildHotbar.SPIRAL_STYLES : [['round', 'Round'], ['angular', 'Angular'], ['pointed', 'Pointed'], ['flat', 'Flat']];
+                    settings += `<div class="rr-build-finishes">${styles.map(([id, label]) =>
+                        `<button type="button" class="rr-build-chip rr-build-archstyle" data-style="${id}" aria-pressed="${curStyle === id}"><span>${escape(tt(label))}</span></button>`).join('')}</div>`;
+                }
+                const vpStyle = kind === 'viewport' ? (piece?.style ?? manager.params?.[kind]?.style ?? own.style) : '';
+                if ('sweep' in own && (kind !== 'viewport' || vpStyle === 'curved')) settings += num('rr-build-param', tt(kind === 'spiral' ? 'Curve' : 'Around') + ' °', piece?.sweep ?? manager.params?.[kind]?.sweep ?? own.sweep, 15, kind === 'spiral' ? 720 : 360, 15, 'sweep');
+                if ('steps' in own) settings += num('rr-build-param', tt('Steps¦stairs'), piece?.steps ?? manager.params?.[kind]?.steps ?? own.steps, 3, 48, 1, 'steps');
+                if ('thick' in own) settings += num('rr-build-param', tt(kind === 'viewport' ? 'Frame' : kind === 'spiral' ? 'Tread width' : 'Wall') + ' %', Math.round((piece?.thick ?? manager.params?.[kind]?.thick ?? own.thick) * 100), kind === 'spiral' ? 10 : 2, kind === 'spiral' ? 95 : 100, 2, 'thick');
+                if ('turn' in own) {
+                    const curTurn = piece?.turn ?? manager.params?.[kind]?.turn ?? own.turn;
+                    settings += `<div class="rr-build-finishes">${[['ccw', 'Curve Left (CCW)'], ['cw', 'Curve Right (CW)']].map(([id, label]) =>
+                        `<button type="button" class="rr-build-chip rr-build-spiralturn" data-turn="${id}" aria-pressed="${curTurn === id}"><span>${escape(tt(label))}</span></button>`).join('')}</div>`;
+                }
+                if ('mullions' in own) settings += num('rr-build-param', tt('Mullions'), piece?.mullions ?? manager.params?.[kind]?.mullions ?? own.mullions, 0, 12, 1, 'mullions');
                 if ('rough' in own) settings += num('rr-build-param', tt('Rough') + ' %', Math.round((piece?.rough ?? manager.params?.[kind]?.rough ?? own.rough) * 100), 0, 100, 5, 'rough');
+                if (kind === 'viewport') {
+                    const glassVal = piece ? piece.glass : manager.params?.viewport?.glass;
+                    const hasGlass = glassVal !== false;
+                    const glassHex = typeof glassVal === 'string' ? glassVal : '#bfe6ff';
+                    settings += `<label class="rr-build-check"><input type="checkbox" class="rr-build-vpglass" data-key="glass"${hasGlass ? ' checked' : ''}> ${tt('Glass pane')}</label>`;
+                    if (hasGlass) settings += `<div class="rr-build-range"><span>${tt('Glass tint')}</span>${typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-vpglasstint', glassHex) : `<input type="color" class="rr-build-vpglasstint" value="${glassHex}">`}</div>`;
+                }
                 if (piece) {
                     // A placed shape's size, place and turn as tabs (as the event model panel's), one pane at a time.
                     const tabIds = shapeGrid ? ['shape'].concat(BuildHotbar.SHAPE_TABS) : BuildHotbar.SHAPE_TABS;
@@ -1117,7 +1141,7 @@ class BuildHotbar {
             const groupsWidth = groups ? groups.getBoundingClientRect().width + 4 : 0;
             const available = width - 24 - 14 - groupsWidth - slots * 4;
             const fit = Math.floor(available / slots);
-            root.style.setProperty('--rr-build-slot-width', Math.max(38, Math.min(46, fit)) + 'px');
+            root.style.setProperty('--rr-build-slot-width', Math.max(38, Math.min(62, fit)) + 'px');
             // Too many for one row: rows of about the same length, not a full row and two strays under it.
             if (fit < 38 && row) {
                 const perRow = Math.max(1, Math.floor((available + slots * 4) / 42));
@@ -1188,6 +1212,10 @@ class BuildHotbar {
         const row = (label, control) => `<label class="rr-build-field rr-build-setting"><span>${tt(label)}</span>${control}</label>`;
         let body = row('Style', `<select class="database-field-value rr-build-frame" data-key="style">${BuildHotbar.WINDOW_FRAMES.map(([v, label]) => `<option value="${v}"${v === style ? ' selected' : ''}>${tt(label)}</option>`).join('')}</select>`);
         if (frame) {
+            const hasGlass = !!frame.glass;
+            const glassHex = typeof frame.glass === 'string' ? frame.glass : '#bfe6ff';
+            body += `<label class="rr-build-check"><input type="checkbox" class="rr-build-frame" data-key="glass"${hasGlass ? ' checked' : ''}> ${tt('Glass pane')}</label>`;
+            if (hasGlass) body += `<div class="rr-build-range"><span>${tt('Glass tint')}</span>${typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-winglass', glassHex) : `<input type="color" class="rr-build-winglass" value="${glassHex}">`}</div>`;
             const shutters = frame.shutters || '';
             body += `<label class="rr-build-check"><input type="checkbox" class="rr-build-frame" data-key="shutters"${shutters ? ' checked' : ''}> ${tt('Shutters')}</label>`;
             if (shutters) body += `<div class="rr-build-range"><span>${tt('Color')}</span>${typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-shutters', shutters) : `<input type="color" class="rr-build-shutters" value="${shutters}">`}</div><label class="rr-build-check"><input type="checkbox" class="rr-build-frame" data-key="closed"${frame.closed ? ' checked' : ''}> ${tt('Closed')}</label>`;
@@ -1260,9 +1288,14 @@ class BuildHotbar {
         panel.querySelectorAll('.rr-build-frame').forEach(el => el.addEventListener('change', () => {
             const key = el.dataset.key, frame = frameNow() || { style: 'cottage' };
             if (key === 'style') { setFrame(el.value ? Object.assign(frame, { style: el.value }) : null); return; }
+            if (key === 'glass') { if (el.checked) frame.glass = true; else delete frame.glass; setFrame(frame); return; }
             if (key === 'shutters') { if (el.checked) frame.shutters = (typeof Reactor3D !== 'undefined' && Reactor3D.SHUTTER_COLOUR) || '#3f5f3a'; else { delete frame.shutters; delete frame.closed; } setFrame(frame); return; }
             if (key === 'closed' || key === 'flowerBox') { if (el.checked) frame[key] = true; else delete frame[key]; setFrame(frame); }
         }));
+        const winGlass = panel.querySelector('.rr-build-winglass');
+        const paintWinGlass = hex => { const frame = frameNow() || { style: 'cottage' }; frame.glass = hex; clearTimeout(this._winGlassTimer); this._winGlassTimer = setTimeout(() => setFrame(frame), 250); };
+        if (winGlass && winGlass.tagName === 'BUTTON' && typeof RRColorPopup !== 'undefined') RRColorPopup.bind(winGlass, paintWinGlass);
+        else winGlass?.addEventListener('change', event => paintWinGlass(event.target.value));
         const shutters = panel.querySelector('.rr-build-shutters');
         const paintShutters = hex => { const frame = frameNow() || { style: 'cottage' }; frame.shutters = hex; clearTimeout(this._shutterTimer); this._shutterTimer = setTimeout(() => setFrame(frame), 250); };
         if (shutters && shutters.tagName === 'BUTTON' && typeof RRColorPopup !== 'undefined') RRColorPopup.bind(shutters, paintShutters);
@@ -1511,9 +1544,38 @@ class BuildHotbar {
         });
         panel.querySelectorAll('.rr-build-param').forEach(el => el.addEventListener('change', () => {
             const key = el.dataset.key; let v = Number(el.value); if (!Number.isFinite(v)) { this.renderPanel(); return; }
-            if (key === 'taper' || key === 'thick' || key === 'rough') v = Math.max(0, Math.min(1, Math.round(v) / 100)); else if (key === 'sides') v = Math.max(3, Math.min(32, Math.round(v))); else v = Math.max(15, Math.min(360, Math.round(v)));
+            if (key === 'taper' || key === 'thick' || key === 'rough') v = Math.max(0, Math.min(1, Math.round(v) / 100));
+            else if (key === 'sides') v = Math.max(3, Math.min(32, Math.round(v)));
+            else if (key === 'mullions') v = Math.max(0, Math.min(12, Math.round(v)));
+            else if (key === 'steps') v = Math.max(3, Math.min(48, Math.round(v)));
+            else v = Math.max(15, Math.min(s.kind === 'spiral' ? 720 : 360, Math.round(v)));
             edit({ [key]: v }, () => { manager.params = manager.params || {}; manager.params[s.kind] = Object.assign({}, manager.params[s.kind], { [key]: v }); manager._ghostChanged(); });
         }));
+        panel.querySelectorAll('.rr-build-archstyle').forEach(btn => btn.addEventListener('click', () => {
+            const def = s.kind === 'viewport' ? 'beveled' : s.kind === 'spiral' ? 'pole' : 'round';
+            const style = btn.dataset.style || def;
+            edit({ style: style === def ? undefined : style }, () => { manager.params = manager.params || {}; manager.params[s.kind] = Object.assign({}, manager.params[s.kind], { style }); manager._ghostChanged(); });
+        }));
+        panel.querySelectorAll('.rr-build-spiralturn').forEach(btn => btn.addEventListener('click', () => {
+            const turn = btn.dataset.turn === 'cw' ? 'cw' : 'ccw';
+            edit({ turn: turn === 'ccw' ? undefined : turn }, () => { manager.params = manager.params || {}; manager.params.spiral = Object.assign({}, manager.params.spiral, { turn }); manager._ghostChanged(); });
+        }));
+        panel.querySelector('.rr-build-switch-spiral')?.addEventListener('click', () => {
+            manager.lastShape = 'spiral';
+            manager.setKind('spiral');
+            this.render();
+        });
+        panel.querySelector('.rr-build-vpglass')?.addEventListener('change', event => {
+            const glass = event.target.checked ? undefined : false;
+            edit({ glass }, () => { manager.params = manager.params || {}; manager.params.viewport = Object.assign({}, manager.params.viewport, { glass }); manager._ghostChanged(); });
+        });
+        const vpGlassTint = panel.querySelector('.rr-build-vpglasstint');
+        const paintVpGlass = hex => {
+            clearTimeout(this._vpGlassTimer);
+            this._vpGlassTimer = setTimeout(() => edit({ glass: hex }, () => { manager.params = manager.params || {}; manager.params.viewport = Object.assign({}, manager.params.viewport, { glass: hex }); manager._ghostChanged(); }), 200);
+        };
+        if (vpGlassTint && vpGlassTint.tagName === 'BUTTON' && typeof RRColorPopup !== 'undefined') RRColorPopup.bind(vpGlassTint, paintVpGlass);
+        else vpGlassTint?.addEventListener('change', event => paintVpGlass(event.target.value));
         panel.querySelector('.rr-build-steps')?.addEventListener('change', event => {
             const steps = Math.max(1, Math.min(BuildHotbar.MAX_RUN, Math.round(Number(event.target.value)) || 1));
             if (s.piece && s.piece.kind === 'stair' && manager.setStairFlight) { const f = manager.stairFlight(s.piece); manager.setStairFlight(s.piece, steps, f ? f.width : 1); }
@@ -2205,9 +2267,16 @@ class BuildHotbar {
                 : roomShape === 'pyramid'
                     ? tt('Four sloped triangular walls meet at a central peak; add a ceiling picture for a pyramid cap.')
                     : tt('The walls and the ceiling face inward: the camera looks past them into the room.');
+        const streams = room.skyMotion === 'stream';
+        const motion = (value, label) => `<button type="button" class="rr-build-chip rr-build-skymotion" data-motion="${value}" aria-pressed="${streams === (value === 'stream')}"><span>${escape(tt(label))}</span></button>`;
         const skyDrift = room.sky
-            ? range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -8, 8, 0.05, drift(room.skyScrollX))
-                + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -8, 8, 0.05, drift(room.skyScrollY))
+            ? `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Movement'))}</span><div class="rr-build-choices">${motion('', 'Turns around the map')}${motion('stream', 'Streams past')}</div></div>`
+                + (streams ? range('rr-build-skyheading', tt('Heading'), room.skyHeading, 0, 355, 5, room.skyHeading + '°')
+                    + range('rr-build-skyspeed', tt('Speed'), room.skySpeed, 0, 90, 0.5, room.skySpeed)
+                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('For a ship or a train under way: the sky runs from ahead to behind, out of every window. Heading is where the map travels: 0° is the top of the map, 90° the right side.'))}</div>`
+                : range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -8, 8, 0.05, drift(room.skyScrollX))
+                + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -8, 8, 0.05, drift(room.skyScrollY)))
+                + `<label class="rr-build-check"><input type="checkbox" class="rr-build-skyunlit"${room.skyUnlit ? ' checked' : ''}> ${escape(tt('Full brightness whatever the map\'s light'))}</label>`
             : `<div class="rr-build-note rr-build-wrap">${escape(tt('Pick a Sky picture to enable sky drift.'))}</div>`;
         return `<div class="rr-build-note rr-build-wrap rr-build-lead">${escape(tt('The sky over the map and the room around it, from the pictures in img/parallaxes. Changes show at once.'))}</div>`
             + section(tt('Sky'), tile('sky', 'Picture') + skyDrift)
@@ -2237,6 +2306,13 @@ class BuildHotbar {
         };
         slider('rr-build-skysx', 'skyScrollX', v => Math.round(v * 100) / 100);
         slider('rr-build-skysy', 'skyScrollY', v => Math.round(v * 100) / 100);
+        slider('rr-build-skyheading', 'skyHeading', v => v + '°');
+        slider('rr-build-skyspeed', 'skySpeed', v => v);
+        panel.querySelectorAll('.rr-build-skymotion').forEach(btn => btn.addEventListener('click', () => {
+            keep();
+            if (terrain.setRoomLook({ skyMotion: btn.dataset.motion }, 'commit')) this.renderTerrainPanel();
+        }));
+        panel.querySelector('.rr-build-skyunlit')?.addEventListener('change', event => { keep(); terrain.setRoomLook({ skyUnlit: event.target.checked }, 'commit'); });
         // Room Height rebuilds room meshes: update readout live and commit once on release (zero mid-drag stutter).
         const roomH = panel.querySelector('.rr-build-roomh');
         roomH?.addEventListener('input', () => { panel.querySelector('.rr-build-roomh-value').textContent = roomH.value; });

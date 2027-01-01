@@ -1247,7 +1247,7 @@ class TilemapManager {
                 if (!spec) continue;
                 const page = event.pages && event.pages[index];
                 const z = Reactor3D.eventZAt ? Reactor3D.eventZAt(mapData, event.id) : 0;
-                out.push({ spec, direction: (page && page.image && page.image.direction) || 2, x: event.x, y: event.y, z, event });
+                out.push({ spec, direction: page?.image?.rrDir8 || page?.image?.direction || 2, x: event.x, y: event.y, z, event });
             }
         }
         return out;

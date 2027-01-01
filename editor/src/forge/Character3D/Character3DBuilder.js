@@ -196,6 +196,8 @@ class Character3DBuilder {
     _replace(recipe, rerender = true) {
         this._rangeDrag = this._rangeSettle = null;
         this.recipe = RRCharacterModel.normalize(recipe);
+        const shadingEl = this.root && this.root.querySelector('.rr-c3d-shading');
+        if (shadingEl) shadingEl.value = this.recipe.shading || 'standard';
         if (this._openingDesign && this._openingDesign.recipe !== JSON.stringify(this.recipe)) this._openingDesign = null;
         this._commit();
         // Queue the off-page worker build before rebuilding the panel DOM so worker execution overlaps DOM layout.
@@ -287,6 +289,11 @@ class Character3DBuilder {
                     <button class="rr-btn-chip rr-c3d-reset">↻ ${this._t('Reset')}</button>
                     <button class="rr-btn-chip rr-c3d-open">${this._t('Open')}</button>
                     <label class="rr-c3d-name rr-c3d-group-pick"><span>${this._t('Group')}</span><select class="rr-select rr-c3d-design-group" title="${this._t('Where Save Design keeps this character')}"></select></label>
+                    <label class="rr-c3d-name rr-c3d-shading-pick"><span>${this._t('Shading')}</span><select class="rr-select rr-c3d-shading" title="${this._t('Shading style written to model.json and rendered in-game')}">
+                        <option value="standard">${this._t('Standard PBR')}</option>
+                        <option value="toon">${this._t('Anime Toon')}</option>
+                        <option value="ps2">${this._t('PS2 Retro')}</option>
+                    </select></label>
                     <button class="rr-btn-chip rr-c3d-keep" title="${this._t('Keep this character\'s settings in the Forge to open and change later. No model is made.')}">${this._t('Save Design')}</button>
                     <span class="rr-c3d-spacer"></span>
                     <span class="rr-c3d-status" aria-live="polite"></span>
@@ -333,6 +340,14 @@ class Character3DBuilder {
         q('.rr-c3d-open').addEventListener('click', () => this._showGallery());
         q('.rr-c3d-keep').addEventListener('click', () => this.saveDesign());
         q('.rr-c3d-design-group').addEventListener('change', e => this._chooseDesignGroup(e.target.value));
+        const shadingEl = q('.rr-c3d-shading');
+        if (shadingEl) {
+            shadingEl.value = this.recipe?.shading || 'standard';
+            shadingEl.addEventListener('change', e => {
+                const next = Object.assign({}, this.recipe, { shading: e.target.value });
+                this._replace(next);
+            });
+        }
         this._renderDesignGroups();
         q('.rr-c3d-save').addEventListener('click', () => this.save());
         q('.rr-c3d-save-to')?.addEventListener('click', () => RRForgeSaveAs.folder(this._lastExportDir || null, chosen => { this._lastExportDir = chosen; this.save({ folder: chosen }); }));
@@ -429,7 +444,7 @@ class Character3DBuilder {
         // The character's own emotion (recipe.emotion): how far every expression goes, and its blush. The face
         // sheet's portraits and the saved model's expressions follow them.
         const R = X.EMOTION_RANGE;
-        return this._section('Expression') + this._select('view.expression', 'Expression', X.EXPRESSIONS.map(e => [e.id, e.label]), this.expression || 'neutral')
+        return this._section('Expression¦face') + this._select('view.expression', 'Expression¦face', X.EXPRESSIONS.map(e => [e.id, e.label]), this.expression || 'neutral')
             + `<div class="rr-c3d-row"><span class="rr-c3d-label"></span><button class="rr-btn-chip rr-c3d-talk" data-act="talk">${this._talk ? '■ ' + this._t('Stop') : '▶ ' + this._t('Talk')}</button></div>`
             + this._slider({ path: 'emotion.strength', label: 'Expressiveness', natural: R.strength, step: 0.05, ends: ['Subtle', 'Anime'] })
             + this._slider({ path: 'emotion.blush', label: 'Blushing', natural: R.blush, step: 0.05 })
@@ -970,7 +985,7 @@ class Character3DBuilder {
                     + this._slider({ path: 'anatomy.clitoris', label: 'Clitoris size', natural: [0, 2], extreme: [0, 3], format: 'x' })
                     + this._slider({ path: 'anatomy.fold', label: 'Fold depth', natural: [0, 2], format: 'x' }));
         }
-        return this._extremeToggle(true) + this._section('Build') + macro.map(s => this._slider(s)).join('') + shownAs
+        return this._extremeToggle(true) + this._section('Build¦body') + macro.map(s => this._slider(s)).join('') + shownAs
             + this._shapeSliders(['Proportions', 'Torso', 'Bust', 'Arms and legs'], { Bust: { before: bustTop, after: nipples }, 'Arms and legs': { after: toes + this._bodyFeature('arms') }, Torso: { after: this._slider({ path: 'buttBounce', label: 'Butt bounce', natural: M.buttBounce.natural, extreme: M.buttBounce.extreme, step: .01, ends: ['Off', 'Bouncy'] }) + this._bodyFeature('spines') + this._bodyFeature('machinery') } })
             + this._section('Head') + this._select('headId', 'Head', RRCharacterSpecies.heads(), RRCharacterSpecies.headId(this.recipe.head))
             + ['horns','ears','antennae','fangs','beak','tusks','whiskers','alienEyes'].map(key => this._bodyFeature(key)).join('')
@@ -1066,7 +1081,7 @@ class Character3DBuilder {
                 { path: 'hair.hairline', label: 'Receding', natural: [0, 1] },
                 { path: 'hair.highlights', label: 'Highlights', natural: [0, 1] },
                 { path: 'hair.gloss', label: 'Gloss', natural: [0, 1] }
-            ].map(s => this._slider(s)).join('') + this._select('hair.part', 'Part', (H.PARTS || ['center', 'left', 'right', 'none']).map(p => [p, this._cap(p === 'none' ? 'None' : p)]));
+            ].map(s => this._slider(s)).join('') + this._select('hair.part', 'Part¦hair', (H.PARTS || ['center', 'left', 'right', 'none']).map(p => [p, this._cap(p === 'none' ? 'None' : p)]));
         }
         out += this._section('Facial hair') + this._picker('hair.facial.style', 'Style', options(H.FACIAL), 'facial');
         if (h.facial.style !== 'none') {
@@ -4606,7 +4621,9 @@ class Character3DBuilder {
                 delete next.animations;
                 delete next.rig;
                 delete next.creature;
+                delete next.shading;
                 if (result.sidecar) Object.assign(next, result.sidecar);
+                if (recipe && recipe.shading && recipe.shading !== 'standard') next.shading = recipe.shading;
                 if (ready) {
                     if (Array.isArray(ready.sidecar.animations)) next.animations = ready.sidecar.animations;
                     if (ready.sidecar.rig) next.rig = ready.sidecar.rig;

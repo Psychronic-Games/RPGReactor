@@ -366,10 +366,11 @@ function normalizeShowArgs(raw, interpreter) {
         const scaleX = numberArgument(args, ["scaleX"], 1, -1000, 1000);
         const scaleY = numberArgument(args, ["scaleY"], 1, -1000, 1000);
         const depth = numberArgument(args, ["depth"], 0, -10000, 10000);
+        const curve = numberArgument(args, ["curve", "curveAngle"], 0, -360, 360);
         const cull = numberArgument(args,
             ["cullDistance", "cullingDistance", "bufferDistance"], 0, 0, 1000000);
         const currentTime = numberArgument(args, ["currentTime"], 0, 0, Number.MAX_SAFE_INTEGER);
-        if (![x, y, z, width, height, rx, ry, rz, rate, scaleX, scaleY, depth, cull,
+        if (![x, y, z, width, height, rx, ry, rz, rate, scaleX, scaleY, depth, curve, cull,
             currentTime].every(item => item.ok)) return null;
 
         const normalized = args._reactorVideoDescriptor === DESCRIPTOR_VERSION;
@@ -459,7 +460,7 @@ function normalizeShowArgs(raw, interpreter) {
             scaleX: scaleX.value, scaleY: scaleY.value,
             opacity: opacity, loop: loop.value, muted: muted.value,
             volume: volume, playbackRate: rate.value,
-            layer: layer, depth: depth.value, cullDistance: cull.value,
+            layer: layer, depth: depth.value, curve: curve.value, cullDistance: cull.value,
             scanlines: scanlines.value, wait: wait.value,
             ended: ended.value, waitReleased: waitReleased.value,
             currentTime: currentTime.value
@@ -494,7 +495,7 @@ function normalizeShowArgs(raw, interpreter) {
             ["loop", ["loop", "repeat"]],
             ["muted", ["muted"]], ["volume", ["volume", "audioVolume"]],
             ["playbackRate", ["playbackRate", "rate"]], ["layer", ["layer", "zIndex"]],
-            ["depth", ["depth"]],
+            ["depth", ["depth"]], ["curve", ["curve", "curveAngle"]],
             ["cullDistance", ["cullDistance", "cullingDistance", "bufferDistance"]],
             ["scanlines", ["scanlines"]], ["worldCorners", ["worldCorners"]]
         ];
@@ -632,6 +633,10 @@ function normalizeShowArgs(raw, interpreter) {
 
     // PlaneGeometry orders its vertices TL, TR, BL, BR; saved quads use
     // TL, TR, BR, BL. Keep UVs attached to their corner as the plane deforms.
+    // When `curveDeg` is non-zero (-360..360), the surface bends horizontally
+    // into a smooth cylindrical arc whose arc length equals `width` (positive
+    // bends edges forward into a concave panoramic viewscreen; negative wraps
+    // convex around a column). Center stays anchored at local (0, 0, 0).
     function applyWorldCorners(geometry, corners, width, height) {
         if (!corners) return geometry;
         const position = geometry.getAttribute('position');
@@ -639,6 +644,39 @@ function normalizeShowArgs(raw, interpreter) {
             corners[corner].x * width, -corners[corner].y * height, 0));
         position.needsUpdate = true;
         geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
+        return geometry;
+    }
+
+    function buildSurfaceGeometry(width, height, corners, curveDeg) {
+        const deg = Number(curveDeg) || 0;
+        if (Math.abs(deg) < 0.01) {
+            return applyWorldCorners(new THREE.PlaneGeometry(width, height), corners, width, height);
+        }
+        const clamped = Math.max(-360, Math.min(360, deg));
+        const arc = clamped * DEG;
+        const segs = Math.max(8, Math.min(64, Math.ceil(Math.abs(clamped) / 4)));
+        const geometry = new THREE.PlaneGeometry(width, height, segs, 1);
+        const position = geometry.getAttribute("position");
+        const radius = width / arc;
+        const c0 = corners && corners[0], c1 = corners && corners[1], c2 = corners && corners[2], c3 = corners && corners[3];
+        for (let i = 0; i < position.count; i++) {
+            const vx = position.getX(i), vy = position.getY(i);
+            let lx = vx, ly = vy;
+            if (c0 && c1 && c2 && c3) {
+                const u = width ? (vx / width + 0.5) : 0.5;
+                const v = height ? (0.5 - vy / height) : 0.5;
+                const tx = c0.x + (c1.x - c0.x) * u, ty = c0.y + (c1.y - c0.y) * u;
+                const bx = c3.x + (c2.x - c3.x) * u, by = c3.y + (c2.y - c3.y) * u;
+                lx = (tx + (bx - tx) * v) * width;
+                ly = -(ty + (by - ty) * v) * height;
+            }
+            const theta = width ? (lx / width) * arc : 0;
+            position.setXYZ(i, radius * Math.sin(theta), ly, radius * (1 - Math.cos(theta)));
+        }
+        position.needsUpdate = true;
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
         return geometry;
     }
 
@@ -1051,7 +1089,7 @@ function normalizeShowArgs(raw, interpreter) {
 
         makeThreeGeometry() {
             const size = this.worldSize();
-            return applyWorldCorners(new THREE.PlaneGeometry(size.width, size.height), this.descriptor.worldCorners, size.width, size.height);
+            return buildSurfaceGeometry(size.width, size.height, this.descriptor.worldCorners, this.descriptor.curve);
         }
 
         createThreeScanline(group) {
@@ -1211,6 +1249,7 @@ function normalizeShowArgs(raw, interpreter) {
                 }
                 const resized = forceGeometry || !old || old.width !== descriptor.width
                     || old.height !== descriptor.height
+                    || (old.curve || 0) !== (descriptor.curve || 0)
                     || JSON.stringify(old.worldCorners) !== JSON.stringify(descriptor.worldCorners);
                 if (resized) {
                     const geometry = this.makeThreeGeometry();
@@ -1493,12 +1532,15 @@ function normalizeShowArgs(raw, interpreter) {
         }
     }
 
+    const REFUSED_FOR = 600;
+
     class MediaSurfaceManager {
         constructor() {
             this._owners = new Map();
             this._waiters = new Map();
             this._spriteset = null;
             this._sharedVideos = new Map();
+            this._refused = new Map();
             // The kill switch: false opens a video per surface, as before.
             this.shareVideos = true;
         }
@@ -1740,9 +1782,25 @@ function normalizeShowArgs(raw, interpreter) {
             // pulled the element mid-start. That is lifecycle, not failure;
             // a web build spammed one red AbortError per surface per switch.
             if (!error || error.name !== "AbortError") {
+                const lost = this.descriptor(id);
+                if (lost) this._refused.set(lost.file, typeof Graphics !== "undefined" && Number(Graphics.frameCount) || 0);
                 console.error("RPGReactor media surface " + id + " failed.", error);
             }
             this.stop(id);
+        }
+
+        /**
+         * Whether a file failed within the last REFUSED_FOR updates. A model that plays one asks for it on every
+         * update it has none: a movie missing from the project was opened, failed, logged and thrown away sixty times a
+         * second for each screen (2026-12-31). It is tried again now and then, for a file that comes back.
+         */
+        refused(file) {
+            const at = this._refused.get(file);
+            if (at === undefined) return false;
+            const now = typeof Graphics !== "undefined" && Number(Graphics.frameCount) || 0;
+            if (now >= at && now - at < REFUSED_FOR) return true;
+            this._refused.delete(file);
+            return false;
         }
 
         createOwner(descriptor) {

@@ -1,0 +1,23 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "wall",
+    "preset": "service",
+    "w": 1.15,
+    "h": 0.95,
+    "d": 0.2,
+    "count": 6,
+    "body": "#3d4856",
+    "trim": "#707e8e",
+    "accent": "#d08a2c",
+    "glow": "#5cf0a0",
+    "lit": true,
+    "stripes": false,
+    "loose": true,
+    "upright": false,
+    "bolts": true,
+    "wear": 0.45,
+    "seed": 7
+  }
+}

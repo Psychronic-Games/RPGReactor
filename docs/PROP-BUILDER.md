@@ -200,6 +200,18 @@ Edit the size, spread, clutter, **Variation** seed, color, rust color and corros
 
 **Instruments** has Strings, Winds & Brass, Drums & Keys, Fantasy & Sci-fi, and Stage gear.
 
+## Light fittings
+
+**Tools & Gear › Light Fittings** has lamps with their light inside: ceiling panel, downlight, strip light, ring light, hanging lamp and caged lamp for ceilings; up and down light, light bar, spotlight on an arm, wall lantern and warning beacon for walls; and a floor uplight. **Light** sets the color, brightness, reach, beam width, whether it is steady, pulses or flickers, and how strongly the beam shows in the air. **Glow on the wall or ceiling** is a picture and costs no light. **Casts shadows** is off at first: turn it on for one lamp in a room, not all. The graphics card lights a scene with the nearest 32 lights.
+
+On a 3D map a ceiling lamp hangs under the ceiling over the spot pointed at, in the 2D view too.
+
+## Wall fittings
+
+**Tools & Gear › Wall Fittings** has what makes a plain wall look used: a maintenance hatch, power relay, open service panel, cable run, pipe run, air vent, junction box, emergency locker, wall lamp, intercom and grab rail. Cable and pipe runs end at the same heights on both sides, so runs put side by side read as one long run; **Climbs the wall** turns one upright.
+
+On a 3D map they go straight onto the wall pointed at, facing out. Drag to line up more. **Hang on walls** in the Objects panel does the same for any other model.
+
 ## Wearables
 
 The Character Builder's accessories, each as a standalone model: hats, eyewear and headsets, masks, jewelry and ties, capes and scarves, packs and harnesses, nails and claws. Wearables also holds the full wardrobe of garments; see [Clothing equipment](#clothing-equipment).

@@ -2714,6 +2714,9 @@
         const body = L.bodies && L.bodies[side];
         if (!body) return;
         delete L.bodies[side];
+        // Clear any level clip on materials owned by this body before teardown so nothing leaks across maps.
+        try { if (body.scene) L.applyClip(body.scene, 0, 0, 0, false, null); } catch (error) { /* ignore */ }
+        if (body.scene && body.scene._rrLvlClipClones) body.scene._rrLvlClipClones.clear();
         // (A world that was a map's own, left through an opening: what stood beside it goes with it.)
         if (body.scene._neighborBodies) for (const far of Object.keys(body.scene._neighborBodies)) { try { N.removeBody(body.scene, far); } catch (error) { /* a renderer already gone */ } }
         try {
@@ -2743,6 +2746,8 @@
         const body = L.fresh;
         L.fresh = null;
         if (!body) return;
+        try { if (body.scene) L.applyClip(body.scene, 0, 0, 0, false, null); } catch (error) { /* ignore */ }
+        if (body.scene && body.scene._rrLvlClipClones) body.scene._rrLvlClipClones.clear();
         try {
             if (body.group.parent) body.group.parent.remove(body.group);
             body.group.remove(body.scene._scene);
@@ -3046,10 +3051,15 @@
     };
 
     /** Write `(floor, top, mode)` into every material of `scene._scene` (skipping nested `level:*` groups on the played scene).
-     *  When `seen` is provided, a material shared by both `above` and `below` gets mode `2` so neither body clobbers the other. */
+     *  When `seen` is provided, a material shared by both `above` and `below` gets mode `2` so neither body clobbers the other.
+     *  Shared cached model materials (`__rrShared && __rrSource`) are never mutated with a non-zero clip — doing so poisoned
+     *  every clone of that 3D model (e.g. `Tree-01` from North Haven Village above Reactor Room) on subsequent maps! Instead,
+     *  a per-level-scene clone is made once per shared material so the cached model material stays clean at `[0, 0, 0]`. */
     L.applyClip = function(scene, floor, top, mode, skipLevels, seen) {
         if (!scene || !scene._scene) return;
-        const setMat = mat => {
+        const clipClones = mode !== 0 ? (scene._rrLvlClipClones || (scene._rrLvlClipClones = new Map())) : null;
+        let swapped = false;
+        const writeClip = mat => {
             if (!mat) return;
             const u = mat.__rrLvlClip || (mat.__rrLvlClip = { value: new Float32Array(3) });
             if (seen && seen.has(mat)) {
@@ -3066,17 +3076,59 @@
             if (mat._rrLvlClip) mat._rrLvlClip.set(u.value[0], u.value[1], u.value[2]);
             if (mat.__rrUniforms && mat.__rrUniforms.uLvlClip) mat.__rrUniforms.uLvlClip.value.set(u.value[0], u.value[1], u.value[2]);
         };
+        const isolateShared = (drawn) => {
+            if (!drawn || mode === 0 || !R.instanceModelMaterial) return drawn;
+            const base = drawn.__rrSrcMat ? drawn.__rrSrcMat : drawn;
+            if (!base || !base.__rrShared || !base.__rrSource) return drawn;
+            let copy = clipClones.get(base);
+            if (!copy) {
+                copy = R.instanceModelMaterial(base);
+                if (R.touchMaterial) R.touchMaterial(copy);
+                if (R.listModelMaterial) R.listModelMaterial(scene, copy);
+                clipClones.set(base, copy);
+            }
+            swapped = true;
+            return copy;
+        };
+        const setMat = mat => {
+            if (!mat) return;
+            writeClip(mat);
+            if (mode === 0 && mat.__rrSrcMat) writeClip(mat.__rrSrcMat);
+        };
         const walk = obj => {
             if (!obj) return;
             if (skipLevels && obj.name && obj.name.indexOf("level:") === 0) return;
             if (obj.material) {
-                if (Array.isArray(obj.material)) for (let i = 0; i < obj.material.length; i++) setMat(obj.material[i]);
-                else setMat(obj.material);
+                if (Array.isArray(obj.material)) {
+                    for (let i = 0; i < obj.material.length; i++) {
+                        const prev = obj.material[i];
+                        const next = isolateShared(prev);
+                        if (next !== prev) {
+                            obj.material[i] = next;
+                            if (Array.isArray(obj.__rrOrigMat) && obj.__rrOrigMat[i]) obj.__rrOrigMat[i] = next;
+                            if (R.touchMaterial) R.touchMaterial(next);
+                        }
+                        setMat(next);
+                    }
+                } else {
+                    const prev = obj.material;
+                    const next = isolateShared(prev);
+                    if (next !== prev) {
+                        obj.material = next;
+                        if (obj.__rrOrigMat) obj.__rrOrigMat = next;
+                        if (R.touchMaterial) R.touchMaterial(next);
+                    }
+                    setMat(next);
+                }
             }
             const kids = obj.children;
             if (kids) for (let i = 0; i < kids.length; i++) walk(kids[i]);
         };
         walk(scene._scene);
+        if (swapped) {
+            scene._scene.__rrMatDirty = true;
+            if (L.main && L.main._scene) L.main._scene.__rrMatDirty = true;
+        }
     };
 
     /** The boxes and heights the opening of a level cuts this frame, added to what is cut. */

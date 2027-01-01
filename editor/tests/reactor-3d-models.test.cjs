@@ -343,7 +343,7 @@ test('the event Image section authors models into the sidecar', () => {
     assert.match(pageEditor, /Character \{index\} · \{direction\} · Frame \{frame\}/);
     assert.match(pageEditor, /use3d \? tt\('3D Model'\)/);
     assert.match(pageEditor, /applyEventModelPose/);
-    assert.match(pageEditor, /image-dir-btn/);
+    assert.match(pageEditor, /class="image-dir-select"/);
     assert.match(pageEditor, /requestAnimationFrame\(resolve\)/);
     assert.match(pageEditor, /_fitPreviewCanvas/);
     assert.match(pageEditor, /height: 100%/);

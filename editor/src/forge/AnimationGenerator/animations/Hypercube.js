@@ -243,7 +243,7 @@ RR_ANIMATION_REGISTRY.push({
         { key: 'speedZW', label: '4D Fold B',
             description: '4D rotation in the ZW plane — a second 4D fold axis. Combine with Fold A for the classic tumble. Integer cycles keep the loop seamless.',
             type: 'slider', min: -4, max: 4, step: 1, default: 0 },
-        { key: 'speedYZ', label: 'Pitch',
+        { key: 'speedYZ', label: 'Pitch¦angle',
             description: '3D tumble around the X axis (whole rotations per loop). Integer values keep the loop seamless.',
             type: 'slider', min: -4, max: 4, step: 1, default: 0 },
         { key: 'speedXZ', label: 'Yaw',
