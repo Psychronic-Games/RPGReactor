@@ -290,7 +290,7 @@ test('anchored Effekseer effects go into the 3D scene at the anchor, in world un
     assert.match(source, /Graphics\.effekseer[\s\S]*efx\.drawHandle\(handle\)/, 'drawn with the overlay context: Effekseer cannot draw on the scene\'s WebGL 2 one, and a second context fights the first');
     assert.match(source, /ctx\.drawImage\(overlay, drawX, overlay\.height - drawY - drawH, drawW, drawH, 0, (?:dstY|0), drawW, drawH\)/, 'the effect\'s own box is copied out of the overlay canvas');
     assert.match(source, /gl\.scissor\(drawX, drawY, drawW, drawH\)/, 'and only that box is drawn');
-    assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8'), /if \(this\._reactorInScene\) return;/, 'the hidden sprite leaves the handle alone');
+    assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8'), /if \(this\._reactorInScene && !this\._reactorFloor\) return;/, 'the hidden sprite leaves the handle alone');
     assert.match(source, /standQuad\(mesh, world, camera\) \{[\s\S]*mesh\.lookAt\(target\)/, 'a big vertical plane standing on the anchor, facing the camera');
     assert.match(source, /gl_FragCoord\.xy \/ resolution/, 'sampled in screen space');
     assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8'), /Reactor3D\.EffekseerScene\.render\(state\.viewport\)/, 'drawn before the passes');

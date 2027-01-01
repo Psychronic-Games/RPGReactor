@@ -2879,6 +2879,7 @@ Sprite_Animation.prototype.initMembers = function() {
 Sprite_Animation.prototype.destroy = function(options) {
     globalThis.ReactorHdrOverlay?.release(this);
     Sprite_Animation.SceneLayer.release(this);
+    if (this._reactorFloor && this._reactorFxPlay) Reactor3D.EffekseerScene.stop(this._reactorFxPlay);
     // Cut short: the targets keep none of its flash (reactor_target_flash.js).
     ReactorTargetFlash.finishTargets(this);
     Sprite.prototype.destroy.call(this, options);
@@ -2947,7 +2948,7 @@ Sprite_Animation.prototype.update = function() {
                     // Place anchored in-scene effects on their world anchor immediately at spawn so
                     // Effekseer never steps a catch-up tick with particles emitting from (0, 0, 0).
                     const fxPlay = this._reactorFxPlay;
-                    if (fxPlay && fxPlay.placed && this._handle) {
+                    if (fxPlay && fxPlay.placed && !fxPlay.floor && this._handle) {
                         this._handle.setLocation(fxPlay.world.x, fxPlay.world.y, fxPlay.world.z);
                         this._handle.setScale(fxPlay.scale[0], fxPlay.scale[1], fxPlay.scale[2]);
                         this._handle.setRotation(fxPlay.rotation[0], fxPlay.rotation[1], fxPlay.rotation[2]);
@@ -3113,7 +3114,7 @@ Sprite_Animation.prototype.reactorFitScale = function() {
 Sprite_Animation.prototype.updateEffectGeometry = function() {
     // An effect drawn inside the 3D scene is placed by its anchor
     // (Reactor3D.EffekseerScene), not by this sprite.
-    if (this._reactorInScene) return;
+    if (this._reactorInScene && !this._reactorFloor) return;
     const scale = (this._animation.scale / 100) * this.reactor3DScale();
     // Fit to Target enlarges the picture, not the effect: the draws read it (ReactorBattleData.effekseerFit). 0: not fitted.
     this._reactorFit = this.reactorFitsTarget() ? this.reactorFitScale() : 0;
@@ -6300,7 +6301,12 @@ Spriteset_Base.prototype.createAnimationSprite = function(
         mirror = !mirror;
     }
     sprite.targetObjects = targets;
-    sprite.setup(targetSprites, animation, mirror, delay, previous);
+    const authored = this.authoredAnimationZ(targets);
+    // Below the characters of a 3D map: drawn on its ground, in the scene (Reactor3D.FloorEffects).
+    const floor = typeof Reactor3D !== "undefined" && Reactor3D.FloorEffects
+        && Reactor3D.FloorEffects.wanted(this, animation, authored, targetSprites);
+    if (floor) Reactor3D.FloorEffects.setup(this, sprite, () => sprite.setup(targetSprites, animation, mirror, delay, previous));
+    else sprite.setup(targetSprites, animation, mirror, delay, previous);
     this._effectsContainer.addChild(sprite);
 
     /*
@@ -6321,10 +6327,13 @@ Spriteset_Base.prototype.createAnimationSprite = function(
      * — and 8 where an animation goes by default. A half above a layer sits
      * clear of everything on it.
      *
+     * Between 0 and 3 is the floor: over the ground, under every character. In
+     * 3D the characters that are models are drawn with the ground, so there an
+     * Effekseer animation is drawn in the scene too, lying on the ground.
+     *
      * Read in both views. 2D has the same question and no way to answer it,
      * since an animation there is always at 8 and so always over everything.
      */
-    const authored = this.authoredAnimationZ(targets);
     if (authored !== null) sprite.z = authored;
 
     /*

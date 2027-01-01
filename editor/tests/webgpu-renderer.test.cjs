@@ -203,7 +203,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /const lv = R\.levelsOf\(root\.\$dataMap\);/, 'WebGPU hasActiveLvlCuts detects multi-level maps upfront at Frame 0 so Levels.update never triggers mid-game shader recompilation');
     assert.match(wgpuSrc, /stFast\.effectQuads/, 'WebGPU prepareFrame keeps Effekseer quad UV/rect uniforms frame-locked on intermediate 144Hz refreshes');
     const fxSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
-    assert.match(fxSrc, /if \(camera\.coordinateSystem === 2001\)/, 'EffekseerScene converts WebGPU [0, 1] projectionMatrix to WebGL1 [-1, +1] NDC Z before drawing');
+    assert.match(fxSrc, /if \(!floor && camera\.coordinateSystem === 2001\)/, 'EffekseerScene converts WebGPU [0, 1] projectionMatrix to WebGL1 [-1, +1] NDC Z before drawing');
     assert.match(wgpuSrc, /for \(let p = obj; p; p = p\.parent\) if \(!p\.visible\) return;/, 'WebGPU Warmup.enqueue skips hidden ghost/batched/feeder meshes');
     assert.match(wgpuSrc, /if \(!unseen && !hasUrgent\)\s*\{\s*if \(this\._inFlight > 0\) return;/, 'WebGPU paces non-urgent live compileAsync while allowing gated streaming meshes to pre-warm off-thread immediately');
     assert.match(wgpuSrc, /this\._envRenderFn = \(object, scene, cam/, 'WebGPU EnvProbe restricts 128px cube captures to sky dome / indoor room shell to avoid rgba8unorm terrain/building shader compiles');

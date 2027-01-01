@@ -416,7 +416,7 @@ test('EffekseerScene and Sprite_Animation place anchored handles immediately on 
     const spritesSrc = readRuntime('reactor_sprites.js');
     assert.match(effectsSrc, /sprite\._reactorFxPlay = play;/);
     assert.match(effectsSrc, /this\.EffekseerScene\.sync\(play, holder, effect, entry\.axes, entry\.rotate\);/);
-    assert.match(spritesSrc, /const fxPlay = this\._reactorFxPlay;\s*if \(fxPlay && fxPlay\.placed && this\._handle\)/);
+    assert.match(spritesSrc, /const fxPlay = this\._reactorFxPlay;\s*if \(fxPlay && fxPlay\.placed && !fxPlay\.floor && this\._handle\)/);
 
     const calls = [];
     const fakeHandle = {

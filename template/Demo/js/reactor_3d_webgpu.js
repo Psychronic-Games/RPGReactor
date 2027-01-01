@@ -5158,6 +5158,12 @@
                     mat.depthWrite = false;
                     mat.side = T.DoubleSide;
                     mat.forceSinglePass = true;
+                    if (src.blending === THREE.CustomBlending) {
+                        mat.blending = T.CustomBlending;
+                        mat.blendEquation = T.AddEquation;
+                        mat.blendSrc = T.OneFactor;
+                        mat.blendDst = T.OneMinusSrcAlphaFactor;
+                    }
                     mat.__rrEffectQuadUniforms = { uRectMin, uRectSize, uUvScale, uFlip, texNode: effTexNode };
                     mat.colorNode = Fn(() => {
                         // viewportUV is top-down (0=top, 1=bottom); convert to GL bottom-up to match rectMin/rectSize
