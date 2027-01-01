@@ -178,6 +178,22 @@ test('the scene is blitted into an RGBA square with clamped edges before the dis
     }
 });
 
+test('the square of an effect at the side slides over the screen, fitted or not, and the backdrop is copied from there', () => {
+    for (const fit of [0, 2]) {
+        const e = environment();
+        e.c.ReactorBattleData = require('../../runtime/reactor_battle_data.js');
+        const s = e.sprite();
+        s._reactorFit = fit;
+        s.effekseerScreenPosition = () => ({ x: 700, y: 300 });
+        e.layer.adopt(s);
+        s.children[0].render(e.renderer);
+        // Centred on its target the square would begin at x 100 and leave the screen's first 100 columns undrawn.
+        const ports = e.calls.filter(c => c[0] === 'viewport').map(c => c.slice(1));
+        assert.ok(ports.some(p => p[0] === 0 && p[2] === 1200), `fit ${fit}: ${JSON.stringify(ports)}`);
+        assert.ok(!ports.some(p => p[0] === 100), `fit ${fit}: nothing drawn through the square as it was`);
+    }
+});
+
 test('an animation draws into the target PIXI is rendering to, then leaves PIXI as it found it', () => {
     const e = environment();
     const s = e.sprite();
