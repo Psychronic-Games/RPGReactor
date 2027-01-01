@@ -357,6 +357,22 @@ Pictures and the timer are under the filter. Windows, messages and menus are not
 
 Particles are drawn on 3D maps only, and are kept in the map's `MapNNN.r3d.json` file.
 
+## Animation layers
+
+**Show Animation** has a **Layer**, which says what the animation covers:
+
+| Choice | Where it plays |
+|---|---|
+| **Automatic** | Where the note tag of its event says. Without one: over everything on a flat map, just in front of its target on a 3D map. |
+| **Over everything (layer 8)** | Nothing on the map covers it. |
+| **Over characters, under overhead tiles (layer 3.5)** | Treetops, roofs and other overhead tiles cover it. |
+| **On the floor, under characters (layer 2)** | Characters stand on top of it. |
+| **Another layer number** | 0 is the ground, 3 the characters, 4 the overhead tiles, 8 over everything. |
+
+A layer chosen in the command wins over the note tag. The tag, `<animation z: 2>` or `<animation over>` in an event's Note, covers every animation played on that event.
+
+On a 3D map, an Effekseer animation between layers 0 and 3 lies on the ground, and characters that are 3D models stand on it too. Sheet, HDR and full-screen animations still show over them.
+
 ## Trigger range
 
 **Action Button**, **Player Touch** and **Event Touch** have a **Range (tiles)** under the trigger. At 0, they work as in RPG Maker. Above 0:
