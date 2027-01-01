@@ -137,9 +137,9 @@ test('screen animations are taken where PIXI is WebGL2 and in-scene is on; ancho
     assert.equal(environment({ webGLVersion: 1 }).layer.adopt({}), false, 'a WebGL1 renderer keeps the overlay');
 });
 
-test('on the alpha-less canvas the scene is blitted into an RGBA square with clamped edges before the distortion copy', () => {
+test('the scene is blitted into an RGBA square with clamped edges before the distortion copy', () => {
     // PIXI creates the canvas with alpha: false; WebGL refuses copyTexSubImage2D from it into Effekseer's RGBA backdrop,
-    // so distortion layers drew black (BD2 Meltdown, 2026-11-04). A filter's texture is RGBA and copies directly.
+    // so distortion layers drew black (BD2 Meltdown, 2026-11-04).
     const e = environment({ framebuffer: null, flipped: false });
     e.gl.getContextAttributes = () => ({ alpha: false });
     e.gl.drawingBufferWidth = 800; e.gl.drawingBufferHeight = 600;
@@ -162,12 +162,20 @@ test('on the alpha-less canvas the scene is blitted into an RGBA square with cla
     e.calls.length = 0;
     s.children[0].render(e.renderer);
     assert.equal(e.calls.filter(c => name(c) === 'createFramebuffer').length, 0);
-    // with an alpha channel, or into a filter's texture, the copy is direct
-    const f = environment();
-    f.gl.getContextAttributes = () => ({ alpha: false });
-    const t = f.sprite(); f.layer.adopt(t); t.children[0].render(f.renderer);
-    assert.deepEqual(f.captures, [[-200, -300, 1200, 1200]]);
-    assert.equal(f.calls.filter(c => name(c) === 'blitFramebuffer').length, 0);
+    // with an alpha channel (WebGPU 3D), and into a filter's texture, the margins are filled the same way: read as zeros they drew black patches
+    for (const [target, attrs] of [[{ framebuffer: null, flipped: false }, { alpha: true }], [undefined, { alpha: false }]]) {
+        const f = target ? environment(target) : environment();
+        f.gl.getContextAttributes = () => attrs;
+        f.gl.drawingBufferWidth = 800; f.gl.drawingBufferHeight = 600;
+        const t = f.sprite(); f.layer.adopt(t); f.calls.length = 0; t.children[0].render(f.renderer);
+        assert.deepEqual(f.captures, [[0, 0, 1200, 1200]]);
+        const filled = f.calls.filter(c => name(c) === 'blitFramebuffer');
+        assert.equal(filled.length, 9);
+        assert.deepEqual(filled[0].slice(1, 9), [0, 0, 800, 600, 200, 300, 1000, 900]);
+        const from = f.calls.filter(c => name(c) === 'bindFramebuffer' && c[1] === f.gl.READ_FRAMEBUFFER)[0][2];
+        assert.equal(from === null, !!target, 'read from the target the scene is in');
+        assert.deepEqual(f.reads, []);
+    }
 });
 
 test('an animation draws into the target PIXI is rendering to, then leaves PIXI as it found it', () => {
