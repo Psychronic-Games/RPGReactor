@@ -152,7 +152,7 @@ test('Map Properties, Build bar, and runtime wire round dome and cylinder rooms'
 
     const hotbar = read('editor/src/BuildHotbar.js');
     assert.match(hotbar, /rr-build-roomshape/);
-    assert.match(hotbar, /setRoomLook\(\{\s*shape:\s*btn\.dataset\.shape/);
+    assert.match(hotbar, /setRoomLook\(\{\s*shape:\s*event\.target\.value/);
 
     const terrain = read('editor/src/TerrainManager.js');
     assert.match(terrain, /shape:\s*room\.shape\s*\|\|\s*'box'/);

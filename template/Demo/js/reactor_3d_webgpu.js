@@ -328,6 +328,20 @@
                 this._deviceLost = false;
                 R._activeBackend = "webgpu";
                 this.installGuards();
+                // Pre-compile shadow-depth pipelines off-thread during Title-Screen idle so New Game / Continue
+                // never waits ~730 ms for cold DXC shadow pipeline compilation on the first 3D map!
+                if (!this.isEditor() && this._preinit && this._preinit.renderer) {
+                    const preRen = this._preinit.renderer;
+                    setTimeout(() => {
+                        if (this._preinit && this._preinit.renderer === preRen && !this._deviceLost
+                            && this.Warmup && typeof this.Warmup.prewarmShadows === "function") {
+                            try {
+                                if (this.SceneNodes && !this.SceneNodes._ready) this.SceneNodes.init();
+                                this.Warmup.prewarmShadows(preRen);
+                            } catch (_) {}
+                        }
+                    }, 80);
+                }
                 const label = [this._adapterInfo.vendor, this._adapterInfo.architecture, this._adapterInfo.description]
                     .filter(Boolean).join(" ") || "hardware GPU";
                 console.info("RPG Reactor 3D backend: WebGPU (" + label + ", " + this._adapterInfo.preferredFormat + ")");
@@ -859,7 +873,7 @@
                 warm._waitingByPipe.clear();
                 warm._compilingPipes.clear();
                 warm._inFlight = 0;
-                warm._shadowPreWarmed = warm._rtPreWarmed = false;
+                warm._shadowPreWarmed = warm._silPreWarmed = warm._rtPreWarmed = false;
             }
             const batches = R.DrawBatches;
             if (batches && batches._scenes) for (const mapScene of batches._scenes) {
@@ -5852,7 +5866,8 @@
                             const grain = max(TSL.length(TSL.dFdx(dir)), TSL.length(TSL.dFdy(dir))).div(off).toVar();
                             const tex = vec4(1.0).toVar();
                             If(mWay.w.greaterThan(float(0.5)), () => {
-                                const turn = TSL.atan(dir.y, TSL.abs(dot(dir, vec3(mWay.z.negate(), float(0.0), mWay.x)))).div(float(6.28318531)).mul(mLay.x);
+                                const side = vec3(TSL.cos(mWay.w.sub(float(1.0))), float(0.0), TSL.sin(mWay.w.sub(float(1.0)))).toVar();
+                                const turn = TSL.atan(dot(dir, TSL.cross(side, mWay.xyz)), TSL.abs(dot(dir, side))).div(float(6.28318531)).mul(mLay.x);
                                 const run = TSL.log(float(1.0).add(along).div(float(1.0).sub(along))).mul(float(0.5)).div(mLay.y).add(mLay.z);
                                 const at = vec2(run, TSL.abs(TSL.mod(turn.add(float(0.5)), float(2.0)).sub(float(1.0)))).toVar();
                                 const seen = mMap.sample(at).grad(vec2(grain.div(mLay.y), float(0.0)), vec2(float(0.0), grain.mul(mLay.x).div(float(6.28318531))));
@@ -7917,6 +7932,7 @@
             _rtQueuedPipes: new Set(),
             _rtWarmQueue: [],
             _shadowPreWarmed: false,
+            _silPreWarmed: false,
             _rtPreWarmed: false,
             _rt1x1: null,
             _inFlight: 0,
@@ -7983,7 +7999,6 @@
                         attrKey += nm + (a.array ? a.array.constructor.name[4] : "") + (a.itemSize || 0) + (a.normalized ? "n" : "") + ",";
                     }
                 }
-                const mapF = m.map ? (m.map.magFilter + "," + m.map.minFilter + "," + m.map.wrapS + "," + m.map.wrapT) : "";
                 return (m.colorNode ? m.colorNode.id : 0) + "|" + (m.vertexNode ? m.vertexNode.id : 0)
                     + "|" + (m.positionNode ? m.positionNode.id : 0) + "|" + (m.depthNode ? m.depthNode.id : 0)
                     + "|" + m.side + "|" + (m.transparent ? 1 : 0) + "|" + (m.depthWrite ? 1 : 0) + "|" + (m.depthTest ? 1 : 0)
@@ -7992,7 +8007,7 @@
                     + "|" + (obj.isInstancedMesh ? 1 : 0) + (obj.instanceColor ? "c" : "")
                     + "|" + (obj.isPoints ? 1 : 0) + "|" + (obj.isSprite ? 1 : 0)
                     + "|" + (m._rrClothTex ? 1 : 0) + (m._rrSurfMap ? 2 : 0) + (m._rrEmMap ? 4 : 0)
-                    + "|" + morphId + "|" + (hasMorphNrm ? 1 : 0) + "|" + attrKey + "|" + mapF;
+                    + "|" + morphId + "|" + (hasMorphNrm ? 1 : 0) + "|" + attrKey;
             },
             /** Whether a texture is on the GPU as it stands: its picture need not be decoded again. */
             onGpu(tex) {
@@ -8155,8 +8170,112 @@
                 if (!st) return false;
                 const envPending = !!(WGPU.EnvProbe && WGPU.EnvProbe._enabled
                     && (WGPU.EnvProbe._lastScene !== scene || WGPU.EnvProbe._capturedCount < 6));
+                const rtPending = !!(st.rtArrivalQueue && st.rtArrivalQueue.length > 0);
                 const bmpPending = (WGPU._pendingBitmaps | 0) > 0;
-                return this._inFlight > 0 || st.warmPriority.length > 0 || envPending || bmpPending;
+                return this._inFlight > 0 || st.warmPriority.length > 0 || rtPending || envPending || bmpPending;
+            },
+            /** Whether `scene` actually has active planar mirrors on this GPU tier (EnvProbe only renders sky/room). */
+            _hasSceneMirrors(scene, camera) {
+                const pm = WGPU.PlanarMirror, M = R.Mirrors;
+                if (!pm || !pm._enabled || !M || typeof M.choose !== "function") return false;
+                const ms = pm._mapScene(scene);
+                if (!ms || typeof ms.mirrorCandidates !== "function") return false;
+                try {
+                    const raw = ms.mirrorCandidates(camera);
+                    if (!raw || !raw.length) return false;
+                    const weak = !!(R.isWeakGpu && R.isWeakGpu());
+                    const filtered = (weak && !R.WEAK_WATER_MIRRORS)
+                        ? raw.filter(o => o && !(o.userData && o.userData.water))
+                        : raw;
+                    if (!filtered.length) return false;
+                    camera.updateMatrixWorld(true);
+                    const full = !weak && (typeof R.tier !== "function" || R.tier() === "full");
+                    const needsSubject = filtered.some(o => !(o.userData && o.userData.rrMirrorPlane));
+                    const planes = M.choose(camera, filtered, needsSubject && ms.mirrorSubject ? ms.mirrorSubject() : null, weak, full ? R.MIRROR_PLANES : 2, null);
+                    return !!(planes && planes.length > 0);
+                } catch (_) { return false; }
+            },
+            /** Session-global async pre-warm of shadow-depth pipelines (~1 ms sync, ~730 ms off-thread DXC). */
+            prewarmShadows(renderer) {
+                if (this._shadowPreWarmed || !renderer || typeof renderer.compileAsync !== "function") return;
+                if (!WGPU.Shadows || !WGPU.Shadows.ensure() || !WGPU.Shadows._depthMat) return;
+                const T = root.THREE;
+                if (!T) return;
+                this._shadowPreWarmed = true;
+                const prevRT = renderer.getRenderTarget();
+                try {
+                    const shScene = new T.Scene();
+                    const gTri = new T.BufferGeometry();
+                    gTri.setAttribute("position", new T.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+                    gTri.setAttribute("normal", new T.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+                    const mDummy = new T.Mesh(gTri, WGPU.Shadows._depthMat);
+                    const iDummy = new T.InstancedMesh(gTri, WGPU.Shadows._depthMat, 2);
+                    shScene.add(mDummy, iDummy);
+                    if (WGPU.Shadows._depthMatDouble) {
+                        const mDummyD = new T.Mesh(gTri, WGPU.Shadows._depthMatDouble);
+                        const iDummyD = new T.InstancedMesh(gTri, WGPU.Shadows._depthMatDouble, 2);
+                        shScene.add(mDummyD, iDummyD);
+                    }
+                    const gSkin = gTri.clone();
+                    gSkin.setAttribute("skinIndex", new T.BufferAttribute(new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4));
+                    gSkin.setAttribute("skinWeight", new T.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
+                    const bone = new T.Bone();
+                    const sDummy = new T.SkinnedMesh(gSkin, WGPU.Shadows._depthMat);
+                    sDummy.add(bone);
+                    sDummy.bind(new T.Skeleton([bone]));
+                    shScene.add(sDummy);
+                    // Also warm Uint8Array skinIndex (GLB characters) so shadow pass never sync-compiles mid-walk!
+                    const gSkinU8 = gTri.clone();
+                    gSkinU8.setAttribute("skinIndex", new T.BufferAttribute(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4));
+                    gSkinU8.setAttribute("skinWeight", new T.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
+                    const boneU8 = new T.Bone();
+                    const sDummyU8 = new T.SkinnedMesh(gSkinU8, WGPU.Shadows._depthMat);
+                    sDummyU8.add(boneU8);
+                    sDummyU8.bind(new T.Skeleton([boneU8]));
+                    shScene.add(sDummyU8);
+                    // Also warm morphed SkinnedMesh shadow pipeline so NPCs with facial/outfit blendshapes never stall dynamic shadows!
+                    const gMorphSkin = gSkin.clone();
+                    gMorphSkin.morphAttributes.position = [new T.BufferAttribute(new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]), 3)];
+                    const boneM = new T.Bone();
+                    const msDummy = new T.SkinnedMesh(gMorphSkin, WGPU.Shadows._depthMat);
+                    msDummy.morphTargetInfluences = [0];
+                    msDummy.add(boneM);
+                    msDummy.bind(new T.Skeleton([boneM]));
+                    shScene.add(msDummy);
+                    renderer.setRenderTarget(WGPU.Shadows._target);
+                    const pSh = renderer.compileAsync(shScene, WGPU.Shadows._camera, shScene);
+                    if (pSh && typeof pSh.then === "function") {
+                        this._inFlight++;
+                        pSh.catch(() => {}).finally(() => {
+                            try { gTri.dispose(); gSkin.dispose(); gSkinU8.dispose(); gMorphSkin.dispose(); iDummy.dispose(); } catch (_) {}
+                            this._inFlight = Math.max(0, this._inFlight - 1);
+                        });
+                    }
+                } catch (_) {}
+                renderer.setRenderTarget(prevRT);
+            },
+            /** Overlap shadow pipeline prewarm & ready ImageBitmap uploads with Arrival Stage 5 GLB loading
+             *  without running heavy compileAsync waves that contend with GLB parse workers or compile pre-batch pieces. */
+            warmStage5(renderer, scene, camera) {
+                if (!renderer || !scene || !camera) return;
+                if (!this._shadowPreWarmed) this.prewarmShadows(renderer);
+                const st = WGPU.Materials._sceneState.get(scene);
+                if (!st || !st.texQueue || !st.texQueue.length || typeof renderer.initTexture !== "function") return;
+                const start = performance.now();
+                let up = 0, scanned = 0, qLen = st.texQueue.length;
+                while (scanned < qLen && up < 4 && (performance.now() - start) < 4.0) {
+                    const tex = st.texQueue.shift();
+                    scanned++;
+                    if (!tex || !tex.image) continue;
+                    if (tex.image.tagName === "IMG") {
+                        if (tex.image.__rrUploadedOnce) continue;
+                        if (tex.image.__rrBitmap) {
+                            try { renderer.initTexture(tex); up++; } catch (_) {}
+                        } else if (tex.image.__rrBitmapPending) {
+                            st.texQueue.push(tex);
+                        }
+                    }
+                }
             },
             /** Time-sliced async pipeline pre-compilation behind dark transition fade screens (zero wire-buffer flooding!). */
             warmArrival(renderer, scene, camera, budgetMs) {
@@ -8168,7 +8287,17 @@
                 if (!st) return true;
                 const start = performance.now();
                 const limit = budgetMs || 24.0;
-                // Upload up to 2 already-predecoded ImageBitmap textures per arrival tick (zero main-thread decode,
+                // Launch shadow-depth & silhouette pipelines immediately in parallel with screen pipelines (never serialize them behind warmPriority!).
+                if (!this._shadowPreWarmed) this.prewarmShadows(renderer);
+                if (!this._silPreWarmed && WGPU.Silhouette && typeof WGPU.Silhouette.prewarm === "function") {
+                    const pSil = WGPU.Silhouette.prewarm(renderer, scene, camera);
+                    if (pSil) {
+                        this._silPreWarmed = true;
+                        this._inFlight++;
+                        pSil.catch(() => {}).finally(() => { this._inFlight = Math.max(0, this._inFlight - 1); });
+                    }
+                }
+                // Upload already-predecoded ImageBitmap textures per arrival tick (zero main-thread decode,
                 // zero wire-buffer flood!) so off-frustum 2400x2400 room walls/floors never stall mid-walk on camera turn!
                 if (st.texQueue && st.texQueue.length && typeof renderer.initTexture === "function") {
                     let up = 0, scanned = 0, qLen = st.texQueue.length;
@@ -8187,72 +8316,17 @@
                     }
                 }
                 if (st.geomQueue && st.geomQueue.length) st.geomQueue.length = 0;
-                // Launch all unique map ubershader pipelines in ONE parallel off-thread compileAsync wave!
+                // Launch unique map ubershader pipelines in a paced off-thread compileAsync wave!
                 if (st.warmPriority && st.warmPriority.length) {
                     this.step(renderer, scene, camera, true);
                 }
-                // Session-global async pre-warm of RRSunShadowMaterial & rgba8unorm RT archetypes BEFORE the first
-                // Shadows.update() call so SpotShadows/SunShadows reuse off-thread compiled pipelines instead of
-                // blocking 200+ ms synchronously!
-                const needShadowWarm = !this._shadowPreWarmed;
-                const needRtWarm = !this._rtPreWarmed;
-                if ((needShadowWarm || needRtWarm) && !this._busy
-                    && (!st.warmPriority || !st.warmPriority.length)
+                // Pre-warm rgba8unorm PlanarMirror RT pipelines ONLY on maps that actually have active planar mirrors
+                // (EnvProbe only draws sky/room shell; non-mirrored maps save ~1.8 s and a 730 ms main-thread freeze!),
+                // and drain them time-sliced (never 40 synchronous compileAsync calls in one blocking loop).
+                if (!this._rtPreWarmed && !st.rtArrivalScanned && (!st.warmPriority || !st.warmPriority.length)
                     && typeof renderer.compileAsync === "function" && (performance.now() - start) < limit) {
-                    const T = root.THREE;
-                    const wavePs = [];
-                    const prevRT = renderer.getRenderTarget();
-                    if (needShadowWarm && WGPU.Shadows && WGPU.Shadows.ensure() && WGPU.Shadows._depthMat) {
-                        this._shadowPreWarmed = true;
-                        try {
-                            const shScene = new T.Scene();
-                            const gTri = new T.BufferGeometry();
-                            gTri.setAttribute("position", new T.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
-                            gTri.setAttribute("normal", new T.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
-                            const mDummy = new T.Mesh(gTri, WGPU.Shadows._depthMat);
-                            const iDummy = new T.InstancedMesh(gTri, WGPU.Shadows._depthMat, 2);
-                            shScene.add(mDummy, iDummy);
-                            if (WGPU.Shadows._depthMatDouble) {
-                                const mDummyD = new T.Mesh(gTri, WGPU.Shadows._depthMatDouble);
-                                const iDummyD = new T.InstancedMesh(gTri, WGPU.Shadows._depthMatDouble, 2);
-                                shScene.add(mDummyD, iDummyD);
-                            }
-                            const gSkin = gTri.clone();
-                            gSkin.setAttribute("skinIndex", new T.BufferAttribute(new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4));
-                            gSkin.setAttribute("skinWeight", new T.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
-                            const bone = new T.Bone();
-                            const sDummy = new T.SkinnedMesh(gSkin, WGPU.Shadows._depthMat);
-                            sDummy.add(bone);
-                            sDummy.bind(new T.Skeleton([bone]));
-                            shScene.add(sDummy);
-                            // Also warm Uint8Array skinIndex (GLB characters) so shadow pass never sync-compiles mid-walk!
-                            const gSkinU8 = gTri.clone();
-                            gSkinU8.setAttribute("skinIndex", new T.BufferAttribute(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4));
-                            gSkinU8.setAttribute("skinWeight", new T.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
-                            const boneU8 = new T.Bone();
-                            const sDummyU8 = new T.SkinnedMesh(gSkinU8, WGPU.Shadows._depthMat);
-                            sDummyU8.add(boneU8);
-                            sDummyU8.bind(new T.Skeleton([boneU8]));
-                            shScene.add(sDummyU8);
-                            // Also warm morphed SkinnedMesh shadow pipeline so NPCs with facial/outfit blendshapes never stall dynamic shadows!
-                            const gMorphSkin = gSkin.clone();
-                            gMorphSkin.morphAttributes.position = [new T.BufferAttribute(new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]), 3)];
-                            const boneM = new T.Bone();
-                            const msDummy = new T.SkinnedMesh(gMorphSkin, WGPU.Shadows._depthMat);
-                            msDummy.morphTargetInfluences = [0];
-                            msDummy.add(boneM);
-                            msDummy.bind(new T.Skeleton([boneM]));
-                            shScene.add(msDummy);
-                            renderer.setRenderTarget(WGPU.Shadows._target);
-                            const pSh = renderer.compileAsync(shScene, WGPU.Shadows._camera, shScene);
-                            if (pSh && typeof pSh.then === "function") {
-                                wavePs.push(pSh.catch(() => {}).finally(() => {
-                                    try { gTri.dispose(); gSkin.dispose(); gSkinU8.dispose(); gMorphSkin.dispose(); iDummy.dispose(); } catch (_) {}
-                                }));
-                            }
-                        } catch (_) {}
-                    }
-                    if (needRtWarm) {
+                    st.rtArrivalScanned = true;
+                    if (this._hasSceneMirrors(scene, camera)) {
                         const rtCands = [];
                         const seenRt = new Set();
                         scene.traverse(o => {
@@ -8266,50 +8340,57 @@
                         });
                         if (rtCands.length) {
                             this._rtPreWarmed = true;
-                            try {
-                                if (!this._rt1x1 && T && T.RenderTarget) {
-                                    this._rt1x1 = new T.RenderTarget(2, 2, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false });
-                                }
-                                if (this._rt1x1) {
-                                    renderer.setRenderTarget(this._rt1x1);
-                                    for (let ri = 0; ri < rtCands.length; ri++) {
-                                        const cand = rtCands[ri].obj;
-                                        const pkRt = rtCands[ri].pk;
-                                        const prevCulledR = cand.frustumCulled;
-                                        cand.frustumCulled = false;
-                                        const pr = renderer.compileAsync(cand, camera, scene);
-                                        if (pr && typeof pr.then === "function") {
-                                            this._compilingRtPipes.add(pkRt);
-                                            wavePs.push(pr.catch(() => {}).finally(() => {
-                                                cand.frustumCulled = prevCulledR;
-                                                this._compilingRtPipes.delete(pkRt);
-                                                this._globalWarmedRtPipes.add(pkRt);
-                                            }));
-                                        } else {
-                                            cand.frustumCulled = prevCulledR;
-                                            this._globalWarmedRtPipes.add(pkRt);
-                                        }
-                                    }
-                                }
-                            } catch (_) {}
-                        }
-                    }
-                    renderer.setRenderTarget(prevRT);
-                    if (wavePs.length) {
-                        this._inFlight += wavePs.length;
-                        for (let wi = 0; wi < wavePs.length; wi++) {
-                            wavePs[wi].finally(() => { this._inFlight = Math.max(0, this._inFlight - 1); });
+                            st.rtArrivalQueue = rtCands;
                         }
                     }
                 }
+                if (st.rtArrivalQueue && st.rtArrivalQueue.length && this._inFlight < 16
+                    && typeof renderer.compileAsync === "function" && (performance.now() - start) < limit) {
+                    const T = root.THREE;
+                    if (!this._rt1x1 && T && T.RenderTarget) {
+                        this._rt1x1 = new T.RenderTarget(2, 2, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false });
+                    }
+                    if (this._rt1x1) {
+                        const prevRT = renderer.getRenderTarget();
+                        renderer.setRenderTarget(this._rt1x1);
+                        let fired = 0;
+                        while (st.rtArrivalQueue.length && fired < 4 && this._inFlight < 16 && (fired === 0 || (performance.now() - start) < limit)) {
+                            const item = st.rtArrivalQueue.shift();
+                            if (!item || !item.obj || !item.obj.parent || this._globalWarmedRtPipes.has(item.pk) || this._compilingRtPipes.has(item.pk)) continue;
+                            const cand = item.obj, pkRt = item.pk;
+                            const prevCulledR = cand.frustumCulled;
+                            cand.frustumCulled = false;
+                            try {
+                                const pr = renderer.compileAsync(cand, camera, scene);
+                                if (pr && typeof pr.then === "function") {
+                                    this._compilingRtPipes.add(pkRt);
+                                    this._inFlight++;
+                                    pr.catch(() => {}).finally(() => {
+                                        cand.frustumCulled = prevCulledR;
+                                        this._compilingRtPipes.delete(pkRt);
+                                        this._globalWarmedRtPipes.add(pkRt);
+                                        this._inFlight = Math.max(0, this._inFlight - 1);
+                                    });
+                                } else {
+                                    cand.frustumCulled = prevCulledR;
+                                    this._globalWarmedRtPipes.add(pkRt);
+                                }
+                            } catch (_) {
+                                cand.frustumCulled = prevCulledR;
+                            }
+                            fired++;
+                        }
+                        renderer.setRenderTarget(prevRT);
+                    }
+                }
                 // Pre-bake static + dynamic sun/spot shadow maps ONLY after shadow pipelines finish async compile!
-                if (!this._busy && (!st.warmPriority || !st.warmPriority.length)
+                if (!this._busy && (!st.warmPriority || !st.warmPriority.length) && !(st.rtArrivalQueue && st.rtArrivalQueue.length)
                     && WGPU.Shadows && WGPU.Shadows._lastScene !== scene && (performance.now() - start) < limit) {
                     WGPU.Shadows.update(renderer, scene, camera, false);
                 }
                 // Pre-capture sky/room EnvProbe cube faces ONLY after main pipelines settle, paced 2 faces/tick
                 // within budget so arrival never stalls 300+ ms synchronously on top of compileAsync!
-                if (!this._busy && (!st.warmPriority || !st.warmPriority.length)) {
+                if (!this._busy && (!st.warmPriority || !st.warmPriority.length) && !(st.rtArrivalQueue && st.rtArrivalQueue.length)) {
                     let envF = 0;
                     while (WGPU.EnvProbe && WGPU.EnvProbe._enabled
                         && (WGPU.EnvProbe._lastScene !== scene || WGPU.EnvProbe._capturedCount < 6)
@@ -8441,13 +8522,14 @@
                     const FB = R.FrameBudget;
                     if (FB && typeof FB.canRun === "function" && !FB.canRun("warmup", 4.0)) return;
                 }
-                if (this._inFlight >= (unseen ? 16 : 4)) return;
+                const maxInFlight = unseen ? (weakWarm ? 8 : 16) : 4;
+                if (this._inFlight >= maxInFlight) return;
                 if (!unseen && hasUrgent) this._lastLiveUrgentFrame = gF;
                 const queue = st.warmPriority;
                 const qPipes = st.queuedPipes || (st.queuedPipes = new Set());
                 const start = performance.now();
-                const budgetMs = unseen ? 16.0 : 4.0;
-                const maxBatch = unseen ? Math.min(most || 4, 16 - this._inFlight) : 1;
+                const budgetMs = unseen ? 22.0 : 4.0;
+                const maxBatch = unseen ? Math.min(most || 4, maxInFlight - this._inFlight) : 1;
                 const camPos = camera && camera.position;
                 let count = 0, deferred = 0, maxDefer = queue.length;
                 while (queue.length && count < maxBatch && deferred < maxDefer && (count === 0 || (performance.now() - start) < budgetMs)) {
@@ -9297,27 +9379,19 @@
                 R.OutlineWatch.answer(this._asked.some(mesh => !answers.has(mesh)));
                 this._asked = null;
             },
-            render(renderer, scene, camera) {
-                if (R.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera || WGPU.isEditor()) return;
-                if (WGPU._inPortraitPass || (WGPU.PlanarMirror && WGPU.PlanarMirror._capturing)
-                    || (WGPU.EnvProbe && WGPU.EnvProbe._capturing) || (WGPU.Shadows && WGPU.Shadows._inDepthPass)) return;
-                if (renderer.getRenderTarget && renderer.getRenderTarget()) return;
+            _populateSil(scene, camera, turn, asked) {
                 const ss = typeof root.SceneManager !== "undefined" && root.SceneManager && root.SceneManager._scene && root.SceneManager._scene._spriteset;
                 const r3 = ss && ss._reactor3d;
                 const ms = r3 && r3.scene;
-                if (!ms || ms._scene !== scene || !ms._modelInstances) return;
-                if (r3.camera && r3.camera.eye) return;
-                if (!this._ensure(renderer)) return;
-                this._read(renderer);
-                const turn = R.OutlineWatch.turn(ms);
-                if (!turn) return;
+                if (!ms || ms._scene !== scene || !ms._modelInstances) return false;
+                if (r3.camera && r3.camera.eye) return false;
                 const T = root.THREE;
                 const rev = !!this._reversed;
-                const silList = this._silScene.children, asked = [];
+                const silList = this._silScene.children;
                 silList.length = 0;
                 const playerHolder = ms._modelInstances.get("p");
                 const playerObj = playerHolder && playerHolder.object;
-                if (!playerObj || !playerObj.visible || !playerObj.parent) return;
+                if (!playerObj || !playerObj.visible || !playerObj.parent) return false;
                 const pe = playerObj.matrixWorld ? playerObj.matrixWorld.elements : null;
                 const px = pe ? pe[12] : playerObj.position.x, pz = pe ? pe[14] : playerObj.position.z;
                 const addHolder = (rootObj, drawXray) => {
@@ -9364,7 +9438,7 @@
                         if (!skipXray && pair.xray) {
                             syncProxy(pair.xray);
                             pair.xray.occlusionTest = turn === 2;
-                            if (turn === 2) asked.push(pair.xray);
+                            if (asked && turn === 2) asked.push(pair.xray);
                             silList.push(pair.xray);
                         }
                     });
@@ -9372,6 +9446,57 @@
                 // Draw X-Ray silhouette ONLY for the player ("p"), while stamping stencil=1 for all nearby visible
                 // party members and characters so walking past followers/NPCs NEVER triggers an X-Ray glow!
                 addHolder(playerObj, true);
+                return { ms, px, pz, addHolder, rev };
+            },
+            /** Pre-compile player/party silhouette mask & X-Ray pipelines off-thread behind arrival fades
+             *  so live frame 1 never blocks 250-900 ms compiling 4 cold stencil/cloth shaders! */
+            prewarm(renderer, scene, camera) {
+                if (R.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera || WGPU.isEditor()) return null;
+                if (typeof renderer.compileAsync !== "function" || !this._ensure(renderer)) return null;
+                const info = this._populateSil(scene, camera, 1, null);
+                if (!info || !this._silScene.children.length) return null;
+                for (const holder of info.ms._modelInstances.values()) {
+                    const obj = holder && holder.object;
+                    if (!obj || !obj.visible || !obj.parent) continue;
+                    const ch = holder.character;
+                    if (!ch || ch._eventId >= R.PROP_EVENT_BASE) continue;
+                    if (ch === root.$gamePlayer) continue;
+                    const oe = obj.matrixWorld ? obj.matrixWorld.elements : null;
+                    const ox = oe ? oe[12] : obj.position.x, oz = oe ? oe[14] : obj.position.z;
+                    if ((ox - info.px) * (ox - info.px) + (oz - info.pz) * (oz - info.pz) <= 144) info.addHolder(obj, false);
+                }
+                const prevRT = renderer.getRenderTarget();
+                try {
+                    renderer.setRenderTarget(null);
+                    const p = renderer.compileAsync(this._silScene, camera, this._silScene);
+                    renderer.setRenderTarget(prevRT);
+                    return (p && typeof p.then === "function") ? p : Promise.resolve();
+                } catch (_) {
+                    renderer.setRenderTarget(prevRT);
+                    return null;
+                }
+            },
+            render(renderer, scene, camera) {
+                if (R.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera || WGPU.isEditor()) return;
+                if (WGPU._inPortraitPass || (WGPU.PlanarMirror && WGPU.PlanarMirror._capturing)
+                    || (WGPU.EnvProbe && WGPU.EnvProbe._capturing) || (WGPU.Shadows && WGPU.Shadows._inDepthPass)) return;
+                if (renderer.getRenderTarget && renderer.getRenderTarget()) return;
+                const ss = typeof root.SceneManager !== "undefined" && root.SceneManager && root.SceneManager._scene && root.SceneManager._scene._spriteset;
+                const r3 = ss && ss._reactor3d;
+                const ms = r3 && r3.scene;
+                if (!ms || ms._scene !== scene || !ms._modelInstances) return;
+                if (r3.camera && r3.camera.eye) return;
+                if (!this._ensure(renderer)) return;
+                this._read(renderer);
+                const turn = R.OutlineWatch.turn(ms);
+                if (!turn) return;
+                const T = root.THREE;
+                const silList = this._silScene.children, asked = [];
+                const info = this._populateSil(scene, camera, turn, asked);
+                if (!info) return;
+                const { px, pz, addHolder, rev } = info;
+                const playerHolder = ms._modelInstances.get("p");
+                const playerObj = playerHolder && playerHolder.object;
                 if (R.bladesBefore) R.bladesBefore(scene, camera, px, pz, blades => {
                     const bent = WGPU.Materials && WGPU.Materials._foliagePosNode;
                     if (!bent) return;
@@ -10013,7 +10138,10 @@
                                 markCurrentBundleDirty();
                                 return;
                             }
-                            if ((WGPU._streamRevealMs || 0) >= 2.5 || (WGPU._streamRevealCount || 0) >= 6) {
+                            const weakRev = !!(R.isWeakGpu && R.isWeakGpu());
+                            const isHeavyArrayMat = !!(material && (material._rrGArray || material._rrPieceMaps || material._rrLBase0));
+                            const maxRevCount = weakRev ? (isHeavyArrayMat ? 1 : 2) : 6;
+                            if ((WGPU._streamRevealMs || 0) >= 2.5 || (WGPU._streamRevealCount || 0) >= maxRevCount) {
                                 markCurrentBundleDirty();
                                 return;
                             }

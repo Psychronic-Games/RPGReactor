@@ -956,7 +956,6 @@
         .media-surfaces-panel .rr-modal-title { flex: 1; min-width: 0; font-size: 13px; }
         .media-surfaces-body { flex: 1; min-height: 0; padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
         .media-surfaces-body > * { flex-shrink: 0; }
-        .media-surfaces-help { margin: 0; color: var(--color-text-muted); font-size: 11px; line-height: 1.5; }
         .media-surfaces-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--color-text-muted); font-size: 12px; border: 1px dashed var(--color-border-input); border-radius: var(--radius-lg); }
         .media-surface-card { min-width: 0; overflow: hidden; background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
         .media-surface-card:hover, .media-surface-card:focus-within { border-color: var(--color-accent-border-strong); }
@@ -5881,6 +5880,7 @@
             text-overflow: ellipsis;
             white-space: nowrap;
         }
+        #particles-panel .lit-row > span:first-child { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; }
         .lit-input, .lit-select {
             width: 100%;
             min-width: 0;
@@ -6678,7 +6678,6 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .lit-component-add { display:flex; gap:6px; min-width:0; }
 .lit-component-add > select { flex:1; min-width:0; }
 .lit-component-add > button,.lit-component-remove { padding:4px 7px; font-size:11px; }
-.lit-component-hint { color:var(--color-text-muted); font-size:11px; line-height:1.4; }
 
 /* Battle room and sequence authoring follow the database's themed controls. */
 .rr-battle-toolbar { display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0; }
@@ -6993,7 +6992,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .r3d-ffield input[type="range"] { flex: 1 1 0; min-width: 0; margin: 0; accent-color: var(--color-accent); }
 .r3d-fvalue { flex: 0 0 42px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--color-text); }
 .r3d-fcheck { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; color: var(--color-text); cursor: pointer; white-space: nowrap; }
-.r3d-fcheck > input { margin: 0; }
+.r3d-fcheck > input { margin: 0; flex: none; }
 .r3d-fseg { display: flex; flex: 1 1 0; min-width: 0; height: 26px; border: 1px solid var(--color-border-input); border-radius: 3px; overflow: hidden; }
 .r3d-fseg > button { flex: 1 1 0; min-width: 0; padding: 0 4px; border: 0; border-left: 1px solid var(--color-border-input); background: var(--color-bg-input);
     color: var(--color-text); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -7778,6 +7777,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-build-gadd { margin-top: 6px; }
 .rr-build-gadd > summary { display: inline-block; cursor: pointer; list-style: none; padding: 4px 10px; margin-bottom: 6px; }
 .rr-build-gadd > summary::-webkit-details-marker { display: none; }
+.rr-build-gadd > .rr-build-note { margin: 8px 0 4px; }
 .rr-build-fpetal-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-end; }
 
 /* Map Properties: a card's named groups, and a line saying what a group does */

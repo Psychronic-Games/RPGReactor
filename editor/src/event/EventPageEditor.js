@@ -421,7 +421,7 @@ class EventPageEditor {
     renderCharacterPreview(section, page) {
         const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         let image = page.image;
-        const canvas = section.querySelector('.character-preview-canvas');
+        let canvas = section.querySelector('.character-preview-canvas');
         if (!canvas) return;
 
         // Clear any existing animation interval. The instance-level handle
@@ -438,6 +438,17 @@ class EventPageEditor {
         }
 
         this._disposeModelPreview();
+        // A canvas that drew a model has lost its context for good and can draw nothing after it (Chromium puts a
+        // broken-page face there): each look starts on a canvas of its own.
+        if (canvas._rrDrewModel && canvas.cloneNode) {
+            canvas._rrSizeWatch?.disconnect();
+            const fresh = canvas.cloneNode(false);
+            // As the section first makes it: the preview then measures it again and sets its own proportions.
+            fresh.width = 192;
+            fresh.height = 88;
+            canvas.replaceWith(fresh);
+            canvas = fresh;
+        }
         // A model preview sizes itself (watchSize); a picture is drawn again for the new size.
         this._redrawOnResize(canvas, () => {
             if (this._modelPreviewRenderer && this._modelPreviewRenderer.domElement === canvas) return;
@@ -743,16 +754,6 @@ class EventPageEditor {
         const page = editor && editor.currentEvent && editor.currentEvent.pages[editor.currentPageIndex];
         if (!section || !page) return;
         this._sizeImageSection(section);
-        // A canvas that drew a model cannot draw a picture afterwards: each look starts on a canvas of its own.
-        const canvas = section.querySelector('.character-preview-canvas');
-        if (canvas) {
-            this._disposeModelPreview();
-            const fresh = canvas.cloneNode(false);
-            // As the section first makes it: the preview then measures it again and sets its own proportions.
-            fresh.width = 192;
-            fresh.height = 88;
-            canvas.replaceWith(fresh);
-        }
         this.renderCharacterPreview(section, page);
     }
 
@@ -1511,6 +1512,7 @@ class EventPageEditor {
             if (model.variant && typeof ModelVariantsPanel !== 'undefined') ModelVariantsPanel.wear(mesh, project.path, model.name, model.variant);
             scene.add(object);
             const camera = Reactor3D.createCamera({ fov: 35 });
+            canvas._rrDrewModel = true;
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
             renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
             if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1683,8 +1685,8 @@ class EventPageEditor {
                 // Reactor's own: only a page that uses it carries it.
                 if (field === 'rrSit' && !page.rrSit) delete page.rrSit;
 
-                // If stepAnime changed, update the character preview animation
-                if (field === 'stepAnime') {
+                // If stepAnime changed, update the character preview animation (a model's preview plays the same either way).
+                if (field === 'stepAnime' && !this._modelPreviewRenderer) {
                     const imageSection = document.querySelector('.event-section.image-section');
                     if (imageSection) {
                         this.renderCharacterPreview(imageSection, page);

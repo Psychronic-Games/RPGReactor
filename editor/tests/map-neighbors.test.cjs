@@ -234,7 +234,7 @@ test('the panel offers the maps past each side, and the words are in every langu
     const locales = Object.keys(context.RR_DEEP_TEXT_TRANSLATIONS);
     assert.equal(locales.length, 17);
     for (const locale of locales) {
-        for (const phrase of ['Neighboring Maps', 'Walk past the border on a side to enter the map chosen there.', 'Shift (tiles)', 'Shift slides a neighbor along its border: down on East and West, right on North and South.']) {
+        for (const phrase of ['Neighboring Maps', 'Shift (tiles)', 'Shift slides a neighbor along its border: down on East and West, right on North and South.']) {
             assert.ok(context.RR_DEEP_TEXT_TRANSLATIONS[locale][phrase], `${locale}: ${phrase}`);
         }
     }

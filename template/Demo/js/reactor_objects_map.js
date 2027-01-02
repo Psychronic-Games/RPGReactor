@@ -5063,11 +5063,27 @@ Game_Event.prototype.movesOffScreen = function() {
     return !!data && data.rrOffScreen === true;
 };
 
+/**
+ * Whether the 3D camera sees where it stands. A view down a street or a corridor reaches far past the one screen
+ * each way `isNearTheScreen` counts from the flat map, and what walked there stood frozen in plain sight.
+ */
+Game_Event.prototype.isInView3D = function() {
+    if (typeof Reactor3D === "undefined" || !Reactor3D.activeCamera || !Reactor3D.shouldRender3D($dataMap)) return false;
+    const camera = Reactor3D.activeCamera(), at = camera && camera.position;
+    if (!at || Math.hypot(at.x - this._realX - 0.5, at.z - this._realY - 0.5) > Game_Event.VIEW_REACH_3D) return false;
+    const spot = Game_Event._viewSpot || (Game_Event._viewSpot = {});
+    if (!Reactor3D.projectToScreen(camera, this._realX + 0.5, Reactor3D.characterGround($dataMap, this), this._realY + 0.5, spot) || !spot.visible) return false;
+    const mx = Graphics.width * 0.1, my = Graphics.height * 0.1;
+    return spot.x >= -mx && spot.x <= Graphics.width + mx && spot.y >= -my && spot.y <= Graphics.height + my;
+};
+/** How far from the camera, in tiles, an event in view still moves by itself. */
+Game_Event.VIEW_REACH_3D = 60;
+
 Game_Event.prototype.updateSelfMovement = function() {
     if (
         !this._locked &&
-        (this.isNearTheScreen() || this.movesOffScreen()) &&
-        this.checkStop(this.stopCountThreshold())
+        this.checkStop(this.stopCountThreshold()) &&
+        (this.isNearTheScreen() || this.movesOffScreen() || this.isInView3D())
     ) {
         switch (this._moveType) {
             case 1:

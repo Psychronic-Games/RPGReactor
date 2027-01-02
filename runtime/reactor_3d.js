@@ -11494,9 +11494,11 @@ Reactor3D.roomFor = function(mapData) {
         skyScrollY: scroll(room.skyScrollY),
         skyUnlit: room.skyUnlit === true,
         // "stream": the sky runs past from ahead to behind, as seen from a ship under way, toward `skyHeading`
-        // (degrees, 0 up the map, clockwise) at `skySpeed` degrees a second abeam. Else it turns by its scroll.
+        // (degrees, 0 up the map, clockwise), tipped up by `skyClimb` (90 straight up, -90 straight down), at
+        // `skySpeed` degrees a second abeam. Else it turns by its scroll.
         skyMotion: room.skyMotion === "stream" ? "stream" : "",
         skyHeading: Number.isFinite(Number(room.skyHeading)) ? ((Number(room.skyHeading) % 360) + 360) % 360 : 0,
+        skyClimb: Number.isFinite(Number(room.skyClimb)) ? Math.max(-90, Math.min(90, Number(room.skyClimb))) : 0,
         skySpeed: room.skySpeed !== undefined && Number.isFinite(Number(room.skySpeed)) ? Math.max(0, Math.min(180, Number(room.skySpeed))) : 8,
         cliff: typeof room.cliff === "string" ? room.cliff.trim() : this.GROUND_CLIFF,
         cliffSlope: this.clampCliffSlope(room.cliffSlope),
@@ -11519,7 +11521,7 @@ Reactor3D.skyFor = function(mapData) {
     const room = this.roomFor(mapData);
     if (room && room.sky) {
         const sky = { name: room.sky, scrollX: room.skyScrollX, scrollY: room.skyScrollY, unlit: !!room.skyUnlit };
-        if (room.skyMotion) { sky.motion = room.skyMotion; sky.heading = room.skyHeading; sky.speed = room.skySpeed; }
+        if (room.skyMotion) { sky.motion = room.skyMotion; sky.heading = room.skyHeading; sky.climb = room.skyClimb; sky.speed = room.skySpeed; }
         return sky;
     }
     const name = mapData && typeof mapData.parallaxName === "string" ? mapData.parallaxName.trim() : "";
@@ -12707,7 +12709,10 @@ Reactor3D.setSkyMotion = function(mesh, sky, width, height) {
     if (!on) return;
     // (Upright on the left as on the right, and to and fro overhead and underfoot, so no edge of it shows.)
     const heading = (Number(sky.heading) || 0) * Math.PI / 180, around = Math.max(2, this.SKY_REPEATS * wide / high);
-    stream.way.set(Math.sin(heading), 0, -Math.cos(heading), 1);
+    const climb = (Number(sky.climb) || 0) * Math.PI / 180, flat = Math.cos(climb);
+    // The line of travel, and in w the heading (radians, over 1): straight up or down the line itself no longer says it.
+    const turned = ((heading % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    stream.way.set(Math.sin(heading) * flat, Math.sin(climb), -Math.cos(heading) * flat, 1 + turned);
     stream.lay.x = around;
     stream.lay.y = 2 * Math.PI / around * wide / high;
     state.driftX = (Number(sky.speed) || 0) * Math.PI / 180 / 60 / stream.lay.y;
@@ -12720,8 +12725,8 @@ Reactor3D.SKY_STREAM_GLSL = [
     "\tvec3 dir = normalize(ray);",
     "\tfloat along = clamp(dot(dir, rrSkyWay.xyz), -0.99999, 0.99999);",
     "\tfloat off = sqrt(1.0 - along * along);",
-    "\tvec3 side = vec3(-rrSkyWay.z, 0.0, rrSkyWay.x);",
-    "\tfloat turn = atan(dir.y, abs(dot(dir, side))) / 6.28318531 * rrSkyLay.x;",
+    "\tvec3 side = vec3(cos(rrSkyWay.w - 1.0), 0.0, sin(rrSkyWay.w - 1.0));",
+    "\tfloat turn = atan(dot(dir, cross(side, rrSkyWay.xyz)), abs(dot(dir, side))) / 6.28318531 * rrSkyLay.x;",
     "\tturn = abs(mod(turn + 0.5, 2.0) - 1.0);",
     "\tfloat run = 0.5 * log((1.0 + along) / (1.0 - along)) / rrSkyLay.y + rrSkyLay.z;",
     // The same scale both ways at every point (so one number, and no seam where the angle comes round).
@@ -18244,18 +18249,127 @@ Reactor3D.ShaderPrewarm = {
     enabled: true,
     _active: false,
     _done: false,
+    _prefetchToken: 0,
+    _prefetchStarted: false,
+    _schedulePrefetch(token) {
+        if (this._prefetchStarted || token !== this._prefetchToken) return;
+        if (typeof window === "undefined" || (window.reactor && (window.reactor.projectController || window.reactor.mapEditor3D))) return;
+        this._prefetchStarted = true;
+        setTimeout(() => { this._prefetchStartAssets(token); }, 80);
+    },
     begin() {
         if (!this.enabled || this._done || this._active || typeof document === "undefined") return Promise.resolve();
         if (typeof Reactor3D.isSupported === "function" && !Reactor3D.isSupported()) return Promise.resolve();
         this._active = true;
+        const token = ++this._prefetchToken;
         if (!this._expects) this._expects = this.expects3D().catch(() => false);
         return this._expects.then(expected => {
             // (Left the title meanwhile: the map loads what it needs itself.)
             if (!this._active || this._done) return;
             if (!expected) { this._done = true; this._active = false; return; }
             return Promise.all([Reactor3D.ensureLoaded(), Reactor3D.loadClassification()])
-                .then(() => { this._done = true; this._active = false; });
+                .then(() => {
+                    this._done = true;
+                    this._active = false;
+                    // Gently prefetch starting party & nearby start-map 3D GLBs during Title-Screen idle
+                    // so clicking New Game finds templates already parsed in Reactor3D._glbCache!
+                    this._schedulePrefetch(token);
+                });
         }).catch(() => { this._active = false; });
+    },
+    _isOnTitle() {
+        if (typeof SceneManager === "undefined" || !SceneManager || !SceneManager._scene) return false;
+        if (typeof Scene_Map !== "undefined" && SceneManager._scene instanceof Scene_Map) return false;
+        if (typeof Scene_Battle !== "undefined" && SceneManager._scene instanceof Scene_Battle) return false;
+        return true;
+    },
+    _readJsonQuiet(url) {
+        return new Promise(resolve => {
+            if (typeof XMLHttpRequest === "undefined") { resolve(null); return; }
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", url);
+            xhr.overrideMimeType("application/json");
+            xhr.onload = () => {
+                try { resolve(xhr.status < 400 ? JSON.parse(xhr.responseText) : null); } catch (e) { resolve(null); }
+            };
+            xhr.onerror = () => resolve(null);
+            xhr.send();
+        });
+    },
+    async _prefetchStartAssets(token) {
+        if (token !== this._prefetchToken || !this._isOnTitle()) return;
+        if (typeof Reactor3D.loadModel !== "function" || typeof $dataSystem === "undefined" || !$dataSystem) return;
+        if (typeof Reactor3D.loadDatabaseSidecar === "function") {
+            try { Reactor3D.loadDatabaseSidecar(); } catch (_) {}
+        }
+        // Wait briefly if Database.r3d.json is loading via async XHR (instant on NW.js).
+        for (let w = 0; w < 20 && Reactor3D._databaseSidecarState === "loading"; w++) {
+            if (token !== this._prefetchToken || !this._isOnTitle()) return;
+            await new Promise(r => setTimeout(r, 25));
+        }
+        if (token !== this._prefetchToken || !this._isOnTitle()) return;
+        const specs = [];
+        const seen = new Set();
+        const pushSpec = raw => {
+            if (!raw || typeof raw !== "object") return;
+            const normIn = raw.name ? raw : (raw.model ? Object.assign({ name: raw.model }, raw) : null);
+            if (!normIn) return;
+            const spec = typeof Reactor3D.normalizeModelSpec === "function" ? Reactor3D.normalizeModelSpec(normIn) : normIn;
+            if (!spec || !spec.name) return;
+            const key = typeof Reactor3D.modelCacheKey === "function"
+                ? Reactor3D.modelCacheKey(spec.name, spec.ext, spec.file)
+                : String(spec.name);
+            if (seen.has(key)) return;
+            if (Reactor3D._glbCache && Reactor3D._glbCache[key]) return;
+            seen.add(key);
+            specs.push(spec);
+        };
+        // 1. Starting party actors (highest priority — used on New Game and most maps).
+        const members = Array.isArray($dataSystem.partyMembers) ? $dataSystem.partyMembers : [];
+        if (typeof Reactor3D.databaseModelSpec === "function") {
+            for (let i = 0; i < members.length && i < 8; i++) {
+                pushSpec(Reactor3D.databaseModelSpec("actors", members[i]));
+            }
+        }
+        // 2. Nearest unique prop/event models on the starting 3D map (up to 6).
+        const startId = $dataSystem.startMapId | 0;
+        if (startId > 0) {
+            const sidecar = await this._readJsonQuiet("data/Map" + String(startId).padStart(3, "0") + ".r3d.json");
+            if (token !== this._prefetchToken || !this._isOnTitle()) return;
+            if (sidecar && typeof sidecar === "object") {
+                const sx = Number($dataSystem.startX) || 0, sy = Number($dataSystem.startY) || 0;
+                const mapCands = [];
+                if (Array.isArray(sidecar.props)) {
+                    for (let i = 0; i < sidecar.props.length; i++) {
+                        const p = sidecar.props[i];
+                        if (!p || (!p.name && !p.model)) continue;
+                        const dx = (Number(p.x) || 0) - sx, dy = (Number(p.y) || 0) - sy;
+                        mapCands.push({ d2: dx * dx + dy * dy, spec: p });
+                    }
+                }
+                mapCands.sort((a, b) => a.d2 - b.d2);
+                const beforeMap = specs.length;
+                for (let i = 0; i < mapCands.length && (specs.length - beforeMap) < 10; i++) {
+                    pushSpec(mapCands[i].spec);
+                }
+                if (sidecar.events && typeof sidecar.events === "object" && (specs.length - beforeMap) < 10) {
+                    for (const evId in sidecar.events) {
+                        const pages = sidecar.events[evId];
+                        const first = Array.isArray(pages) ? pages[0] : (pages && pages[0]);
+                        if (first && (first.name || first.model)) pushSpec(first);
+                        if ((specs.length - beforeMap) >= 10) break;
+                    }
+                }
+            }
+        }
+        // Gentle idle trickle: 1 GLB at a time with 24 ms breathing room so the Title Screen stays locked 60 fps.
+        for (let i = 0; i < specs.length; i++) {
+            if (token !== this._prefetchToken || !this._isOnTitle()) return;
+            const sp = specs[i];
+            try { await Reactor3D.loadModel(sp.name, sp.ext, sp.file, sp.texture); } catch (_) {}
+            if (token !== this._prefetchToken || !this._isOnTitle()) return;
+            await new Promise(r => setTimeout(r, 24));
+        }
     },
     /**
      * Whether the starting map is 3D or, in a game on disk, any map's sidecar says 3D. A "no" costs nothing but the
@@ -18287,12 +18401,14 @@ Reactor3D.ShaderPrewarm = {
     },
     cancel() {
         this._active = false;
+        this._prefetchToken++;
     },
     tick() {
         if (!this.enabled || !this._active || this._done) return false;
         if (Reactor3D.isLoaded && Reactor3D.isLoaded()) {
             this._done = true;
             this._active = false;
+            this._schedulePrefetch(this._prefetchToken);
         }
         return false;
     }

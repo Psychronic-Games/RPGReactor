@@ -1955,7 +1955,7 @@ class TerrainManager {
         const map = this.currentMap(), elevation = this.elevation();
         const room = elevation && map ? elevation.room(map) : null;
         return room ? { height: room.height, shape: room.shape || 'box', floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY,
-            skyUnlit: !!room.skyUnlit, skyMotion: room.skyMotion || '', skyHeading: room.skyHeading || 0, skySpeed: room.skySpeed ?? 8,
+            skyUnlit: !!room.skyUnlit, skyMotion: room.skyMotion || '', skyHeading: room.skyHeading || 0, skyClimb: room.skyClimb || 0, skySpeed: room.skySpeed ?? 8,
             floorTint: room.floorTint || '', floorScale: room.floorScale || 1 } : null;
     }
 

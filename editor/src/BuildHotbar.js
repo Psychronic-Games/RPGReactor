@@ -619,7 +619,6 @@ class BuildHotbar {
         };
         const facing = rot => `<div class="rr-build-facing">${[[2, '↑'], [3, '→'], [0, '↓'], [1, '←']].map(([r, arrow]) => `<button type="button" class="rr-build-chip rr-build-rot" data-rot="${r}" aria-pressed="${r === rot}">${arrow}</button>`).join('')}<span class="rr-build-note" title="${escape(this._t('pieces.turn'))}">R</span></div>`;
         // How a drag lays pieces, as the 2D map's pen, line and rectangle; a rectangle fills or lines its edge.
-        const DRAW_HINT = { brush: 'Drag over the cells to lay a piece on each one.', line: 'Drag from one end to the other for a straight run.', rect: 'Drag from corner to corner. Walls make a room; floors fill it.' };
         const drawCard = () => {
             // Ctrl held draws a rectangle whatever is chosen: the Rectangle chip lights while it is held.
             const chips = [['brush', 'Brush', 'drawBrush'], ['line', 'Line', 'drawLine'], ['rect', 'Rectangle', 'drawRect']].map(([value, label, icon]) =>
@@ -629,7 +628,7 @@ class BuildHotbar {
                 // A wall's line off the grid: one straight wall, or a staircase of cells.
                 : manager.drawShape === 'line' && PieceBuilderManager.DIAGONAL_KINDS.includes(s.kind) ? `<div class="rr-build-finishes rr-build-diagonals">${[['straight', 'Straight', 'diagStraight'], ['stepped', 'Stepped', 'diagStepped']].map(([value, label, icon]) =>
                     `<button type="button" class="rr-build-chip rr-build-diagonal" data-diagonal="${value}" aria-pressed="${manager.diagonal === value}" title="${escape(tt(value === 'straight' ? 'A slanting line is one smooth wall.' : 'A slanting line steps from cell to cell.'))}">${this.icon(icon, 16)}<span>${escape(tt(label))}</span></button>`).join('')}</div>` : '';
-            return section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chips}</div>${fills}<div class="rr-build-note rr-build-wrap">${escape(tt(DRAW_HINT[manager.drawShape] || DRAW_HINT.brush))}</div>`, tt('Ctrl: Rectangle'));
+            return section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chips}</div>${fills}`, tt('Ctrl: Rectangle'));
         };
         // The level built at or stood at: a step down, the number, a step up (a floor, a block and a shape by quarters).
         const levelRow = (value, step) => `<div class="rr-build-levelrow"><button type="button" class="rr-btn-secondary rr-build-level-step" data-step="-1" aria-label="${escape(tt('Down a step'))}" title="${escape(tt('Down a step'))} (Q)">−</button>`
@@ -639,8 +638,7 @@ class BuildHotbar {
         if (s.kind === 'many') {
             head = this._t('build.selectedMany', { count: s.count });
             // Keep it: the selection as a structure, stamped again anywhere from the Blueprint slot.
-            const keep = `<button type="button" class="rr-btn-secondary rr-build-save-structure rr-build-wide-button">${this.icon('blueprint', 16)}<span>${escape(tt('Save as structure…'))}</span></button>`
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('Reuse it anywhere from the Blueprint slot.'))}</div>`;
+            const keep = `<button type="button" class="rr-btn-secondary rr-build-save-structure rr-build-wide-button">${this.icon('blueprint', 16)}<span>${escape(tt('Save as structure…'))}</span></button>`;
             // The parts of what is selected, a material each: a row per part, then one for them all. One part alone is the plain card.
             const pieces = manager.selectionPieces ? manager.selectionPieces() : [];
             const parts = manager.selectionParts ? manager.selectionParts() : [];
@@ -659,25 +657,21 @@ class BuildHotbar {
             const sized = pieces.filter(piece => PieceBuilderManager.SIZED_KINDS.includes(piece.kind));
             const heights = new Map(); for (const piece of sized) heights.set(piece.height || 5, (heights.get(piece.height || 5) || 0) + 1);
             const common = [...heights.entries()].sort((a, b) => b[1] - a[1])[0];
-            const heightCard = sized.length ? section(tt('Size'), slide('rr-build-height', tt('Height'), common ? common[0] : 5, 0.5, 40, 0.25, 'height', 'y', 0)
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('Every wall, doorway and window selected; floors and roofs above them rise with them.'))}</div>`, heights.size > 1 ? tt('mixed') : '') : '';
-            body = lead(this._t(parts.length > 1 ? 'build.parts.hint' : 'build.manyHint')) + section(tt('Height off the ground (Z)'), levelRow(lowest, 0.25), tt('lowest')) + heightCard + section(tt('Structure'), keep) + materials
+            const heightCard = sized.length ? section(tt('Size'), slide('rr-build-height', tt('Height'), common ? common[0] : 5, 0.5, 40, 0.25, 'height', 'y', 0), heights.size > 1 ? tt('mixed') : '') : '';
+            body = section(tt('Height off the ground (Z)'), levelRow(lowest, 0.25), tt('lowest')) + heightCard + section(tt('Structure'), keep) + materials
                 + section(this._t('build.finish'), finishes(held[0] || null, differ), parts.length > 1 ? (hand ? this.partName(hand.key) : this._t('build.parts.all')) : '');
             foot = `<button type="button" class="rr-btn-secondary rr-build-turn-all">${this.icon('turn', 16)}<span>${tt('Turn')}</span></button><button type="button" class="rr-btn-secondary rr-build-duplicate" title="Ctrl+D">${escape(tt('Duplicate'))}</button><button type="button" class="rr-btn-secondary rr-build-remove">${this._t('build.remove')}</button>`;
         } else if (s.kind === 'select') {
             head = this._t('build.select');
-            body = lead(this._t('build.nothingSelected')) + lead(this._t('build.boxHint'));
+            body = lead(this._t('build.boxHint'));
         } else if (s.kind === 'hammer') {
             head = this._t('build.hammer');
             // Its own drawing (not the slot before it), and which pieces it takes.
-            const ERASE_HINT = { brush: 'Drag over pieces to take them away.', line: 'Drag from one end to the other: everything along the line goes.', rect: 'Drag from corner to corner: everything in the rectangle goes.' };
             const chips = [['brush', 'Brush', 'drawBrush'], ['line', 'Line', 'drawLine'], ['rect', 'Rectangle', 'drawRect']].map(([value, label, icon]) =>
                 `<button type="button" class="rr-build-chip rr-build-edraw${value === 'rect' && this._ctrlHeld ? ' is-held' : ''}" data-draw="${value}" aria-pressed="${manager.eraseShape === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`).join('');
             const onlyChip = (value, label) => `<button type="button" class="rr-build-chip rr-build-eonly" data-value="${value}" aria-pressed="${(manager.eraseOnly || '') === value}"><span>${escape(tt(label))}</span></button>`;
-            body = lead(this._t('build.hammerHint'))
-                + section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chips}</div><div class="rr-build-note rr-build-wrap">${escape(tt(ERASE_HINT[manager.eraseShape] || ERASE_HINT.brush))}</div>`, tt('Ctrl: Rectangle'))
-                + section(tt('Only'), `<div class="rr-build-finishes rr-build-pair">${onlyChip('', 'Everything')}${onlyChip('walls', 'Walls and openings')}${onlyChip('floors', 'Floors and stairs')}${onlyChip('roofs', 'Roofs')}${onlyChip('shapes', 'Shapes')}${onlyChip('rocks', 'Rocks')}</div>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Take the roof off a house, or clear the walls and keep the floor.'))}</div>`);
+            body = section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chips}</div>`, tt('Ctrl: Rectangle'))
+                + section(tt('Only'), `<div class="rr-build-finishes rr-build-pair">${onlyChip('', 'Everything')}${onlyChip('walls', 'Walls and openings')}${onlyChip('floors', 'Floors and stairs')}${onlyChip('roofs', 'Roofs')}${onlyChip('shapes', 'Shapes')}${onlyChip('rocks', 'Rocks')}</div>`);
         } else if (s.kind === 'blueprint') {
             const plans = manager.structures(true);
             head = this._t('build.blueprint');
@@ -705,15 +699,15 @@ class BuildHotbar {
             const sizeChips = value => `<div class="rr-build-finishes rr-build-stampsize">${[1, 2, 3, 4].map(n => `<button type="button" class="rr-build-chip rr-build-stampscale" data-value="${n}" aria-pressed="${value === n}">×${n}</button>`).join('')}</div>`;
             if (!plans.length) body = lead(this._t('build.noBlueprints'));
             else if (!moving) {
-                body = lead(this._t('build.blueprintHint')) + modes
+                body = modes
                     + section(tt('Plan'), `<div class="rr-build-plan-grid">${tiles}</div>`, plans.find(plan => plan.file === manager.structure)?.name || '')
                     + section(this._t('build.direction'), facing(manager.rot || 0))
-                    + section(tt('Size'), sizeChips(manager.stampScale || 1) + `<div class="rr-build-note rr-build-wrap">${escape(tt('Times the plan\'s own size.'))}</div>`);
+                    + section(tt('Size'), sizeChips(manager.stampScale || 1));
             } else {
                 const held = !!manager.selectedGroup, scale = record ? record.scale : 1;
                 const button = (cls, label, title, icon) => `<button type="button" class="rr-btn-secondary ${cls}"${title ? ` title="${escape(title)}"` : ''}${held ? '' : ' disabled'}>${icon ? this.icon(icon, 16) : ''}<span>${escape(label)}</span></button>`;
                 const nudge = (dx, dy, arrow, key) => `<button type="button" class="rr-btn-secondary rr-build-nudge" data-dx="${dx}" data-dy="${dy}" title="${escape(key)} (${escape(tt('Shift: 5 tiles'))})" aria-label="${escape(key)}"${held ? '' : ' disabled'}>${arrow}</button>`;
-                body = lead(escape(tt(held ? 'Drag it, or use the buttons. Click another building to pick that one up.' : 'Click a building on the map to pick it up.'))) + modes
+                body = (held ? '' : lead(escape(tt('Click a building on the map to pick it up.')))) + modes
                     + section(tt('Building'), `<div class="rr-build-actions">${button('rr-build-bpturn', tt('Turn'), 'R', 'turn')}${button('rr-build-bpdelete', this._t('build.remove'), 'Delete')}</div>`
                         + `<div class="rr-build-subhead">${escape(tt('Nudge'))}</div><div class="rr-build-nudges">${nudge(0, -1, '↑', '↑')}${nudge(-1, 0, '←', '←')}${nudge(1, 0, '→', '→')}${nudge(0, 1, '↓', '↓')}</div>`
                         + (record ? `<div class="rr-build-subhead">${escape(tt('Size'))}</div>` + sizeChips(scale).replace(/rr-build-stampscale/g, 'rr-build-bpscale') : ''));
@@ -727,10 +721,6 @@ class BuildHotbar {
             const rot = piece ? (s.shape ? Math.round(((piece.angle || 0) / 90) % 4) : piece.rot) : (s.shape ? 0 : manager.rot);
             let advanced = '';
             const isRoundFloor = !piece && kind === 'floor' && manager.floorShape === 'round';
-            body += lead(piece ? this._t('build.hint.edit') : kind === 'rock' ? this._t('build.rock.hint') : s.shape ? this._t('build.hint.place') : isRoundFloor ? escape(tt('Smooth circular floor slab with clean edges. Click to place, or drag across tiles to size.')) : escape(tt('Click to place one. Drag to draw, as the Draw card below is set.')));
-            // Windows, doorways, panes and doors go into a wall pointed at; a wall fills an opening.
-            if (!piece && PieceBuilderManager.OPENINGS.includes(kind)) body += lead(escape(tt('Point at a wall to set it into the wall, where you point. The wall\'s material and height are kept.')));
-            if (!piece && kind === 'wall') body += lead(escape(tt('Point at a window or doorway to wall it up.')));
             // A rock: sizes to start from, the one in use lit; in hand, whether each rock of a drag varies.
             let rockPresets = '';
             if (kind === 'rock') {
@@ -757,18 +747,15 @@ class BuildHotbar {
                 if (isRoundFloor) {
                     const diam = manager.floorDiameter || 6;
                     body += section(tt('Size'), slide('rr-build-fdiam', tt('Diameter'), diam, 1, 60, 1, 'diameter', 'x', Math.max(12, diam))
-                        + `<div class="rr-build-finishes rr-build-floorbrush">${[2, 4, 6, 8, 12, 16, 24, 34].map(n => `<button type="button" class="rr-build-chip rr-build-fdiam-preset" data-value="${n}" aria-pressed="${diam === n}">${n}</button>`).join('')}</div>`
-                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Smooth circular floor slab with clean edges. Click to place, or drag across tiles to size.'))}</div>`);
+                        + `<div class="rr-build-finishes rr-build-floorbrush">${[2, 4, 6, 8, 12, 16, 24, 34].map(n => `<button type="button" class="rr-build-chip rr-build-fdiam-preset" data-value="${n}" aria-pressed="${diam === n}">${n}</button>`).join('')}</div>`);
                 } else {
-                    body += section(tt('Size'), `<div class="rr-build-finishes rr-build-floorbrush">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="rr-build-chip rr-build-fbrush" data-value="${n}" aria-pressed="${manager.floorBrush === n}">${n}×${n}</button>`).join('')}</div>`
-                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Tiles laid at each click; a Line of floor is this wide. Switch Floor Shape to Round for smooth circular floors.'))}</div>`);
+                    body += section(tt('Size'), `<div class="rr-build-finishes rr-build-floorbrush">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="rr-build-chip rr-build-fbrush" data-value="${n}" aria-pressed="${manager.floorBrush === n}">${n}×${n}</button>`).join('')}</div>`);
                 }
             }
             // A wall's, a pane's or a pillar's height: a storey (5) unless set, a garden wall lower, a hall higher.
             if (PieceBuilderManager.HEIGHT_KINDS.includes(kind)) {
                 const tall = piece ? (piece.height || PieceBuilderManager.defaultHeight(kind)) : manager.heightFor(kind);
-                body += section(tt('Size'), slide('rr-build-height', tt('Height'), tall, 0.5, 40, 0.25, 'height', 'y', 0)
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('In tiles. One floor of a building is 5; a character stands 3.'))}</div>`, tall === 5 ? tt('one floor') : '');
+                body += section(tt('Size'), slide('rr-build-height', tt('Height'), tall, 0.5, 40, 0.25, 'height', 'y', 0), tall === 5 ? tt('one floor') : tt('tiles'));
             }
             if (piece && !s.shape) {
                 const map = this.currentMap();
@@ -792,8 +779,7 @@ class BuildHotbar {
             if (kind === 'pillar' || kind === 'roof') {
                 const pillar = kind === 'pillar', value = pillar ? (piece ? piece.thick || 0.4 : manager.pillarThick) : (piece ? piece.rise || 1 : manager.roofRise);
                 const shown = pillar ? Math.round(value * 100) / 100 : value;
-                body += section(tt(pillar ? 'Shape' : 'Pitch¦roof'), `<label class="rr-build-range"><span>${tt(pillar ? 'Thickness' : 'Ridge height')}</span><input type="range" class="rr-build-pshape" data-key="${pillar ? 'thick' : 'rise'}" min="${pillar ? 0.1 : 0.25}" max="${pillar ? 1 : 6}" step="${pillar ? 0.05 : 0.25}" value="${value}" data-no-stepper><b class="rr-build-pshape-value">${shown}</b></label>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt(pillar ? 'Across, in tiles: 0.1 a pole, 1 a column a tile wide.' : 'In tiles over the eaves: 1 is a 45° gable; less a flat roof, more a steep one.'))}</div>`);
+                body += section(tt(pillar ? 'Shape' : 'Pitch¦roof'), `<label class="rr-build-range"><span>${tt(pillar ? 'Thickness' : 'Ridge height')}</span><input type="range" class="rr-build-pshape" data-key="${pillar ? 'thick' : 'rise'}" min="${pillar ? 0.1 : 0.25}" max="${pillar ? 1 : 6}" step="${pillar ? 0.05 : 0.25}" value="${value}" data-no-stepper><b class="rr-build-pshape-value">${shown}</b></label>`);
             }
             if (kind === 'door') body += this.doorSections(piece, section);
             if (kind === 'window') body += this.windowSections(piece, section);
@@ -1636,28 +1622,25 @@ class BuildHotbar {
         let body = '';
         const tt = text => this._tt(text);
         const escape = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-        const lead = text => `<div class="rr-build-note rr-build-wrap rr-build-lead">${text}</div>`;
+        const clickPoints = `<div class="rr-build-note rr-build-wrap">${escape(tt('Click points, then Enter'))}</div>`;
         const swatchOf = (cls, value, unset = false) => typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch(cls, value, false, unset) : `<input type="color" class="${cls}" value="${value}">`;
         const chipOf = (cls, data, label, on) => `<button type="button" class="rr-build-chip ${cls}" data-value="${escape(data)}" aria-pressed="${on}"><span>${escape(label)}</span></button>`;
         if (['raise', 'lower', 'smooth', 'flatten'].includes(slot)) {
-            body = note('terrain.hint.brush');
+            body = '';
             // Flatten draws a level bed along a Line, or a pad over a Rectangle, as well as under the brush; to a height of the author's choosing.
             if (slot === 'flatten') {
                 const chip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-fshape" data-value="${value}" aria-pressed="${(terrain.flattenShape || 'brush') === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
-                const hint = { brush: 'Drag to level the ground under the brush.', line: 'Drag from one end to the other: a level bed as wide as the brush.', rect: 'Drag from corner to corner: a level pad, for a building or a yard.' }[terrain.flattenShape || 'brush'];
-                body += section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chip('brush', 'Brush', 'drawBrush')}${chip('line', 'Line', 'drawLine')}${chip('rect', 'Rectangle', 'drawRect')}</div><div class="rr-build-note rr-build-wrap">${escape(tt(hint))}</div>`)
+                body += section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${chip('brush', 'Brush', 'drawBrush')}${chip('line', 'Line', 'drawLine')}${chip('rect', 'Rectangle', 'drawRect')}</div>`)
                     + section(tt('Height'), `<div class="rr-build-finishes rr-build-pair">${chipOf('rr-build-ffrom', 'click', tt('Where I first click'), terrain.flattenFrom !== 'height')}${chipOf('rr-build-ffrom', 'height', tt('This height'), terrain.flattenFrom === 'height')}</div>`
                         + `<div class="rr-build-levelrow"><input type="number" class="database-field-value rr-build-fheight-value" value="${Number(terrain.flattenHeight) || 0}" step="0.25"${terrain.flattenFrom === 'height' ? '' : ' disabled'}>`
                         + `<button type="button" class="rr-btn-secondary rr-build-fpick${terrain._pickHeight ? ' is-held' : ''}" title="${escape(tt('Click the ground to take its height'))}">${escape(tt(terrain._pickHeight ? 'Click the ground…' : 'Pick'))}</button><span class="rr-build-note">${escape(tt('tiles up'))}</span></div>`);
             }
             body += section(t('terrain.brush'), range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
                 + range('rr-build-tstrength', t('terrain.strength'), terrain.strength, 0.05, 2, 0.05, terrain.strength)
-                + (slot === 'lower' ? `<label class="rr-build-check"><input type="checkbox" class="rr-build-lwalk"${terrain.lowerSteep ? '' : ' checked'}> ${escape(tt('Keep banks walkable'))}</label>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Off: dig sheer sides, for a moat, a pit or a canyon.'))}</div>` : ''));
+                + (slot === 'lower' ? `<label class="rr-build-check"><input type="checkbox" class="rr-build-lwalk"${terrain.lowerSteep ? '' : ' checked'}> ${escape(tt('Keep banks walkable'))}</label>` : ''));
         } else if (slot === 'dunes') {
             const d = terrain.dunes, limit = typeof RRMapElevation !== 'undefined' && RRMapElevation.duneSettings ? RRMapElevation.duneSettings(d).height : d.height;
-            body = lead(tt('Drag to raise dunes: long ridges across the wind, gentle on one side, steep on the other.'))
-                + section(t('terrain.brush'), range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
+            body = section(t('terrain.brush'), range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
                     + range('rr-build-tstrength', t('terrain.strength'), terrain.strength, 0.05, 1, 0.05, terrain.strength))
                 + section(tt('Dunes'), range('rr-build-ddir', tt('Wind direction'), d.dir, 0, 359, 1, Math.round(d.dir) + '°')
                     + range('rr-build-dsize', tt('Ridge spacing'), d.size, 4, 40, 1, d.size)
@@ -1673,7 +1656,6 @@ class BuildHotbar {
             const types = terrain.groundTypes(), inHand = terrain.groundTypeInHand(), manager = this.manager();
             // How a drag paints, as the Build group's pieces and the Path tool draw.
             const drawChip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-gshape" data-value="${value}" aria-pressed="${(terrain.groundShape || 'brush') === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
-            const GROUND_HINT = { brush: 'Drag to paint under the brush.', line: 'Drag from one end to the other for a straight band as wide as the brush.', rect: terrain.groundRectFill === 'edge' ? 'Drag from corner to corner: its edge is painted, as wide as the brush\'s radius.' : 'Drag from corner to corner to fill it.' };
             const urlOf = name => ((manager?.materials?.() || []).find(entry => entry.name === name) || {}).url || '';
             const tile = inHand && typeof RRMaterialPopup !== 'undefined'
                 ? RRMaterialPopup.tile({ cls: 'rr-build-gmaterial', value: inHand.material, url: urlOf(inHand.material), blank: tt('None') }) : '';
@@ -1689,8 +1671,7 @@ class BuildHotbar {
             const brushRows = range('rr-build-tradius', t('terrain.radius'), terrain.radius, 1, 32, 0.5, terrain.radius)
                 + range('rr-build-tstrength', t('terrain.strength'), terrain.strength, 0.05, 1, 0.05, terrain.strength)
                 + range('rr-build-gsoft', tt('Soft edge'), terrain.groundSoft, 0, 1, 0.05, Math.round(terrain.groundSoft * 100) + '%')
-                + (erasing ? '' : range('rr-build-glevel', tt('Coverage'), terrain.groundLevel, 1, 9, 1, terrain.groundLevel)
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Strength is how fast a stroke builds up; Coverage how full the ground gets (9 is solid).'))}</div>`);
+                + (erasing ? '' : range('rr-build-glevel', tt('Coverage'), terrain.groundLevel, 1, 9, 1, terrain.groundLevel));
             // The ground in hand, changed everywhere it lies: shut until it is asked for, and it says so.
             const edit = inHand && !erasing ? fold('ground-edit', tt('Edit this ground'), escape(inHand.name || inHand.material),
                 `<div class="rr-build-note rr-build-wrap rr-build-gedit-note">${tt('Changes every place this ground is painted.')}</div>` + tile
@@ -1701,7 +1682,7 @@ class BuildHotbar {
                 + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gremove">${tt('Remove this ground')}</button></div>`) : '';
             // Paint by rule, as paint-ground.cjs does: a beach near water, snow up high, scree on the slopes.
             const rules = terrain.groundRules || {};
-            const ruleNum = (key, label, step, placeholder) => `<label class="rr-build-field"><span>${escape(tt(label))}</span><input type="number" class="database-field-value rr-build-grule" data-key="${key}" value="${rules[key] ?? ''}" step="${step}" placeholder="${escape(tt(placeholder))}"></label>`;
+            const ruleNum = (key, label, step, placeholder) => `<label class="rr-build-field"${/Slope/.test(key) ? ` title="${escape(tt('Slope is rise per tile: 0 flat, 1 a 45° bank.'))}"` : ''}><span>${escape(tt(label))}</span><input type="number" class="database-field-value rr-build-grule" data-key="${key}" value="${rules[key] ?? ''}" step="${step}" placeholder="${escape(tt(placeholder))}"></label>`;
             const waterChip = (value, label) => `<button type="button" class="rr-build-chip rr-build-gwater" data-value="${value}" aria-pressed="${(rules.water || '') === value}"><span>${escape(tt(label))}</span></button>`;
             const where = `<div class="rr-build-subhead">${escape(tt('Fill where…'))}</div>`
                 + `<div class="rr-build-position">${ruleNum('minHeight', 'Height from', 0.5, 'any')}${ruleNum('maxHeight', 'to', 0.5, 'any')}</div>`
@@ -1709,21 +1690,19 @@ class BuildHotbar {
                 + `<div class="rr-build-finishes rr-build-pair">${waterChip('', 'Any water')}${waterChip('near', 'Near water')}${waterChip('away', 'Away from water')}</div>`
                 + (rules.water ? ruleNum('waterReach', 'Within tiles', 1, '3') : '')
                 + range('rr-build-gpatchy', tt('Patchy'), rules.patchy || 0, 0, 1, 0.05, Math.round((rules.patchy || 0) * 100) + '%')
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('Slope is rise per tile: 0 flat, 1 a 45° bank.'))}</div>`
                 + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gfillwhere">${escape(tt(erasing ? 'Clear where these hold' : 'Fill where these hold'))}</button></div>`;
             const whole = fold('ground-map', tt('Whole map'), '',
                 `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gfill">${erasing ? tt('Clear the whole map') : tt('Fill the whole map')}</button></div>` + where
                 + (erasing ? '' : this.steepSection(terrain, section, urlOf)));
-            body = lead(erasing ? tt('Erase painted ground under the brush: back to the map\'s own ground.') : tt('Paint a ground over the floor: sand, dirt, snow, or one of your own. Erase goes back to the map\'s own ground.')) + noFloor
+            body = noFloor
                 + section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${drawChip('brush', 'Brush', 'drawBrush')}${drawChip('line', 'Line', 'drawLine')}${drawChip('rect', 'Rectangle', 'drawRect')}</div>`
                     + (terrain.groundShape === 'rect' ? `<div class="rr-build-finishes rr-build-rectfills">${[['fill', 'Filled', 'fillFull'], ['edge', 'Outline', 'fillEdge']].map(([value, label, icon]) =>
                         `<button type="button" class="rr-build-chip rr-build-gfill-mode" data-value="${value}" aria-pressed="${(terrain.groundRectFill || 'fill') === value}">${this.icon(icon, 16)}<span>${escape(tt(label))}</span></button>`).join('')}</div>` : '')
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt(GROUND_HINT[terrain.groundShape] || GROUND_HINT.brush))}</div>`
                     + (erasing ? '' : `<label class="rr-build-check"><input type="checkbox" class="rr-build-glevelunder"${terrain.groundLevelUnder ? ' checked' : ''}> ${escape(tt('Level the ground under it'))}</label>`))
                 + (erasing ? '' : section(tt('Paint with'), (types.length ? `<div class="rr-build-finishes rr-build-gtypes">${list}</div>` : `<div class="rr-build-note rr-build-wrap">${tt('This map has no ground types yet. Pick one to start.')}</div>`)
                     + `<details class="rr-build-gadd"${types.length ? '' : ' open'}><summary class="rr-btn-secondary rr-build-gaddbtn">+ ${tt('Add a ground')}</summary>`
                     + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-gaddmaterial">${escape(tt('Any material…'))}</button></div>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Any of the project\'s materials, or a picture of your own. Or start from one of these:'))}</div>`
+                    + `<div class="rr-build-note rr-build-wrap">${tt('Quick picks')}</div>`
                     + `<div class="rr-build-finishes rr-build-pair">${presets}</div></details>`,
                     inHand ? escape(inHand.name || inHand.material) : ''))
                 + section(t('terrain.brush'), brushRows)
@@ -1742,8 +1721,7 @@ class BuildHotbar {
                 + `<div class="rr-build-range"><span>${tt('Tint')}</span>${swatchOf('rr-build-ptint', look.tint || '#ffffff', !look.tint)}<button type="button" class="rr-build-chip rr-build-ptintnone" aria-pressed="${!look.tint}"><span>${tt('None')}</span></button></div>`
                 + range('rr-build-pscale', tt('Scale'), look.scale || 4, 0.5, 16, 0.5, look.scale || 4)
                 + `<div class="rr-build-note rr-build-wrap">${tt('Quick picks')}</div><div class="rr-build-finishes rr-build-pair">${surfaces}</div>`
-                + (grounds ? `<div class="rr-build-note rr-build-wrap">${tt('Grounds on this map')}</div><div class="rr-build-finishes rr-build-pair">${grounds}</div>` : '')
-                + `<div class="rr-build-note rr-build-wrap">${tt('Roads already laid keep their look. To change one everywhere it lies, use Ground › Edit this ground.')}</div>`;
+                + (grounds ? `<div class="rr-build-note rr-build-wrap">${tt('Grounds on this map')}</div><div class="rr-build-finishes rr-build-pair">${grounds}</div>` : '');
             const drawChip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-pshape" data-value="${value}" aria-pressed="${terrain.pathShape === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
             const pathFloors = terrain.hasGroundFloor() || !this.is3D() ? [] : this.groundFloors(!!terrain.solidRock());
             const noFloor = terrain.hasGroundFloor() ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('This map needs a base floor before paths show.')}</div>`
@@ -1757,30 +1735,21 @@ class BuildHotbar {
                     + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-pfinish">${escape(tt('Lay road'))} <kbd>Enter</kbd></button>`
                     + `<button type="button" class="rr-btn-secondary rr-build-pback">${escape(tt('Take off last point'))}</button>`
                     + `<button type="button" class="rr-btn-secondary rr-build-pcancel">${escape(tt('Cancel'))} <kbd>Esc</kbd></button></div>` : '');
-            const hint = { line: 'Drag from one end to the other for a straight road.', curve: 'Click points along the way; the road curves through them. Click the last one again, or press Enter, to lay it.', brush: 'Drag along the way the road goes.' }[terrain.pathShape] || 'Drag along the way the road goes.';
-            body = lead(tt('Drag to paint a road or a path on the ground. It follows the ground up and down hills, and nothing grows on it.')) + noFloor
+            body = noFloor
                 + section(tt('Draw'), `<div class="rr-build-finishes rr-build-draws">${drawChip('brush', 'Brush', 'drawBrush')}${drawChip('line', 'Line', 'drawLine')}${drawChip('curve', 'Curve', 'drawCurve')}</div>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt(hint))}</div>` + curveRows)
+                    + (terrain.pathShape === 'curve' && !pending ? clickPoints : '') + curveRows)
                 + section(tt('Surface'), surfaceCard, surfaceName ? tt(surfaceName) : look.material)
                 + section(t('terrain.brush'), range('rr-build-pwidth', tt('Width'), terrain.pathWidth, 1, 12, 0.5, terrain.pathWidth)
                     + `<div class="rr-build-finishes rr-build-pair">${chipOf('rr-build-pedge', 'soft', tt('Soft edge'), terrain.pathEdge !== 'crisp')}${chipOf('rr-build-pedge', 'crisp', tt('Crisp edge'), terrain.pathEdge === 'crisp')}</div>`
-                    + `<label class="rr-build-check"><input type="checkbox" class="rr-build-plevel"${terrain.pathLevel ? ' checked' : ''}> ${escape(tt('Level the ground under the road'))}</label>`)
-                + `<div class="rr-build-note rr-build-wrap">${tt('The Eraser slot takes paint away. A road is a ground: change its look under Ground.')}</div>`;
+                    + `<label class="rr-build-check"><input type="checkbox" class="rr-build-plevel"${terrain.pathLevel ? ' checked' : ''}> ${escape(tt('Level the ground under the road'))}</label>`);
         } else if (slot === 'tunnel') {
             const solid = terrain.solidRock(), runs = terrain.tunnelRuns(), picked = runs[terrain.tunnelSelected] || null;
             if (!solid) {
-                body = lead(tt('Fill the whole map solid, then carve caves, indoor hallways, and rooms straight through it.'))
-                    + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-tufill" data-profile="cave">${escape(tt('Fill with rock (Cave)'))}</button>`
-                    + `<button type="button" class="rr-btn-secondary rr-build-tufill" data-profile="hall">${escape(tt('Fill solid (Indoor Hallways)'))}</button></div>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Best on an empty map: carve natural cave tunnels or crisp flat-walled indoor corridors & rooms. Undug space costs nothing to draw.'))}</div>`;
+                body = `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-tufill" data-profile="cave">${escape(tt('Fill with rock (Cave)'))}</button>`
+                    + `<button type="button" class="rr-btn-secondary rr-build-tufill" data-profile="hall">${escape(tt('Fill solid (Indoor Hallways)'))}</button></div>`;
             } else {
                 const chip = (value, label, icon) => `<button type="button" class="rr-build-chip rr-build-tudraw" data-value="${value}" aria-pressed="${terrain.tunnelDraw === value}">${this.icon(icon, 18)}<span>${escape(tt(label))}</span></button>`;
                 const activeProfile = picked ? (picked.profile || solid.profile || 'cave') : (terrain.tunnelProfile || solid.profile || 'cave');
-                const hint = { free: activeProfile === 'hall' ? 'Drag to carve a corridor.' : 'Drag the way the tunnel goes.',
-                    line: activeProfile === 'hall' ? 'Drag from one end to the other for a straight hallway.' : 'Drag from one end of the tunnel to the other.',
-                    curve: 'Click points along the way; it curves through them. Click the last one again, or press Enter, to dig it.',
-                    room: activeProfile === 'hall' ? 'Click for a rectangular room, or drag to stretch a wide hall.' : 'Click for a round room, or drag to stretch a wide cavern.',
-                    adjust: 'Click a tunnel or room to pick it, and drag it to bend it.' }[terrain.tunnelDraw];
                 const count = terrain.tunnelPending() ? terrain._tunnelCourse.points.length : 0;
                 const course = count ? `<div class="rr-build-note rr-build-wrap">${escape(tt(count === 1 ? '1 point' : '{count} points').replace('{count}', count))}</div>`
                     + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-tufinish">${escape(tt('Dig'))} <kbd>Enter</kbd></button>`
@@ -1805,8 +1774,7 @@ class BuildHotbar {
                     + range('rr-build-tuwidth', escape(tt('Width')), terrain.tunnelWidth, 3, room || terrain.tunnelWidth > 16 ? 40 : 16, 0.5, terrain.tunnelWidth)
                     + range('rr-build-tuheight', escape(tt('Height')), terrain.tunnelHeight, 3.5, 20, 0.5, terrain.tunnelHeight)
                     + (!picked && activeProfile !== 'hall' && (terrain.tunnelDraw === 'line' || terrain.tunnelDraw === 'curve') ? range('rr-build-tutwists', escape(tt('Twists')), terrain.tunnelTwists, 0, 1, 0.05, Math.round(terrain.tunnelTwists * 100) + '%') : '')
-                    + (activeProfile === 'hall' ? '' : range('rr-build-turough', escape(tt('Roughness')), terrain.tunnelRough, 0, 1, 0.05, Math.round(terrain.tunnelRough * 100) + '%'))
-                    + (room ? '' : `<div class="rr-build-note rr-build-wrap">${escape(tt('Pick Up/Down to dig diagonally uphill or downhill. Press [ or ] while dragging to tilt mid-tunnel.'))}</div>`);
+                    + (activeProfile === 'hall' ? '' : range('rr-build-turough', escape(tt('Roughness')), terrain.tunnelRough, 0, 1, 0.05, Math.round(terrain.tunnelRough * 100) + '%'));
                 let tunnels = 0, rooms = 0;
                 const names = runs.map(run => run.room ? tt('Room {n}').replace('{n}', ++rooms) : (run.profile === 'hall' ? tt('Hall {n}') : tt('Tunnel {n}')).replace('{n}', ++tunnels));
                 const list = runs.length ? `<div class="rr-build-finishes rr-build-pair">${runs.map((run, i) => chipOf('rr-build-tupick', i, names[i], i === terrain.tunnelSelected)).join('')}</div>`
@@ -1816,11 +1784,10 @@ class BuildHotbar {
                 const tile = typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-tumaterial', value: material, url, blank: tt('None'), attrs: `title="${escape(tt('Material'))}"` }) : '';
                 const openings = Array.isArray(terrain.currentMap()?.reactor3d?.surround?.openings) ? terrain.currentMap().reactor3d.surround.openings : [];
                 const openSection = openings.length
-                    ? section(escape(tt('Connect to opening')), `<div class="rr-build-finishes rr-build-pair">${openings.map(o => `<button type="button" class="rr-build-chip rr-build-tuopen" data-value="${escape(o.id)}"><span>${escape(o.name || o.id)}</span></button>`).join('')}</div>`
-                        + `<div class="rr-build-note rr-build-wrap">${escape(tt('Digs a walkable tunnel straight to the opening at its exact height and width.'))}</div>`)
+                    ? section(escape(tt('Connect to opening')), `<div class="rr-build-finishes rr-build-pair">${openings.map(o => `<button type="button" class="rr-build-chip rr-build-tuopen" data-value="${escape(o.id)}"><span>${escape(o.name || o.id)}</span></button>`).join('')}</div>`)
                     : '';
                 body = section(tt('Draw'), `<div class="rr-build-finishes rr-build-pair">${chip('free', 'Free dig', 'drawBrush')}${chip('line', 'Straight', 'drawLine')}${chip('curve', 'Curve', 'drawCurve')}${chip('room', 'Room', 'drawRoom')}${chip('adjust', 'Adjust', 'drawAdjust')}</div>`
-                        + `<div class="rr-build-note rr-build-wrap">${escape(tt(hint))}</div>` + course)
+                        + (terrain.tunnelDraw === 'curve' && !count ? clickPoints : '') + course)
                     + section(escape(picked ? names[terrain.tunnelSelected] : tt('Next to carve')), sizes)
                     + openSection
                     + section(escape(tt('Carved so far')), list, runs.length || '')
@@ -1834,7 +1801,7 @@ class BuildHotbar {
                 + `<div class="rr-build-actions"><button type="button" class="rr-btn-primary rr-build-gpickfloor">${escape(tt('Choose floor…'))}</button>`
                 + (biomeFloors.length ? `<button type="button" class="rr-btn-secondary rr-build-gsetfloor" data-floor="${escape(biomeFloors[0])}">${escape(tt('Quick floor'))}</button>` : '')
                 + `</div>`;
-            body = lead(tt('A starting look for the whole map: its ground, cliffs, plant colors and water together. Heights stay as they are.')) + biomeNoFloor
+            body = biomeNoFloor
                 + section(tt('Biome'), `<div class="rr-build-finishes">${Object.keys(TerrainManager.BIOMES).map(key => chipOf('rr-build-biome', key, tt(names[key]), terrain.biome === key)).join('')}</div>`
                     // The project's own, saved from a map's look: each a chip and a way to take it out.
                     + (terrain.customBiomes ? (() => {
@@ -1861,12 +1828,11 @@ class BuildHotbar {
             const preset = Object.keys(TerrainManager.WATER_LOOKS).find(p => same(TerrainManager.WATER_LOOKS[p]));
             const liquid = section(t('terrain.liquid'), `<div class="rr-build-finishes">${Object.keys(TerrainManager.WATER_LOOKS).map(p => `<button type="button" class="rr-build-chip rr-build-plook" data-preset="${p}" aria-pressed="${same(TerrainManager.WATER_LOOKS[p])}"><span>${t('terrain.look.' + p)}</span></button>`).join('')}</div>`
                 + `<div class="rr-build-range"><span>${t('terrain.look.colour')}</span>${swatchOf('rr-build-pcolour', look.colour || '#2a5f96')}</div>`
-                + (typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-wmaterial', value: terrain.liquidMaterial(), url: urlOf(terrain.liquidMaterial()), blank: 'Water' }) : '')
-                + `<div class="rr-build-note rr-build-wrap">${escape(tt('More under Look: clearness, waves, glow and reflection.'))}</div>`, preset ? t('terrain.look.' + preset) : tt('Custom'));
+                + (typeof RRMaterialPopup !== 'undefined' ? RRMaterialPopup.tile({ cls: 'rr-build-wmaterial', value: terrain.liquidMaterial(), url: urlOf(terrain.liquidMaterial()), blank: 'Water' }) : ''), preset ? t('terrain.look.' + preset) : tt('Custom'));
             if (slot === 'pour') body = note('terrain.hint.pour') + liquid;
             else {
                 const count = terrain._river ? terrain._river.points.length : 0;
-                body = note('terrain.hint.river') + section(t('terrain.river'), range('rr-build-rwidth', t('terrain.riverWidth'), terrain.riverWidth, 1, 8, 0.5, terrain.riverWidth)
+                body = (count ? '' : clickPoints) + section(t('terrain.river'), range('rr-build-rwidth', t('terrain.riverWidth'), terrain.riverWidth, 1, 8, 0.5, terrain.riverWidth)
                     + range('rr-build-rdepth', t('terrain.riverDepth'), terrain.riverDepth, 0.3, 4, 0.1, terrain.riverDepth)
                     + range('rr-build-rflow', tt('Flow'), terrain.riverFlow ?? 1, 0, 4, 0.1, Math.round((terrain.riverFlow ?? 1) * 100) + '%'))
                     + (count ? `<div class="rr-build-note rr-build-wrap">${this._t('terrain.riverPoints', { count })}</div>`
@@ -1904,11 +1870,10 @@ class BuildHotbar {
             if (span && span.rim > span.low + 0.05) {
                 const lo = Math.round((span.low + 0.05) * 100) / 100, value = Math.round(chosen.level * 100) / 100;
                 body += section(tt('Level'), `<label class="rr-build-range"><span>${tt('Level')}</span><input type="range" class="rr-build-wlevel" min="${lo}" max="${span.rim}" step="0.05" value="${value}" data-no-stepper><b class="rr-build-wlevel-value">${value}</b></label>`
-                    + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-wrim"${Math.abs(value - span.rim) < 0.01 ? ' disabled' : ''}>${escape(tt('Fill to the rim'))}</button></div>`
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('Lower it for a shallow pond; it holds up to its rim, where it would spill.'))}</div>`, tt('tiles up'));
+                    + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-wrim"${Math.abs(value - span.rim) < 0.01 ? ' disabled' : ''}>${escape(tt('Fill to the rim'))}</button></div>`, tt('tiles up'));
             }
             body = (chosen ? `<div class="rr-build-note rr-build-wrap rr-build-tselected">${t('terrain.look.selected').replace('{w}', chosen.x1 - chosen.x0 + 1).replace('{h}', chosen.y1 - chosen.y0 + 1)}</div>`
-                : note('terrain.look.pick') + `<div class="rr-build-note rr-build-wrap">${escape(tt('With no water selected, these set what Pour and River lay next.'))}</div>`) + body;
+                : note('terrain.look.pick')) + body;
         }
         const status = this.terrainStatus(terrain.statusText ? terrain.statusText() : '');
         const iconButton = (cls, icon, key) => `<button type="button" class="rr-btn-secondary rr-build-icon-btn ${cls}" title="${t(key)}" aria-label="${t(key)}">${this.icon(icon, 16)}</button>`;
@@ -2195,8 +2160,7 @@ class BuildHotbar {
         const swatch = typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-ctint', cliff.tint || '#ffffff', off) : `<input type="color" class="rr-build-ctint" value="${cliff.tint || '#ffffff'}"${off ? ' disabled' : ''}>`;
         return section(tt('Steep Ground'), tile
             + `<div class="rr-build-range${off ? ' is-off' : ''}"><span>${tt('Tint')}</span>${swatch}</div>`
-            + `<label class="rr-build-range${off ? ' is-off' : ''}"><span>${tt('Starts At')}</span><input type="range" class="rr-build-cslope" min="10" max="80" step="1" value="${cliff.slope}"${off ? ' disabled' : ''} data-no-stepper><b class="rr-build-cslope-value">${cliff.slope}°</b></label>`
-            + `<div class="rr-build-note rr-build-wrap">${escape(tt('Ground steeper than this angle turns to this material, on the map and past its border.'))}</div>`,
+            + `<label class="rr-build-range${off ? ' is-off' : ''}"><span>${tt('Starts At')}</span><input type="range" class="rr-build-cslope" min="10" max="80" step="1" value="${cliff.slope}"${off ? ' disabled' : ''} data-no-stepper><b class="rr-build-cslope-value">${cliff.slope}°</b></label>`,
             escape(cliff.name || tt('None')));
     }
 
@@ -2259,35 +2223,26 @@ class BuildHotbar {
             + (room[piece] ? `<button type="button" class="rr-btn-secondary rr-build-icon-btn rr-build-roomimg-clear" data-piece="${piece}" title="${escape(tt('Clear'))}" aria-label="${escape(tt('Clear'))}">×</button>` : '') + '</div></div>';
         const drift = value => (Math.round(value * 100) / 100).toString();
         const roomShape = room.shape || 'box';
-        const shapeBtn = (value, label) => `<button type="button" class="rr-build-chip rr-build-roomshape" data-shape="${value}" aria-pressed="${roomShape === value}"><span>${escape(tt(label))}</span></button>`;
-        const roomNote = roomShape === 'dome'
-            ? tt('The wall picture wraps 360° around the dome; add a ceiling picture for a separate dome cap.')
-            : roomShape === 'cylinder'
-                ? tt('The wall picture wraps 360° around the round wall, with a round ceiling overhead.')
-                : roomShape === 'pyramid'
-                    ? tt('Four sloped triangular walls meet at a central peak; add a ceiling picture for a pyramid cap.')
-                    : tt('The walls and the ceiling face inward: the camera looks past them into the room.');
+        const choice = (cls, label, value, options) => `<label class="rr-build-field rr-build-setting"><span>${escape(tt(label))}</span><select class="database-field-value ${cls}">`
+            + options.map(([key, name]) => `<option value="${key}"${key === value ? ' selected' : ''}>${escape(tt(name))}</option>`).join('') + '</select></label>';
         const streams = room.skyMotion === 'stream';
-        const motion = (value, label) => `<button type="button" class="rr-build-chip rr-build-skymotion" data-motion="${value}" aria-pressed="${streams === (value === 'stream')}"><span>${escape(tt(label))}</span></button>`;
         const skyDrift = room.sky
-            ? `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Movement'))}</span><div class="rr-build-choices">${motion('', 'Turns around the map')}${motion('stream', 'Streams past')}</div></div>`
+            ? choice('rr-build-skymotion', 'Movement', streams ? 'stream' : '', [['', 'Turns around the map'], ['stream', 'Streams past']])
                 + (streams ? range('rr-build-skyheading', tt('Heading'), room.skyHeading, 0, 355, 5, room.skyHeading + '°')
+                    + range('rr-build-skyclimb', tt('Climb angle'), room.skyClimb, -90, 90, 5, room.skyClimb + '°')
                     + range('rr-build-skyspeed', tt('Speed'), room.skySpeed, 0, 90, 0.5, room.skySpeed)
-                    + `<div class="rr-build-note rr-build-wrap">${escape(tt('For a ship or a train under way: the sky runs from ahead to behind, out of every window. Heading is where the map travels: 0° is the top of the map, 90° the right side.'))}</div>`
                 : range('rr-build-skysx', tt('Drift X'), room.skyScrollX, -8, 8, 0.05, drift(room.skyScrollX))
                 + range('rr-build-skysy', tt('Drift Y'), room.skyScrollY, -8, 8, 0.05, drift(room.skyScrollY)))
                 + `<label class="rr-build-check"><input type="checkbox" class="rr-build-skyunlit"${room.skyUnlit ? ' checked' : ''}> ${escape(tt('Full brightness whatever the map\'s light'))}</label>`
             : `<div class="rr-build-note rr-build-wrap">${escape(tt('Pick a Sky picture to enable sky drift.'))}</div>`;
-        return `<div class="rr-build-note rr-build-wrap rr-build-lead">${escape(tt('The sky over the map and the room around it, from the pictures in img/parallaxes. Changes show at once.'))}</div>`
-            + section(tt('Sky'), tile('sky', 'Picture') + skyDrift)
-            + section(tt('Room'), `<div class="rr-build-field rr-build-setting"><span>${escape(tt('Room Shape'))}</span><div class="rr-build-choices">${shapeBtn('box', 'Rectangular')}${shapeBtn('dome', 'Dome')}${shapeBtn('cylinder', 'Cylinder')}${shapeBtn('pyramid', 'Pyramid')}</div></div>`
+        return section(tt('Sky'), tile('sky', 'Picture') + skyDrift)
+            + section(tt('Room'), choice('rr-build-roomshape', 'Room Shape', roomShape, [['box', 'Rectangular'], ['dome', 'Dome'], ['cylinder', 'Cylinder'], ['pyramid', 'Pyramid']])
                 + range('rr-build-roomh', tt('Height (tiles)'), room.height, 1, Math.max(64, room.height), 1, room.height)
                 + tile('floor', 'Floor')
                 // The floor's own tint and how large its picture is laid (a scale of 2 lays it twice as big).
                 + (room.floor ? `<div class="rr-build-range"><span>${escape(tt('Tint'))}</span>${typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch('rr-build-floortint', room.floorTint || '#ffffff', false, !room.floorTint) : ''}<button type="button" class="rr-build-chip rr-build-floortintnone" aria-pressed="${!room.floorTint}"><span>${escape(tt('None'))}</span></button></div>`
                     + range('rr-build-floorscale', tt('Scale'), room.floorScale || 1, 0.25, 8, 0.25, (room.floorScale || 1) + '×') : '')
-                + tile('walls', 'Walls') + tile('ceiling', 'Ceiling')
-                + `<div class="rr-build-note rr-build-wrap">${escape(roomNote)}</div>`);
+                + tile('walls', 'Walls') + tile('ceiling', 'Ceiling'));
     }
 
     /** Room and Sky's controls: a picture picked is one undo step, a slider one a drag or a run of arrow keys. */
@@ -2307,20 +2262,21 @@ class BuildHotbar {
         slider('rr-build-skysx', 'skyScrollX', v => Math.round(v * 100) / 100);
         slider('rr-build-skysy', 'skyScrollY', v => Math.round(v * 100) / 100);
         slider('rr-build-skyheading', 'skyHeading', v => v + '°');
+        slider('rr-build-skyclimb', 'skyClimb', v => v + '°');
         slider('rr-build-skyspeed', 'skySpeed', v => v);
-        panel.querySelectorAll('.rr-build-skymotion').forEach(btn => btn.addEventListener('click', () => {
+        panel.querySelector('.rr-build-skymotion')?.addEventListener('change', event => {
             keep();
-            if (terrain.setRoomLook({ skyMotion: btn.dataset.motion }, 'commit')) this.renderTerrainPanel();
-        }));
+            if (terrain.setRoomLook({ skyMotion: event.target.value }, 'commit')) this.renderTerrainPanel();
+        });
         panel.querySelector('.rr-build-skyunlit')?.addEventListener('change', event => { keep(); terrain.setRoomLook({ skyUnlit: event.target.checked }, 'commit'); });
         // Room Height rebuilds room meshes: update readout live and commit once on release (zero mid-drag stutter).
         const roomH = panel.querySelector('.rr-build-roomh');
         roomH?.addEventListener('input', () => { panel.querySelector('.rr-build-roomh-value').textContent = roomH.value; });
         roomH?.addEventListener('change', () => { keep(); terrain.setRoomLook({ height: Number(roomH.value) }, 'commit'); });
-        panel.querySelectorAll('.rr-build-roomshape').forEach(btn => btn.addEventListener('click', () => {
+        panel.querySelector('.rr-build-roomshape')?.addEventListener('change', event => {
             keep();
-            if (terrain.setRoomLook({ shape: btn.dataset.shape || 'box' }, 'commit')) this.renderTerrainPanel();
-        }));
+            if (terrain.setRoomLook({ shape: event.target.value || 'box' }, 'commit')) this.renderTerrainPanel();
+        });
         panel.querySelectorAll('.rr-build-roomimg-clear').forEach(btn => btn.addEventListener('click', () => {
             keep();
             if (terrain.setRoomLook({ [btn.dataset.piece]: '' }, 'commit')) this.renderTerrainPanel();
@@ -2367,7 +2323,6 @@ class BuildHotbar {
         const escape = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
         const view = edges.read(this.currentMap()), uses = edges.uses(view), reach = edges.reach();
         const on = this.is3D(), no = ok => (ok && on ? '' : ' disabled');
-        const lead = `<div class="rr-build-note rr-build-wrap rr-build-lead">${escape(tt('What is seen past the map\'s border. Nobody walks there.'))}</div>`;
         // The land is laid from the map's floor: without one there is nothing to lay.
         const bare = on && !terrain.hasGroundFloor(), floors = bare ? this.groundFloors() : [];
         const noFloor = !bare ? '' : `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${escape(tt('Nothing shows past the border of a map with no floor.'))}</div>`
@@ -2404,13 +2359,11 @@ class BuildHotbar {
             + (current && !maps.some(m => m.id === current.map) ? `<option value="${current.map}" selected>${escape(mapName(current.map))}</option>` : '')
             + maps.map(m => `<option value="${m.id}"${current && current.map === m.id ? ' selected' : ''}>${escape(mapName(m.id))}</option>`).join('');
         // Where a neighbor lies along its border is set right under it: its shift.
-        const shiftOf = side => (!view.neighbors[side] ? '' : `<label class="rr-build-field rr-build-sfield rr-build-nshift-row"><span>${escape(tt('Shift (tiles)'))}</span>`
+        const shiftOf = side => (!view.neighbors[side] ? '' : `<label class="rr-build-field rr-build-sfield rr-build-nshift-row" title="${escape(tt('Shift slides a neighbor along its border: down on East and West, right on North and South.'))}"><span>${escape(tt('Shift (tiles)'))}</span>`
             + `<input type="number" class="database-field-value rr-build-nshift" data-side="${side}" value="${view.neighbors[side].shift}" min="-9999" max="9999" step="1"></label>`);
-        const neighbors = `<div class="rr-build-note rr-build-wrap">${escape(tt('Walk past the border on a side to enter the map chosen there.'))}</div>`
-            // (Live on a 2D map as well: only the land past the border needs a 3D one.)
-            + `<div class="rr-build-sgrid">${edges.SIDES.map(side => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(edges.SIDE_LABEL[side]))}</span>`
-                + `<select class="database-field-value rr-build-nmap" data-side="${side}">${mapOptions(view.neighbors[side])}</select></label>` + shiftOf(side)).join('')}</div>`
-            + (edges.SIDES.some(side => view.neighbors[side]) ? `<div class="rr-build-note rr-build-wrap rr-build-nshift-note">${escape(tt('Shift slides a neighbor along its border: down on East and West, right on North and South.'))}</div>` : '');
+        // (Live on a 2D map as well: only the land past the border needs a 3D one.)
+        const neighbors = `<div class="rr-build-sgrid">${edges.SIDES.map(side => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(edges.SIDE_LABEL[side]))}</span>`
+                + `<select class="database-field-value rr-build-nmap" data-side="${side}">${mapOptions(view.neighbors[side])}</select></label>` + shiftOf(side)).join('')}</div>`;
         // The map over this one and the map under it: a pit dug deep enough drops into the one under, a ladder or a stair high enough climbs into the one over.
         const usualGap = window.Reactor3D?.LEVEL_GAP || { min: 0, max: 200, usual: 0 };
         const levelSize = id => this.mapSize(id);
@@ -2430,9 +2383,6 @@ class BuildHotbar {
                 + [['x', 'Across (tiles)', size ? size.width - 1 : 9999], ['y', 'Down (tiles)', size ? size.height - 1 : 9999]].map(([key, label, max]) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
                     + `<input type="number" class="database-field-value rr-build-lland" data-side="${side}" data-key="${key}" value="${land[key]}" min="0" max="${max}" step="1"></label>`).join('') + '</div>';
         };
-        const heightNote = side => `<div class="rr-build-note rr-build-wrap rr-build-level-height">${escape(tt(side === 'above'
-            ? 'Height: it comes out in the ground of the map above, wherever that ground stands. Space between adds room under it.'
-            : 'Height: it comes out in the ceiling of the map below, at that map\'s room height. Space between adds room over it.'))}</div>`;
         const levelBlock = side => {
             const level = view.levels[side], max = window.Reactor3D?.LEVEL_OPENINGS || 8;
             let html = `<div class="rr-build-level" data-side="${side}"><div class="rr-build-level-head">${escape(tt(side === 'above' ? 'Map above' : 'Map below'))}</div>`
@@ -2455,8 +2405,7 @@ class BuildHotbar {
                     + `<button type="button" class="rr-build-chip rr-build-lopen-remove" data-side="${side}" data-index="${i}"><span>${escape(tt('Remove'))}</span></button></div>`
                     + `<div class="rr-build-sgrid">${openingNumbers(side, o, i)}</div></div>`).join('')
                 + (level.openings.length < max ? `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-lopen-add" data-side="${side}">${escape(tt('Add opening'))}</button></div>` : '')
-                + landing(side)
-                + (level.sky ? '' : heightNote(side));
+                + landing(side);
             return html + '</div>';
         };
         const levels = edges.LEVELS.map(levelBlock).join('');
@@ -2501,12 +2450,10 @@ class BuildHotbar {
                 + (to.map ? `<label class="rr-build-check"><input type="checkbox" class="rr-build-copen-both" data-index="${i}"${o.oneWay ? '' : ' checked'}> ${escape(tt('Both ways'))}</label>` : '')
                 + '</div>';
         };
-        const customs = `<div class="rr-build-note rr-build-wrap">${escape(tt('An opening in a wall, a floor or a ceiling that leads to a place on this map or another. Walk, fall or jump in, and come out of the other end going on as you went.'))}</div>`
-            + `<div class="rr-build-level-sub">${escape(tt('Openings'))}<span class="rr-build-level-meta">${customList.length} / ${window.Reactor3D?.Openings?.MOST || 32}</span></div>`
+        const customs = `<div class="rr-build-level-sub">${escape(tt('Openings'))}<span class="rr-build-level-meta">${customList.length} / ${window.Reactor3D?.Openings?.MOST || 32}</span></div>`
             + customList.map(customCard).join('')
-            + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-copen-add">${escape(tt('Add custom opening'))}</button></div>`
-            + `<div class="rr-build-note rr-build-wrap">${escape(tt('Bottom at and Height: Automatic is the ground of the tile (a ceiling: the room\'s height). Saving writes the other end into the other map, leading back here.'))}</div>`;
-        return lead + noFloor + hidden
+            + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-copen-add">${escape(tt('Add custom opening'))}</button></div>`;
+        return noFloor + hidden
             + section(tt('Style'), tiles, escape(tt(picked.label)))
             + section(this._t('build.settings'), distance + hills)
             // Folded until a side has a map or the author opens it: the panel fits a small window without it.
@@ -2742,8 +2689,7 @@ class BuildHotbar {
     renderFoliageEraser() {
         const panel = this.panel, terrain = this.terrain(), t = key => this._t(key);
         if (!panel || !terrain) return;
-        const body = `<div class="rr-build-note rr-build-wrap rr-build-lead">${this._tt('Erase every plant under the brush.')}</div>`
-            + `<div class="lit-section rr-build-section"><div class="lit-section-header">${t('terrain.brush')}</div><div class="lit-section-body">`
+        const body = `<div class="lit-section rr-build-section"><div class="lit-section-header">${t('terrain.brush')}</div><div class="lit-section-body">`
             + `<label class="rr-build-range"><span>${t('terrain.radius')}</span><input type="range" class="rr-build-fradius" min="1" max="12" step="0.5" value="${terrain.radius}" data-no-stepper><b class="rr-build-fradius-value">${terrain.radius}</b></label></div></div>`;
         const iconButton = (cls, icon, key) => `<button type="button" class="rr-btn-secondary rr-build-icon-btn ${cls}" title="${t(key)}" aria-label="${t(key)}">${this.icon(icon, 16)}</button>`;
         this.setPanel('ferase', this.label('ferase'), body, `${iconButton('rr-build-tundo', 'undo', 'terrain.undo')}${iconButton('rr-build-tredo', 'redo', 'terrain.redo')}`);
@@ -2772,16 +2718,9 @@ class BuildHotbar {
         const range = (cls, label, value, min, max, step, shown) => `<label class="rr-build-range"><span>${label}</span><input type="range" class="${cls}" min="${min}" max="${max}" step="${step}" value="${value}" data-no-stepper><b class="${cls}-value">${shown}</b></label>`;
         const swatch = (cls, value) => typeof RRColorPopup !== 'undefined' ? RRColorPopup.swatch(cls, value) : `<input type="color" class="${cls}" value="${value}">`;
         const chip = (cls, data, label, on) => `<button type="button" class="rr-build-chip ${cls}" data-value="${data}" aria-pressed="${on}"><span>${label}</span></button>`;
-        const note = text => `<div class="rr-build-note rr-build-wrap">${text}</div>`;
         const pct = v => Math.round(v * 100) + '%';
         const map = this.currentMap(), wind = map && typeof RRMapFoliage !== 'undefined' ? RRMapFoliage.wind(map) : { dir: 30, strength: 0.6, gust: 1 };
         const action = terrain.foliageAction || 'paint';
-        const ACTION_HINT = {
-            paint: bush ? t('foliage.hint.bush') : t('foliage.hint.paint'),
-            recolor: bush ? tt('Drag over bushes to give them the colors in hand.') : tt('Drag over plants already growing to give them the look in hand. Nothing new grows.'),
-            pick: bush ? tt('Click a bush to take its colors and size into hand.') : tt('Click plants on the map to take their look into hand, to paint more like them.'),
-            erase: bush ? tt('Drag to take away the bushes under the brush.') : tt('Drag to thin out or take away this kind under the brush.')
-        };
         // Warn when the map's base ground is marked bare ("Nothing grows here") and this plant won't grow on bare ground.
         const bareTypes = (terrain.groundTypes?.() || []).map((gt, idx) => ({ gt, idx })).filter(({ gt }) => gt && gt.bare && gt.biome);
         const onBareOk = typeof Reactor3D !== 'undefined' && Array.isArray(Reactor3D.FOLIAGE_ON_BARE) && Reactor3D.FOLIAGE_ON_BARE.includes(slot);
@@ -2789,8 +2728,7 @@ class BuildHotbar {
             ? `<div class="rr-build-note rr-build-wrap rr-build-gnofloor">${tt('Base ground ({name}) has "Nothing grows here" enabled.').replace('{name}', bareTypes[0].gt.name || bareTypes[0].gt.material)}</div>`
                 + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-fallowbare" data-index="${bareTypes[0].idx}">${tt('Allow plants on {name}').replace('{name}', bareTypes[0].gt.name || bareTypes[0].gt.material)}</button></div>`
             : '';
-        let body = bareWarn + `<div class="rr-build-finishes rr-build-factions">${[['paint', t('foliage.paint')], ['recolor', tt('Recolor')], ['pick', tt('Pick')], ['erase', t('foliage.erase')]].map(([value, label]) => chip('rr-build-fmode', value, label, action === value)).join('')}</div>`
-            + `<div class="rr-build-note rr-build-wrap rr-build-lead">${ACTION_HINT[action]}</div>`;
+        let body = bareWarn + `<div class="rr-build-finishes rr-build-factions">${[['paint', t('foliage.paint')], ['recolor', tt('Recolor')], ['pick', tt('Pick')], ['erase', t('foliage.erase')]].map(([value, label]) => chip('rr-build-fmode', value, label, action === value)).join('')}</div>`;
         // Quick colors: a palette's colors for this kind alone, as a chip with its colors on it.
         const paletteNames = { meadow: 'Meadow', autumn: 'Autumn', dry: 'Dry', snow: 'Snow-dusted', violet: 'Alien violet', teal: 'Alien teal', crimson: 'Alien crimson', glow: 'Glowing' };
         const dots = colours => colours.filter(Boolean).slice(0, 3).map(c => `<i class="rr-build-gdot" style="background:${c}"></i>`).join('');
@@ -2830,13 +2768,11 @@ class BuildHotbar {
         }
         const heldLook = terrain.foliageLook[slot] || {};
         const naturalOn = bush ? !terrain.bushColour && !terrain.bushBloom : !heldLook.colour && !heldLook.tip && !heldLook.glow && !heldLook.colours;
-        colourCard += `<div class="rr-build-note rr-build-wrap">${tt('Quick colors')}</div><div class="rr-build-finishes rr-build-pair">${quick}${chip('rr-build-fnatural', '', t('foliage.natural'), naturalOn)}</div>`
-            + note(tt('For what you paint next; plants already on the map keep theirs. Recolor brushes it onto them.'));
+        colourCard += `<div class="rr-build-note rr-build-wrap">${tt('Quick colors')}</div><div class="rr-build-finishes rr-build-pair">${quick}${chip('rr-build-fnatural', '', t('foliage.natural'), naturalOn)}</div>`;
         const brush = range('rr-build-fradius', t('terrain.radius'), terrain.radius, 1, 12, 0.5, terrain.radius)
             + (bush ? '' : range('rr-build-fstrength', t('terrain.strength'), terrain.strength, 0.05, 1, 0.05, terrain.strength)
                 + range('rr-build-flevel', t('foliage.density'), terrain.foliageLevel, 1, 9, 1, terrain.foliageLevel));
-        const palettes = note(tt('Recolors every plant already on the map, and what you paint next.'))
-            + `<div class="rr-build-finishes rr-build-pair">${Object.keys(TerrainManager.FOLIAGE_PALETTES).map(key => `<button type="button" class="rr-build-chip rr-build-fpalette" data-value="${key}"><i class="rr-build-gdot" style="background:${TerrainManager.FOLIAGE_PALETTES[key].grass[1]}"></i><span>${tt(paletteNames[key])}</span></button>`).join('')}</div>`;
+        const palettes = `<div class="rr-build-finishes rr-build-pair">${Object.keys(TerrainManager.FOLIAGE_PALETTES).map(key => `<button type="button" class="rr-build-chip rr-build-fpalette" data-value="${key}"><i class="rr-build-gdot" style="background:${TerrainManager.FOLIAGE_PALETTES[key].grass[1]}"></i><span>${tt(paletteNames[key])}</span></button>`).join('')}</div>`;
         const windRows = range('rr-build-fwinddir', t('foliage.windDir'), wind.dir, 0, 359, 1, Math.round(wind.dir) + '°')
             + range('rr-build-fwindstr', t('foliage.windStrength'), wind.strength, 0, 2, 0.05, pct(wind.strength))
             + range('rr-build-fwindgust', tt('Wind Gust'), wind.gust, 0, 2, 0.05, pct(wind.gust));

@@ -292,6 +292,44 @@ class MapEditor3D {
     }
 
     /**
+     * Shaders are built by the graphics driver's own threads while the view goes on drawing: what is not built yet
+     * is left out of a frame (three's `isReady`) and appears as it lands. Built one by one as each was first drawn,
+     * a map the driver had not kept (U.S.S. Aetherion, 112 of them) held the whole editor for 7 seconds (2027-01-02).
+     */
+    buildShadersInBackground(renderer) {
+        const backend = renderer?.backend;
+        if (!backend || backend.__rrBackgroundShaders || typeof backend.createRenderPipeline !== 'function') return;
+        backend.__rrBackgroundShaders = true;
+        const create = backend.createRenderPipeline.bind(backend);
+        let building = 0;
+        backend.createRenderPipeline = (renderObject, promises = null) => {
+            // three's own background builds, and a picture that has to be whole now (snapshotBox).
+            if (promises || this._shadersNow) return create(renderObject, promises);
+            const started = [];
+            create(renderObject, started);
+            if (!started.length) return;
+            building++;
+            Promise.all(started).catch(() => {}).then(() => {
+                building--;
+                if (this.renderer !== renderer) return;
+                if (!building) this.shadersSettled();
+                this.requestRender();
+            });
+        };
+    }
+
+    /** Every shader asked for is built: what was drawn once and kept (the shadow maps, the reflection capture) is drawn again, whole. */
+    shadersSettled() {
+        const WGPU = typeof Reactor3D !== 'undefined' ? Reactor3D.WebGPU : null;
+        const shadows = WGPU?.Shadows, probe = WGPU?.EnvProbe;
+        if (shadows) {
+            shadows._lastScene = shadows._spotLastScene = null;
+            shadows._spotLastSig = '';
+        }
+        if (probe) { probe._lastScene = null; probe._capturedCount = 0; }
+    }
+
+    /**
      * The view's WebGPU device was lost (a driver reset, sometimes sleep, or VRAM exhaustion):
      * - On first OOM, Tier 1 (`WGPU.enterLowVramMode`) already shed optional VRAM caches and retries WebGPU once.
      * - On a second OOM (already in Low-VRAM mode), Tier 2 switches the 3D viewport to WebGL2 for this session
@@ -1019,6 +1057,7 @@ class MapEditor3D {
             container.appendChild(this.inputSurface);
             this.createHint(container);
             this.renderer = pre.renderer;
+            this.buildShadersInBackground(this.renderer);
             if (typeof Reactor3D !== 'undefined' && Reactor3D.WebGPU) {
                 Reactor3D._activeBackend = 'webgpu';
                 Reactor3D.WebGPU.installGuards();
@@ -4855,6 +4894,7 @@ class MapEditor3D {
         for (const object of hidden) object.visible = false;
         try {
             // Drawn and read in one go: the canvas keeps its picture until the frame is handed on.
+            this._shadersNow = true;
             this.render(performance.now());
             const scale = size / Math.max(sx1 - sx0, sy1 - sy0);
             const out = document.createElement('canvas');
@@ -4862,7 +4902,7 @@ class MapEditor3D {
             out.getContext('2d').drawImage(canvas, sx0, sy0, sx1 - sx0, sy1 - sy0, 0, 0, out.width, out.height);
             return out.toDataURL('image/png');
         } catch (error) { return null; }
-        finally { for (const object of hidden) object.visible = true; this.requestRender(); }
+        finally { this._shadersNow = false; for (const object of hidden) object.visible = true; this.requestRender(); }
     }
 
     /** Right-click with the models tool: Copy, Paste here, Duplicate, Delete, Deselect. */

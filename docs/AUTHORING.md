@@ -41,11 +41,11 @@ Keep slopes under 0.75 tile per tile wherever characters must walk.
 
 **Steep ground.** On a shaped map the floor material is laid from the sides where the ground leans, so slopes do not streak, and past a set angle it turns to rock. Set this in **Build bar › Terrain › Ground › Whole map › Steep Ground**: the material (or **None**, which turns off the other two), **Tint** and **Starts At** (the angle). Match the tint to your rock pieces so terrain cliffs and rocks blend.
 
-**Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**. Under **Movement** the sky either **Turns around the map** or **Streams past**: for a ship or a train under way it runs from ahead to behind, out of the windows on both sides. **Heading** is where the map travels (0° the top of the map, 90° the right side) and **Speed** how fast.
+**Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**. Under **Movement** the sky either **Turns around the map** or **Streams past**: for a ship or a train under way it runs from ahead to behind, out of the windows on both sides. **Heading** is where the map travels (0° the top of the map, 90° the right side), **Climb angle** tips it up or down (90° straight up, as in an elevator; -90° a fall) and **Speed** how fast.
 
 **Lamps.** The Light tool places light alone. For a lamp that is seen, press **Build a light fitting** there (or open **Prop Builder › Tools & Gear › Light Fittings**), choose one, and **Export Model To Project**. Then place it from **Build bar › Objects › Library**: ceiling lamps hang themselves under the ceiling over the spot pointed at, wall lamps sit flat on the wall. **Hang from the ceiling** and **Hang on walls** do the same for any other model.
 
-**Tunnels.** On an empty map, **Build bar › Terrain › Tunnel › Fill the map with rock**, then dig: **Free dig** (drag the way it goes), **Straight**, **Curve** (click points, **Enter** digs) or **Room** (one click). **Slope** under 0 goes down; **Twists** makes a straight or curved tunnel wander. A tunnel that starts in another, or crosses it at about the same height, joins it. One that crosses well above or below passes over or under, with a bridge of rock between: leave about half a tile of rock between the lower roof and the upper floor. **Adjust** picks a tunnel to bend by dragging, to raise or lower, or to change or fill in from the panel. The floor is the map's ground: paint it or shape it like any other. From above, the view is open and dark cells are solid rock.
+**Tunnels.** On an empty map, **Build bar › Terrain › Tunnel › Fill the map with rock**, then dig: **Free dig** (drag the way it goes), **Straight**, **Curve** (click points, **Enter** digs) or **Room** (one click). **Slope** under 0 goes down, and **[** or **]** tilts it while you drag; **Twists** makes a straight or curved tunnel wander. A tunnel that starts in another, or crosses it at about the same height, joins it. One that crosses well above or below passes over or under, with a bridge of rock between: leave about half a tile of rock between the lower roof and the upper floor. **Adjust** picks a tunnel to bend by dragging, to raise or lower, or to change or fill in from the panel. The floor is the map's ground: paint it or shape it like any other. From above, the view is open and dark cells are solid rock.
 
 ### Ground types
 
@@ -55,9 +55,9 @@ Open **Build bar › Terrain › Ground**:
 
 - **Paint** or **Erase**. **+ Add** makes a ground from any material or a preset.
 - **Edit this ground** changes its material, **Tint**, **Scale** and **Nothing grows here** everywhere it lies.
-- **Radius**, **Strength**, **Soft edge** and **Coverage** set the brush. The **Draw** card paints under the brush, along a **Line**, or over a filled or outlined **Rectangle**.
+- **Radius**, **Strength** (how fast a stroke builds up), **Soft edge** and **Coverage** (how full the ground gets; 9 is solid) set the brush. The **Draw** card paints under the brush, along a **Line**, or over a filled or outlined **Rectangle**.
 - **Level the ground under it** (off by default) flattens a filled rectangle at its own height, or smooths a line or stroke as a road does, in the same undo step.
-- **Whole map** has **Fill the whole map** and **Fill where…** (by height, slope, nearness to water and a patchy edge).
+- **Whole map** has **Fill the whole map** and **Fill where…** (by height, slope, nearness to water and a patchy edge; slope is rise per tile, 0 flat and 1 a 45° bank).
 
 Later types lie over earlier ones. Borders wander, and half-strength paint reads as patches. On slopes a ground turns to steep-ground rock. A rock capped with `"ground"` wears the type painted under it.
 
@@ -128,7 +128,7 @@ A line of wall, glass or block off the grid's axes is one **Straight** wall (a t
 
 **Height off the ground (Z)** (**−**/**+**, or **Q**/**E**) sets how many tiles above the ground the next piece goes. The bottom bar calls it **Placement height**; it is an offset, not a storey number. With a selection it raises and lowers the selection. A placed piece's **Position** card shows its tile (X, Y) and height (Z) to type or step. Typed numbers apply at your next click on the map.
 
-The **Size** card sets the height of a wall, glass, pillar, doorway, window or fence, in hand, placed or across a selection. A floor's Size goes to 9×9.
+The **Size** card sets the height of a wall, glass, pillar, doorway, window or fence, in hand, placed or across a selection, in tiles: one floor of a building is 5 and a character stands 3. A floor's Size goes to 9×9.
 
 **Openings.** Point a **Window**, **Doorway**, **Glass** or **Door** at a wall and it replaces that piece of wall, keeping its material, building and height. A window goes where you aim (on a wall taller than a storey, the wall below stays); a doorway goes in from the wall's foot; a door brings a doorway as wide as itself. Openings face out of the building whichever side you lay them from, and a drag along a wall puts one in each piece. In a slanting wall the wall is cut either side and the sill, header and pane turn with it; a doorway there must be at least two tiles wide, and door leaves hang only in walls along the grid. Point a **Wall** at an opening to wall it up.
 

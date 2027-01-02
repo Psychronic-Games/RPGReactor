@@ -3468,7 +3468,7 @@
             }
             if (!N.measured(record)) continue;
             const inView = sky || !L.CULL_OPENINGS || L.openingsInView(mapData, side, level, record.map, cam);
-            const deferBuild = (!inView || sky) && !!(live.warming || (!N._dark && N.mainBusy(scene)));
+            const deferBuild = !!live.warming || ((!inView || sky) && (!N._dark && N.mainBusy(scene)));
             const key = levelKey(level, R.levelRise(mapData, side, level, record.map));
             // (The world left through the opening: it stands where this map's entry says the map there does.)
             if (body && body.key === null && body.mapId === level.map) body.key = key;

@@ -2788,8 +2788,6 @@ class LightingManager {
             this._changed();
         });
         body.appendChild(remove);
-        const hint = this._el('div', 'lit-component-hint', this._k('lit.componentHint'));
-        body.appendChild(hint);
     }
 
     _syncProps() {
@@ -2846,8 +2844,9 @@ class LightingManager {
             const input = this._input('checkbox', '', field => commit({ daylight: field.checked ? 'auto' : 'fixed' }));
             input.checked = light.daylight !== 'fixed';
             wrap.append(input, this._el('span', '', this._k('lit.daylight')));
+            wrap.title = this._k('lit.daylightHint');
             follows.appendChild(wrap);
-            look.append(follows, this._el('div', 'lit-note', this._k('lit.daylightHint')));
+            look.append(follows);
         }
         if (light.type === 'spot') {
             look.appendChild(this._row(this._k('lit.angle'), this._slider('angle', light.angle, 1, 179, 1)));

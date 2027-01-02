@@ -6332,8 +6332,8 @@ class Database3DEditor {
             + ((work.trigger || 'action') === 'action'
                 ? row(this._k('r3dfx.lightDuration'), `<input type="number" class="r3d-fx-ldur" data-no-stepper min="0" max="1000000" step="1" value="${escape(light.duration)}" style="flex:1 1 0;width:100%;">`)
                 : '')
-            + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="occlude"${light.occlude ? ' checked' : ''}> ${escape(this._k('lit.occlude'))}</label>
-                <label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="shadow"${light.shadow ? ' checked' : ''}> ${escape(this._k('lit.shadow'))}</label>`)
+            + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="occlude"${light.occlude ? ' checked' : ''}> ${escape(this._k('lit.occlude'))}</label>`)
+            + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="shadow"${light.shadow ? ' checked' : ''}> ${escape(this._k('lit.shadow'))}</label>`)
             + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-lflag" data-key="body"${light.body ? ' checked' : ''}> ${escape(this._k('r3dfx.lightBody'))}</label>`)
             + slider('haze', this._t('Beam strength'), 0, 2, 0.05);
     }

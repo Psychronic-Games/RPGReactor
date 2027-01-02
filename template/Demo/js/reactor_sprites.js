@@ -7358,6 +7358,23 @@ Spriteset_Map.prototype.updateReactor3DArrival = function() {
     let done = true;
     try {
         done = Reactor3D.Arrival.step(state.scene, job, Reactor3D.Arrival.BUDGET_MS);
+        // Overlap WebGPU shadow & room/piece/early-model pipeline compilation with Stage 5 async GLB loading
+        // so Dawn compiles shaders off-thread while GLB files are downloading and parsing!
+        if (!done && job.stage >= 5 && Reactor3D.isWebGPU && Reactor3D.isWebGPU() && Reactor3D.WebGPU && Reactor3D.WebGPU.Warmup && state.viewport && state.viewport._renderer) {
+            const wScene = state.scene && state.scene.scene ? state.scene.scene() : null;
+            const wCam = state.viewport.camera ? state.viewport.camera() : null;
+            if (wScene && wCam) {
+                if (!job.wgpuStage5Init) {
+                    job.wgpuStage5Init = true;
+                    try {
+                        this.updateReactor3DLights(state);
+                        if (state.scene.updateSky) state.scene.updateSky(wCam, Graphics.frameCount);
+                        if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
+                    } catch (_) {}
+                }
+                try { Reactor3D.WebGPU.Warmup.warmStage5(state.viewport._renderer, wScene, wCam); } catch (_) {}
+            }
+        }
         // Laid: the world is drawn, unseen, on the frames left of the wait, so its programs are built and its
         // pictures sent before the map shows (an integrated GPU builds them in the background and the draw
         // leaves out what is not ready; a GPU that builds them on the spot does it in the first of these).
@@ -7417,8 +7434,10 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
         // async GLB loads finish (ModelJoins) or every 12 arrival ticks — avoids burning 700+ ms re-running
         // syncCharacterModels on all 200+ arrival ticks while still mounting late party/NPC GLBs before reveal!
         job.wgpuTick = (job.wgpuTick || 0) + 1;
-        const needCmSync = !job.wgpuSynced || (joins && joins.queue && joins.queue.length > 0) || (job.wgpuTick % 12) === 0;
+        const ccPending = !!(Reactor3D.ClothChains && Reactor3D.ClothChains._dressDeferred);
+        const needCmSync = !job.wgpuSynced || ccPending || (joins && joins.queue && joins.queue.length > 0) || (job.wgpuTick % 12) === 0;
         if (needCmSync) {
+            if (Reactor3D.ClothChains) Reactor3D.ClothChains._dressDeferred = false;
             state.warming = true;
             try {
                 if (!job.wgpuSynced) {
@@ -7443,6 +7462,11 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
                 }
             } finally {
                 state.warming = false;
+            }
+            // Yield a frame after initial character sync / paced ClothChains._dress so the loading spinner keeps
+            // animating instead of stacking syncCharacterModels + DrawBatches + StillParts + warmArrival into a 430 ms lockup!
+            if ((Reactor3D.ClothChains && Reactor3D.ClothChains._dressDeferred) || (performance.now() - nowW) > 18) {
+                return false;
             }
         }
         // Finish batching pieces/LayeredPieces behind the dark fade screen so 14k-piece towns never stall 60 ms live!
@@ -7477,12 +7501,15 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
         const wScene = state.scene.scene();
         const wCam = state.viewport.camera ? state.viewport.camera() : null;
         if (wScene && wCam && !job.wgpuPreDone) {
-            const donePre = Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene, wCam, 28.0);
+            const donePre = Reactor3D.WebGPU.Warmup.warmArrival(state.viewport._renderer, wScene, wCam, 18.0);
             const stPre = Reactor3D.WebGPU.Materials._sceneState.get(wScene);
             const pipesLeft = !!(Reactor3D.WebGPU.Warmup._inFlight > 0 || (stPre && stPre.warmPriority && stPre.warmPriority.length > 0));
             const maxWarmMs = pipesLeft ? 8500 : 5500;
             if (!donePre && (nowW - job.wgpuStart) < maxWarmMs) return false;
             job.wgpuPreDone = true;
+            // Yield 1 frame after warmArrival finishes before running the unseen drawReactor3D so the final
+            // warming tick never stacks Shadows/EnvProbe + drawReactor3D into a 315+ ms lockup!
+            if (!job.wgpuPreYielded) { job.wgpuPreYielded = true; return false; }
         }
     }
     // Nothing is seen yet: more programs are started a draw than a frame of play allows (a map opened again,

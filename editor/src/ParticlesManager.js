@@ -554,7 +554,8 @@ class ParticlesManager {
     _syncStatus() {
         if (!this._status) return;
         const view = this._view();
-        this._status.textContent = !view ? this._k('part.needs3D') : this.placing ? this._k('lit.placing') : this._k('part.hint');
+        this._status.textContent = !view ? this._k('part.needs3D') : this.placing ? this._k('lit.placing') : '';
+        this._status.hidden = !this._status.textContent;
         for (const chip of this._chips || []) chip.disabled = !view;
     }
 
@@ -583,8 +584,6 @@ class ParticlesManager {
 
     _row(label, control) {
         const row = this._el('label', 'lit-row'), name = this._el('span', '', label);
-        // The column is narrow: the whole label on pointing at it.
-        name.title = label;
         row.append(name, control);
         // A tick box keeps its own size in the wide column.
         if (control.type === 'checkbox') control.style.justifySelf = 'start';
@@ -608,7 +607,6 @@ class ParticlesManager {
             fold.open = this._open.has(id);
             fold.addEventListener('toggle', () => { if (fold.isConnected) this._open[fold.open ? 'add' : 'delete'](id); });
             for (const key of keys) inner.appendChild(this._field(key, entry));
-            if (id === 'frames') inner.appendChild(this._el('div', 'lit-note', this._k('part.framesNote')));
             fold.append(this._el('summary', 'lit-group-title', this._k(title)), inner);
             body.appendChild(fold);
         }
@@ -675,7 +673,7 @@ class ParticlesManager {
             pick.appendChild(view);
         }
         const name = this._el('span', '', entry.image || this._k('part.choose'));
-        name.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+        name.style.cssText = 'overflow-wrap: anywhere; min-width: 0;';
         name.title = entry.image;
         pick.appendChild(name);
         pick.addEventListener('click', () => this.chooseImage(entry.image, chosen => this.setImage(entry.id, chosen)));

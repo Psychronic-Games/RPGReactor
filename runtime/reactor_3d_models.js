@@ -12557,7 +12557,7 @@ Reactor3D.ClothChains = {
                     const nOff = normal.isInterleavedBufferAttribute ? normal.offset : 0;
                     const vc = position.count;
                     const seat = new Float32Array(vc * 3), face = new Float32Array(vc * 3);
-                    const vCell = new Float64Array(vc);
+                    const vCell = new Int32Array(vc), vBx = new Int16Array(vc), vBy = new Int16Array(vc), vBz = new Int16Array(vc);
                     for (let v = 0; v < vc; v++) {
                         const po = v * pStride + pOff, lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
                         const ax = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
@@ -12572,8 +12572,11 @@ Reactor3D.ClothChains = {
                         const v3 = v * 3;
                         seat[v3] = ax; seat[v3 + 1] = ay; seat[v3 + 2] = az;
                         face[v3] = nx; face[v3 + 1] = ny; face[v3 + 2] = nz;
-                        const ix = Math.floor(ax * invGap) + 2048, iy = Math.floor(ay * invGap) + 2048, iz = Math.floor(az * invGap) + 2048;
-                        const k = (ix * 4096 + iy) * 4096 + iz;
+                        const ix = (Math.floor(ax * invGap) + 512) & 1023;
+                        const iy = (Math.floor(ay * invGap) + 512) & 1023;
+                        const iz = (Math.floor(az * invGap) + 512) & 1023;
+                        vBx[v] = ix; vBy[v] = iy; vBz[v] = iz;
+                        const k = (ix << 20) | (iy << 10) | iz;
                         vCell[v] = k;
                         let bucket = cells.get(k);
                         if (!bucket) cells.set(k, bucket = []);
@@ -12600,14 +12603,14 @@ Reactor3D.ClothChains = {
                             }
                             if (hit) continue;
                         }
-                        const bx = Math.floor(ax * invGap) + 2048, by = Math.floor(ay * invGap) + 2048, bz = Math.floor(az * invGap) + 2048;
+                        const bx = vBx[v], by = vBy[v], bz = vBz[v];
                         search: for (let dx = -1; dx <= 1; dx++) {
-                            const kx = (bx + dx) * 4096;
+                            const kx = ((bx + dx) & 1023) << 20;
                             for (let dy = -1; dy <= 1; dy++) {
-                                const kxy = (kx + by + dy) * 4096;
+                                const kxy = kx | (((by + dy) & 1023) << 10);
                                 for (let dz = -1; dz <= 1; dz++) {
                                     if (dx === 0 && dy === 0 && dz === 0) continue;
-                                    const bucket = cells.get(kxy + bz + dz);
+                                    const bucket = cells.get(kxy | ((bz + dz) & 1023));
                                     if (!bucket) continue;
                                     for (let bi = 0, bl = bucket.length; bi < bl; bi++) {
                                         const u = bucket[bi];
@@ -12637,53 +12640,66 @@ Reactor3D.ClothChains = {
                     const units = new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1;
                     const turn = new THREE.Matrix3().getNormalMatrix(node.bindMatrix);
                     const reach = (sim.spec.height || 1) * 0.12 * units, reach2 = reach * reach;
-                    // The clothing's points at rest, in cells of half that reach.
-                    const invCell = 1 / (reach * 0.5), cells = new Map();
-                    const at = new THREE.Vector3(), dir = new THREE.Vector3();
+                    // The clothing's points at rest, in cells of size `reach` (27 Smi-keyed cell checks instead of 125 float-keyed checks).
+                    const invCell = 1 / reach, cells = new Map();
+                    const bm = node.bindMatrix.elements, nm = turn.elements;
+                    const pa = position.isInterleavedBufferAttribute ? position.data.array : position.array;
+                    const pStride = position.isInterleavedBufferAttribute ? position.data.stride : (position.itemSize || 3);
+                    const pOff = position.isInterleavedBufferAttribute ? position.offset : 0;
+                    const na = normal.isInterleavedBufferAttribute ? normal.data.array : normal.array;
+                    const nStride = normal.isInterleavedBufferAttribute ? normal.data.stride : (normal.itemSize || 3);
+                    const nOff = normal.isInterleavedBufferAttribute ? normal.offset : 0;
                     const points = [];
                     let cMinX = Infinity, cMaxX = -Infinity, cMinY = Infinity, cMaxY = -Infinity, cMinZ = Infinity, cMaxZ = -Infinity;
                     const sa = share.array;
-                    for (let v = 0; v < position.count; v++) {
+                    for (let v = 0, vc = position.count; v < vc; v++) {
                         if (sa[v] < 0.5) continue;
-                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                        const po = v * pStride + pOff, lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
+                        const ax = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
+                        const ay = bm[1] * lx + bm[5] * ly + bm[9] * lz + bm[13];
+                        const az = bm[2] * lx + bm[6] * ly + bm[10] * lz + bm[14];
                         const i = points.length;
-                        points.push(at.x, at.y, at.z);
-                        if (at.x < cMinX) cMinX = at.x; if (at.x > cMaxX) cMaxX = at.x;
-                        if (at.y < cMinY) cMinY = at.y; if (at.y > cMaxY) cMaxY = at.y;
-                        if (at.z < cMinZ) cMinZ = at.z; if (at.z > cMaxZ) cMaxZ = at.z;
-                        const ix = Math.floor(at.x * invCell) + 2048, iy = Math.floor(at.y * invCell) + 2048, iz = Math.floor(at.z * invCell) + 2048;
-                        const k = (ix * 4096 + iy) * 4096 + iz;
+                        points.push(ax, ay, az);
+                        if (ax < cMinX) cMinX = ax; if (ax > cMaxX) cMaxX = ax;
+                        if (ay < cMinY) cMinY = ay; if (ay > cMaxY) cMaxY = ay;
+                        if (az < cMinZ) cMinZ = az; if (az > cMaxZ) cMaxZ = az;
+                        const ix = (Math.floor(ax * invCell) + 512) & 1023;
+                        const iy = (Math.floor(ay * invCell) + 512) & 1023;
+                        const iz = (Math.floor(az * invCell) + 512) & 1023;
+                        const k = (ix << 20) | (iy << 10) | iz;
                         let bucket = cells.get(k);
                         if (!bucket) cells.set(k, bucket = []);
                         bucket.push(i);
                     }
                     if (points.length > 0) {
                     cMinX -= reach; cMaxX += reach; cMinY -= reach; cMaxY += reach; cMinZ -= reach; cMaxZ += reach;
-                    const bm = node.bindMatrix.elements;
-                    const pa = position.isInterleavedBufferAttribute ? position.data.array : position.array;
-                    const pStride = position.isInterleavedBufferAttribute ? position.data.stride : (position.itemSize || 3);
-                    const pOff = position.isInterleavedBufferAttribute ? position.offset : 0;
-                    for (let v = 0; v < position.count; v++) {
+                    for (let v = 0, vc = position.count; v < vc; v++) {
                         if (sa[v] >= 0.3) continue;
                         const po = v * pStride + pOff;
                         const lx = pa[po], ly = pa[po + 1], lz = pa[po + 2];
                         const ax = bm[0] * lx + bm[4] * ly + bm[8] * lz + bm[12];
                         const ay = bm[1] * lx + bm[5] * ly + bm[9] * lz + bm[13];
                         const az = bm[2] * lx + bm[6] * ly + bm[10] * lz + bm[14];
-                        // Fast cloth AABB reject skips 80-90% of non-cloth vertices (head, hands, boots) before 125 Map lookups.
+                        // Fast cloth AABB reject skips 80-90% of non-cloth vertices (head, hands, boots) before spatial lookups.
                         if (ax < cMinX || ax > cMaxX || ay < cMinY || ay > cMaxY || az < cMinZ || az > cMaxZ) continue;
-                        dir.fromBufferAttribute(normal, v).applyMatrix3(turn).normalize();
-                        const dx0 = dir.x, dy0 = dir.y, dz0 = dir.z;
-                        const cx = Math.floor(ax * invCell) + 2048, cy = Math.floor(ay * invCell) + 2048, cz = Math.floor(az * invCell) + 2048;
+                        const no = v * nStride + nOff, nlx = na[no], nly = na[no + 1], nlz = na[no + 2];
+                        let dx0 = nm[0] * nlx + nm[3] * nly + nm[6] * nlz;
+                        let dy0 = nm[1] * nlx + nm[4] * nly + nm[7] * nlz;
+                        let dz0 = nm[2] * nlx + nm[5] * nly + nm[8] * nlz;
+                        const dLen = Math.hypot(dx0, dy0, dz0);
+                        if (dLen > 0) { const invD = 1 / dLen; dx0 *= invD; dy0 *= invD; dz0 *= invD; }
+                        const cx = (Math.floor(ax * invCell) + 512) & 1023;
+                        const cy = (Math.floor(ay * invCell) + 512) & 1023;
+                        const cz = (Math.floor(az * invCell) + 512) & 1023;
                         let best = Infinity;
-                        for (let dx = -2; dx <= 2; dx++) {
-                            const kx = (cx + dx) * 4096;
-                            for (let dy = -2; dy <= 2; dy++) {
-                                const kxy = (kx + cy + dy) * 4096;
-                                for (let dz = -2; dz <= 2; dz++) {
-                                    const list = cells.get(kxy + cz + dz);
+                        for (let dx = -1; dx <= 1; dx++) {
+                            const kx = ((cx + dx) & 1023) << 20;
+                            for (let dy = -1; dy <= 1; dy++) {
+                                const kxy = kx | (((cy + dy) & 1023) << 10);
+                                for (let dz = -1; dz <= 1; dz++) {
+                                    const list = cells.get(kxy | ((cz + dz) & 1023));
                                     if (!list) continue;
-                                    for (let li = 0; li < list.length; li++) {
+                                    for (let li = 0, ll = list.length; li < ll; li++) {
                                         const i = list[li];
                                         const tx = points[i] - ax, ty = points[i + 1] - ay, tz = points[i + 2] - az;
                                         const along = tx * dx0 + ty * dy0 + tz * dz0;
@@ -12991,7 +13007,19 @@ Reactor3D.ClothChains = {
         if (!spec || typeof THREE === "undefined") return;
         const sim = binding.cloth || (binding.cloth = this._setUp(binding, spec));
         if (!sim.chains.length) return;
-        if (!sim.meshes) { if (this.VERTEX_PUSH) this._dress(binding, sim); else sim.meshes = []; }
+        if (!sim.meshes) {
+            if (this.VERTEX_PUSH) {
+                // Pace heavy one-time cloth spatial-hash setup to at most 1 character per frame so a 4-6 member
+                // party never stacks 200+ ms of synchronous _dress() onto a single frame!
+                const fDress = typeof Graphics !== "undefined" && Graphics ? (Graphics.frameCount | 0) : -1;
+                if (fDress > 0 && this._lastDressFrame === fDress) {
+                    this._dressDeferred = true;
+                    return;
+                }
+                if (fDress > 0) this._lastDressFrame = fDress;
+                this._dress(binding, sim);
+            } else sim.meshes = [];
+        }
         const frame = state && Number.isFinite(state.frame) ? state.frame : null;
         // A far body (small on screen or out of view: `state.far`) takes one step whatever the frames between: its
         // clothing's swing is under a pixel there, and a crowd's coats were most of what a crowd cost the main thread

@@ -708,8 +708,8 @@ class ModelPropsManager {
             </div>`;
         container.innerHTML = `
             <div class="mp-panel">
-                <div class="mp-select-hint rr-build-note rr-build-wrap rr-build-lead" hidden>${escape(this._tx('Click a model on the map to select it. Drag moves it, Delete removes it.'))}</div>
-                <div class="mp-select-hint mp-erase-hint rr-build-note rr-build-wrap rr-build-lead" hidden>${escape(this._tx('Click a model on the map to remove it. Ctrl+Z puts it back.'))}</div>
+                <div class="mp-select-hint rr-build-note rr-build-wrap rr-build-lead" hidden>${escape(this._tx('Click a model to select it'))}</div>
+                <div class="mp-select-hint mp-erase-hint rr-build-note rr-build-wrap rr-build-lead" hidden>${escape(this._tx('Click a model to remove it'))}</div>
                 <div class="mp-fixed rr-accent-scrollbar">
                 <section class="mp-section mp-model-card">
                     <div class="mp-section-body mp-model-heading">

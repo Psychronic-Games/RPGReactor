@@ -3007,7 +3007,7 @@ class ProjectController {
         const shapeInput = document.getElementById('map-3d-room-shape')?.value;
         const shape = shapeInput || room.shape || 'box';
         const form = { height, shape, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY };
-        for (const key of ['skyUnlit', 'skyMotion', 'skyHeading', 'skySpeed']) if (room[key] !== undefined) form[key] = room[key];
+        for (const key of ['skyUnlit', 'skyMotion', 'skyHeading', 'skyClimb', 'skySpeed']) if (room[key] !== undefined) form[key] = room[key];
         // The floor's tint and scale are the room's too (the game reads them): without them OK reset both.
         if (room.floorTint !== undefined) form.floorTint = room.floorTint;
         if (room.floorScale !== undefined) form.floorScale = room.floorScale;

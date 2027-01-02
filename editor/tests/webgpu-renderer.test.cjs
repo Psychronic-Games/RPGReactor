@@ -212,7 +212,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /groundSlope\.cliff\.isTexture && !groundSlope\.noCliff/, 'WebGPU ground archetypes strip cliff texture bindings and triplanar math on flat chunks');
     assert.match(wgpuSrc, /const wnReady = float\(0\.0\)\.toVar\(\)/, 'WebGPU terrain splat computes edge noise lazily only on border pixels (0.004 < wVal < 0.996)');
     assert.match(wgpuSrc, /mat\._rrCoatVec = new T\.Vector2\(shineSpec && shineSpec\.coat \? shineSpec\.coat\.factor : 0/, 'WebGPU standard archetypes fold clearcoat into hasShine to cut shader pipeline permutations');
-    assert.match(wgpuSrc, /const maxBatch = unseen \? Math\.min\(most \|\| 4, 16 - this\._inFlight\) : 1;/, 'WebGPU dark arrival paces compileAsync batches (16 concurrently off-thread) while live frames cap to 1 to prevent stacking stalls');
+    assert.match(wgpuSrc, /const maxInFlight = unseen \? \(weakWarm \? 8 : 16\) : 4;[\s\S]{0,600}const maxBatch = unseen \? Math\.min\(most \|\| 4, maxInFlight - this\._inFlight\) : 1;/, 'WebGPU dark arrival paces compileAsync batches (8 weak / 16 full concurrently off-thread) while live frames cap to 1 to prevent stacking stalls');
     assert.match(wgpuSrc, /If\(lvlCutFnG\(positionWorld, normalWorld, mLvlClip\)\.greaterThan\(float\(0\.5\)\), \(\) => \{ Discard\(\); \}\);/, 'WebGPU GroundSlope wires _lvlCutFn return value into If(...).greaterThan(0.5) so TSL never dead-code-eliminates multi-level openings');
     assert.match(wgpuSrc, /renderer\._getShadowNodes = function\(material\)/, 'WebGPU bypasses Three.js _getShadowNodes during depth-only sun/spot shadow passes so cloth _clothPosNode never triggers TSL TextureNode errors');
     assert.match(wgpuSrc, /cur\.map !== this\._white1x1/, 'WebGPU prepareScene never writes the 1x1 white fallback texture back onto orig.map (preventing cache-miss NodeMaterial rebuilds)');
@@ -238,7 +238,8 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /const poseSig = me/, 'WebGPU fast observer tracks full 3D rigid transform signature so all non-skinned rigid meshes run with obj.static = true');
     assert.match(wgpuSrc, /if \(obj\.receiveShadow\) obj\.receiveShadow = false;/, 'WebGPU normalizes unused receiveShadow and tangent attributes to prevent NodeBuilder cache splitting');
     assert.match(wgpuSrc, /renderer\.__rrRoHooked = true;/, 'WebGPU renderObject safety net upgrades late-attached raw materials before WebGPURenderer can compile wasted legacy pipelines');
-    assert.match(wgpuSrc, /if \(\(needShadowWarm \|\| needRtWarm\) && !this\._busy/, 'WebGPU pre-warms RRSunShadowMaterial only on sunlit maps and rgba8unorm RT archetypes only when portals/mirrors are present');
+    assert.match(wgpuSrc, /this\._hasSceneMirrors\(scene, camera\)/, 'WebGPU pre-warms rgba8unorm RT archetypes only when planar mirrors are present');
+    assert.match(wgpuSrc, /this\.prewarmShadows\(renderer\)/, 'WebGPU pre-warms shadow-depth pipelines in parallel with arrival screen pipelines');
     assert.match(wgpuSrc, /if \(obj\.isSkinnedMesh\) obj\.renderOrder = -3\.1;/, 'WebGPU orders opaque foreground characters and props ahead of terrain (-2) and foliage (-1) for Hardware Early-Z');
     assert.match(wgpuSrc, /if \(!gAttrs \|\| !gAttrs\.position \|\| !gAttrs\.position\.count\) return;/, 'WebGPU warmup skips empty or position-less geometries');
     const dispSrc = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_core_display.js'), 'utf8');

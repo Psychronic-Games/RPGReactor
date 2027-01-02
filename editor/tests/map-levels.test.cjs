@@ -193,7 +193,6 @@ test('Beyond the Border has an Above and Below section beside Neighboring Maps',
     assert.match(bar, /const levels = edges\.LEVELS\.map\(levelBlock\)\.join\(''\);/);
     assert.match(bar, /class="rr-build-level-head">\$\{escape\(tt\(side === 'above' \? 'Map above' : 'Map below'\)\)\}/);
     assert.match(bar, /<div class="rr-build-lopening"><div class="rr-build-lopening-head"><span>\$\{escape\(tt\('Opening'\)\)\} \$\{i \+ 1\}<\/span>/);
-    assert.ok(bar.includes("'Height: it comes out in the ground of the map above, wherever that ground stands. Space between adds room under it.'"));
     const deep = fs.readFileSync(path.join(root, 'editor/src/I18nDeepTranslations.js'), 'utf8');
     for (const label of ['Map above', 'Map below', 'Comes out on the other map at', 'None yet. Add opening cuts one where the cursor is.']) assert.equal(deep.split(JSON.stringify(label) + ':').length - 1, 17, label + ' in every language');
     assert.match(bar, /commit\(\{ levels: \{ \[side\]: el\.value \? Object\.assign\(\{ x: 0, y: 0 \}, was, \{ map: Number\(el\.value\) \}\) : null \} \}\);/);

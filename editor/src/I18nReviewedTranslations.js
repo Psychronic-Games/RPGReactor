@@ -20893,6 +20893,50 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  "tr": ["Duvar feneri", "Tavan paneli", "Gömme spot", "Şerit lamba", "Halka lamba", "Sarkıt lamba", "Kafesli lamba", "Yukarı aşağı aydınlatma", "Işık çubuğu", "Kollu spot", "Yer spotu", "Uyarı lambası", "Aydınlatma Armatürleri", "Aydınlatma armatürü", "Panjur kanatları", "Soğutma kanatçıkları", "Braketler", "Kablolar", "Kafes çubukları", "Oluklar", "Kelepçeler", "Camlar", "Nabız gibi atar", "Titrer", "Kablo uzunluğu", "Işın genişliği", "Görünür ışın", "Işın gücü", "Duvarda veya tavanda parıltı", "Gölge düşürür", "Haritanın çevresinde döner", "Arkaya doğru akar", "Rota", "Harita ışığı ne olursa olsun tam parlaklık", "Yol alan bir gemi veya tren için: gökyüzü her pencerede önden arkaya akar. Rota, haritanın gittiği yöndür: 0° haritanın üstü, 90° sağ tarafı.", "Tavana as", "Model, gösterdiğiniz noktanın üstündeki tavana asılır. Orada tavan yoksa yerde durur.", "Aydınlatma armatürü yap", "Işığı içinde olan, görünür bir lamba: tavan panelleri, sarkıtlar, duvar lambaları. Nesne Oluşturucu'da kaydedin, sonra Modeller aracıyla yerleştirin; kendi kendine asılır."]};
  for(const [locale,values]of Object.entries(rows))keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);
 }
+{
+ // A streaming sky that climbs or falls.
+ const keys=["Climb angle"];
+ const rows={"ja": ["上昇角度"],
+ "zh-Hant": ["爬升角度"],
+ "zh-Hans": ["爬升角度"],
+ "ko": ["상승 각도"],
+ "es": ["Ángulo de ascenso"],
+ "ru": ["Угол подъёма"],
+ "pt": ["Ângulo de subida"],
+ "de": ["Steigwinkel"],
+ "fr": ["Angle de montée"],
+ "el": ["Γωνία ανόδου"],
+ "ar": ["زاوية الصعود"],
+ "it": ["Angolo di salita"],
+ "pl": ["Kąt wznoszenia"],
+ "id": ["Sudut naik"],
+ "vi": ["Góc leo"],
+ "th": ["มุมไต่ระดับ"],
+ "tr": ["Tırmanma açısı"]};
+ for(const [locale,values]of Object.entries(rows))keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);
+}
+{
+ // The builder's short hints.
+ const keys=["Click points, then Enter", "Click a model to select it", "Click a model to remove it"];
+ const rows={"ja": ["点をクリックし、Enterで確定", "モデルをクリックして選択", "モデルをクリックして削除"],
+ "zh-Hant": ["點擊各點，然後按 Enter", "點擊模型以選取", "點擊模型以移除"],
+ "zh-Hans": ["点击各点，然后按 Enter", "点击模型以选择", "点击模型以移除"],
+ "ko": ["지점을 클릭한 뒤 Enter", "모델을 클릭해 선택", "모델을 클릭해 제거"],
+ "es": ["Haz clic en los puntos y pulsa Intro", "Haz clic en un modelo para seleccionarlo", "Haz clic en un modelo para quitarlo"],
+ "ru": ["Щёлкните точки, затем Enter", "Щёлкните модель, чтобы выбрать", "Щёлкните модель, чтобы убрать"],
+ "pt": ["Clique nos pontos e prima Enter", "Clique num modelo para o selecionar", "Clique num modelo para o remover"],
+ "de": ["Punkte anklicken, dann Enter", "Modell anklicken, um es auszuwählen", "Modell anklicken, um es zu entfernen"],
+ "fr": ["Cliquez les points, puis Entrée", "Cliquez un modèle pour le sélectionner", "Cliquez un modèle pour le retirer"],
+ "el": ["Κάντε κλικ σε σημεία, μετά Enter", "Κάντε κλικ σε μοντέλο για επιλογή", "Κάντε κλικ σε μοντέλο για αφαίρεση"],
+ "ar": ["انقر النقاط ثم اضغط Enter", "انقر نموذجاً لتحديده", "انقر نموذجاً لإزالته"],
+ "it": ["Clicca i punti, poi Invio", "Clicca un modello per selezionarlo", "Clicca un modello per rimuoverlo"],
+ "pl": ["Klikaj punkty, potem Enter", "Kliknij model, aby go wybrać", "Kliknij model, aby go usunąć"],
+ "id": ["Klik titik-titik, lalu Enter", "Klik model untuk memilihnya", "Klik model untuk menghapusnya"],
+ "vi": ["Nhấp các điểm, rồi Enter", "Nhấp vào mô hình để chọn", "Nhấp vào mô hình để xóa"],
+ "th": ["คลิกจุดต่าง ๆ แล้วกด Enter", "คลิกโมเดลเพื่อเลือก", "คลิกโมเดลเพื่อเอาออก"],
+ "tr": ["Noktaları tıklayın, sonra Enter", "Seçmek için bir modele tıklayın", "Kaldırmak için bir modele tıklayın"]};
+ for(const [locale,values]of Object.entries(rows))keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);
+}
 // Corrected translations: words that read wrong or were cut short on the editor's own labels.
 Object.assign(globalThis.RR_REVIEWED_TRANSLATIONS.keyed["zh-Hant"], {"mapProps.pan":"聲像：","forge.sheet":"精靈表：","mapProps.parallaxPreviewHint":"點擊以選擇其他遠景圖像"});
 Object.assign(globalThis.RR_REVIEWED_TRANSLATIONS.keyed["zh-Hans"], {"toolbar.title.videoPreviews":"显示媒体表面预览","mapProps.height":"长度：","mapProps.pan":"声像：","menu.tilesets":"图块集","menu.forgeLauncher":"锻造坊启动器","toolbar.title.forgeLauncher":"锻造坊 - 开发工具套件","common.duplicate":"创建副本","options.animateAutotiles":"播放 A1 自动图块动画","forge.soundEffectGenerator.description":"程序化音效合成器：sfxr 风格原型 + Web Audio。","forge.effekseerGenerator.description":"从配方生成 Effekseer 粒子效果（.efkefc），无需 Effekseer 编辑器。","forge.openProject":"打开一个项目以使用锻造坊工具。","forge.tab.outfit":"服装锻造坊","forge.tab.hair":"发型锻造坊","forge.sheet":"精灵表：","mapProps.parallaxPreviewHint":"点击以选择其他远景图像"});

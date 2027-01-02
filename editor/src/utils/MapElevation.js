@@ -550,6 +550,7 @@
             ...(source.skyMotion === 'stream' ? {
                 skyMotion: 'stream',
                 skyHeading: Number.isFinite(Number(source.skyHeading)) ? ((Math.round(Number(source.skyHeading)) % 360) + 360) % 360 : 0,
+                ...(Math.round(Number(source.skyClimb)) ? { skyClimb: Math.max(-90, Math.min(90, Math.round(Number(source.skyClimb)))) } : {}),
                 skySpeed: source.skySpeed !== undefined && Number.isFinite(Number(source.skySpeed)) ? Math.max(0, Math.min(180, Math.round(Number(source.skySpeed) * 10) / 10)) : 8
             } : {}),
             ...(shape !== ROOM_DEFAULT_SHAPE ? { shape } : {}),

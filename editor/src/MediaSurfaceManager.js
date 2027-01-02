@@ -60,8 +60,6 @@ class MediaSurfaceManager {
         header.append(icon, title, this.button('×', () => this.close(), 'rr-modal-close')); panel.append(header);
         const body = document.createElement('div'); body.className = 'rr-modal-body';
         body.classList.add('media-surfaces-body', 'rr-accent-scrollbar');
-        const help = document.createElement('p'); help.setAttribute('data-i18n-text-source','Images and videos that belong to this map. Save the map to keep your changes.'); help.textContent = this.t('Images and videos that belong to this map. Save the map to keep your changes.');
-        help.className = 'media-surfaces-help'; body.append(help);
         body.append(this.button('Place Surface…', () => this.place(), 'rr-button-primary'));
         if (!this.rows().length) { const empty = document.createElement('p'); empty.className = 'media-surfaces-empty'; empty.setAttribute('data-i18n-text-source','No map surfaces yet.'); empty.textContent = this.t('No map surfaces yet.'); body.append(empty); }
         for (const row of this.rows()) {

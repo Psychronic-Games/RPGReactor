@@ -209,7 +209,6 @@ test('the Beyond the Border panel: seven pictures, Automatic until the distance 
     const disabled = (html, cls) => new RegExp(`class="${cls}"[^>]*disabled`).test(html);
     // Nothing past the border: the sliders are off, a side can still be given a style.
     const none = panelFor(shapedMap(), 'surround');
-    assert.match(none, /What is seen past the map's border\. Nobody walks there\./);
     assert.deepEqual([...none.matchAll(/rr-build-sstyle" data-style="(\w+)" aria-pressed="(\w+)"/g)].map(m => m[1] + ':' + m[2]),
         ['none:true', 'continue:false', 'ocean:false', 'mountains:false', 'cliffs:false', 'plateau:false', 'void:false']);
     assert.ok(disabled(none, 'rr-build-sdistance') && disabled(none, 'rr-build-srough'), 'the sliders are disabled');
@@ -254,7 +253,6 @@ test('the Ground panel\'s Steep Ground card: the material, tint and angle of a s
     assert.match(shaped, /class="rr-material-tile rr-build-cmaterial" data-value="Rock" data-blank="None"/);
     assert.match(shaped, /class="rr-build-ctint" value="#a99f93"/);
     assert.match(shaped, /class="rr-build-cslope" min="10" max="80" step="1" value="80" data-no-stepper><b class="rr-build-cslope-value">80°<\/b>/);
-    assert.match(shaped, /Ground steeper than this angle turns to this material, on the map and past its border\./);
     const none = panelFor(shapedMap({ room: { height: 4, floor: '!Grass-01', cliff: '' } }), 'steep');
     assert.match(none, /^<section title="Steep Ground" meta="None">/);
     assert.match(none, /rr-build-cmaterial" data-value="" data-blank="None"/);
