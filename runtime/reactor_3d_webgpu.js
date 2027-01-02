@@ -607,14 +607,7 @@
             }
             const pm = this.PlanarMirror;
             if (pm) {
-                for (let s = 0; s < 2; s++) {
-                    try { if (pm._render && pm._render[s] && pm._render[s].dispose) pm._render[s].dispose(); } catch (_) {}
-                    try { if (pm._sample && pm._sample[s] && pm._sample[s].dispose) pm._sample[s].dispose(); } catch (_) {}
-                    if (pm._render) pm._render[s] = null;
-                    if (pm._sample) pm._sample[s] = null;
-                }
-                if (sn && sn.mirrorOn0) sn.mirrorOn0.value = 0.0;
-                if (sn && sn.mirrorOn1) sn.mirrorOn1.value = 0.0;
+                pm.release();
             }
             const sh = this.Shadows;
             if (sh) {
@@ -1500,12 +1493,11 @@
                 this.toneActive = gUni(0.0);
                 this.envProbeActive = gUni(0.0);
                 // Planar mirror slots (lazy-rendered ONLY on maps with flat mirror walls like Mirror Room; 0 ms otherwise)
-                this.mirrorOn0 = gUni(0.0);
-                this.mirrorPlane0 = gUni(new T.Vector4(0, 1, 0, -1e6));
-                this.mirrorMat0 = gUni(new T.Matrix4());
-                this.mirrorOn1 = gUni(0.0);
-                this.mirrorPlane1 = gUni(new T.Vector4(0, 1, 0, -1e6));
-                this.mirrorMat1 = gUni(new T.Matrix4());
+                // The mirror pictures a draw reads: each slot's plane, lookup matrix and part of the shared picture
+                // (WGPU.PlanarMirror), and what a reflection inside a reflection keeps of the light.
+                this.mirrors = [];
+                for (let i = 0; i < 4; i++) this.mirrors.push({ on: gUni(0.0), plane: gUni(new T.Vector4(0, 1, 0, -1e6)), mat: gUni(new T.Matrix4()), rect: gUni(new T.Vector4(0, 0, 1, 1)) });
+                this.mirrorGain = gUni(1.0);
                 // Sun shadow projection matrices + split static/dynamic shadow maps
                 this.sunShadowMatrix = gUni(new T.Matrix4());
                 this.sunShadowEnabled = gUni(0.0);
@@ -3038,394 +3030,463 @@
         },
 
         //---------------------------------------------------------------------
-        // Native WebGPU Planar Mirrors (Zero-Hazard Dual-Target Blit, Lazy-Only)
+        // Planar mirrors. Which pictures a frame draws is the WebGL view's own plan (R.Mirrors.choose and plan): the
+        // mirrors on screen, largest first, then the reflections inside them, each at the view's own pixels and only
+        // the part its glass covers. A picture is drawn into one target, then copied to its tile of one shared
+        // picture, which every material reads: never read and written in one draw, and one texture to bind.
+        //
+        // There were two pictures of 512 x 512 stretched over the view, given anew each frame to the walls with the
+        // most glass for their distance: in a room of mirrors the wall ahead lost its own to the walls beside it, so
+        // the party came and went in it and stood blurred (Mirror Room, owner, 2027-01-01).
         //---------------------------------------------------------------------
         PlanarMirror: {
             _enabled: true,
             _capturing: false,
-            _size: 512,
-            _render: [null, null],
-            _sample: [null, null],
-            _cams: [null, null],
-            _dummyTex: null,
+            /** Side of a mirror's picture on a weak GPU, and how many it has. */
+            WEAK_SIZE: 256,
+            WEAK_SLOTS: 2,
+            /** Tiles of the shared picture, across and down, on any other: two rows for the view's pictures, one for `_covers`. */
+            COLS: 4,
+            ROWS: 3,
+            /** Most pictures a frame draws (a tile is free again once the picture that reads it is drawn). */
+            MOST_DRAWS: 12,
+            /** How many mirrors' whole pictures are drawn again each frame, in turn. */
+            COVERS_A_FRAME: 2,
+            /** Most rows of pixels in a picture. */
+            MOST_HEIGHT: 1080,
+            /** What a frame's mirror draws may take of the game's thread (ms): reflections inside reflections give way past it. */
+            DRAWS_MS: 3.5,
+            /** How long no mirror is seen before the pictures are let go of (ms). */
+            REST_MS: 15000,
+            _restSince: 0,
+            _target: null,
+            _atlas: null,
+            _budget: 3,
+            _drawMs: 0,
+            _sinceBudget: 0,
+            _slots: null,
             _lastScene: null,
-            _lastSlotFrame: [-999, -999],
             _lastCamSig: "",
-            _rrSlot: 0,
 
-            _targetSize() {
-                return (R.isWeakGpu && R.isWeakGpu()) ? 256 : this._size;
-            },
-
-            sampleTexture(slot) {
+            /** The shared picture every mirror material reads: a few pixels until a mirror is in sight. */
+            sampleTexture() {
                 const T = root.THREE;
-                if (!this._sample[slot] && T) {
-                    if (!this._dummyTex) {
-                        const d = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, T.RGBAFormat);
-                        d.needsUpdate = true;
-                        d.userData = { shared: true, rrSingleton: true };
-                        d.dispose = function() {};
-                        this._dummyTex = d;
-                    }
-                    const sz = this._targetSize();
-                    const rt = new T.RenderTarget(sz, sz, {
-                        depthBuffer: false,
-                        stencilBuffer: false,
-                        minFilter: T.LinearFilter,
-                        magFilter: T.LinearFilter,
-                        generateMipmaps: false,
-                        colorSpace: T.NoColorSpace
-                    });
-                    this._sample[slot] = rt;
-                }
-                return this._sample[slot] ? this._sample[slot].texture : this._dummyTex;
+                if (!this._atlas && T) this._atlas = new T.RenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false,
+                    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, colorSpace: T.NoColorSpace });
+                return this._atlas ? this._atlas.texture : null;
             },
 
-            _ensureSlot(slot) {
-                const T = root.THREE;
-                if (!T || !T.RenderTarget) return false;
-                const sz = this._targetSize();
-                if (!this._render[slot]) {
-                    this._render[slot] = new T.RenderTarget(sz, sz, {
-                        depthBuffer: true,
-                        stencilBuffer: false,
-                        minFilter: T.LinearFilter,
-                        magFilter: T.LinearFilter,
-                        generateMipmaps: false,
-                        colorSpace: T.NoColorSpace
-                    });
-                } else if (this._render[slot].width !== sz) {
-                    this._render[slot].setSize(sz, sz);
-                    if (this._sample[slot]) this._sample[slot].setSize(sz, sz);
-                }
-                if (!this._sample[slot]) this.sampleTexture(slot);
-                if (!this._cams[slot]) {
-                    const c = new T.PerspectiveCamera(50, 1, 0.1, 400);
-                    c.layers.mask = 1;
-                    this._cams[slot] = c;
-                }
-                return true;
+            /** TSL: where `at` on a slot's glass is in the shared picture, nudged by `offset` (a ripple) within its tile. */
+            lookup(slot, at, offset) {
+                const TSL = root.THREE.TSL, { vec2, vec4, float, max, clamp } = TSL;
+                const p = slot.mat.mul(vec4(at, float(1.0)));
+                const uv = p.xy.div(max(p.w, float(0.0001)));
+                const down = vec2(uv.x, float(1.0).sub(uv.y));
+                // (Past a whole mirror's picture, `on` at 2: nothing there to read, and dark as the far end of a tunnel of mirrors.)
+                return slot.rect.xy.add(clamp(offset ? down.add(offset) : down, vec2(0.002), vec2(0.998)).mul(slot.rect.zw));
             },
 
-            update(renderer, scene, camera) {
+            /** TSL: 1 where a slot's picture holds `at`, 0 past the edge of a whole mirror's picture. */
+            within(slot, at) {
+                const TSL = root.THREE.TSL, { vec4, float, max } = TSL;
+                const p = slot.mat.mul(vec4(at, float(1.0)));
+                const off = TSL.abs(p.xy.div(max(p.w, float(0.0001))).sub(0.5));
+                return slot.on.greaterThan(float(1.5)).and(max(off.x, off.y).greaterThan(float(0.5))).select(float(0.0), float(1.0));
+            },
+
+            active() {
                 const sn = WGPU.SceneNodes;
-                if (!sn || !sn._ready) return;
-                if (!this._enabled || this._capturing || WGPU.EnvProbe._capturing || !renderer || !scene || !camera || !camera.isPerspectiveCamera) {
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    return;
+                return !!(sn && sn.mirrors && sn.mirrors.some(slot => slot.on.value > 0.5));
+            },
+
+            off() {
+                const sn = WGPU.SceneNodes;
+                if (!sn || !sn.mirrors) return;
+                for (const slot of sn.mirrors) slot.on.value = 0.0;
+                sn.mirrorGain.value = 1.0;
+            },
+
+            release() {
+                try { if (this._target) this._target.dispose(); } catch (_) {}
+                try { if (this._atlas) this._resize(4, 4); } catch (_) {}
+                this._target = null;
+                this._slots = null;
+                this._last = null;
+                this._drawn = null;
+                this.off();
+            },
+
+            /**
+             * The shared picture at another size, made at once: every material names it, and until something is drawn
+             * into it the GPU would be told to read the one just let go of, which drops the whole frame (a black screen).
+             */
+            _resize(width, height) {
+                this._atlas.setSize(width, height);
+                const renderer = R._viewport && R._viewport._renderer;
+                if (renderer && renderer.isWebGPURenderer && !renderer.__rrRetired && typeof renderer.initRenderTarget === "function") renderer.initRenderTarget(this._atlas);
+            },
+
+            /** No mirror in sight: the pictures (100 MB of them at 1080p) are let go of once that has lasted. */
+            _rest() {
+                this.off();
+                const now = performance.now();
+                if (!this._target) return;
+                if (!this._restSince) this._restSince = now;
+                else if (now - this._restSince > this.REST_MS) { this._restSince = 0; this.release(); }
+            },
+
+            _ensure(width, height, cols, rows) {
+                const T = root.THREE;
+                if (!this._target) this._target = new T.RenderTarget(width, height, { depthBuffer: true, stencilBuffer: false,
+                    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, colorSpace: T.NoColorSpace });
+                else if (this._target.width !== width || this._target.height !== height) this._target.setSize(width, height);
+                this.sampleTexture();
+                if (this._atlas.width !== width * cols || this._atlas.height !== height * rows) {
+                    this._resize(width * cols, height * rows);
+                    this._slots = null;
+                    this._last = null;
                 }
+                this._cols = cols;
+            },
+
+            /** The map scene drawn, in the game or the editor; null for any other scene (a portrait, a battler). */
+            _mapScene(scene) {
                 const ss = typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._spriteset;
                 let ms = ss && ss._reactor3d && ss._reactor3d.scene;
                 if (!ms && root.reactor && root.reactor.mapEditor3D) ms = root.reactor.mapEditor3D.mapScene;
-                if (!ms || typeof ms.scene !== "function" || ms.scene() !== scene || typeof ms.mirrorCandidates !== "function") {
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    return;
-                }
-                const gFrameM = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
-                if (ms._rrAdoptQuietUntil && gFrameM > 0 && gFrameM < ms._rrAdoptQuietUntil) {
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    return;
-                }
-                const weakGpuM = !!(R.isWeakGpu && R.isWeakGpu());
-                const allowWeakWater = !!(R.Mirrors && R.Mirrors.WEAK_WATER_MIRRORS);
-                const raw = ms.mirrorCandidates(camera);
-                if (!raw || !raw.length) {
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    return;
-                }
-                const T = root.THREE;
-                const S = this._scratch || (this._scratch = {
-                    camPos: new T.Vector3(), normal: new T.Vector3(), point: new T.Vector3(),
-                    view: new T.Vector3(), look: new T.Vector3(), target: new T.Vector3(),
-                    rot: new T.Matrix4(), nMat: new T.Matrix3(), box: new T.Box3(),
-                    plane: new T.Plane(), clip: new T.Vector4(), q: new T.Vector4(),
-                    frustum: new T.Frustum(), vp: new T.Matrix4(), bias: new T.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
-                });
-                camera.updateMatrixWorld(true);
-                S.camPos.setFromMatrixPosition(camera.matrixWorld);
-                S.vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-                S.frustum.setFromProjectionMatrix(S.vp);
+                return ms && typeof ms.scene === "function" && ms.scene() === scene && typeof ms.mirrorCandidates === "function" ? ms : null;
+            },
 
-                const planes = [];
-                let hasWaterMirror = false;
-                for (let i = 0; i < raw.length; i++) {
-                    const obj = raw[i];
-                    if (!obj || !obj.visible) continue;
-                    // Level reflective water sheets carry a precomputed world-space horizontal plane (`rrMirrorPlane`).
-                    // On weak GPUs (matching WebGL2 Mirrors.WEAK_WATER_MIRRORS = false), keep rippled outdoor water
-                    // on the zero-cost EnvProbe reflection cube-map instead of rendering a second full-world pass and
-                    // compiling rgba8unorm outdoor shaders on arrival (real flat mirror walls still render live!).
-                    if (obj.userData && obj.userData.rrMirrorPlane) {
-                        if (weakGpuM && !allowWeakWater) continue;
-                        const mp = obj.userData.rrMirrorPlane;
-                        const n = mp.normal.clone().normalize();
-                        const p = mp.point.clone();
-                        if (obj.userData.water && obj.matrixWorld) {
-                            const lvl = Number(obj.userData.water.level);
-                            if (Number.isFinite(lvl)) p.set(0, lvl, 0).applyMatrix4(obj.matrixWorld);
-                        }
-                        const side = S.camPos.clone().sub(p).dot(n);
-                        if (side <= 0.05) continue;
-                        let wb = null;
-                        if (obj.geometry) {
-                            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-                            if (obj.geometry.boundingBox) wb = S.box.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
-                        }
-                        if (wb && !S.frustum.intersectsBox(wb)) continue;
-                        if (wb && R.Sight && R.Sight.boxBehind(obj, wb, camera)) continue;
-                        const d = n.dot(p);
-                        const sz = wb ? wb.getSize(S.look) : null;
-                        const area = sz ? Math.max(1, sz.x * sz.z) : 100;
-                        let dup = false;
-                        for (let k = 0; k < planes.length; k++) {
-                            if (planes[k].n.dot(n) > 0.995 && Math.abs(planes[k].d - d) < 0.25) {
-                                planes[k].area += area;
-                                if (wb) planes[k].box.union(wb);
-                                dup = true;
-                                break;
-                            }
-                        }
-                        if (!dup) planes.push({ n, p, d, side, box: wb ? wb.clone() : new T.Box3(), area, isWater: !!obj.userData.water, score: area / Math.max(1.0, side) });
-                        if (obj.userData.water) hasWaterMirror = true;
-                        continue;
-                    }
-                    const panels = typeof R.mirrorPanels === "function" ? R.mirrorPanels(obj) : null;
-                    if (!panels || !panels.length) continue;
-                    if (obj.userData.pieceChunk === undefined && panels.flatShare < (R.MIRROR_FLAT_SHARE || 0.5)) continue;
-                    S.nMat.getNormalMatrix(obj.matrixWorld);
-                    for (let j = 0; j < panels.length; j++) {
-                        const pnl = panels[j];
-                        const n = pnl.normal.clone().applyMatrix3(S.nMat).normalize();
-                        const p = pnl.normal.clone().multiplyScalar(pnl.d).applyMatrix4(obj.matrixWorld);
-                        const side = S.camPos.clone().sub(p).dot(n);
-                        if (side <= 0.05) continue;
-                        const wb = S.box.copy(pnl.box).applyMatrix4(obj.matrixWorld);
-                        if (!S.frustum.intersectsBox(wb)) continue;
-                        // A pane behind a wall shows nothing: a washroom's mirrors rooms away were drawn every frame, the whole
-                        // deck in them, ten times the work of the view itself (2026-12-31).
-                        const keys = obj.__rrPaneKeys || (obj.__rrPaneKeys = []);
-                        if (R.Sight && R.Sight.boxBehind(keys[j] || (keys[j] = {}), wb, camera)) continue;
-                        const d = n.dot(p);
-                        // Deduplicate coplanar panels across adjacent wall chunks
-                        let dup = false;
-                        for (let k = 0; k < planes.length; k++) {
-                            if (planes[k].n.dot(n) > 0.995 && Math.abs(planes[k].d - d) < 0.25) {
-                                planes[k].area += pnl.area || 1;
-                                planes[k].box.union(wb);
-                                dup = true;
-                                break;
-                            }
-                        }
-                        if (!dup) planes.push({ n, p, d, side, box: wb.clone(), area: pnl.area || 1, score: (pnl.area || 1) / Math.max(1.0, side) });
-                    }
-                }
-                if (!planes.length) {
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    return;
-                }
-                planes.sort((a, b) => b.score - a.score);
-                const count = Math.min(2, planes.length);
+            update(renderer, scene, camera) {
+                const sn = WGPU.SceneNodes, M = R.Mirrors;
+                if (!sn || !sn._ready) return;
+                const ms = this._enabled && !this._capturing && !WGPU.EnvProbe._capturing && M && renderer && scene && camera && camera.isPerspectiveCamera
+                    ? this._mapScene(scene) : null;
+                const frame = typeof root.Graphics !== "undefined" && root.Graphics ? (root.Graphics.frameCount | 0) : 0;
+                if (!ms || (ms._rrAdoptQuietUntil && frame > 0 && frame < ms._rrAdoptQuietUntil)) { this.off(); return; }
+                const raw = ms.mirrorCandidates(camera);
+                if (!raw || !raw.length) { M._chosen = null; this._rest(); return; }
                 if (this._lastScene !== scene) {
                     this._lastScene = scene;
-                    this._lastSlotFrame[0] = -999;
-                    this._lastSlotFrame[1] = -999;
+                    this._slots = null;
+                    this._last = null;
                     this._lastCamSig = "";
+                    this._drawn = null;
                 }
-                // On weak GPUs, pace live planar mirror passes so dense rooms/spaceships don't double full-scene
-                // writeBuffer/GPU work on every frame: stagger even initial captures to 1 slot/frame, defer on
-                // frames that already ran a live compileAsync, and refresh at 15 Hz (moving) / 7.5 Hz (still).
-                let onlySlot = -1;
-                if (weakGpuM && !WGPU.isEditor() && gFrameM > 0) {
-                    const cq = camera.quaternion;
-                    const pObjM = typeof root.$gamePlayer !== "undefined" ? root.$gamePlayer : null;
-                    const camSig = `${Math.round(S.camPos.x * 50)},${Math.round(S.camPos.y * 50)},${Math.round(S.camPos.z * 50)}|${Math.round(cq.x * 500)},${Math.round(cq.y * 500)},${Math.round(cq.z * 500)},${Math.round(cq.w * 500)}|${pObjM ? Math.round((pObjM._realX || 0) * 20) + "," + Math.round((pObjM._realY || 0) * 20) : ""}`;
-                    const stillCam = camSig === this._lastCamSig;
-                    this._lastCamSig = camSig;
-                    const rtWarming = !!(WGPU.Warmup && ((WGPU.Warmup._rtWarmQueue && WGPU.Warmup._rtWarmQueue.length > 0) || (WGPU.Warmup._compilingRtPipes && WGPU.Warmup._compilingRtPipes.size > 0)));
-                    let firstUncaptured = -1;
-                    for (let s = 0; s < count; s++) {
-                        if (this._lastSlotFrame[s] < 0) { firstUncaptured = s; break; }
-                    }
-                    if (firstUncaptured >= 0) {
-                        // Never capture 2 mirror slots on the same frame on weak GPUs (prevents 200+ ms first-approach spike).
-                        onlySlot = firstUncaptured;
-                    } else {
-                        // Never stack a live shader compileAsync or spot-shadow depth pass AND a full mirror pass on the same frame.
-                        if ((WGPU.Warmup && WGPU.Warmup._lastLiveCompileFrame === gFrameM)
-                            || (WGPU.Shadows && WGPU.Shadows._lastShadowRenderFrame === gFrameM)) {
-                            sn.mirrorOn0.value = count >= 1 ? 1.0 : 0.0;
-                            sn.mirrorOn1.value = count >= 2 ? 1.0 : 0.0;
-                            return;
-                        }
-                        const minAge = stillCam ? (rtWarming ? 6 : 8) : 4;
-                        let oldest = -1, oldestAge = -1;
-                        for (let s = 0; s < count; s++) {
-                            const age = gFrameM - this._lastSlotFrame[s];
-                            if (age < 0 || age >= minAge) {
-                                if (age > oldestAge) { oldestAge = age; oldest = s; }
-                            }
-                        }
-                        if (oldest < 0) {
-                            sn.mirrorOn0.value = count >= 1 ? 1.0 : 0.0;
-                            sn.mirrorOn1.value = count >= 2 ? 1.0 : 0.0;
-                            return;
-                        }
-                        onlySlot = oldest;
-                    }
+                camera.updateMatrixWorld(true);
+                const weak = !!(R.isWeakGpu && R.isWeakGpu());
+                if (!weak && this._same(frame, camera)) return;
+                // A water sheet's level, where it stands now.
+                for (const object of raw) {
+                    const level = object.userData.rrMirrorPlane && object.userData.water ? Number(object.userData.water.level) : NaN;
+                    if (Number.isFinite(level) && object.matrixWorld) object.userData.rrMirrorPlane.point.set(0, level, 0).applyMatrix4(object.matrixWorld);
                 }
+                // A pane behind a wall shows nothing: a washroom's mirrors rooms away were drawn every frame, the whole
+                // deck in them, ten times the work of the view itself (2026-12-31).
+                const behind = R.Sight && R.Sight.boxBehind ? (object, index, box) => {
+                    if (index < 0) return R.Sight.boxBehind(object, box, camera);
+                    const keys = object.__rrPaneKeys || (object.__rrPaneKeys = []);
+                    return R.Sight.boxBehind(keys[index] || (keys[index] = {}), box, camera);
+                } : null;
+                const full = !weak && (typeof R.tier !== "function" || R.tier() === "full");
+                const needsSubject = raw.some(object => !object.userData.rrMirrorPlane);
+                const planes = M.choose(camera, raw, needsSubject && ms.mirrorSubject ? ms.mirrorSubject() : null, weak, full ? R.MIRROR_PLANES : 2, behind);
+                M._chosen = planes;
+                if (!planes) { this._drawn = null; this._rest(); return; }
+                this._restSince = 0;
+                if (weak) this._updateWeak(renderer, scene, camera, ms, planes, frame);
+                else this._updateFull(renderer, scene, camera, ms, planes, full);
+            },
 
-                const prevTarget = renderer.getRenderTarget();
-                const prevFace = typeof renderer.getActiveCubeFace === "function" ? renderer.getActiveCubeFace() : 0;
-                const prevMip = typeof renderer.getActiveMipmapLevel === "function" ? renderer.getActiveMipmapLevel() : 0;
-                const prevM0 = sn.mirrorOn0.value, prevM1 = sn.mirrorOn1.value;
-                const prevRenderObjFn = typeof renderer.getRenderObjectFunction === "function" ? renderer.getRenderObjectFunction() : null;
+            /** Whether the pictures already show this moment: a refresh between two updates with nothing moved since. */
+            _same(frame, camera) {
+                const last = this._drawn || (this._drawn = { frame: -1, pose: new Float32Array(32) });
+                const pacing = typeof root.Graphics !== "undefined" && root.Graphics ? root.Graphics.FramePacing : null;
+                const world = camera.matrixWorld.elements, lens = camera.projectionMatrix.elements;
+                let same = last.frame === frame && frame > 0 && this.active() && !!pacing && typeof pacing.movedNow === "function" && !pacing.movedNow();
+                for (let i = 0; i < 16; i++) {
+                    if (Math.abs(last.pose[i] - world[i]) > 1e-5 || Math.abs(last.pose[16 + i] - lens[i]) > 1e-5) same = false;
+                    last.pose[i] = world[i]; last.pose[16 + i] = lens[i];
+                }
+                last.frame = frame;
+                return same;
+            },
+
+            _updateFull(renderer, scene, camera, ms, planes, full) {
+                const T = root.THREE, M = R.Mirrors;
+                const size = renderer.getDrawingBufferSize(this._size || (this._size = new T.Vector2()));
+                // (The tiles side by side stay within the widest texture every GPU has, 8192.)
+                let height = Math.max(16, Math.min(this.MOST_HEIGHT, Math.round(size.y)));
+                let width = Math.round(height * (camera.aspect || size.x / size.y));
+                const widest = Math.floor(8192 / this.COLS);
+                if (width > widest) { height = Math.max(16, Math.round(height * widest / width)); width = widest; }
+                this._ensure(width, height, this.COLS, this.ROWS);
+                const budget = full ? this._budgetNow() : 2;
+                const deepest = full && planes.some(plane => plane.box) ? R.MIRROR_DEPTH + 1 : 1;
+                this._capture(renderer, scene, camera, ms, planes, false, () => {
+                    const top = M.plan(camera, planes, budget, deepest);
+                    let drawn = 0;
+                    const free = [];
+                    for (let i = this.COLS * 2 - 1; i >= 0; i--) free.push(i);
+                    const from = performance.now();
+                    if (deepest > 1 && planes.length > 1) drawn += this._covers(renderer, scene, camera, planes);
+                    else this._last = null;
+                    const draw = node => {
+                        for (const child of node.children) draw(child);
+                        node.rect = null;
+                        node.tile = free.length ? free.pop() : -1;
+                        if (node.tile < 0) return;
+                        this._read(node.children, R.MIRROR_BOUNCE_GAIN, node.plane, node.camera);
+                        this._draw(renderer, scene, node, node.tile, node.area);
+                        for (const child of node.children) if (child.tile >= 0) free.push(child.tile);
+                        drawn++;
+                    };
+                    for (const node of top) draw(node);
+                    this._read(top, 1);
+                    if (drawn) this._weigh((performance.now() - from) / drawn);
+                });
+            },
+
+            /** How many pictures this frame may draw: what DRAWS_MS holds at the going price, moved seldom so none comes and goes. */
+            _budgetNow() {
+                if (++this._sinceBudget >= 60 && this._drawMs > 0) {
+                    this._sinceBudget = 0;
+                    const fits = this.DRAWS_MS / this._drawMs;
+                    if (fits < this._budget) this._budget = Math.max(2, Math.floor(fits));
+                    else if (fits >= this._budget + 1.5) this._budget = Math.min(this.MOST_DRAWS, this._budget + 1);
+                }
+                return this._budget;
+            },
+
+            _weigh(ms) {
+                const sample = Math.min(ms, 10);
+                this._drawMs = this._drawMs > 0 ? this._drawMs + (sample - this._drawMs) * 0.05 : sample;
+            },
+
+            /**
+             * What the next draw reads: `nodes`' pictures, one a slot; then, for a picture of `own` from `eye`, the whole
+             * pictures of the other mirrors it shows (`_covers`).
+             */
+            _read(nodes, gain, own, eye) {
+                const sn = WGPU.SceneNodes, slots = sn.mirrors;
+                let used = 0;
+                const give = (on, normal, d, matrix, rect) => {
+                    const slot = slots[used++];
+                    slot.on.value = on;
+                    slot.plane.value.set(normal.x, normal.y, normal.z, d);
+                    slot.mat.value.copy(matrix);
+                    slot.rect.value.copy(rect);
+                };
+                for (const node of nodes) if (node.rect && used < slots.length) give(1.0, node.plane.normal, node.plane.d, node.matrix, node.rect);
+                if (own && this._last) {
+                    const T = root.THREE, M = R.Mirrors;
+                    const S = this._feed || (this._feed = { at: new T.Vector3(), frustum: new T.Frustum(), matrix: new T.Matrix4() });
+                    const same = (a, b) => a.normal.dot(b.normal) > 0.999 && Math.abs(a.d - b.d) < 0.05;
+                    S.at.setFromMatrixPosition(eye.matrixWorld);
+                    S.frustum.setFromProjectionMatrix(S.matrix.multiplyMatrices(eye.userData.rrPlainProjection || eye.projectionMatrix, eye.matrixWorldInverse));
+                    for (const cover of this._last) {
+                        if (used >= slots.length) break;
+                        if (!cover.rect || same(cover, own) || S.at.dot(cover.normal) - cover.d <= 0.01) continue;
+                        if (!S.frustum.intersectsBox(cover.box) || !M.beyond(cover.box, own)) continue;
+                        if (nodes.some(node => node.rect && same(node.plane, cover))) continue;
+                        give(2.0, cover.normal, cover.d, cover.matrix, cover.rect);
+                    }
+                }
+                for (let i = used; i < slots.length; i++) slots[i].on.value = 0.0;
+                sn.mirrorGain.value = gain;
+            },
+
+            /**
+             * Each mirror's whole picture, small (`Mirrors.coverCamera`), a few a frame in turn: what a reflection too deep
+             * to be drawn reads, as on WebGL (MIRROR_FEEDBACK). It holds the other mirrors' own, so each round adds a
+             * reflection and two facing mirrors repeat without end. The room's capture stood there, a blur without people.
+             */
+            _covers(renderer, scene, camera, planes) {
+                const T = root.THREE, M = R.Mirrors, held = this._last || [];
+                const most = this.COLS * 2, next = [];
+                for (const plane of M.largest(planes.filter(plane => plane.box), most)) {
+                    let cover = held.find(old => old.normal.dot(plane.normal) > 0.999 && Math.abs(old.d - plane.d) < 0.05);
+                    if (!cover) cover = { normal: plane.normal.clone(), d: plane.d, rect: null, matrix: new T.Matrix4(), camera: new T.PerspectiveCamera(), at: -1, place: -1 };
+                    cover.plane = plane;
+                    cover.box = plane.coverBox || plane.box;
+                    next.push(cover);
+                }
+                const taken = new Set(next.map(cover => cover.place));
+                for (const cover of next) if (cover.place < 0) { let place = 0; while (taken.has(place)) place++; cover.place = place; taken.add(place); }
+                this._last = next;
+                this._coverTurn = (this._coverTurn || 0) + 1;
+                let drawn = 0;
+                for (const cover of next.slice().sort((a, b) => a.at - b.at).slice(0, this.COVERS_A_FRAME)) {
+                    const matrix = this._coverMatrix || (this._coverMatrix = new T.Matrix4());
+                    const size = M.coverCamera(camera, cover.plane, cover.camera, matrix);
+                    cover.at = this._coverTurn;
+                    if (!size) continue;
+                    const width = Math.min(this._target.width, size.width), height = Math.min(this._target.height >> 1, size.height);
+                    this._read([], R.MIRROR_BOUNCE_GAIN, cover.plane, cover.camera);
+                    // (A lens made for depth from -1 to 1: here it goes from 0 to 1.)
+                    const cam = cover.camera, e = cam.projectionMatrix.elements;
+                    if (renderer.coordinateSystem === T.WebGPUCoordinateSystem) for (let c = 2; c < 16; c += 4) e[c] = (e[c] + e[c + 1]) * 0.5;
+                    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+                    cam.coordinateSystem = renderer.coordinateSystem;
+                    cover.matrix.copy(matrix);
+                    // Two to a tile, in the row below the view's own pictures.
+                    const x = (cover.place % this.COLS) * this._target.width, y = 2 * this._target.height + Math.floor(cover.place / this.COLS) * (this._target.height >> 1);
+                    this._render(renderer, scene, cover, width, height, x, y);
+                    drawn++;
+                }
+                return drawn;
+            },
+
+            /**
+             * A weak GPU's mirrors: two small pictures, one drawn a frame at most, a few times a second, each staying with
+             * its wall, so dense rooms and ships do not double the frame's work.
+             */
+            _updateWeak(renderer, scene, camera, ms, planes, frame) {
+                this._ensure(this.WEAK_SIZE, this.WEAK_SIZE, this.WEAK_SLOTS, 1);
+                const T = root.THREE, M = R.Mirrors, slots = this._slots || (this._slots = []);
+                const same = (slot, plane) => slot.plane.normal.dot(plane.normal) > 0.999 && Math.abs(slot.plane.d - plane.d) < 0.05;
+                const wanted = planes.slice(0, this.WEAK_SLOTS);
+                for (let i = 0; i < this.WEAK_SLOTS; i++) if (slots[i] && !wanted.some(plane => same(slots[i], plane))) slots[i] = null;
+                for (const plane of wanted) {
+                    const held = slots.find(slot => slot && same(slot, plane));
+                    if (held) { held.plane = plane; continue; }
+                    let free = 0;
+                    while (slots[free]) free++;
+                    slots[free] = { plane, tile: free, at: -999, rect: null, matrix: new T.Matrix4(), camera: new T.PerspectiveCamera(), depth: 1 };
+                }
+                const live = slots.filter(Boolean);
+                let due = live;
+                if (!WGPU.isEditor() && frame > 0) {
+                    const p = camera.position, q = camera.quaternion, player = root.$gamePlayer || null;
+                    const sig = [p.x * 50, p.y * 50, p.z * 50, q.x * 500, q.y * 500, q.z * 500, q.w * 500, player ? (player._realX || 0) * 20 : 0, player ? (player._realY || 0) * 20 : 0].map(Math.round).join();
+                    const still = sig === this._lastCamSig, W = WGPU.Warmup;
+                    this._lastCamSig = sig;
+                    // Never two first pictures on one frame (a 200 ms spike coming up to a mirror), and no picture on a
+                    // frame that compiled a shader or drew the lamps' shadows.
+                    const fresh = live.find(slot => slot.at < 0);
+                    if (fresh) due = [fresh];
+                    else if ((W && W._lastLiveCompileFrame === frame) || (WGPU.Shadows && WGPU.Shadows._lastShadowRenderFrame === frame)) due = [];
+                    else {
+                        const warming = !!(W && ((W._rtWarmQueue && W._rtWarmQueue.length > 0) || (W._compilingRtPipes && W._compilingRtPipes.size > 0)));
+                        const wait = still ? (warming ? 6 : 8) : 4;
+                        const old = live.filter(slot => frame - slot.at >= wait || frame < slot.at).sort((a, b) => a.at - b.at);
+                        due = old.slice(0, 1);
+                    }
+                }
+                if (!due.length) { this._read(live, 1); return; }
+                this._capture(renderer, scene, camera, ms, wanted, !WGPU.isEditor(), () => {
+                    this._read([], 1);
+                    for (const slot of due) {
+                        if (!M.reflect(camera, slot.plane.normal, slot.plane.point, slot.camera, slot.matrix)) continue;
+                        this._draw(renderer, scene, slot, slot.tile, null, WGPU.isEditor() || !slot.plane.box ? 0 : 36);
+                        slot.at = frame;
+                    }
+                    this._read(live, 1);
+                });
+            },
+
+            /** Run `draw` with the scene as a mirror sees it, then put everything back. */
+            _capture(renderer, scene, camera, ms, planes, light, draw) {
+                const M = R.Mirrors, previous = renderer.getRenderTarget();
+                const face = typeof renderer.getActiveCubeFace === "function" ? renderer.getActiveCubeFace() : 0;
+                const mip = typeof renderer.getActiveMipmapLevel === "function" ? renderer.getActiveMipmapLevel() : 0;
+                const objectFn = typeof renderer.getRenderObjectFunction === "function" ? renderer.getRenderObjectFunction() : null;
                 this._capturing = true;
                 // Who stands in the glass, as on WebGL (`Reactor3D.prepareMirrors`): the party hidden only from a
                 // first-person eye is in its mirrors, a crowd past the nearest few is not, and no head leans through.
                 const shown = typeof ms.mirrorOnlyHidden === "function" ? ms.mirrorOnlyHidden() : [];
-                const crowd = [];
-                const waterHidden = [];
+                const hidden = [];
+                const hide = object => { if (object && object.visible) { object.visible = false; hidden.push(object); } };
                 let moved = null;
                 for (const object of shown) object.visible = true;
                 try {
-                    for (const object of typeof ms.mirrorHidden === "function" ? ms.mirrorHidden(camera) : []) {
-                        if (!object || !object.visible) continue;
-                        object.visible = false;
-                        crowd.push(object);
+                    for (const object of typeof ms.mirrorHidden === "function" ? ms.mirrorHidden(camera) : []) hide(object);
+                    // What no water picture shows: the sheets and the grass, left out of every picture while one is drawn.
+                    const water = planes.some(plane => !plane.box);
+                    if (water) for (const mesh of ms._waterMeshes || []) hide(mesh);
+                    if (water || light) for (const child of scene.children) {
+                        const name = child.name || "", data = child.userData || {};
+                        if ((water && (name === "water" || name === "foliage" || data.water || data.rrWater || data.rrFoliageGroup))
+                            || (light && (name === "wgpu-light-haze" || name === "wgpu-light-cores" || name === "light-bodies"))) hide(child);
                     }
-                    if (hasWaterMirror || (weakGpuM && !WGPU.isEditor())) {
-                        if (hasWaterMirror) {
-                            for (const wm of ms._waterMeshes || []) {
-                                if (wm && wm.visible) { wm.visible = false; waterHidden.push(wm); }
-                            }
-                        }
-                        for (let ci = 0, ch = scene.children; ci < ch.length; ci++) {
-                            const c = ch[ci];
-                            if (!c || !c.visible) continue;
-                            const nm = c.name || "";
-                            const hideForWater = hasWaterMirror && (nm === "water" || nm === "foliage" || (c.userData && (c.userData.water || c.userData.rrWater || c.userData.rrFoliageGroup)));
-                            const hideForWeak = weakGpuM && !WGPU.isEditor() && (nm === "wgpu-light-haze" || nm === "wgpu-light-cores" || nm === "light-bodies");
-                            if (hideForWater || hideForWeak) {
-                                c.visible = false;
-                                waterHidden.push(c);
-                            }
-                        }
-                    }
-                    if (R.Mirrors && typeof R.Mirrors.clearOfGlass === "function" && typeof ms.mirrorBodies === "function") {
-                        const wallPlanes = planes.slice(0, count).filter(pl => !pl.isWater);
-                        if (wallPlanes.length) moved = R.Mirrors.clearOfGlass(wallPlanes.map(pl => ({ normal: pl.n, d: pl.d, box: pl.box })), ms.mirrorBodies());
-                    }
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    const backend = renderer.backend;
-                    const dev = backend && backend.device;
-                    for (let slot = 0; slot < count; slot++) {
-                        if (onlySlot >= 0 && slot !== onlySlot) {
-                            const readySlot = this._lastSlotFrame[slot] >= 0;
-                            if (slot === 0) sn.mirrorOn0.value = readySlot ? 1.0 : 0.0;
-                            else sn.mirrorOn1.value = readySlot ? 1.0 : 0.0;
-                            continue;
-                        }
-                        if (!this._ensureSlot(slot)) continue;
-                        const pl = planes[slot];
-                        const cam = this._cams[slot];
-                        if (renderer.coordinateSystem && cam.coordinateSystem !== renderer.coordinateSystem) {
-                            cam.coordinateSystem = renderer.coordinateSystem;
-                        }
-                        S.rot.extractRotation(camera.matrixWorld);
-                        S.view.subVectors(pl.p, S.camPos).reflect(pl.n).negate().add(pl.p);
-                        S.look.set(0, 0, -1).applyMatrix4(S.rot).add(S.camPos);
-                        S.target.subVectors(pl.p, S.look).reflect(pl.n).negate().add(pl.p);
-                        cam.position.copy(S.view);
-                        cam.up.set(0, 1, 0).applyMatrix4(S.rot).reflect(pl.n);
-                        cam.lookAt(S.target);
-                        cam.fov = camera.fov;
-                        cam.aspect = camera.aspect;
-                        cam.near = camera.near;
-                        // On weak GPUs, indoor 256x256 mirrors frustum-cull distant rooms beyond 36 tiles of the mirror
-                        // so a corridor reflection never traverses and renders 2,000+ meshes across an entire ship/building.
-                        cam.far = (weakGpuM && !WGPU.isEditor() && !pl.isWater)
-                            ? Math.min(camera.far, Math.max(36, pl.side + 36))
-                            : camera.far;
-                        cam.updateProjectionMatrix();
-                        cam.updateMatrixWorld(true);
-                        const matU = slot === 0 ? sn.mirrorMat0.value : sn.mirrorMat1.value;
-                        matU.copy(S.bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-                        // Oblique near-plane clipping in WebGPU [0, 1] NDC so geometry behind the mirror plane (e.g. lakebed) is hardware-clipped
-                        S.plane.setFromNormalAndCoplanarPoint(pl.n, pl.p).applyMatrix4(cam.matrixWorldInverse);
-                        S.clip.set(S.plane.normal.x, S.plane.normal.y, S.plane.normal.z, S.plane.constant);
-                        const e = cam.projectionMatrix.elements;
-                        S.q.set(
-                            (Math.sign(S.clip.x) + e[8]) / e[0],
-                            (Math.sign(S.clip.y) + e[9]) / e[5],
-                            -1.0,
-                            (1.0 + e[10]) / e[14]
-                        );
-                        const dotQ = S.clip.dot(S.q);
-                        if (Math.abs(dotQ) > 1e-5) {
-                            const sc = 1.0 / dotQ;
-                            e[2] = S.clip.x * sc;
-                            e[6] = S.clip.y * sc;
-                            e[10] = S.clip.z * sc + 0.002;
-                            e[14] = S.clip.w * sc;
-                            cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-                        }
-                        if (typeof renderer.initTexture === "function") renderer.initTexture(this._sample[slot].texture);
-                        renderer.setRenderTarget(this._render[slot]);
-                        // What the mirror's eye cannot see is left out of its picture, as on WebGL.
-                        const draw = () => {
-                            const holders = R.FrustumCullHolders ? R.FrustumCullHolders.begin(scene, cam) : 0;
-                            const bodies = R.InstanceCull ? R.InstanceCull.hide(scene, cam) : null;
-                            try { renderer.render(scene, cam); } finally {
-                                if (bodies) R.InstanceCull.show(bodies);
-                                if (holders) R.FrustumCullHolders.end();
-                            }
-                        };
-                        if (typeof R.withSkyAt === "function") R.withSkyAt(scene, cam.position, draw); else draw();
-                        const srcData = backend && typeof backend.get === "function" ? backend.get(this._render[slot].texture) : null;
-                        const dstData = backend && typeof backend.get === "function" ? backend.get(this._sample[slot].texture) : null;
-                        if (dev && srcData && srcData.texture && dstData && dstData.texture) {
-                            const copySz = this._render[slot].width;
-                            const enc = dev.createCommandEncoder({ label: "rrMirrorCopy" + slot });
-                            enc.copyTextureToTexture(
-                                { texture: srcData.texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
-                                { texture: dstData.texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
-                                { width: copySz, height: copySz, depthOrArrayLayers: 1 }
-                            );
-                            dev.queue.submit([enc.finish()]);
-                        }
-                        this._lastSlotFrame[slot] = gFrameM;
-                        if (slot === 0) {
-                            sn.mirrorPlane0.value.set(pl.n.x, pl.n.y, pl.n.z, pl.d);
-                            sn.mirrorOn0.value = 1.0;
-                        } else {
-                            sn.mirrorPlane1.value.set(pl.n.x, pl.n.y, pl.n.z, pl.d);
-                            sn.mirrorOn1.value = 1.0;
-                        }
-                    }
-                    if (count < 2) sn.mirrorOn1.value = 0.0;
-                } catch (err) {
+                    if (typeof ms.mirrorBodies === "function") moved = M.clearOfGlass(planes, ms.mirrorBodies());
+                    draw();
+                } catch (error) {
                     this._enabled = false;
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
-                    console.warn("RPG Reactor WebGPU PlanarMirror disabled:", err);
+                    console.warn("RPG Reactor WebGPU PlanarMirror disabled:", error);
                 } finally {
-                    if (moved) R.Mirrors.restoreBodies(moved);
-                    for (const object of waterHidden) object.visible = true;
-                    for (const object of crowd) object.visible = true;
+                    if (moved) M.restoreBodies(moved);
+                    for (const object of hidden) object.visible = true;
                     for (const object of shown) object.visible = false;
-                    if (typeof renderer.setRenderObjectFunction === "function") renderer.setRenderObjectFunction(prevRenderObjFn);
-                    this._activeRenderer = null;
+                    if (typeof renderer.setRenderObjectFunction === "function") renderer.setRenderObjectFunction(objectFn);
                     this._capturing = false;
-                    renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-                    if (this._enabled === false) { sn.mirrorOn0.value = 0.0; sn.mirrorOn1.value = 0.0; }
-                    else if (count === 0) { sn.mirrorOn0.value = prevM0; sn.mirrorOn1.value = prevM1; }
+                    renderer.setRenderTarget(previous, face, mip);
+                    if (!this._enabled) this.off();
                 }
+            },
+
+            /**
+             * One picture: the scene from `node.camera` (an eye `Mirrors.reflect` placed), `area` of the view (-1 to 1, all of
+             * it when null), into `tile`. Sets the node's lookup (`matrix`, `rect`). `reach`: how far past the glass it shows.
+             */
+            _draw(renderer, scene, node, tile, area, reach) {
+                const T = root.THREE, M = R.Mirrors, cam = node.camera, target = this._target;
+                const S = this._scratch || (this._scratch = { plane: new T.Plane(), clip: new T.Vector4(), q: new T.Vector4(),
+                    bias: new T.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1) });
+                const width = target.width, height = target.height;
+                node.rect = null;
+                const part = area ? M.pixelArea(area, width, height) : null;
+                if (part && !(part.w > 0 && part.h > 0)) return;
+                const w = part ? part.w : width, h = part ? part.h : height;
+                // The view's own lens, narrowed to the part drawn.
+                cam.coordinateSystem = renderer.coordinateSystem;
+                cam.projectionMatrix.copy(cam.userData.rrPlainProjection);
+                const e = cam.projectionMatrix.elements;
+                if (reach > 0) {
+                    const far = Math.min(cam.far, Math.max(reach, cam.position.dot(node.plane.normal) * -1 + node.plane.d + reach));
+                    e[10] = -far / (far - cam.near); e[14] = -far * cam.near / (far - cam.near);
+                }
+                if (part) {
+                    const cx = (2 * part.x + w) / width - 1, cy = (2 * part.y + h) / height - 1, sx = width / w, sy = height / h;
+                    for (let c = 0; c < 16; c += 4) { e[c] = (e[c] - cx * e[c + 3]) * sx; e[c + 1] = (e[c + 1] - cy * e[c + 3]) * sy; }
+                }
+                node.matrix.copy(S.bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+                // The near plane laid on the glass (depth from 0 to 1 here): what stands behind it is not drawn.
+                S.plane.setFromNormalAndCoplanarPoint(node.plane.normal, node.plane.point).applyMatrix4(cam.matrixWorldInverse);
+                S.clip.set(S.plane.normal.x, S.plane.normal.y, S.plane.normal.z, S.plane.constant);
+                S.q.set((Math.sign(S.clip.x) + e[8]) / e[0], (Math.sign(S.clip.y) + e[9]) / e[5], -1.0, (1.0 + e[10]) / e[14]);
+                const dotQ = S.clip.dot(S.q);
+                if (Math.abs(dotQ) > 1e-5) {
+                    const k = 1.0 / dotQ;
+                    e[2] = S.clip.x * k; e[6] = S.clip.y * k; e[10] = S.clip.z * k + 0.002; e[14] = S.clip.w * k;
+                }
+                cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+                this._render(renderer, scene, node, w, h, (tile % this._cols) * width, Math.floor(tile / this._cols) * height);
+            },
+
+            /** The scene from `node.camera` as it stands, `w` by `h` pixels, copied to `x`, `y` of the shared picture (`node.rect`). */
+            _render(renderer, scene, node, w, h, x, y) {
+                const T = root.THREE, cam = node.camera, target = this._target;
+                renderer.initTexture(this._atlas.texture);
+                target.viewport.set(0, 0, w, h);
+                target.scissor.set(0, 0, w, h);
+                renderer.setRenderTarget(target);
+                // What the mirror's eye cannot see is left out of its picture, as on WebGL.
+                const draw = () => {
+                    const holders = R.FrustumCullHolders ? R.FrustumCullHolders.begin(scene, cam) : 0;
+                    const bodies = R.InstanceCull ? R.InstanceCull.hide(scene, cam) : null;
+                    try { renderer.render(scene, cam); } finally {
+                        if (bodies) R.InstanceCull.show(bodies);
+                        if (holders) R.FrustumCullHolders.end();
+                    }
+                };
+                if (typeof R.withSkyAt === "function") R.withSkyAt(scene, cam.position, draw); else draw();
+                const backend = renderer.backend, from = backend.get(target.texture), to = backend.get(this._atlas.texture);
+                if (!from || !from.texture || !to || !to.texture) return;
+                const encoder = backend.device.createCommandEncoder({ label: "rrMirrorCopy" });
+                encoder.copyTextureToTexture({ texture: from.texture }, { texture: to.texture, origin: { x, y, z: 0 } }, { width: w, height: h, depthOrArrayLayers: 1 });
+                backend.device.queue.submit([encoder.finish()]);
+                node.rect = (node.rectKept || (node.rectKept = new T.Vector4())).set(x / this._atlas.width, y / this._atlas.height, w / this._atlas.width, h / this._atlas.height);
             }
         },
 
@@ -3526,7 +3587,7 @@
                             const ren = nodeFrame.renderer;
                             const outT = ren._renderTarget !== null ? ren._renderTarget : null;
                             const attrs = renderObject._geometries && renderObject._geometries.attributes;
-                            const dispVer = attrs ? (attrs.disposeVersion | 0) : 0;
+                            const dispVer = ((attrs ? (attrs.disposeVersion | 0) : 0) + (WGPU._drawnTexGen | 0)) | 0;
                             const g = renderObject.geometry;
                             const gId = g ? g.id : 0;
                             const idx = m.wireframe ? renderObject.getIndex() : (g ? g.index : null);
@@ -4373,8 +4434,7 @@
                 // PBR metallic & glossy shine response (matches Reactor3D.injectShine: Karis GGX environment BRDF +
                 // sun/key GGX specular lobe + optional clearcoat + planar mirror reflection slots)
                 const envFnRef = this._envFn;
-                const mirrorTex0 = WGPU.PlanarMirror.sampleTexture(0);
-                const mirrorTex1 = WGPU.PlanarMirror.sampleTexture(1);
+                const mirrorTex = WGPU.PlanarMirror.sampleTexture();
                 this._shineFn = Fn(([worldPos, worldNormal, albedo, litRgb, shineVec, shineTint, shineAlbedo, coatVec, shadowVis]) => {
                     const viewDir = normalize(TSL.cameraPosition.sub(worldPos));
                     const nRaw = normalize(worldNormal);
@@ -4384,26 +4444,14 @@
                     const rough = clamp(shineVec.y, float(0.0525), float(1.0));
                     const metal = clamp(shineVec.z, float(0.0), float(1.0));
                     const envCol = envFnRef(refDir, rough).toVar();
-                    If(sn.mirrorOn0.greaterThan(float(0.5)), () => {
-                        const d0 = TSL.abs(dot(worldPos, sn.mirrorPlane0.xyz).sub(sn.mirrorPlane0.w));
-                        const f0m = dot(n, sn.mirrorPlane0.xyz);
-                        If(d0.lessThan(float(0.35)).and(f0m.greaterThan(float(0.9))), () => {
-                            const p0 = sn.mirrorMat0.mul(vec4(worldPos, float(1.0)));
-                            const uv0 = p0.xy.div(max(p0.w, float(0.0001)));
-                            const mUv0 = clamp(vec2(uv0.x, float(1.0).sub(uv0.y)), vec2(0.002), vec2(0.998));
-                            envCol.assign(texture(mirrorTex0, mUv0).rgb);
+                    for (const slot of sn.mirrors) {
+                        If(slot.on.greaterThan(float(0.5)), () => {
+                            const off = TSL.abs(dot(worldPos, slot.plane.xyz).sub(slot.plane.w));
+                            If(off.lessThan(float(0.35)).and(dot(n, slot.plane.xyz).greaterThan(float(0.9))).and(shineVec.y.lessThan(float(R.MIRROR_ROUGHEST))), () => {
+                                envCol.assign(texture(mirrorTex, WGPU.PlanarMirror.lookup(slot, worldPos)).rgb.mul(sn.mirrorGain).mul(WGPU.PlanarMirror.within(slot, worldPos)));
+                            });
                         });
-                    });
-                    If(sn.mirrorOn1.greaterThan(float(0.5)), () => {
-                        const d1 = TSL.abs(dot(worldPos, sn.mirrorPlane1.xyz).sub(sn.mirrorPlane1.w));
-                        const f1m = dot(n, sn.mirrorPlane1.xyz);
-                        If(d1.lessThan(float(0.35)).and(f1m.greaterThan(float(0.9))), () => {
-                            const p1 = sn.mirrorMat1.mul(vec4(worldPos, float(1.0)));
-                            const uv1 = p1.xy.div(max(p1.w, float(0.0001)));
-                            const mUv1 = clamp(vec2(uv1.x, float(1.0).sub(uv1.y)), vec2(0.002), vec2(0.998));
-                            envCol.assign(texture(mirrorTex1, mUv1).rgb);
-                        });
-                    });
+                    }
                     const out = vec3(litRgb).toVar();
 
                     // Sun / key directional GGX specular highlight (skipped on indoor maps without a sun; sn.keyDir pre-normalized on CPU)
@@ -5681,26 +5729,16 @@
                                 });
                             }
                             // Sharp real-world planar mirror reflection (trees, hills, vehicles, characters, sky) rippled by wave normals
-                            const wMirTex0 = WGPU.PlanarMirror.sampleTexture(0);
-                            const wMirTex1 = WGPU.PlanarMirror.sampleTexture(1);
+                            const wMirTex = WGPU.PlanarMirror.sampleTexture();
                             const ripUv = waveN.xz.mul(float(0.035).add(uWLook.y.mul(0.1)));
                             If(uWLook.x.greaterThan(float(0.001)).and(viewDir.y.greaterThan(float(0.0))), () => {
-                                If(sn.mirrorOn0.greaterThan(float(0.5)).and(sn.mirrorPlane0.y.greaterThan(float(0.9)))
-                                    .and(TSL.abs(wp.y.sub(sn.mirrorPlane0.w)).lessThan(float(0.4))), () => {
-                                    const p0 = sn.mirrorMat0.mul(vec4(wp, float(1.0)));
-                                    const uv0 = p0.xy.div(max(p0.w, float(0.0001)));
-                                    const mUv0 = clamp(vec2(uv0.x, float(1.0).sub(uv0.y)).add(ripUv), vec2(0.002), vec2(0.998));
-                                    skyCol.assign(texture(wMirTex0, mUv0).rgb);
-                                    hasLiveRefl.assign(float(1.0));
-                                });
-                                If(sn.mirrorOn1.greaterThan(float(0.5)).and(sn.mirrorPlane1.y.greaterThan(float(0.9)))
-                                    .and(TSL.abs(wp.y.sub(sn.mirrorPlane1.w)).lessThan(float(0.4))), () => {
-                                    const p1 = sn.mirrorMat1.mul(vec4(wp, float(1.0)));
-                                    const uv1 = p1.xy.div(max(p1.w, float(0.0001)));
-                                    const mUv1 = clamp(vec2(uv1.x, float(1.0).sub(uv1.y)).add(ripUv), vec2(0.002), vec2(0.998));
-                                    skyCol.assign(texture(wMirTex1, mUv1).rgb);
-                                    hasLiveRefl.assign(float(1.0));
-                                });
+                                for (const slot of sn.mirrors) {
+                                    If(slot.on.greaterThan(float(0.5)).and(slot.plane.y.greaterThan(float(0.9)))
+                                        .and(TSL.abs(wp.y.sub(slot.plane.w)).lessThan(float(0.4))), () => {
+                                        skyCol.assign(texture(wMirTex, WGPU.PlanarMirror.lookup(slot, wp, ripUv)).rgb);
+                                        hasLiveRefl.assign(float(1.0));
+                                    });
+                                }
                             });
                             const reflCol = skyCol.mul(vec3(uWTint.r, uWTint.g, uWTint.b));
 
@@ -7956,22 +7994,37 @@
                     + "|" + (m._rrClothTex ? 1 : 0) + (m._rrSurfMap ? 2 : 0) + (m._rrEmMap ? 4 : 0)
                     + "|" + morphId + "|" + (hasMorphNrm ? 1 : 0) + "|" + attrKey + "|" + mapF;
             },
+            /** Whether a texture is on the GPU as it stands: its picture need not be decoded again. */
+            onGpu(tex) {
+                const textures = R._viewport && R._viewport._renderer && R._viewport._renderer._textures;
+                const data = textures && textures.has && textures.has(tex) ? textures.get(tex) : null;
+                return !!data && data.initialized === true && data.version === tex.version;
+            },
             enqueueTex(st, tex) {
                 if (!st || !tex || !tex.isTexture || tex.isRenderTargetTexture || tex.isVideoTexture) return;
                 if (!tex.image || st.warmedTex.has(tex)) return;
                 // Skip DataArrayTextures whose backing data was already uploaded and freed
                 if (tex.isDataArrayTexture && !tex.image.data) return;
                 // Kick off non-blocking off-thread ImageBitmap decode so copyExternalImageToTexture takes ~1 ms instead of 40-105 ms!
-                if (tex.image.tagName === "IMG") {
+                if (tex.image.tagName === "IMG" && !this.onGpu(tex)) {
                     WGPU.predecodeImage(tex.image, false);
                 }
                 st.warmedTex.add(tex);
                 st.texQueue.push(tex);
             },
-            enqueueGeom(st, geom) {
+            enqueueGeom(st, geom, obj) {
                 if (!st || !geom || !geom.attributes || st.warmedGeom.has(geom)) return;
                 st.warmedGeom.add(geom);
-                st.geomQueue.push(geom);
+                st.geomQueue.push(geom, obj || null);
+            },
+            /**
+             * Whether a mesh waiting to be sent ahead is still one the scene draws. A piece merged into a batch since
+             * was let go of or stands hidden under it: sent anyway, North Haven kept 300 MB nobody drew (2027-01-01).
+             */
+            stillDrawn(obj, geom, scene) {
+                if (!obj || obj.geometry !== geom) return false;
+                for (let p = obj; p; p = p.parent) { if (!p.visible) return false; if (p === scene) return true; }
+                return false;
             },
             uploadGeom(renderer, geom) {
                 const attrs = renderer && renderer._attributes;
@@ -8000,7 +8053,7 @@
                 const gAttrs = obj.geometry.attributes;
                 if (!gAttrs || !gAttrs.position || !gAttrs.position.count) return;
                 if (obj.isInstancedMesh && (obj.count | 0) <= 0) return;
-                if (obj.name !== "still-crowd") this.enqueueGeom(st, obj.geometry);
+                if (obj.name !== "still-crowd") this.enqueueGeom(st, obj.geometry, obj);
                 const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
                 for (let i = 0; i < mats.length; i++) {
                     const m = mats[i];
@@ -8267,8 +8320,19 @@
                 }
                 return !this.pending(scene);
             },
+            /**
+             * The programs of a scene not shown yet, readied while another is (a battle's, in the second before it): one
+             * mesh's at a time. True when all are.
+             */
+            ahead(renderer, scene, camera) {
+                WGPU.Materials.prepareScene(scene);
+                const st = WGPU.Materials._sceneState.get(scene);
+                if (!st) return true;
+                if (this._inFlight < 3) this.step(renderer, scene, camera, true, 1);
+                return !st.warmPriority.length && !this._inFlight;
+            },
             /** Pre-compile unique pipeline archetypes off-thread via renderer.compileAsync, then go completely idle (0 ms/frame). */
-            step(renderer, scene, camera, unseen) {
+            step(renderer, scene, camera, unseen, most) {
                 if (!renderer || !scene || !camera) return;
                 const st = WGPU.Materials._sceneState.get(scene);
                 if (!st) return;
@@ -8294,7 +8358,9 @@
                     if (st.geomQueue && st.geomQueue.length) {
                         let gCount = 0;
                         while (st.geomQueue.length && gCount < 2 && (performance.now() - tStart) < 0.5) {
-                            this.uploadGeom(renderer, st.geomQueue.shift());
+                            const geom = st.geomQueue.shift(), obj = st.geomQueue.shift();
+                            if (!this.stillDrawn(obj, geom, scene)) { st.warmedGeom.delete(geom); continue; }
+                            this.uploadGeom(renderer, geom);
                             gCount++;
                         }
                     }
@@ -8381,7 +8447,7 @@
                 const qPipes = st.queuedPipes || (st.queuedPipes = new Set());
                 const start = performance.now();
                 const budgetMs = unseen ? 16.0 : 4.0;
-                const maxBatch = unseen ? Math.min(4, 16 - this._inFlight) : 1;
+                const maxBatch = unseen ? Math.min(most || 4, 16 - this._inFlight) : 1;
                 const camPos = camera && camera.position;
                 let count = 0, deferred = 0, maxDefer = queue.length;
                 while (queue.length && count < maxBatch && deferred < maxDefer && (count === 0 || (performance.now() - start) < budgetMs)) {
@@ -9121,6 +9187,7 @@
             _inPass: false,
             _maskMat: null,
             _xrayMat: null,
+            _bladeMat: null, _crystalMat: null,
             _xrayColorNode: null,
             _maskClothDepthNode: null,
             _silScene: null,
@@ -9218,6 +9285,18 @@
                 if (!this._silScene) { this._silScene = new T.Scene(); this._silScene.matrixWorldAutoUpdate = false; }
                 return true;
             },
+            /** The pass's own context, kept as it ends (finishRender): three keeps the card's answers by it. */
+            _context: null, _asked: null, _answers: null,
+            /** The card's answer to the last question, once three has it. */
+            _read(renderer) {
+                if (!this._asked) return;
+                const answers = renderer.backend.getOcclusionData(this._context).occluded;
+                if (!answers || answers === this._answers) return;
+                this._answers = answers;
+                // A part not drawn yet (its program still compiling) is not among the hidden: the outline goes on being drawn.
+                R.OutlineWatch.answer(this._asked.some(mesh => !answers.has(mesh)));
+                this._asked = null;
+            },
             render(renderer, scene, camera) {
                 if (R.OCCLUSION_STYLE !== "silhouette" || !renderer || !scene || !camera || WGPU.isEditor()) return;
                 if (WGPU._inPortraitPass || (WGPU.PlanarMirror && WGPU.PlanarMirror._capturing)
@@ -9229,9 +9308,12 @@
                 if (!ms || ms._scene !== scene || !ms._modelInstances) return;
                 if (r3.camera && r3.camera.eye) return;
                 if (!this._ensure(renderer)) return;
+                this._read(renderer);
+                const turn = R.OutlineWatch.turn(ms);
+                if (!turn) return;
                 const T = root.THREE;
                 const rev = !!this._reversed;
-                const silList = this._silScene.children;
+                const silList = this._silScene.children, asked = [];
                 silList.length = 0;
                 const playerHolder = ms._modelInstances.get("p");
                 const playerObj = playerHolder && playerHolder.object;
@@ -9281,6 +9363,8 @@
                         silList.push(pair.mask);
                         if (!skipXray && pair.xray) {
                             syncProxy(pair.xray);
+                            pair.xray.occlusionTest = turn === 2;
+                            if (turn === 2) asked.push(pair.xray);
                             silList.push(pair.xray);
                         }
                     });
@@ -9288,6 +9372,24 @@
                 // Draw X-Ray silhouette ONLY for the player ("p"), while stamping stencil=1 for all nearby visible
                 // party members and characters so walking past followers/NPCs NEVER triggers an X-Ray glow!
                 addHolder(playerObj, true);
+                if (R.bladesBefore) R.bladesBefore(scene, camera, px, pz, blades => {
+                    const bent = WGPU.Materials && WGPU.Materials._foliagePosNode;
+                    if (!bent) return;
+                    let mark = this._proxies.get(blades);
+                    if (!mark || mark.rev !== rev) {
+                        const crystal = blades.name === "foliage:crystals", key = crystal ? "_crystalMat" : "_bladeMat";
+                        if (!this[key] || this[key].__rrRev !== rev) {
+                            const mat = this[key] = this._makeMaskMat(rev, null, false);
+                            mat.positionNode = bent; mat._rrFolCrystal = crystal ? 1 : 0; mat.__rrRev = rev;
+                        }
+                        const mesh = new T.Mesh(blades.geometry, this[key]);
+                        mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false; mesh.frustumCulled = false;
+                        mesh.renderOrder = 1; mesh.__rrNoWaitPipe = true;
+                        this._proxies.set(blades, mark = { rev, mesh });
+                    }
+                    mark.mesh.matrixWorld.copy(blades.matrixWorld);
+                    silList.push(mark.mesh);
+                });
                 for (const holder of ms._modelInstances.values()) {
                     const obj = holder && holder.object;
                     if (!obj || obj === playerObj || !obj.visible || !obj.parent) continue;
@@ -9296,7 +9398,7 @@
                     const oe = obj.matrixWorld ? obj.matrixWorld.elements : null;
                     const ox = oe ? oe[12] : obj.position.x, oz = oe ? oe[14] : obj.position.z;
                     const d2 = (ox - px) * (ox - px) + (oz - pz) * (oz - pz);
-                    if (d2 <= 144) addHolder(obj, false);
+                    if (d2 <= 144 && R.OutlineWatch.before(camera, playerObj, obj)) addHolder(obj, false);
                 }
                 if (!silList.length) return;
                 // Both mask (opaque, renderOrder 1) and xray (transparent, renderOrder 2) execute inside ONE
@@ -9310,6 +9412,7 @@
                 try {
                     if (R.SkeletonUpdates && typeof R.SkeletonUpdates.still === "function") R.SkeletonUpdates.still(drawSil);
                     else drawSil();
+                    if (asked.length && this._context) { this._asked = asked; R.OutlineWatch.asked(); }
                 } catch (_) {
                     /* safe fallback if backend lost */
                 } finally {
@@ -9317,6 +9420,121 @@
                     silList.length = 0;
                     if (typeof renderer.setClearStencil === "function") renderer.setClearStencil(prevClearStn);
                     renderer.autoClear = prevAuto; renderer.autoClearColor = prevCol; renderer.autoClearDepth = prevDep; renderer.autoClearStencil = prevStn;
+                }
+            }
+        },
+
+        /**
+         * The renderer keeps a record of every draw it ever set up, with its mesh, arrays and buffers, until the draw's
+         * material is let go of: every map visited stayed in memory whole (2027-01-01, a third visit to one room held
+         * 534 MB of geometry for the first's 63). A few records are looked at an update, round and round, and one whose
+         * mesh has been out of every scene for LEFT_MS is let go of. A mesh that comes back is set up again as it is drawn;
+         * the compiled program stays (`keepProgram`), so that costs no compile.
+         */
+        DrawRecords: {
+            enabled: true,
+            LEFT_MS: 5000,
+            /** Records looked at an update, and let go of at most. */
+            LOOKS: 24,
+            FREES: 6,
+            freed: 0,
+            /** Whether a mesh stands in a scene that is still there. */
+            inScene(object) {
+                let top = object;
+                while (top.parent) top = top.parent;
+                return !!top.isScene && !top.userData.rrSceneGone;
+            },
+            /** A program kept for later maps still names the mesh and material it last drew: through them it held their map. Set again at its next draw. */
+            unpin(state, record) {
+                if (!state) return;
+                for (const list of [state.updateNodes, state.updateBeforeNodes, state.updateAfterNodes]) {
+                    for (const node of list || []) {
+                        const held = node.reference;
+                        if (held && (held === record.object || held === record.material) && held !== node.object && held !== node.material) node.reference = null;
+                    }
+                }
+            },
+            keepProgram(renderer, record) {
+                const pipelines = renderer._pipelines;
+                const pipeline = pipelines && pipelines.has(record) ? pipelines.get(record).pipeline : null;
+                if (!pipeline || pipeline.__rrKept || !pipeline.vertexProgram || !pipeline.fragmentProgram) return;
+                pipeline.__rrKept = true;
+                pipeline.usedTimes++;
+                pipeline.vertexProgram.usedTimes++;
+                pipeline.fragmentProgram.usedTimes++;
+            },
+            /** A recording that left its scene: what every map shares (the light grid) kept a list of them all, and through it their maps. */
+            stepBundles(renderer) {
+                const bundles = renderer.__rrBundleGroups;
+                if (!bundles || !bundles.size) return;
+                let next = renderer.__rrBundleWalk ? renderer.__rrBundleWalk.next() : null;
+                if (!next || next.done) { renderer.__rrBundleWalk = bundles.values(); next = renderer.__rrBundleWalk.next(); }
+                if (!this.inScene(next.value)) renderer.__rrForgetBundle(next.value);
+            },
+            step(renderer, now = performance.now()) {
+                if (this.enabled && renderer) this.stepBundles(renderer);
+                const all = this.enabled && renderer && renderer._objects && renderer._objects._renderObjects;
+                if (!all || !all.size) return;
+                let freed = 0;
+                for (let i = Math.min(this.LOOKS, all.size); i > 0 && freed < this.FREES; i--) {
+                    let next = renderer.__rrRecordWalk ? renderer.__rrRecordWalk.next() : null;
+                    if (!next || next.done) { renderer.__rrRecordWalk = all.values(); next = renderer.__rrRecordWalk.next(); if (next.done) return; }
+                    const record = next.value;
+                    // (A mesh drawn on its own, with no scene round it, is an engine's own sheet: never anybody's leftover.)
+                    if (!record.scene || !record.scene.isScene || record.scene === record.object || this.inScene(record.object)) { record.__rrLeftAt = 0; continue; }
+                    if (!record.__rrLeftAt) { record.__rrLeftAt = now; continue; }
+                    if (now - record.__rrLeftAt < this.LEFT_MS) continue;
+                    this.keepProgram(renderer, record);
+                    record.dispose();
+                    freed++;
+                }
+                this.freed += freed;
+            }
+        },
+
+        /**
+         * What the GPU already holds is not sent again. Each program has its own copy of the scene's lists (the lights,
+         * the shadows' matrices), and three sent every one every frame: 111 of North Haven's 126 sends a frame carried
+         * what was there already (2027-01-01). A list is compared with what was last sent of it, and its copies are
+         * told apart by version. An instance or vertex list goes when it is marked changed, as WebGL has it, whatever
+         * its usage says.
+         */
+        Sends: {
+            enabled: true,
+            _lists: new WeakMap(),
+            /** How many times a list has changed since first seen; null for what cannot be compared. */
+            version(array) {
+                if (!ArrayBuffer.isView(array) || array.byteOffset % 4 || array.byteLength % 4) return null;
+                let seen = this._lists.get(array);
+                if (!seen) {
+                    const live = new Uint32Array(array.buffer, array.byteOffset, array.byteLength / 4);
+                    this._lists.set(array, seen = { live, sent: live.slice(), version: 1 });
+                    return 1;
+                }
+                const live = seen.live, sent = seen.sent;
+                for (let i = 0, n = live.length; i < n; i++) if (live[i] !== sent[i]) { sent.set(live); seen.version++; break; }
+                return seen.version;
+            },
+            install(renderer) {
+                const S = this, backend = renderer.backend, attributes = renderer._attributes;
+                if (backend && backend.isWebGPUBackend && !backend.__rrSends && typeof backend.updateBinding === "function") {
+                    backend.__rrSends = true;
+                    const send = backend.updateBinding;
+                    backend.updateBinding = function(binding) {
+                        if (!S.enabled || !binding.isNodeUniformBuffer || binding.updateRanges.length) { binding.__rrSentTo = null; return send.call(this, binding); }
+                        const array = binding.buffer, to = this.get(binding).buffer, version = S.version(array);
+                        if (version !== null && binding.__rrSentTo === to && binding.__rrSentList === array && binding.__rrSentVersion === version) return undefined;
+                        binding.__rrSentTo = to; binding.__rrSentList = array; binding.__rrSentVersion = version;
+                        return send.call(this, binding);
+                    };
+                }
+                if (attributes && !attributes.__rrSends && typeof attributes.update === "function") {
+                    attributes.__rrSends = true;
+                    const update = attributes.update;
+                    attributes.update = function(attribute) {
+                        if (S.enabled && attribute.usage === root.THREE.DynamicDrawUsage && this.has(attribute) && this.get(attribute).version === attribute.version) return undefined;
+                        return update.apply(this, arguments);
+                    };
                 }
             }
         },
@@ -9329,7 +9547,7 @@
             // flags active, and EnvProbe already settled, only advance shader time!
             if (gFrame > 0 && this._lastPrepFrame === gFrame && this._lastPrepScene === scene
                 && !scene.__rrMatDirty
-                && (!this.SceneNodes || (this.SceneNodes.mirrorOn0.value < 0.5 && this.SceneNodes.mirrorOn1.value < 0.5))
+                && !this.PlanarMirror.active()
                 && (!this.EnvProbe || !this.EnvProbe._enabled || (this.EnvProbe._lastScene === scene && this.EnvProbe._capturedCount >= 6))
                 && !(R.Arrival && R.Arrival.pacing)) {
                 if (this.SceneNodes && this.SceneNodes.time) {
@@ -9352,6 +9570,7 @@
             }
             this._lastPrepFrame = gFrame;
             this._lastPrepScene = scene;
+            if (!renderer.__rrSends) { renderer.__rrSends = true; this.Sends.install(renderer); }
             this._streamRevealMs = 0;
             this._streamRevealCount = 0;
             this.SceneNodes.sync(scene, camera);
@@ -9361,6 +9580,8 @@
             this.Shadows.update(renderer, scene, camera, false);
             this.EnvProbe.update(renderer, scene, camera, false);
             this.PlanarMirror.update(renderer, scene, camera);
+            this.DrawRecords.step(renderer);
+            this.restBitmaps();
             return true;
         },
 
@@ -9383,6 +9604,7 @@
         predecodeImage(img, singleUse, blob) {
             if (!img || img.__rrUploadedOnce) return;
             if (img.__rrBitmap) {
+                img.__rrBitmapAt = performance.now();
                 // Touch MRU position so active room/battle textures are never evicted
                 if (!singleUse && this._bitmapLru) {
                     const idx = this._bitmapLru.indexOf(img);
@@ -9427,6 +9649,7 @@
                     return;
                 }
                 img.__rrBitmap = bmp;
+                img.__rrBitmapAt = performance.now();
                 if (!singleUse) {
                     const lru = this._bitmapLru || (this._bitmapLru = []);
                     lru.push(img);
@@ -9459,6 +9682,32 @@
             } else {
                 createImageBitmap(img, decodeOpts).then(finishBmp, failBmp);
             }
+        },
+
+        /** How long a decoded picture nothing asks for is kept once it is on the GPU, and when it has not been sent there (ms). */
+        BITMAP_REST_MS: 20000,
+        BITMAP_UNSENT_MS: 60000,
+
+        /**
+         * Decoded pictures let go of when nothing has asked for them a while: the last 96 stayed decoded for good, 300 MB
+         * of a running game (2027-01-01). One wanted again is decoded again, off the thread.
+         */
+        restBitmaps(now = performance.now()) {
+            if (now - (this._bitmapsLooked || 0) < 1000) return;
+            this._bitmapsLooked = now;
+            const lru = this._bitmapLru;
+            if (!lru || !lru.length) return;
+            let kept = 0;
+            for (const img of lru) {
+                if (img.__rrBitmap && now - (img.__rrBitmapAt || 0) > (img.__rrUploadedOnce ? this.BITMAP_REST_MS : this.BITMAP_UNSENT_MS)) {
+                    try { img.__rrBitmap.close(); } catch (_) {}
+                    img.__rrBitmap = null;
+                    img.__rrUploadedOnce = false;
+                    continue;
+                }
+                if (img.__rrBitmap) lru[kept++] = img;
+            }
+            lru.length = kept;
         },
 
         /** A linear background colour made what the screen takes: encoded, then toned as the shaders do it (`_toneFn`). */
@@ -9553,6 +9802,7 @@
                 if (typeof renderer._nodes.delete === "function") {
                     const origNodeDelete = renderer._nodes.delete.bind(renderer._nodes);
                     renderer._nodes.delete = function(object) {
+                        if (object && object.isRenderObject) WGPU.DrawRecords.unpin(this.get(object).nodeBuilderState, object);
                         if (object && object.isRenderObject && this.nodeBuilderCache && this.nodeBuilderCache.size < 512) {
                             const data = this.get(object);
                             if (data && data.nodeBuilderState && data.nodeBuilderState.usedTimes <= 1) {
@@ -9563,6 +9813,18 @@
                         return origNodeDelete(object);
                     };
                 }
+            }
+            // three notes for its inspector which scene was being drawn as each buffer and picture was made, and so held
+            // every scene ever drawn. Nothing here reads that.
+            const info = renderer.info;
+            if (info && !info.__rrNoCreators && typeof info._createResource === "function") {
+                info.__rrNoCreators = true;
+                const create = info._createResource, none = [];
+                info._createResource = function() {
+                    const calls = this._calls;
+                    this._calls = none;
+                    try { return create.apply(this, arguments); } finally { this._calls = calls; }
+                };
             }
             if (!renderer.__rrShNodeHooked && typeof renderer._getShadowNodes === "function") {
                 const origGetShadowNodes = renderer._getShadowNodes.bind(renderer);
@@ -9592,6 +9854,7 @@
                     const data = asks ? this.get(renderContext) : null;
                     const depth = data && data.descriptor && data.descriptor.depthStencilAttachment;
                     const result = origFinish.apply(this, arguments);
+                    if (WGPU.Silhouette._inPass) WGPU.Silhouette._context = renderContext;
                     if (depth && depth.view) WGPU.Sight.ask(renderer, renderContext, depth.view, due);
                     return result;
                 };
@@ -9827,6 +10090,7 @@
                 renderer.__rrRoHooked = true;
             }
             const resToBundles = renderer.__rrResToBundles || (renderer.__rrResToBundles = new WeakMap());
+            const bundles = renderer.__rrBundleGroups || (renderer.__rrBundleGroups = new Set());
             const registerBundleRefs = function(bg, rbd) {
                 if (!bg) return;
                 const prev = bg.__rrOwnedRefs;
@@ -9839,6 +10103,7 @@
                 }
                 if (!rbd || !rbd.renderObjects || !rbd.renderObjects.length) return;
                 const owned = prev || (bg.__rrOwnedRefs = []);
+                bundles.add(bg);
                 const addRef = res => {
                     if (!res || typeof res !== "object") return;
                     let set = resToBundles.get(res);
@@ -9898,6 +10163,7 @@
                 WGPU._bufDisposeGen = ((WGPU._bufDisposeGen | 0) + 1) | 0;
                 resToBundles.delete(res);
             };
+            renderer.__rrForgetBundle = bundle => { registerBundleRefs(bundle, null); bundles.delete(bundle); };
             if (!renderer.__rrBundleHooked && typeof renderer._renderBundle === "function") {
                 const origRB = renderer._renderBundle.bind(renderer);
                 const replayFast = function(self, bg, rc, rb, rbd) {
@@ -10206,6 +10472,10 @@
                         if (!(texture && texture.__rrUnbundled)) {
                             invalidateBundlesFor(texture);
                         }
+                        // A picture the engine draws and materials read (the mirrors'), made at another size: no material
+                        // knows it by name, so every draw looks at its textures once more. One that kept the old picture
+                        // had the whole frame refused: a window resized before a mirror went black (2027-01-01).
+                        if (texture && texture.isRenderTargetTexture) WGPU._drawnTexGen = ((WGPU._drawnTexGen | 0) + 1) | 0;
                         return origDestroyTexUtils(texture, isDefault);
                     };
                 }
@@ -10217,6 +10487,7 @@
                             try {
                                 const r = origCopyImg(bmp, textureGPU, textureDescriptorGPU, originDepth, flipY, premultiplyAlpha, mipLevel);
                                 image.__rrUploadedOnce = true;
+                                image.__rrBitmapAt = performance.now();
                                 if (image.__rrSingleUse && (!mipLevel || mipLevel === 0)) {
                                     image.__rrBitmap = null;
                                     try { bmp.close(); } catch (_) {}
@@ -10293,6 +10564,13 @@
                                 return;
                             }
                         }
+                        // An array asked for again after it was let go of, with its pixels gone: it draws black and is told of
+                        // once. Sent with nothing, the browser throws, and the game stops with an error.
+                        if (texture && texture.isDataArrayTexture && !(options && options.image && options.image.data)) {
+                            if (!WGPU._emptyArrays && typeof console !== "undefined") console.warn("RPG Reactor: a picture array was drawn after it was let go of.");
+                            WGPU._emptyArrays = (WGPU._emptyArrays | 0) + 1;
+                            return;
+                        }
                         return origUpdTex(texture, options);
                     };
                 }
@@ -10338,8 +10616,7 @@
                     sn.lvlOver.value.set(1e9, 0);
                     sn.roomClip.value = 0.0;
                     sn.envProbeActive.value = 0.0;
-                    sn.mirrorOn0.value = 0.0;
-                    sn.mirrorOn1.value = 0.0;
+                    this.PlanarMirror.off();
                     sn.tone.value.set(0, 0, 0, 0);
                     sn.toneActive.value = 0.0;
                     sn.encodeSRGB.value = 1.0;

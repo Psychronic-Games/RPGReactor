@@ -926,7 +926,7 @@ test('20261219.4 classic battle startup, Early-Z, Effekseer quad/FBO, and weak-G
     const scenes = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_scenes.js'), 'utf8');
 
     assert.match(battleRoom, /this\.uniforms = \(this\.view && R\.lightUniforms\) \? R\.lightUniforms\(\) : \{/);
-    assert.match(battleRoom, /if \(this\.view && R\.lightUniforms\) \{[\s\S]{0,200}R\.litMaterial\(material\);[\s\S]{0,80}return;/);
+    assert.match(battleRoom, /if \(this\.view && R\.lightUniforms\) \{[\s\S]{0,400}R\.litMaterial\(material\);[\s\S]{0,120}return;/);
     assert.match(r3d, /Reactor3D\.ProgramCache = \{/);
     assert.match(r3d, /if \(checked > 0 && allReady\) return Promise\.resolve\(\);/);
     assert.match(r3d, /const csMismatch = !!\(passCs && props && props\.outputColorSpace !== undefined && props\.outputColorSpace !== passCs\);/);

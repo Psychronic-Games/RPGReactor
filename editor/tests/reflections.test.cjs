@@ -493,7 +493,7 @@ test('a new map lets the mirror pictures go; a battle preview hands the map its 
     assert.equal(M.active, false);
     assert.equal(M.uniforms().rrMirrorOn0.value, 0);
     const battle = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_room.js'), 'utf8');
-    assert.match(battle, /this\.hostReflections = !!R\.Reflections\?\.wanted;[\s\S]{0,1400}?try \{\s*this\.world = new R\.MapScene/, 'read before the room\'s MapScene switches them off');
+    assert.match(battle, /this\.hostReflections = !!R\.Reflections\?\.wanted;[\s\S]{0,1400}?const make = staged => new R\.MapScene[\s\S]{0,2200}?try \{\s*this\.world = make\(\)/, 'read before the room\'s MapScene switches them off');
     assert.match(battle, /if\(this\.hostReflections&&root\.Reactor3D\?\.Reflections\)root\.Reactor3D\.Reflections\.wanted=true;/, 'and put back when the room goes');
     const core = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
     assert.match(core, /if \(!this\._mirrorList\.list\.length\) return \[\];/, 'a map without mirrors skips the frustum every frame');
@@ -840,4 +840,108 @@ test('standing near a wall and looking into a corner, each mirror\'s whole pictu
             }
         }
     } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
+});
+
+test('the mirror ahead has its picture before the walls beside it, and keeps it; a pane behind a wall, and water on a weak GPU, take none', () => {
+    const M = Reactor3D.Mirrors, panels = Reactor3D.mirrorPanels, chosen = M._chosen;
+    // A long room: glass ahead (small, far) and down both sides (large, near).
+    const wall = (normal, min, max) => {
+        const object = new THREE.Object3D(), box = new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)), n = new THREE.Vector3(...normal);
+        object.userData.pieceChunk = 0; object.panels = [{ normal: n, d: n.dot(box.min), box, area: 40 }];
+        return object;
+    };
+    const ahead = wall([0, 0, 1], [-4, 0, -12], [4, 5, -12]), left = wall([1, 0, 0], [-4, 0, -12], [-4, 5, 20]), right = wall([-1, 0, 0], [4, 0, -12], [4, 5, 20]);
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
+    camera.position.set(0, 2, 0); camera.updateMatrixWorld(true);
+    const water = new THREE.Object3D();
+    water.userData = { water: { level: 0 }, __rrWaterBox: new THREE.Box3(new THREE.Vector3(-4, 0, -12), new THREE.Vector3(4, 0, -2)),
+        rrMirrorPlane: { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3() } };
+    try {
+        Reactor3D.mirrorPanels = object => object.panels;
+        M._chosen = null;
+        const all = M.choose(camera, [left, right, ahead], null, false, 8);
+        assert.equal(all.length, 3, 'every wall of the room has one');
+        M._chosen = all;
+        assert.deepEqual(M.choose(camera, [left, right, ahead], null, false, 8).map(p => p.object), all.map(p => p.object), 'the same next frame');
+        M._chosen = null;
+        assert.ok(!M.choose(camera, [left, right, ahead], null, false, 8, object => object === left).some(p => p.object === left && p.primary), 'behind a wall: none of its own');
+        const asked = [];
+        M.choose(camera, [left, right, ahead], null, false, 8, object => { asked.push(object); return false; });
+        camera.rotation.y = Math.PI; camera.updateMatrixWorld(true);
+        M.choose(camera, [ahead], null, false, 8, () => assert.fail('a pane off screen is not asked about'));
+        camera.rotation.y = 0; camera.updateMatrixWorld(true);
+        assert.ok(asked.includes(ahead));
+        // The side of a pane 8 hundredths of a tile thick.
+        const edge = wall([1, 0, 0], [-1, 1, -6], [-1, 3.4, -5.92]);
+        edge.panels[0].area = 2.4 * 0.08;
+        assert.equal(M.choose(camera, [edge], null, false, 8), null, 'a thin edge is no mirror');
+        assert.equal(M.choose(camera, [water], null, true, 2), null);
+        assert.equal(M.choose(camera, [water], null, false, 2)[0].object, water);
+    } finally { Reactor3D.mirrorPanels = panels; M._chosen = chosen; }
+});
+
+test('an effect picture read back by a worker stays on its anchor, and a quad used again starts with a picture of its own', () => {
+    const C = Reactor3D.EffectCopy, E = Reactor3D.EffekseerScene;
+    const shown = { x0: 0.4, y0: 0.3, sw: 0.2, sh: 0.4, x: 0.5, y: 0.5, w: 20 }, min = new THREE.Vector2(), size = new THREE.Vector2();
+    C.place(shown, 0.6, 0.5, 10, min, size);
+    for (const [is, was] of [[min.x, 0.4], [min.y, 0.1], [size.x, 0.4], [size.y, 0.8]]) assert.ok(Math.abs(is - was) < 1e-9, 'moved with the anchor, twice the size at half the distance');
+    // The reactor core's beam was lost at its second loop: the new texture never had its first picture.
+    const scene = {}, quad = E.quadFor({}, scene);
+    quad._texInited = true; E._quadPools.set(scene, [quad]);
+    assert.equal(E.quadFor({}, scene), quad);
+    assert.equal(quad._texInited, false);
+});
+
+test('the outline of a player behind something leaves the stencil test off: what PIXI drew next was thrown away, a black screen on WebGL', () => {
+    const manager = globalThis.SceneManager, X = Reactor3D.XRaySilhouette;
+    const scene = new THREE.Scene(), body = new THREE.Group(), mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    body.add(mesh); scene.add(body); scene.updateMatrixWorld(true);
+    const asked = [], drawn = [];
+    const renderer = { autoClear: true, clearStencil() {}, render: drawnScene => drawn.push(drawnScene.children.length), state: { buffers: { stencil: { setTest: on => asked.push(on) } } } };
+    globalThis.SceneManager = { _scene: { _spriteset: { _reactor3d: { camera: {}, scene: { _scene: scene, _modelInstances: new Map([['p', { object: body }]]) } } } } };
+    try { X.renderWebGL(renderer, scene, new THREE.PerspectiveCamera()); } finally { globalThis.SceneManager = manager; }
+    assert.deepEqual(drawn, [1, 1]);
+    assert.equal(asked.at(-1), false);
+    assert.equal(renderer.autoClear, true);
+});
+
+test('the outline of a player behind something is left out while the card counts no pixel of it, and asked about again', () => {
+    const W = Object.assign(Object.create(Reactor3D.OutlineWatch), { _of: null }), map = {};
+    assert.equal(W.turn(map), 2, 'a new map is asked about, and drawn');
+    W.asked();
+    assert.equal(W.turn(map), 1, 'drawn until there is an answer');
+    W.answer(false);
+    const turns = Array.from({ length: 8 }, () => W.turn(map));
+    assert.equal(turns.filter(turn => turn === 2).length, 2, 'every fourth frame asks');
+    assert.equal(turns.filter(turn => turn === 1).length, 0, 'and the rest draw nothing');
+    W.answer(true);
+    assert.ok(W.turn(map) > 0, 'something in the way: drawn every frame');
+
+    const camera = new THREE.PerspectiveCamera(), at = (x, z) => { const o = new THREE.Object3D(); o.userData.glbSize = { x: 1, y: 2, z: 1 }; o.position.set(x, 0, z); o.updateMatrixWorld(); return o; };
+    camera.updateMatrixWorld();
+    assert.equal(W.before(camera, at(0, -20), at(0, -10)), true, 'a figure between the eye and the player is marked');
+    assert.equal(W.before(camera, at(0, -20), at(0, -20)), true, 'and one on the same spot');
+    assert.equal(W.before(camera, at(0, -20), at(0, -40)), false, 'not one behind');
+    assert.equal(W.before(camera, at(0, -20), at(20, -10)), false, 'nor one off to the side');
+});
+
+test('a prop drawn once for many places is lit and tinted by the water where each one stands', () => {
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader };
+    Reactor3D.injectLightShader(shader, null, new THREE.MeshBasicMaterial());
+    Reactor3D.injectWaterVolume(null, shader);
+    for (const name of ['vRRWorldPos', 'vRRWaterPos']) {
+        assert.ok(shader.vertexShader.includes('#ifdef USE_INSTANCING\n\t' + name + ' = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'), name);
+    }
+});
+
+test('a light set just inside a solid block shines from its nearest open side; one in the open, or carried, stays', () => {
+    const map = { width: 10, height: 10, data: [], reactor3d: {} }, R = Object.create(Reactor3D);
+    R.pieceIndex = () => map.index || (map.index = {});
+    R.pieceSolidAt = (_, x, y, z) => x > 4 && x < 6 && z > 2 && z < 8 && y < 3;
+    const out = R.lightWayOut(map, { id: 'fire', type: 'point' }, 5.8, 1, 5);
+    assert.ok(out.x > 6.1 && out.x < 6.45 && out.z === 5, 'out of the near face');
+    assert.equal(R.lightWayOut(map, { id: 'lamp', type: 'point' }, 8, 1, 5), null);
+    assert.equal(R.lightWayOut(map, { id: 'torch', type: 'point', attached: true }, 5.8, 1, 5), null);
+    R.LIGHT_WAY_OUT = 0.5;
+    assert.equal(R.lightWayOut(map, { id: 'deep', type: 'point' }, 5, 1, 5), null, 'too deep to be meant for the outside');
 });

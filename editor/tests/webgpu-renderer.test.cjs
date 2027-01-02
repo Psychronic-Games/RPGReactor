@@ -130,7 +130,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /obj\.static = true;/, 'WebGPU marks static world chunks, batches, foliage, bushes, and StillInstances obj.static = true to bypass per-frame NodeMaterialObserver.equals() overhead');
     assert.match(wgpuSrc, /st\.worldDynamic\.add\(origM\)/, 'WebGPU separates static world GroundSlope/PieceAtlas dynamic syncs from per-frame dynamic effects/videos');
     assert.match(wgpuSrc, /const dirtyGroups = this\._dirtyGroupsScratch \|\| \(this\._dirtyGroupsScratch = \[\]\);/, 'WebGPU prepareScene tracks per-group child counts with zero-alloc scratch array to scan only changed groups on live streaming frames');
-    assert.match(wgpuSrc, /if \(obj\.name !== "still-crowd"\) this\.enqueueGeom\(st, obj\.geometry\);/, 'WebGPU warmup skips pre-uploading mutable StillCrowd geometries before append');
+    assert.match(wgpuSrc, /if \(obj\.name !== "still-crowd"\) this\.enqueueGeom\(st, obj\.geometry, obj\);/, 'WebGPU warmup skips pre-uploading mutable StillCrowd geometries before append');
     assert.match(wgpuSrc, /Clear grass blades over multi-level openings/, 'WebGPU foliage vertex shader clears grass blades over ladder and hatch openings');
     assert.match(wgpuSrc, /this\._lvlCutFn\s*=/, 'WebGPU TSL materials support multi-level opening ground/ceiling cutouts');
     assert.match(wgpuSrc, /__rrEffectQuadUniforms/, 'WebGPU TSL materials implement screen-space Effekseer 3D depth quads (Editor + Game)');
@@ -212,7 +212,7 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /groundSlope\.cliff\.isTexture && !groundSlope\.noCliff/, 'WebGPU ground archetypes strip cliff texture bindings and triplanar math on flat chunks');
     assert.match(wgpuSrc, /const wnReady = float\(0\.0\)\.toVar\(\)/, 'WebGPU terrain splat computes edge noise lazily only on border pixels (0.004 < wVal < 0.996)');
     assert.match(wgpuSrc, /mat\._rrCoatVec = new T\.Vector2\(shineSpec && shineSpec\.coat \? shineSpec\.coat\.factor : 0/, 'WebGPU standard archetypes fold clearcoat into hasShine to cut shader pipeline permutations');
-    assert.match(wgpuSrc, /const maxBatch = unseen \? Math\.min\((?:2|4), 16 - this\._inFlight\) : 1;/, 'WebGPU dark arrival paces compileAsync batches (16 concurrently off-thread) while live frames cap to 1 to prevent stacking stalls');
+    assert.match(wgpuSrc, /const maxBatch = unseen \? Math\.min\(most \|\| 4, 16 - this\._inFlight\) : 1;/, 'WebGPU dark arrival paces compileAsync batches (16 concurrently off-thread) while live frames cap to 1 to prevent stacking stalls');
     assert.match(wgpuSrc, /If\(lvlCutFnG\(positionWorld, normalWorld, mLvlClip\)\.greaterThan\(float\(0\.5\)\), \(\) => \{ Discard\(\); \}\);/, 'WebGPU GroundSlope wires _lvlCutFn return value into If(...).greaterThan(0.5) so TSL never dead-code-eliminates multi-level openings');
     assert.match(wgpuSrc, /renderer\._getShadowNodes = function\(material\)/, 'WebGPU bypasses Three.js _getShadowNodes during depth-only sun/spot shadow passes so cloth _clothPosNode never triggers TSL TextureNode errors');
     assert.match(wgpuSrc, /cur\.map !== this\._white1x1/, 'WebGPU prepareScene never writes the 1x1 white fallback texture back onto orig.map (preventing cache-miss NodeMaterial rebuilds)');
@@ -475,7 +475,6 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(wgpuSrc, /bundles\.sort\(\(a, b\) => bundleOrder\(a\) - bundleOrder\(b\)\);/, 'WebGPU executes foreground character and prop GPURenderBundles before background walls/floors/terrain for Early-Z');
     assert.match(wgpuSrc, /this\.GRID_ROWS = 4;/, 'WebGPU LightGrid keeps 16 local lights/cell (4 rows) on all GPU tiers with per-cell 254 fallback to prevent rectangular cell-overflow shadow artifacts');
     assert.match(wgpuSrc, /if \(slot >= maxSlots\) \{[\s\S]*?overflow = true;[\s\S]*?break;/, 'WebGPU LightGrid falls back cleanly on cell overflow on all GPU tiers instead of silently dropping lights');
-    assert.match(wgpuSrc, /if \(weakGpuM && !allowWeakWater\) continue;/, 'WebGPU PlanarMirror skips outdoor water mirror passes on weak GPUs unless WEAK_WATER_MIRRORS is enabled');
     assert.match(wgpuSrc, /WGPU\.Warmup\._lastTimeoutFrame = curToFrame;/, 'WebGPU renderObject rate-limits timed-out pipeline fallbacks to at most one unique pipeline per frame');
     assert.match(surroundSrc, /if \(scene\._scene\) scene\._scene\.__rrAdopted = true;/, 'Seamless map adoption marks adopted scenes for post-adoption async pipeline warmup gating');
     assert.match(coreSrc, /if \(this\._nwArgvSet === undefined\)/, 'Utils.isOptionValid caches nw.App.argv once per process instead of running synchronous IPC on gameplay ticks');

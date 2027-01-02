@@ -2701,7 +2701,10 @@ Reactor3D.ModelUse = {
     },
 
     /**
-     * The models standing in the scene a border crossing leaves, by cache key; null outside a crossing. The party's
+     * The models standing in a world beside, over, under or past an opening of the map played, and in the scene a border
+     * crossing leaves, by cache key; null when there are none. The worlds beside: a prop of the map left, still in sight
+     * past the border, was let go of on the second crossing, and its pictures' pixels were gone: the game stopped with an
+     * error (2027-01-01). The scene a crossing leaves: the party's
      * and what it rides go over the border as they are (Neighbors.carryParty): no `loadModel`, so no claim, and the
      * sweep at the crossing let their models go while they were still drawn. Their geometry and pictures went back
      * up on the next draw; a merged character's picture arrays could not (their pixels are let go once on the GPU,
@@ -2709,11 +2712,19 @@ Reactor3D.ModelUse = {
      * "texSubImage3D: no bound PIXEL_UNPACK_BUFFER" in the console: the upload with nothing to send).
      */
     wornKeys() {
-        const N = Reactor3D.Neighbors, live = N && N.crossing ? N.live : null, held = live && live.scene && live.scene._modelInstances;
-        if (!held || typeof held.forEach !== "function") return null;
-        const keys = new Set();
-        held.forEach(holder => { if (holder && holder.spec) keys.add(holder.spec); });
-        return keys;
+        const R = Reactor3D, N = R.Neighbors, keys = new Set(), seen = new Set();
+        const stand = (scene, counts) => {
+            if (!scene || seen.has(scene)) return;
+            seen.add(scene);
+            const held = counts ? scene._modelInstances : null, bodies = scene._neighborBodies;
+            if (held && typeof held.forEach === "function") held.forEach(holder => { if (holder && holder.spec) keys.add(holder.spec); });
+            for (const side in bodies || {}) if (bodies[side]) stand(bodies[side].scene, true);
+        };
+        if (N && N.live) stand(N.live.scene, !!N.crossing);
+        for (const bodies of [R.Levels && R.Levels.bodies, R.Openings && R.Openings.bodies]) {
+            if (bodies) for (const body of bodies instanceof Map ? bodies.values() : Object.values(bodies)) if (body) stand(body.scene, true);
+        }
+        return keys.size ? keys : null;
     },
 
     /**
@@ -12770,71 +12781,7 @@ Reactor3D.ClothChains = {
                 material.onBeforeCompile = function(shader, renderer) {
                     if (compile) compile.call(this, shader, renderer);
                     Object.assign(shader.uniforms, this.userData.rrClothUniforms);
-                    const writeDepth = this.userData.rrClothHasCover !== false;
-                    shader.vertexShader = "attribute float rrCloth;\nattribute float rrClear;\nattribute float rrCover;\nattribute float rrLayer;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\nuniform vec4 rrClothA[" + max + "];\nuniform vec4 rrClothB[" + max + "];\nuniform int rrClothCount;\nuniform vec3 rrClothAxisP;\nuniform vec3 rrClothAxisU;\nuniform float rrClothKeep;\nuniform vec4 rrClothPlane0;\nuniform vec4 rrClothPlane1;\n"
-                        + shader.vertexShader.replace("#include <skinning_vertex>", [
-                            "#include <skinning_vertex>",
-                            "\tif (rrCloth > 0.001) {",
-                            "\t\tfloat rrClothHeld = min(1.0, rrCloth * 3.0);",
-                            "\t\tfor (int i = 0; i < " + max + "; i++) {",
-                            "\t\t\tif (i >= rrClothCount) break;",
-                            "\t\t\tvec3 ca = rrClothA[i].xyz, cb = rrClothB[i].xyz;",
-                            "\t\t\tvec3 axis = cb - ca;",
-                            "\t\t\tfloat along = clamp(dot(transformed - ca, axis) / max(dot(axis, axis), 1e-8), 0.0, 1.0);",
-                            "\t\t\tvec3 nearest = ca + axis * along, away = transformed - nearest;",
-                            "\t\t\tfloat off = length(away), width = rrClothA[i].w;",
-                            "\t\t\tif (rrClothB[i].w > 0.5) {",
-                            "\t\t\t\tif (off < width) {",
-                            "\t\t\t\t\tvec3 radial = off > 1e-5 ? away / off : rrClothAxisU;",
-                            "\t\t\t\t\tfloat upDot = dot(radial, rrClothAxisU);",
-                            "\t\t\t\t\tvec3 biased = upDot < 0.25 ? radial + rrClothAxisU * (0.45 - upDot) : radial + rrClothAxisU * 0.20;",
-                            "\t\t\t\t\tvec3 pushDir = normalize(biased);",
-                            "\t\t\t\t\tfloat vehHeld = min(1.0, rrCloth * 4.5);",
-                            "\t\t\t\t\ttransformed = mix(transformed, nearest + pushDir * width, vehHeld);",
-                            "\t\t\t\t}",
-                            "\t\t\t\tcontinue;",
-                            "\t\t\t}",
-                            "\t\t\tfloat reach = max(width, mix(width, rrClear * 0.97, rrClothKeep)), room = width * 1.2;",
-                            "\t\t\tif (off < reach) {",
-                            "\t\t\t\tvec3 radial = off > 1e-5 ? away / off : vec3(0.0, 0.0, 1.0);",
-                            "\t\t\t\tvec3 rel = transformed - rrClothAxisP, outward = rel - rrClothAxisU * dot(rel, rrClothAxisU);",
-                            "\t\t\t\tfloat spread = length(outward);",
-                            "\t\t\t\tvec3 outDir = spread > 1e-5 ? outward / spread : radial;",
-                            "\t\t\t\tvec3 both = radial + outDir;",
-                            "\t\t\t\tvec3 lift = dot(both, both) > 0.04 ? normalize(both) : outDir;",
-                            "\t\t\t\tvec3 lifted = transformed + lift * min((reach - off) / max(dot(lift, radial), 0.35), room);",
-                            "\t\t\t\tfloat inside = 1.0 - smoothstep(width * 0.6, width, off);",
-                            "\t\t\t\tfloat behind = smoothstep(0.1, -0.3, dot(radial, outDir));",
-                            "\t\t\t\tvec3 over = nearest + outDir * reach - transformed;",
-                            "\t\t\t\tover *= min(1.0, room * 2.0 / max(length(over), 1e-5));",
-                            "\t\t\t\ttransformed = mix(transformed, mix(lifted, transformed + over, inside * behind), rrClothHeld);",
-                            "\t\t\t}",
-                            "\t\t}",
-                            "\t\tif (dot(rrClothPlane0.xyz, rrClothPlane0.xyz) > 0.25) {",
-                            "\t\t\tfloat pd0 = dot(transformed, rrClothPlane0.xyz) - rrClothPlane0.w;",
-                            "\t\t\tif (pd0 < 0.0) transformed -= rrClothPlane0.xyz * (pd0 * rrClothHeld);",
-                            "\t\t}",
-                            "\t\tif (dot(rrClothPlane1.xyz, rrClothPlane1.xyz) > 0.25) {",
-                            "\t\t\tfloat pd1 = dot(transformed, rrClothPlane1.xyz) - rrClothPlane1.w;",
-                            "\t\t\tif (pd1 < 0.0) transformed -= rrClothPlane1.xyz * (pd1 * rrClothHeld);",
-                            "\t\t}",
-                            "\t}"
-                        ].join("\n")).replace("#include <project_vertex>", "#include <project_vertex>\n\tvRRCover = rrCover;\n\tvRRLayer = rrLayer;\n\tvRRView = mvPosition.xyz;");
-                    // The body under the clothing, deeper by how deep it lies under it at rest (rrCover, in the mesh's
-                    // units; rrClothDepth turns them into the view's, nought with the push off). Only emit gl_FragDepth
-                    // when the mesh actually contains covered vertices so uncovered coats keep hardware Early-Z.
-                    const end = shader.fragmentShader.lastIndexOf("}");
-                    let body = shader.fragmentShader.slice(0, end);
-                    // A layered surface's back (its other side faces the lining) is not drawn.
-                    body = body.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, match => match + "\n\tif (!gl_FrontFacing && vRRLayer > 0.5) discard;");
-                    if (writeDepth) {
-                        shader.fragmentShader = "uniform float rrClothDepth;\nuniform mat4 projectionMatrix;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\n"
-                            + body
-                            + "\tif (vRRCover > 0.0 && rrClothDepth > 0.0) {\n\t\tvec4 rrDeep = projectionMatrix * vec4(vRRView.xy, vRRView.z - vRRCover * rrClothDepth * 1.15, 1.0);\n\t\tgl_FragDepth = clamp(rrDeep.z / rrDeep.w * 0.5 + 0.5, 0.0, 1.0);\n\t} else {\n\t\tgl_FragDepth = gl_FragCoord.z;\n\t}\n"
-                            + shader.fragmentShader.slice(end);
-                    } else {
-                        shader.fragmentShader = "varying float vRRLayer;\n" + body + shader.fragmentShader.slice(end);
-                    }
+                    Reactor3D.ClothChains.pushShader(shader, this.userData.rrClothHasCover !== false);
                 };
                 material.customProgramCacheKey = function() { return (key ? key.call(this) : "") + (this.userData.rrClothHasCover !== false ? "|rr-cloth-push" : "|rr-cloth-push-nocover"); };
                 material.needsUpdate = true;
@@ -12857,8 +12804,80 @@ Reactor3D.ClothChains = {
                 if (target.rrClothPlane1) target.rrClothPlane1.value.copy(own.rrClothPlane1.value);
                 material.uniformsNeedUpdate = true;
             };
+            // For whoever draws this mesh with a material of its own (XRaySilhouette).
+            node.userData.rrClothOwn = own;
+            node.userData.rrClothHasCover = hasCover;
             sim.meshes.push({ mesh: node, uniforms: own });
         });
+    },
+
+    /** The push in a WebGL material's shader; `nearer` brings a depth it writes that much toward the eye. */
+    pushShader(shader, writeDepth, nearer = 0) {
+        const max = this.MAX_CAPSULES, near = nearer > 0 ? " - " + nearer.toFixed(6) : "";
+        shader.vertexShader = "attribute float rrCloth;\nattribute float rrClear;\nattribute float rrCover;\nattribute float rrLayer;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\nuniform vec4 rrClothA[" + max + "];\nuniform vec4 rrClothB[" + max + "];\nuniform int rrClothCount;\nuniform vec3 rrClothAxisP;\nuniform vec3 rrClothAxisU;\nuniform float rrClothKeep;\nuniform vec4 rrClothPlane0;\nuniform vec4 rrClothPlane1;\n"
+            + shader.vertexShader.replace("#include <skinning_vertex>", [
+                "#include <skinning_vertex>",
+                "\tif (rrCloth > 0.001) {",
+                "\t\tfloat rrClothHeld = min(1.0, rrCloth * 3.0);",
+                "\t\tfor (int i = 0; i < " + max + "; i++) {",
+                "\t\t\tif (i >= rrClothCount) break;",
+                "\t\t\tvec3 ca = rrClothA[i].xyz, cb = rrClothB[i].xyz;",
+                "\t\t\tvec3 axis = cb - ca;",
+                "\t\t\tfloat along = clamp(dot(transformed - ca, axis) / max(dot(axis, axis), 1e-8), 0.0, 1.0);",
+                "\t\t\tvec3 nearest = ca + axis * along, away = transformed - nearest;",
+                "\t\t\tfloat off = length(away), width = rrClothA[i].w;",
+                "\t\t\tif (rrClothB[i].w > 0.5) {",
+                "\t\t\t\tif (off < width) {",
+                "\t\t\t\t\tvec3 radial = off > 1e-5 ? away / off : rrClothAxisU;",
+                "\t\t\t\t\tfloat upDot = dot(radial, rrClothAxisU);",
+                "\t\t\t\t\tvec3 biased = upDot < 0.25 ? radial + rrClothAxisU * (0.45 - upDot) : radial + rrClothAxisU * 0.20;",
+                "\t\t\t\t\tvec3 pushDir = normalize(biased);",
+                "\t\t\t\t\tfloat vehHeld = min(1.0, rrCloth * 4.5);",
+                "\t\t\t\t\ttransformed = mix(transformed, nearest + pushDir * width, vehHeld);",
+                "\t\t\t\t}",
+                "\t\t\t\tcontinue;",
+                "\t\t\t}",
+                "\t\t\tfloat reach = max(width, mix(width, rrClear * 0.97, rrClothKeep)), room = width * 1.2;",
+                "\t\t\tif (off < reach) {",
+                "\t\t\t\tvec3 radial = off > 1e-5 ? away / off : vec3(0.0, 0.0, 1.0);",
+                "\t\t\t\tvec3 rel = transformed - rrClothAxisP, outward = rel - rrClothAxisU * dot(rel, rrClothAxisU);",
+                "\t\t\t\tfloat spread = length(outward);",
+                "\t\t\t\tvec3 outDir = spread > 1e-5 ? outward / spread : radial;",
+                "\t\t\t\tvec3 both = radial + outDir;",
+                "\t\t\t\tvec3 lift = dot(both, both) > 0.04 ? normalize(both) : outDir;",
+                "\t\t\t\tvec3 lifted = transformed + lift * min((reach - off) / max(dot(lift, radial), 0.35), room);",
+                "\t\t\t\tfloat inside = 1.0 - smoothstep(width * 0.6, width, off);",
+                "\t\t\t\tfloat behind = smoothstep(0.1, -0.3, dot(radial, outDir));",
+                "\t\t\t\tvec3 over = nearest + outDir * reach - transformed;",
+                "\t\t\t\tover *= min(1.0, room * 2.0 / max(length(over), 1e-5));",
+                "\t\t\t\ttransformed = mix(transformed, mix(lifted, transformed + over, inside * behind), rrClothHeld);",
+                "\t\t\t}",
+                "\t\t}",
+                "\t\tif (dot(rrClothPlane0.xyz, rrClothPlane0.xyz) > 0.25) {",
+                "\t\t\tfloat pd0 = dot(transformed, rrClothPlane0.xyz) - rrClothPlane0.w;",
+                "\t\t\tif (pd0 < 0.0) transformed -= rrClothPlane0.xyz * (pd0 * rrClothHeld);",
+                "\t\t}",
+                "\t\tif (dot(rrClothPlane1.xyz, rrClothPlane1.xyz) > 0.25) {",
+                "\t\t\tfloat pd1 = dot(transformed, rrClothPlane1.xyz) - rrClothPlane1.w;",
+                "\t\t\tif (pd1 < 0.0) transformed -= rrClothPlane1.xyz * (pd1 * rrClothHeld);",
+                "\t\t}",
+                "\t}"
+            ].join("\n")).replace("#include <project_vertex>", "#include <project_vertex>\n\tvRRCover = rrCover;\n\tvRRLayer = rrLayer;\n\tvRRView = mvPosition.xyz;");
+        // The body under the clothing, deeper by how deep it lies under it at rest (rrCover, in the mesh's
+        // units; rrClothDepth turns them into the view's, nought with the push off). Only emit gl_FragDepth
+        // when the mesh actually contains covered vertices so uncovered coats keep hardware Early-Z.
+        const end = shader.fragmentShader.lastIndexOf("}");
+        let body = shader.fragmentShader.slice(0, end);
+        // A layered surface's back (its other side faces the lining) is not drawn.
+        body = body.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, match => match + "\n\tif (!gl_FrontFacing && vRRLayer > 0.5) discard;");
+        if (writeDepth) {
+            shader.fragmentShader = "uniform float rrClothDepth;\nuniform mat4 projectionMatrix;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\n"
+                + body
+                + "\tif (vRRCover > 0.0 && rrClothDepth > 0.0) {\n\t\tvec4 rrDeep = projectionMatrix * vec4(vRRView.xy, vRRView.z - vRRCover * rrClothDepth * 1.15, 1.0);\n\t\tgl_FragDepth = clamp(rrDeep.z / rrDeep.w * 0.5 + 0.5" + near + ", 0.0, 1.0);\n\t} else {\n\t\tgl_FragDepth = gl_FragCoord.z" + near + ";\n\t}\n"
+                + shader.fragmentShader.slice(end);
+        } else {
+            shader.fragmentShader = "varying float vRRLayer;\n" + body + shader.fragmentShader.slice(end);
+        }
     },
 
     /** The colliders, where the body is this frame, in each clothing mesh's own frame, for its shader. */
@@ -18933,9 +18952,10 @@ Reactor3D.StillParts = {
         // (A prop merged behind the loading screen has nobody looking: its parts leave at once, and the programs they
         // would have been drawn with are never built. Of vehicles the first of each model draws itself a while: boarded, its wheels are on their own at once.)
         const W = Reactor3D.ShaderWarmup, early = record.prop && !!W && W.unseenUntil > (typeof performance !== "undefined" ? performance.now() : Date.now());
-        const firsts = this._firstVehicles || (this._firstVehicles = new Map()), model = record.holder.spec;
-        if (early && record.vehicle && !firsts.has(model)) firsts.set(model, record);
-        const unseen = early && !(record.vehicle && firsts.get(model) === record);
+        const firsts = this._firstVehicles || (this._firstVehicles = new Set()), model = record.holder.spec;
+        // (The model is remembered, never the record: that held the whole map the vehicle stood on.)
+        if (early && record.vehicle && !firsts.has(model)) { firsts.add(model); record.firstOfModel = true; }
+        const unseen = early && !(record.vehicle && record.firstOfModel);
         const isWebGPU = !!(Reactor3D.isWebGPU && Reactor3D.isWebGPU());
         if (group.colour && !unseen && !isWebGPU) { group.warming = true; group.warm = 0; group.drawnAt = -1; }
         else for (const part of group.parts) part.mesh.layers.disable(0);

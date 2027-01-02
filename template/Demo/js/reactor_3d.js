@@ -5743,6 +5743,8 @@ Reactor3D.Sight = {
     PAD: 0.5,
     PAD_FAR: 0.05,
     BOX_PAD: 0.25,
+    /** Draws a box may go unasked before its answer is old: mirrors are weighed once an update, several draws apart on a fast screen. */
+    BOX_GAP: 16,
     /**
      * Draws between questions: of a hidden model while nothing moves (a door may open), and of one in sight
      * (doubling from the first to the last).
@@ -5815,7 +5817,7 @@ Reactor3D.Sight = {
         let r = this._records.get(key);
         if (!r) this._records.set(key, r = this.blank());
         this.span(r, box);
-        return this.judge(r, r.x, 0, r.z, this.BOX_PAD, 0);
+        return this.judge(r, r.x, 0, r.z, this.BOX_PAD, 0, this.BOX_GAP);
     },
 
     span(r, box) {
@@ -5823,10 +5825,10 @@ Reactor3D.Sight = {
         r.wide = (box.max.x - box.min.x) / 2; r.deep = (box.max.z - box.min.z) / 2; r.low = box.min.y; r.high = box.max.y;
     },
 
-    judge(r, x, y, z, near, far) {
+    judge(r, x, y, z, near, far, gap = 3) {
         const tick = this._tick;
         // Out of the cone (or not drawn) meanwhile: what was known of it is old.
-        if (tick - r.tick > 3) { r.hidden = false; r.misses = 0; r.every = this.SEEN_LEAST; r.next = 0; }
+        if (tick - r.tick > gap) { r.hidden = false; r.misses = 0; r.every = this.SEEN_LEAST; r.next = 0; }
         r.tick = tick;
         const dx = x - this._x, dz = z - this._z, dy = Math.max(0, y + r.low - this._y, this._y - y - r.high);
         const pad = near + far * Math.hypot(dx, dz);
@@ -6265,14 +6267,15 @@ Reactor3D.Viewport.prototype.createTarget = function(width, height, scale, optio
     const target = new THREE.WebGLRenderTarget(width, height, {
         samples,
         depthBuffer: true,
-        stencilBuffer: false,
+        // For the outline of a player behind something (Reactor3D.XRaySilhouette).
+        stencilBuffer: true,
         colorSpace: THREE.SRGBColorSpace,
         minFilter: filter,
         magFilter: filter,
         generateMipmaps: false,
         // Readable: the light (Reactor3D.HalfLight) and the lights' haze
         // (Reactor3D.HalfHaze) are worked out at a smaller size from it.
-        depthTexture: THREE.DepthTexture ? new THREE.DepthTexture(width, height, THREE.UnsignedIntType) : null
+        depthTexture: THREE.DepthTexture ? new THREE.DepthTexture(width, height, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) : null
     });
     // three encodes to sRGB in the shader only for the canvas and for an XR
     // target; that gives exactly the bytes the canvas used to hold, which is
@@ -6739,11 +6742,80 @@ Reactor3D.Viewport.prototype.render = function(slot, scene = this._scene, camera
     const bias = Reactor3D.MipBias;
     bias.uniform.value = bias.forScale(this._scale);
     try {
-        const res = this.upscaled()
+        return this.upscaled()
             ? this._renderUpscaled(slot || "below", scene, camera)
             : this.renderInto(this._target(slot || "below"), scene, camera);
-        return res;
     } finally { bias.uniform.value = 0; }
+};
+
+/**
+ * Whether the outline of a player behind something (XRaySilhouette, WGPU.Silhouette) has anything to show. It costs a
+ * second draw of the whole party, and most of the time nothing stands before the player. The graphics card counts the
+ * outline's pixels as it draws it; while it counts none, the outline is drawn every EVERY-th frame only, to ask again.
+ * The answer is read when the card has it, never waited for, and until there is one the outline is drawn.
+ */
+Reactor3D.OutlineWatch = {
+    enabled: true,
+    EVERY: 4,
+    _of: null, _shown: true, _left: 0, _pending: 0,
+    /** Frames an answer is waited for before it is asked again (a lost context never answers). */
+    PATIENCE: 120,
+    /** 0: leave the outline out of this frame. 1: draw it. 2: draw it and count its pixels. */
+    turn(of) {
+        if (!this.enabled) return 1;
+        if (this._of !== of) { this._of = of; this._shown = true; this._left = 0; this._pending = 0; }
+        if (this._pending > 0) this._pending--;
+        if (this._left > 0) this._left--;
+        if (this._left > 0 || this._pending > 0) return this._shown ? 1 : 0;
+        this._left = this.EVERY;
+        return 2;
+    },
+    /** The card was asked. */
+    asked() { this._pending = this.PATIENCE; },
+    /**
+     * Whether another figure can stand before the player, and so has to be marked for the outline not to show through it:
+     * not one that is off to the side of the player on screen, nor one wholly behind.
+     */
+    before(camera, player, other) {
+        if (!camera.isPerspectiveCamera) return true;
+        const a = this._place(this._a, camera, player), b = this._place(this._b, camera, other);
+        if (a.far <= a.reach || b.far <= b.reach) return true;
+        if (b.far - b.reach > a.far + a.reach) return false;
+        const cos = (a.x * b.x + a.y * b.y + a.z * b.z) / (a.far * b.far);
+        return Math.acos(Math.max(-1, Math.min(1, cos))) <= Math.asin(a.reach / a.far) + Math.asin(b.reach / b.far);
+    },
+    _a: {}, _b: {},
+    _place(into, camera, object) {
+        const at = object.matrixWorld.elements, eye = camera.matrixWorld.elements, cull = Reactor3D.InstanceCull;
+        const span = Reactor3D.instanceSpan(object);
+        into.x = at[12] - eye[12]; into.y = at[13] + span * 0.5 - eye[13]; into.z = at[14] - eye[14];
+        into.reach = span * cull.SPAN_REACH + cull.PAD;
+        into.far = Math.hypot(into.x, into.y, into.z);
+        return into;
+    },
+    /** Its answer: whether any pixel of the outline was drawn. */
+    answer(shown) { this._shown = shown; this._pending = 0; },
+
+    // WebGL2's own question and answer (WebGPU's are in WGPU.Silhouette).
+    _query: null, _gl: null,
+    read(renderer) {
+        const gl = this._query && typeof renderer.getContext === "function" ? renderer.getContext() : null;
+        if (!gl) return;
+        if (gl !== this._gl) { this._query = null; this._pending = 0; this._shown = true; return; }
+        if (!gl.getQueryParameter(this._query, gl.QUERY_RESULT_AVAILABLE)) return;
+        this.answer(!!gl.getQueryParameter(this._query, gl.QUERY_RESULT));
+        gl.deleteQuery(this._query);
+        this._query = null;
+    },
+    count(renderer, draw) {
+        const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+        const query = gl && !this._query && typeof gl.createQuery === "function" ? gl.createQuery() : null;
+        if (!query) return draw();
+        gl.beginQuery(gl.ANY_SAMPLES_PASSED, query);
+        try { draw(); } finally { gl.endQuery(gl.ANY_SAMPLES_PASSED); }
+        this._query = query; this._gl = gl;
+        this.asked();
+    }
 };
 
 /**
@@ -6756,16 +6828,30 @@ Reactor3D.XRaySilhouette = {
     _maskScene: null,
     _xrayScene: null,
     _proxies: new WeakMap(),
-    _ensure() {
-        if (this._maskMat && this._xrayMat) return true;
-        if (typeof THREE === "undefined") return false;
-        this._maskMat = new THREE.MeshBasicMaterial({
+    /** What marks the party's own pixels; clothing that a body pushes out is marked where it is drawn (ClothChains.pushShader). */
+    _mask(node) {
+        const mat = new THREE.MeshBasicMaterial({
             colorWrite: false, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth,
             stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: 1,
             stencilZPass: THREE.ReplaceStencilOp, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp,
             polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -32,
             side: THREE.DoubleSide
         });
+        const cloth = node && node.userData.rrClothOwn;
+        if (cloth) {
+            const deep = node.userData.rrClothHasCover !== false;
+            mat.onBeforeCompile = shader => {
+                for (const name in cloth) if (name[0] !== "_") shader.uniforms[name] = cloth[name];
+                Reactor3D.ClothChains.pushShader(shader, deep, 0.00005);
+            };
+            mat.customProgramCacheKey = () => "rr-outline-cloth" + (deep ? "-deep" : "");
+        }
+        return mat;
+    },
+    _ensure() {
+        if (this._maskMat && this._xrayMat) return true;
+        if (typeof THREE === "undefined") return false;
+        this._maskMat = this._mask();
         this._xrayMat = new THREE.ShaderMaterial({
             vertexShader: [
                 "#include <common>",
@@ -6818,6 +6904,10 @@ Reactor3D.XRaySilhouette = {
         if (!ms || ms._scene !== scene || !ms._modelInstances) return;
         if (r3.camera && r3.camera.eye) return;
         if (!this._ensure()) return;
+        const watch = Reactor3D.OutlineWatch;
+        watch.read(renderer);
+        const turn = watch.turn(ms);
+        if (!turn) return;
         const maskList = this._maskScene.children, xrayList = this._xrayScene.children;
         maskList.length = 0; xrayList.length = 0;
         const playerHolder = ms._modelInstances.get("p");
@@ -6833,13 +6923,15 @@ Reactor3D.XRaySilhouette = {
                 const srcMat = Array.isArray(node.material) ? node.material[0] : node.material;
                 const skipXray = !drawXray || !!(srcMat && srcMat.transparent && !srcMat.depthWrite);
                 let pair = this._proxies.get(node);
-                if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh || (!skipXray && !pair.xray)) {
+                const cloth = node.userData.rrClothOwn;
+                if (!pair || pair.geo !== node.geometry || pair.cloth !== cloth || pair.skinned !== !!node.isSkinnedMesh || (!skipXray && !pair.xray)) {
                     const mk = mat => {
                         const m = node.isSkinnedMesh ? new THREE.SkinnedMesh(node.geometry, mat) : new THREE.Mesh(node.geometry, mat);
                         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
                         return m;
                     };
-                    pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat), xray: skipXray ? null : mk(this._xrayMat) };
+                    if (pair && pair.cloth) pair.mask.material.dispose();
+                    pair = { geo: node.geometry, cloth, skinned: !!node.isSkinnedMesh, mask: mk(cloth ? this._mask(node) : this._maskMat), xray: skipXray ? null : mk(this._xrayMat) };
                     this._proxies.set(node, pair);
                 }
                 const syncProxy = dst => {
@@ -6861,6 +6953,17 @@ Reactor3D.XRaySilhouette = {
             });
         };
         addHolder(playerObj, true);
+        if (Reactor3D.bladesBefore) Reactor3D.bladesBefore(scene, camera, px, pz, blades => {
+            let mark = this._proxies.get(blades);
+            if (!mark) {
+                mark = new THREE.Mesh(blades.geometry, Reactor3D.bladeMark(blades.material, this._maskMat));
+                mark.matrixAutoUpdate = false; mark.matrixWorldAutoUpdate = false; mark.frustumCulled = false;
+                mark.onBeforeRender = (drawer, _, eye) => Reactor3D.beforeBladeMark(blades, drawer, scene, eye);
+                this._proxies.set(blades, mark);
+            }
+            mark.matrixWorld.copy(blades.matrixWorld);
+            maskList.push(mark);
+        });
         for (const holder of ms._modelInstances.values()) {
             const obj = holder && holder.object;
             if (!obj || obj === playerObj || !obj.visible || !obj.parent) continue;
@@ -6869,7 +6972,7 @@ Reactor3D.XRaySilhouette = {
             const oe = obj.matrixWorld ? obj.matrixWorld.elements : null;
             const ox = oe ? oe[12] : obj.position.x, oz = oe ? oe[14] : obj.position.z;
             const d2 = (ox - px) * (ox - px) + (oz - pz) * (oz - pz);
-            if (d2 <= 144) addHolder(obj, false);
+            if (d2 <= 144 && watch.before(camera, playerObj, obj)) addHolder(obj, false);
         }
         if (!maskList.length) return;
         const prevAuto = renderer.autoClear, prevCol = renderer.autoClearColor, prevDep = renderer.autoClearDepth, prevStn = renderer.autoClearStencil;
@@ -6877,13 +6980,16 @@ Reactor3D.XRaySilhouette = {
         const drawSil = () => {
             renderer.clearStencil();
             renderer.render(this._maskScene, camera);
-            renderer.render(this._xrayScene, camera);
+            if (turn === 2) watch.count(renderer, () => renderer.render(this._xrayScene, camera));
+            else renderer.render(this._xrayScene, camera);
         };
         try {
             if (Reactor3D.SkeletonUpdates && typeof Reactor3D.SkeletonUpdates.still === "function") Reactor3D.SkeletonUpdates.still(drawSil);
             else drawSil();
         } finally {
             maskList.length = 0; xrayList.length = 0;
+            // Left on, the test threw away all that PIXI drew after its first layer: a black screen on every map with a party in view.
+            renderer.state.buffers.stencil.setTest(false);
             renderer.autoClear = prevAuto; renderer.autoClearColor = prevCol; renderer.autoClearDepth = prevDep; renderer.autoClearStencil = prevStn;
         }
     }
@@ -10970,8 +11076,9 @@ Reactor3D.MapScene = function() {
 
 Reactor3D.MapScene.prototype.initialize = function(mapData, bitmaps, options) {
     // A new map: its own reflections, captured once something in it shines. (Not for the world of a
-    // neighboring map built beside the one being played: `options.body`.)
-    if (Reactor3D.Reflections && !(options && options.body)) Reactor3D.Reflections.reset();
+    // neighboring map built beside the one being played, `options.body`, nor a battle room's begun while the map
+    // still plays, `options.ahead`.)
+    if (Reactor3D.Reflections && !(options && (options.body || options.ahead))) Reactor3D.Reflections.reset();
     // Whether this is a neighbor's world, not the map played (set before the first `clear`, which a build begins with).
     this._rrBody = !!(options && options.body);
     // The sides a neighbor's world stands on have no land of their own (reactor_3d_surround.js).
@@ -14519,9 +14626,11 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
                 : Reactor3D.surfaceHeightAt(mapData, Math.round(light.x), Math.round(light.y)));
         const lift = facade && light.groundY === undefined ? facade.lift : 0;
         const height = light.height === undefined ? Reactor3D.PLUGIN_LIGHT_HEIGHT : light.height;
-        const x = light.x + 0.5;
+        let x = light.x + 0.5;
         const y = standsOn + lift + height;
-        const z = facade ? facade.z : light.y + 1;
+        let z = facade ? facade.z : light.y + 1;
+        const out = facade ? null : Reactor3D.lightWayOut(mapData, light, x, y, z);
+        if (out) { x = out.x; z = out.z; }
 
         // A light that cannot reach the view lights nothing anyone can see,
         // and its glowing body is at the same place, so neither is drawn.
@@ -16299,10 +16408,32 @@ Reactor3D.MapScene.prototype.destroy = function() {
     // The light volume of this map: a 2D map after it has no scene to replace it with.
     const volume = Reactor3D.LightVolume;
     if (volume && volume._scene === this) { try { volume.reset(); } catch (error) { /* a renderer already gone */ } volume._scene = null; }
+    const scene = this._scene;
+    // What still hangs in it is nobody's: the WebGPU renderer lets its draws go (WebGPU.DrawRecords).
+    if (scene) (scene.userData || (scene.userData = {})).rrSceneGone = true;
     this._belowGroup = null;
     this._aboveGroup = null;
     this._lightGroup = null;
     this._scene = null;
+    // Many keep the scene they last worked on (the doors, the fight's marks, a model still loading), and each held the
+    // whole map with it. They hold an empty one: its lists are made new, so a late arrival still finds a list.
+    for (const key of Object.keys(this)) {
+        const held = this[key];
+        if (held && held.isObject3D && held.children.length) {
+            // (A group another scene took over at a border is that scene's.)
+            let top = held;
+            while (top.parent) top = top.parent;
+            if (!top.isScene || top.userData.rrSceneGone) held.clear();
+            continue;
+        }
+        if (Array.isArray(held)) { if (held.length) this[key] = []; }
+        else if (held instanceof Map) { if (held.size) this[key] = new Map(); }
+        else if (held instanceof Set) { if (held.size) this[key] = new Set(); }
+    }
+    if (scene) {
+        if (scene.clear) scene.clear();
+        if (Reactor3D.WebGPU && Reactor3D.WebGPU.Materials) Reactor3D.WebGPU.Materials._sceneState.delete(scene);
+    }
 };
 
 //-----------------------------------------------------------------------------

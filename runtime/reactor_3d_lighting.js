@@ -1643,6 +1643,16 @@ Reactor3D.SceneUniformBlock = {
     }
 };
 
+/**
+ * Where a vertex stands in the world, for three's own shaders: after `project_vertex`, into `name`. A mesh drawn once for
+ * many places (Reactor3D.StillInstances) has each place in `instanceMatrix`, which `transformed` does not hold: without it
+ * every shared prop was lit, cut and tinted by the lake as if it stood in the map's corner.
+ */
+Reactor3D.worldPositionGlsl = function(name) {
+    return "#include <project_vertex>\n\t" + name + " = (modelMatrix * vec4(transformed, 1.0)).xyz;"
+        + "\n#ifdef USE_INSTANCING\n\t" + name + " = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#endif";
+};
+
 /** The world-space normal a lit material's fragment reads (`vRRWorldNormal`), declared once whoever asks first. */
 Reactor3D.WORLD_NORMAL_VARYING = "#ifndef RR_WORLD_NORMAL\n#define RR_WORLD_NORMAL\nvarying vec3 vRRWorldNormal;\n#endif\n";
 Reactor3D.injectWorldNormal = function(shader) {
@@ -1789,7 +1799,7 @@ Reactor3D.injectLightShader = function(shader, renderer, material) {
     shader.vertexShader = "varying vec3 vRRWorldPos;\n"
         + shader.vertexShader.replace(
             "#include <project_vertex>",
-            "#include <project_vertex>\n\tvRRWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;"
+            this.worldPositionGlsl("vRRWorldPos")
         );
     // Only the renderer that owns the maps takes the shadow variant. The
     // editor draws the same lit materials from several renderers - the map
@@ -3153,7 +3163,7 @@ Reactor3D.injectWaterVolume = function(material, shader) {
     shader.uniforms.rrLvlTop = under ? under.rrLvlTop : { value: -1e9 };
     shader.vertexShader = "varying vec3 vRRWaterPos;\n" + shader.vertexShader.replace(
         "#include <project_vertex>",
-        "#include <project_vertex>\n\tvRRWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        this.worldPositionGlsl("vRRWaterPos"));
     // A lit surface also takes glowing water's sheen (its program has the light's own reading of that water), under the water's tint.
     const sheen = this.WaterLight && shader.fragmentShader.indexOf("vec3 rrWaterShone") >= 0 ? this.WaterLight.SHEEN_GLSL + "\n" : "";
     shader.fragmentShader = this.WATER_VOLUME_GLSL + "\n" + shader.fragmentShader.replace(
@@ -3176,7 +3186,7 @@ Reactor3D.keepOutOfLevel = function(material) {
         if (!under || shader.fragmentShader.indexOf("vRRUnderPos") >= 0 || shader.fragmentShader.indexOf("void main() {") < 0) return;
         if (!shader.uniforms.rrLvlFoot) { shader.uniforms.rrLvlFoot = under.rrLvlFoot; shader.uniforms.rrLvlTop = under.rrLvlTop; }
         const declared = shader.fragmentShader.indexOf("uniform vec4 rrLvlFoot;") >= 0;
-        shader.vertexShader = "varying vec3 vRRUnderPos;\n" + shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n\tvRRUnderPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        shader.vertexShader = "varying vec3 vRRUnderPos;\n" + shader.vertexShader.replace("#include <project_vertex>", Reactor3D.worldPositionGlsl("vRRUnderPos"));
         shader.fragmentShader = "varying vec3 vRRUnderPos;\n" + (declared ? "" : "uniform vec4 rrLvlFoot;\nuniform float rrLvlTop;\n") + shader.fragmentShader.replace("void main() {",
             "void main() {\n\tif (vRRUnderPos.y < rrLvlTop && vRRUnderPos.x > rrLvlFoot.x && vRRUnderPos.z > rrLvlFoot.y && vRRUnderPos.x < rrLvlFoot.z && vRRUnderPos.z < rrLvlFoot.w) discard;");
     };
@@ -3573,6 +3583,8 @@ Reactor3D.MIRROR_BOUNCE_GAIN = 0.88;
 Reactor3D.MIRROR_WATER_SCALE = 1;
 /** How far off a panel's plane (tiles) a fragment still takes the mirror picture. */
 Reactor3D.MIRROR_TOLERANCE = 0.3;
+/** The roughest surface that reads it: a brushed wall a mirror hangs on showed a face, sharp, beside the glass. */
+Reactor3D.MIRROR_ROUGHEST = 0.24;
 /**
  * A picture the world is drawn into for a surface to reflect (a mirror's,
  * the reflection cube) is written as the main passes are: sRGB, in plain
@@ -3850,6 +3862,10 @@ Reactor3D.mirrorPanels = function(object) {
 };
 
 Reactor3D.Mirrors = {
+    /** A flat face narrower than this (of its model's units) is an edge, not a mirror: the room's capture does for it. */
+    THIN: 0.2,
+    /** But one this many tiles long is a mirror strip of its own. */
+    THIN_LONGEST: 8,
     _targets: new Map(),
     _dummy: null,
     _uniforms: null,
@@ -4545,17 +4561,13 @@ Reactor3D.Mirrors = {
     /** Keep rippled water on the zero-cost static cube map on weak GPUs (real mirror walls still get live single-bounce planar reflections). */
     WEAK_WATER_MIRRORS: false,
 
-    update(renderer, scene, camera, candidates, hidden, subject, scale, bodies) {
-        this.clear();
-        this._applied = null;
-        this.active = false;
-        const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
-        if (!renderer || !scene || !camera || !camera.isPerspectiveCamera || (weak && !this.WEAK_SINGLE_BOUNCE)) return;
-        // Nothing mirrors here (most maps, every frame): nothing to weigh, and no earlier plane held on to.
-        if (!candidates || !candidates.length) { this._live = null; this._last = null; this._chosen = null; return; }
-        const weakLow = weak && !!(Reactor3D.Quality && Reactor3D.Quality.g >= 4);
-        const maxPlanes = weak ? (weakLow ? (this.WEAK_MAX_PLANES_LOW || 1) : (this.WEAK_MAX_PLANES_MED || 2))
-            : (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2);
+    /**
+     * The mirror planes a frame takes, best first, of `candidates` (objects with a mirror finish near `camera`), or null:
+     * those that show the party (`subject`), then those filling most of the view, last frame's kept unless clearly
+     * beaten, then what they reflect. `behind(object, panel, box)` says a pane is out of sight behind a wall (water: -1).
+     * Shared with the WebGPU view (WGPU.PlanarMirror), which draws them its own way.
+     */
+    choose(camera, candidates, subject, weak, maxPlanes, behind) {
         camera.updateMatrixWorld(true);
         // The weighing's working values, kept: each is done with before the next statement that names it, and none
         // is held past the weighing (a plane that is scored takes copies of its normal and point). Made new, they
@@ -4598,6 +4610,7 @@ Reactor3D.Mirrors = {
                     let bounds = object.userData.__rrWaterBox;
                     if (!bounds) bounds = object.userData.__rrWaterBox = new THREE.Box3().setFromObject(object);
                     const inView = frustum.intersectsBox(bounds);
+                    if (inView && behind && behind(object, -1, bounds)) continue;
                     const share = 1000 * cover(bounds);
                     scored.push({ normal: own.normal.clone(), point: own.point.clone(), d: own.normal.dot(own.point), score: (inView ? 1e3 : 0) + share, share: inView ? share : 0, primary: inView, object });
                 }
@@ -4611,15 +4624,18 @@ Reactor3D.Mirrors = {
             const normalMatrix = S.normalMatrix.getNormalMatrix(object.matrixWorld);
             toLocal.copy(object.matrixWorld).invert();
             // Behind walls it shows nothing itself, but a mirror in sight may still reflect it.
-            const sighted = !Reactor3D.WaterSight || Reactor3D.WaterSight.seen(object);
-            for (const panel of panels) {
+            const shown = !Reactor3D.WaterSight || Reactor3D.WaterSight.seen(object);
+            for (let index = 0; index < panels.length; index++) {
+                const panel = panels[index];
+                const worldBox = S.box.copy(panel.box).applyMatrix4(object.matrixWorld);
+                // The thin edge of a pane (a washroom mirror's sides, 8 hundredths of a tile) took a picture of its own.
+                if (panel.area < this.THIN * panel.box.getSize(S.d).length() && worldBox.getSize(S.d).length() < this.THIN_LONGEST) continue;
                 const normal = S.normal.copy(panel.normal).applyMatrix3(normalMatrix).normalize();
                 const point = S.point.copy(panel.normal).multiplyScalar(panel.d).applyMatrix4(object.matrixWorld);
                 // Facing is judged from the panel's part nearest the eye (a plane's point at the origin can lie
                 // tiles away, where the panel looks edge-on). Judged from its middle, a wall the eye stood right
                 // against faced it edge-on (half a tile off it, the middle eight tiles along and up): no mirror,
                 // and the capture's sky filled the view.
-                const worldBox = S.box.copy(panel.box).applyMatrix4(object.matrixWorld);
                 const side = S.c.copy(camPos).sub(point).dot(normal);
                 if (side <= 0) continue;
                 const along = S.b.copy(camPos).clamp(worldBox.min, worldBox.max).sub(camPos);
@@ -4627,7 +4643,9 @@ Reactor3D.Mirrors = {
                 const facing = side / Math.sqrt(side * side + along.lengthSq());
                 // Seen edge-on it is no mirror of its own, but it is still part of its wall's whole picture (`coverBox`).
                 if (facing <= 0.15) { edgeOn.push({ normal: normal.clone(), d: normal.dot(point), box: worldBox.clone() }); continue; }
-                const inView = sighted && frustum.intersectsBox(worldBox);
+                // (Only a pane in the view is asked about: one off screen shows no pixel, and turning to it found it "hidden".)
+                const ahead = frustum.intersectsBox(worldBox), sighted = shown && !(ahead && behind && behind(object, index, worldBox));
+                const inView = sighted && ahead;
                 let shows = 0;
                 if (sighted) for (const s of subject || []) {
                     const side = S.b.copy(s).sub(point).dot(normal);
@@ -4691,7 +4709,7 @@ Reactor3D.Mirrors = {
                 }
             }
         }
-        if (!planes.length) { this._live = null; this._last = null; this._chosen = null; return; }
+        if (!planes.length) return null;
         // A wall of several chunks is one mirror (the shader takes every fragment on its plane): its whole picture
         // (`coverCamera`) spans every chunk's panel on that plane, those seen edge-on from here too (a reflection
         // can see them squarely), or the other chunks read past it, dark.
@@ -4702,7 +4720,31 @@ Reactor3D.Mirrors = {
                 for (const p of list) if (p !== plane && p.box && p.normal.dot(plane.normal) > 0.999 && Math.abs(p.d - plane.d) < 0.05) plane.coverBox.union(p.box);
             }
         }
-        const size = renderer.getDrawingBufferSize(S.size);
+        // How far each mirror stands from one facing it (a room's depth between them), for its whole picture's eye.
+        for (const plane of planes) {
+            plane.across = 0;
+            for (const other of planes) if (other !== plane && other.normal.dot(plane.normal) < -0.99) {
+                const gap = -(plane.d + other.d);
+                if (gap > 0 && (!plane.across || gap < plane.across)) plane.across = gap;
+            }
+        }
+        return planes;
+    },
+
+    update(renderer, scene, camera, candidates, hidden, subject, scale, bodies) {
+        this.clear();
+        this._applied = null;
+        this.active = false;
+        const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        if (!renderer || !scene || !camera || !camera.isPerspectiveCamera || (weak && !this.WEAK_SINGLE_BOUNCE)) return;
+        // Nothing mirrors here (most maps, every frame): nothing to weigh, and no earlier plane held on to.
+        if (!candidates || !candidates.length) { this._live = null; this._last = null; this._chosen = null; return; }
+        const weakLow = weak && !!(Reactor3D.Quality && Reactor3D.Quality.g >= 4);
+        const maxPlanes = weak ? (weakLow ? (this.WEAK_MAX_PLANES_LOW || 1) : (this.WEAK_MAX_PLANES_MED || 2))
+            : (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2);
+        const planes = this.choose(camera, candidates, subject, weak, maxPlanes);
+        if (!planes) { this._live = null; this._last = null; this._chosen = null; return; }
+        const size = renderer.getDrawingBufferSize(this._scratch.size);
         // At the size the frame itself is drawn at (`scale`: the view's render scale): its fragments
         // read the picture at their own place on screen, and more texels than fragments are never read.
         // Water's picture is drawn smaller (MIRROR_WATER_SCALE): its ripples bend the reflection more than a texel,
@@ -4715,14 +4757,6 @@ Reactor3D.Mirrors = {
         const hide = (hidden || []).concat(shadowSentinel ? [shadowSentinel] : []).filter(object => object && object.visible);
         this._eye = camera;
         for (const plane of planes) plane.area = this.waterArea(plane, camera);
-        // How far each mirror stands from one facing it (a room's depth between them), for its whole picture's eye.
-        for (const plane of planes) {
-            plane.across = 0;
-            for (const other of planes) if (other !== plane && other.normal.dot(plane.normal) < -0.99) {
-                const gap = -(plane.d + other.d);
-                if (gap > 0 && (!plane.across || gap < plane.across)) plane.across = gap;
-            }
-        }
         this._chosen = planes;
         // Each level's picture size, a share of the view's (MIRROR_LEVEL_SCALE). Weak GPUs draw 1 bounce only (no nested reflections).
         const sizes = this._sizes || (this._sizes = []), scales = Reactor3D.MIRROR_LEVEL_SCALE, deepest = weak ? 1 : Reactor3D.MIRROR_DEPTH + 1;
@@ -5030,7 +5064,7 @@ Reactor3D.injectShine = function(material, shader) {
             "\telse rrEnv *= rrSkyLight;",
             // On a mirror panel (facing the plane's way and lying on it) the mirror picture, sharp, at this
             // fragment's own place in the reflected view.
-            Reactor3D.mirrorLookup("rrEnv", slot => "dot(rrN, rrMirrorPlane" + slot + ".xyz) > 0.92 && abs(dot(vRRWorldPos, rrMirrorPlane" + slot + ".xyz) - rrMirrorPlane" + slot + ".w) < rrMirrorTolerance", "", "rrMirrorGain"),
+            Reactor3D.mirrorLookup("rrEnv", slot => "rrFinish.y < " + Reactor3D.MIRROR_ROUGHEST.toFixed(3) + " && dot(rrN, rrMirrorPlane" + slot + ".xyz) > 0.92 && abs(dot(vRRWorldPos, rrMirrorPlane" + slot + ".xyz) - rrMirrorPlane" + slot + ".w) < rrMirrorTolerance", "", "rrMirrorGain"),
             "\tfloat rrF0 = mix(0.04, 1.0, rrFinish.z);",
             "\tfloat rrFres = rrF0 + (1.0 - rrF0) * pow(1.0 - clamp(dot(rrN, rrV), 0.0, 1.0), 5.0);",
             // Builder metal uses its authored metallic/roughness response, rather than a lacquer over diffuse paint.
@@ -6683,6 +6717,34 @@ Reactor3D.SHADOW_SOFTNESS = 1.5;
  * light itself stays where it was authored.
  */
 Reactor3D.SHADOW_LIFT = 0.25;
+
+/**
+ * Where a light that stands still shines from: its own place (null), or, for one set just inside something solid (a fire
+ * in a hearth built as one block, a lamp in its housing), outside the nearest side of it that opens on air. From inside,
+ * the block shut its light in where lights cast shadows (WebGL2), and where they do not (WebGPU) its own face stayed
+ * dark. Kept per light until it, or what is built, changes.
+ */
+Reactor3D.LIGHT_WAY_OUT = 1.5;
+Reactor3D.lightWayOut = function(mapData, light, x, y, z) {
+    const index = mapData && !light.attached && !light.carrier && light.type !== this.LIGHT_SUN && light.id != null ? this.pieceIndex(mapData) : null;
+    if (!index) return null;
+    const all = index.lightWays || (index.lightWays = new Map());
+    let way = all.get(light.id);
+    if (way && way.x === x && way.y === y && way.z === z) return way.out;
+    way = { x, y, z, out: null };
+    all.set(light.id, way);
+    const solid = (px, pz) => this.pieceSolidAt(mapData, px, y, pz, null, 0, this.DOORS_OPEN);
+    if (!solid(x, z)) return null;
+    const step = 0.05, margin = 0.15;
+    for (let d = step; d <= this.LIGHT_WAY_OUT; d += step) {
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            if (solid(x + dx * d, z + dz * d) || solid(x + dx * (d + margin), z + dz * (d + margin))) continue;
+            way.out = { x: x + dx * (d + margin), z: z + dz * (d + margin) };
+            return way.out;
+        }
+    }
+    return null;
+};
 /**
  * How far past `dynamicTriangles` the single nearest caster may go before it
  * is refused outright. Multiplied by the tier's budget, so it scales with
@@ -12949,6 +13011,9 @@ Reactor3D.HalfLight = {
             scene.background = null;
             try { Reactor3D.renderScene(renderer, scene, camera); }
             finally { if (sentinelMaterial) sentinelMaterial.visible = true; scene.background = background; }
+            // Shown again before the player's outline (XRaySilhouette), which found the player hidden and drew nothing.
+            for (const object of split.forwardHide) object.visible = true;
+            split.forwardHide.length = 0;
         } finally {
             renderer.autoClear = autoClear;
         }

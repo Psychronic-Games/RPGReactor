@@ -6917,13 +6917,14 @@ Spriteset_Map.prototype.releaseReactor3D = function(now) {
     if (!now && this._reactor3d && Reactor3D.Neighbors && Reactor3D.Neighbors.crossing) return;
     if (this._reactor3d) {
         // A world left over a border stands on past it in the map entered (Reactor3D.Neighbors): it is that map's to let go.
-        const kept = !!this._reactor3d.scene._neighborKept;
+        // So does one a battle is fought in (Reactor3D.StandingMap): it waits for this map to come back.
+        const standing = !!this._reactor3d.scene._rrStanding, kept = standing || !!this._reactor3d.scene._neighborKept;
         if (!kept) {
             const bodies = this._reactor3d.scene._neighborBodies;
             if (bodies && Reactor3D.Neighbors) for (const side of Object.keys(bodies)) Reactor3D.Neighbors.removeBody(this._reactor3d.scene, side);
             this._reactor3d.scene.destroy();
         }
-        if (Reactor3D.Neighbors && Reactor3D.Neighbors.live === this._reactor3d) Reactor3D.Neighbors.live = null;
+        if (Reactor3D.Neighbors && Reactor3D.Neighbors.live === this._reactor3d && !standing) Reactor3D.Neighbors.live = null;
         if (!(kept && Reactor3D.Neighbors && Reactor3D.Neighbors.crossing)) this._reactor3d.viewport.setVisible(false);
         this._reactor3d = null;
         this.destroyReactor3DSprite();
@@ -7041,8 +7042,10 @@ Spriteset_Map.prototype.createReactor3D = function() {
     // map; it can fail, and the map still has to draw.
     try {
         // Crossed into over a border: the world that stood past it is this map's, as it stands.
-        const adopted = Reactor3D.Neighbors && Reactor3D.Neighbors.adopt($gameMap.mapId());
-        if (adopted) this._reactor3dAdoptedAt = Graphics.frameCount;
+        const crossed = Reactor3D.Neighbors && Reactor3D.Neighbors.adopt($gameMap.mapId());
+        if (crossed) this._reactor3dAdoptedAt = Graphics.frameCount;
+        // Back from a battle fought on this map: the world it was fought in.
+        const adopted = crossed || (Reactor3D.StandingMap && Reactor3D.StandingMap.adopt($gameMap.mapId()));
         // Opened while the map is still loading: its pieces and water are laid over the frames of that wait
         // (Reactor3D.Arrival, updateReactor3DArrival).
         const arrival = !adopted && this.isReactor3DArrivalTime() ? this.reactor3DArrivalJob() : null;

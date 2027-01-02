@@ -415,7 +415,7 @@ class MapEditor3D {
         const urls = new Map();
         const sourceUrl = name => {
             if (urls.has(name)) return urls.get(name);
-            if (!['reactor_geometry_worker.js', 'reactor_effect_measure_worker.js', 'meshopt_simplifier.js', 'basis/basis_transcoder.js', 'basis/basis_transcoder.wasm'].includes(name)) throw new Error('Unknown renderer worker');
+            if (!['reactor_geometry_worker.js', 'reactor_effect_measure_worker.js', 'reactor_effect_copy_worker.js', 'meshopt_simplifier.js', 'basis/basis_transcoder.js', 'basis/basis_transcoder.wasm'].includes(name)) throw new Error('Unknown renderer worker');
             // The texture transcoder's WebAssembly is read as bytes.
             if (name.endsWith('.wasm')) {
                 const url = URL.createObjectURL(new Blob([this.fs.readFileSync(this.path.join(runtimePath, 'libs', name))], { type: 'application/wasm' }));

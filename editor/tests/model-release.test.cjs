@@ -90,6 +90,23 @@ test('the models a border crossing carries over are not let go by the sweeps at 
     } finally { U.graceBytes = grace; N.crossing = was.crossing; N.live = was.live; }
 });
 
+test('a model that stands in a world beside the map played is not let go of (a crate past the border stopped the game)', () => {
+    const R = fresh(), U = R.ModelUse, grace = U.graceBytes, N = R.Neighbors, was = { crossing: N.crossing, live: N.live };
+    U.graceBytes = 0;
+    try {
+        U.begin(1);
+        const crate = put(R, 'Props/Crate'), lamp = put(R, 'Props/Lamp'), tree = put(R, 'Props/Tree');
+        U.sweep({ events: [] });
+        const stood = one => ({ _modelInstances: new Map([['e1', { spec: one.key }]]) });
+        const beside = stood(crate);
+        beside._neighborBodies = { west: { scene: stood(lamp) } };
+        N.crossing = null; N.live = { scene: { _modelInstances: new Map(), _neighborBodies: { west: { scene: beside } } } };
+        U.begin(2);
+        assert.deepEqual(U.sweep({ events: [] }), [tree.key], 'only what stands nowhere goes');
+        assert.deepEqual(crate.gone, { geometry: 0, texture: 0, material: 0 });
+    } finally { U.graceBytes = grace; N.crossing = was.crossing; N.live = was.live; }
+});
+
 test('the newest unclaimed models stay while they fit the grace; a low-memory machine has a smaller one', () => {
     const R = fresh(), U = R.ModelUse, grace = U.graceBytes, low = U.lowMemoryGraceBytes, tier = R.memoryTier;
     try {

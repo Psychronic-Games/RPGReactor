@@ -37,6 +37,23 @@ test('a side a neighbor\'s world stands on has no land, and no corner turns towa
     assert.equal(none.ground.index.length, 0);
 });
 
+test('land worked out before a neighbor stood is not laid over it, and a world entered knows who stands beside it', () => {
+    const w = followerWorld({ flat: false, party: [1] }), R = w.Reactor3D, T = w.THREE;
+    const map = flatMap(), floor = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial());
+    floor.userData.roomPiece = 'floor';
+    const group = new T.Group(), scene = Object.assign(Object.create(R.MapScene.prototype), { _scene: new T.Scene(), _meshes: [floor], _surroundNone: null, belowGroup: () => group, piecesGroup: () => group });
+    scene._scene.add(floor, group);
+    const ahead = { none: null, built: R.surroundGeometry(map, R.surroundOf(map), { floorY: 0 }) };
+    const west = () => { const g = scene._surroundMeshes[0].geometry, p = g.attributes.position.array; return Array.from(g.index.array).some(i => p[i * 3] < -0.5); };
+    assert.equal(scene.addSurround(map, ahead), true);
+    assert.equal(west(), true);
+    scene._surroundNone = { west: true };
+    assert.equal(scene.addSurround(map, ahead), true);
+    assert.equal(west(), false, 'the neighbor to the west has come to stand since');
+    assert.deepEqual(plain(R.Neighbors.noneOf({ _neighborBodies: { west: { record: { map }, offset: { x: -40, z: 0 } } } }, map)), { west: true });
+    assert.equal(R.Neighbors.noneOf({}, map), null);
+});
+
 test('a neighbor shorter than the side leaves this map its land along the rest of it', () => {
     const N = R.Neighbors;
     assert.equal(N.covered(200, 0, 200), true);

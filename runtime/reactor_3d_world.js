@@ -2669,6 +2669,15 @@ Reactor3D.previewPieces = function(pieces, mapData, at) {
 };
 
 Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
+    const steps = this.pieceGeometrySteps(pieces, mapData, indexed);
+    for (;;) { const step = steps.next(); if (step.done) return step.value; }
+};
+
+/**
+ * pieceGeometry, resting after each piece: a maker with little time (layQueuedPieces) stops there and goes on
+ * in a later frame. One chunk's worth of a material held a frame for up to 16 ms on a fast machine.
+ */
+Reactor3D.pieceGeometrySteps = function* (pieces, mapData, indexed) {
     const rocks = pieces.filter(piece => piece.kind === "rock");
     const out = { positions: [], uvs: [], colors: [], normals: rocks.length ? null : [], indices: indexed && !rocks.length ? [] : null };
     const index = mapData ? this.pieceIndex(mapData) : null;
@@ -2726,6 +2735,7 @@ Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
                 if (piece.rise) out.positions[i + 1] = bottom + (out.positions[i + 1] - bottom) * piece.rise;
             }
         }
+        yield;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(out.positions), 3));
@@ -5100,6 +5110,13 @@ self.onmessage = async (ev) => {
         return true;
     },
 
+    // (Named here, not written where the arrays are made: a function made there holds the array made before it, and that
+    // one the one before: every array of every map visited stayed in memory, 2027-01-01.)
+    _albedoSent(texture) { if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && texture.image) texture.image.data = null; },
+    _detailSent(texture) { if (texture.image) texture.image.data = null; },
+    /** An array let go of: a program kept for later maps may still know it, never its pixels. */
+    _arrayGone(event) { if (event.target.image) event.target.image.data = null; },
+
     syncTextures(mapScene) {
         const lp = mapScene._layeredPieces;
         if (!lp || !lp.list.length) return;
@@ -5147,7 +5164,8 @@ self.onmessage = async (ev) => {
             arr.minFilter = THREE.LinearMipmapLinearFilter;
             arr.generateMipmaps = true;
             arr.flipY = false;
-            arr.onUpdate = () => { if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && arr.image) arr.image.data = null; };
+            arr.onUpdate = this._albedoSent;
+            arr.addEventListener("dispose", this._arrayGone);
             arr.needsUpdate = true;
             lp.albedo = arr;
             lp.albedoCount = count;
@@ -5214,7 +5232,8 @@ self.onmessage = async (ev) => {
                 arr.minFilter = THREE.LinearMipmapLinearFilter;
                 arr.generateMipmaps = true;
                 arr.flipY = false;
-                arr.onUpdate = () => { if (arr.image) arr.image.data = null; };
+                arr.onUpdate = this._detailSent;
+                arr.addEventListener("dispose", this._arrayGone);
                 arr.needsUpdate = true;
                 lp.detail = arr;
                 lp.uniforms.rrPieceDetails.value = arr;
@@ -6157,10 +6176,12 @@ Reactor3D.MapScene.prototype.layQueuedPieces = function(budget) {
     const start = clock();
     const limit = budget || 0;
     let laidAny = false;
+    // The index every piece asks of its neighbors, a part at a time too.
+    if (limit > 0 && queue.mapData && !Reactor3D.stepPieceIndex(queue.mapData, limit)) return false;
     while (queue.active || queue.chunks.length) {
         if (!queue.active) {
             const [key, byMaterial] = queue.chunks.shift();
-            if (limit > 0 && byMaterial && byMaterial.size > 1) {
+            if (limit > 0 && byMaterial && byMaterial.size) {
                 queue.active = { key, lists: Array.from(byMaterial.values()), index: 0 };
             } else {
                 this.layPieceChunk(key, byMaterial, queue.mapData, queue.load);
@@ -6171,8 +6192,15 @@ Reactor3D.MapScene.prototype.layQueuedPieces = function(budget) {
         }
         const act = queue.active;
         while (act.index < act.lists.length) {
-            const list = act.lists[act.index++];
-            this.addPieceChunkMesh(act.key, list[0].material, Reactor3D.pieceSurface(list[0]), Reactor3D.pieceGeometry(list, queue.mapData, true), queue.load);
+            const list = act.lists[act.index];
+            const making = act.making || (act.making = Reactor3D.pieceGeometrySteps(list, queue.mapData, true));
+            let made = making.next();
+            while (!made.done) {
+                if (limit > 0 && clock() - start >= limit) return false;
+                made = making.next();
+            }
+            act.making = null; act.index++;
+            this.addPieceChunkMesh(act.key, list[0].material, Reactor3D.pieceSurface(list[0]), made.value, queue.load);
             laidAny = true;
             if ((act.index < act.lists.length || queue.chunks.length) && clock() - start >= limit) {
                 if (act.index >= act.lists.length) queue.active = null;

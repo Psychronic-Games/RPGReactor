@@ -1280,7 +1280,9 @@
         const floor = floorMeshOf(this);
         if (!floor) return false;
         const surround = R.surroundPastNeighbors(said, this._surroundNone || null);
-        const built = (prebuilt && prebuilt.built) || R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
+        // (Worked out ahead: only good for the neighbors it was worked out for. One that came to stand since would have
+        // this land laid over it, and the party walks through that down onto the real map.)
+        const built = (prebuilt && prebuilt.none === (this._surroundNone || null) && prebuilt.built) || R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
             none: this._surroundNone || null, origin: this._surroundOrigin || null, seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(this, surround) : null });
         if (!built || !built.ground.index.length) return false;
         const g = built.ground;
@@ -1863,6 +1865,17 @@
             mine: N.covered(wide ? mapData.width : mapData.height, wide ? offset.x : offset.z, wide ? map.width : map.height),
             theirs: N.covered(wide ? map.width : map.height, wide ? -offset.x : -offset.z, wide ? mapData.width : mapData.height)
         };
+    };
+
+    /** Where a world's own land is not laid: along each side a neighbor's world stands on; null with none standing. */
+    N.noneOf = function(scene, mapData) {
+        const bodies = scene._neighborBodies, none = {};
+        for (const side in bodies || {}) {
+            const body = bodies[side], map = (body.record && body.record.map) || body.mapData;
+            const mine = map && mapData ? N.shared(mapData, map, side, body.offset).mine : null;
+            if (mine) none[side] = mine;
+        }
+        return Object.keys(none).length ? none : null;
     };
 
     /**
@@ -2977,7 +2990,7 @@
         }
         // It was built with no land past its borders (nothing of it shows through an opening): laid now
         // (deferred off the crossing frame in live play so the 4 mountain rings do not stall the crossing frame).
-        scene._surroundNone = null;
+        scene._surroundNone = N.noneOf(scene, root.$dataMap);
         if (root.$dataMap && scene.addSurround) {
             if (root.Graphics && root.Graphics.frameCount > 0) {
                 scene._rrPendingSurround = root.$dataMap;
@@ -3404,15 +3417,15 @@
                         scene._rrPendingSurround = null;
                     } else {
                         try {
-                            const surroundP = R.surroundPastNeighbors(saidP, scene._surroundNone || null);
+                            const noneP = scene._surroundNone || null, surroundP = R.surroundPastNeighbors(saidP, noneP);
                             const builtP = R.surroundGeometry(pendingMap, surroundP, {
                                 floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP,
                                 weak: !!(R.isWeakGpu && R.isWeakGpu()),
-                                none: scene._surroundNone || null,
+                                none: noneP,
                                 origin: scene._surroundOrigin || null,
                                 seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(scene, surroundP) : null
                             });
-                            scene._rrPendingSurroundBuilt = { surround: surroundP, built: builtP };
+                            scene._rrPendingSurroundBuilt = { none: noneP, built: builtP };
                             N._builtAt = fNow;
                         } catch (error) {
                             scene._rrPendingSurround = null;
@@ -3796,7 +3809,8 @@
         const THREE = root.THREE, player = root.$gamePlayer, animations = root.$dataAnimations;
         const live = O._liveEffectKeys || (O._liveEffectKeys = new Set());
         live.clear();
-        if (O.PORTAL_EFFECTS && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
+        // (None in a battle on the map: the battle draws no Effekseer effect of the map's.)
+        if (O.PORTAL_EFFECTS && !(R.StandingMap && R.StandingMap.live) && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
             for (const mesh of O.group.children) {
                 const end = mesh.userData.rrEnd, id = end && end.to && !end.plain ? end.portalAnimation : 0;
                 if (!(id > 0) || !animations[id]) continue;
@@ -4311,7 +4325,7 @@
         }
         // It was built with no land past its borders: defer surround rings off the crossing frame in live play
         // (matching L.adopt) so mountain rings never stall portal transitions.
-        scene._surroundNone = null;
+        scene._surroundNone = N.noneOf(scene, root.$dataMap);
         if (root.$dataMap && scene.addSurround) {
             if (root.Graphics && root.Graphics.frameCount > 0) {
                 scene._rrPendingSurround = root.$dataMap;
@@ -4361,6 +4375,127 @@
         N.leftMap = null;
         O.stats.adopted = (O.stats.adopted || 0) + 1;
         return scene;
+    };
+
+    // ----------------------------------------------------------------------------------------------------------
+    // A battle on the map it starts on (a Battle Room "here", ReactorBattlePresentation.createRoom) is fought in the
+    // world that already stands: the maps past the borders, the tunnels and what is seen through them, the land, the
+    // plants and the props, none of it built a second time. `take` lends it to the battle, `update` keeps it going,
+    // `give` takes it back, `settle` keeps it for the map the battle returns to or lets it go, and `adopt` hands it
+    // to that map's spriteset. (The battle had built a bare copy of the map: no neighbors, and tunnels that led to
+    // nothing. Owner, 2027-01-01.)
+    // ----------------------------------------------------------------------------------------------------------
+    const S = R.StandingMap = {
+        enabled: true,
+        /** The map's state (`Spriteset_Map._reactor3d`) lent to a battle now, and the one waiting for its map to come back. */
+        live: null, parked: null,
+        /** Lend the world of the map played, or null where there is none whole to lend. */
+        take() {
+            const live = N.live, scene = live && live.scene, map = root.$gameMap;
+            if (!S.enabled || S.live || S.parked || !scene || !scene._scene || live.arrival || N.crossing || !map || !root.$dataMap) return null;
+            if (!live.viewport || live.viewport !== R._viewport) return null;
+            S.live = live;
+            live.standing = { mapId: map.mapId(), tilesetId: map.tilesetId(), globals: globalsOf(), children: new Set(scene._scene.children), aside: S.setAside(scene) };
+            // The map's spriteset goes as the battle starts, and leaves its world standing (releaseReactor3D).
+            scene._rrStanding = true;
+            if (scene._clearCharacterBillboards) scene._clearCharacterBillboards();
+            if (scene.updateDestination) scene.updateDestination(null);
+            return live;
+        },
+        /** Whether a model of the map is a prop that only stands there: the battle leaves it where it is. */
+        still(key, holder) {
+            return /^e\d+$/.test(key) && Number(key.slice(1)) >= R.PROP_EVENT_BASE
+                && !(holder.rules && holder.rules.length) && !(holder.effects && holder.effects.length);
+        },
+        /** The party, the events and the props that move or glow come out of the world: the battle stands its own. */
+        setAside(scene) {
+            const held = scene._modelInstances, aside = new Map();
+            for (const [key, holder] of Array.from(held ? held.entries() : [])) {
+                if (S.still(key, holder)) continue;
+                held.delete(key);
+                // (One still loading is asked for again when the map is back.)
+                if (!holder.object) { holder._rrRemoved = true; continue; }
+                if (holder._rrInStaticCell && R.StaticPropCells) R.StaticPropCells.eject(holder, null);
+                if (holder.rrStillParts) { if (R.StillInstances) R.StillInstances.releaseRecord(holder.rrStillParts); R.StillParts.release(holder.rrStillParts); }
+                if (holder.object.parent) holder.object.parent.remove(holder.object);
+                aside.set(key, holder);
+            }
+            return aside;
+        },
+        /** The props the battle stands itself (their sidecar ids): those of the map that move or glow. */
+        ownProps(live) {
+            const ids = new Set();
+            for (const key of live.standing.aside.keys()) { const id = Number(key.slice(1)) - R.PROP_EVENT_BASE; if (key.charAt(0) === "e" && id > 0) ids.add(id); }
+            return ids;
+        },
+        /** The characters of the props that only stand, for the world's own syncing (its detail by distance). */
+        characters(live) {
+            const list = live.standing.list || (live.standing.list = []);
+            list.length = 0;
+            for (const event of root.$gameMap.events()) {
+                if (event && event._eventId >= R.PROP_EVENT_BASE && !live.standing.aside.has("e" + event._eventId)) list.push(event);
+            }
+            return list;
+        },
+        /** An update of the battle: what stands around it goes on as on the map, seen from the battle's camera. */
+        update(live, camera) {
+            const scene = live.scene, frame = root.Graphics ? root.Graphics.frameCount : 0;
+            if (S.live !== live || !scene._scene || live.standing.frame === frame) return;
+            live.standing.frame = frame;
+            N.update(live, []);
+            O.update(live);
+            if (scene.updateWater) scene.updateWater(frame);
+            if (scene.updateRipples) scene.updateRipples(frame, []);
+            if (scene.updateParticles) scene.updateParticles(root.$dataMap, camera, frame);
+            if (scene.syncCharacterModels) scene.syncCharacterModels(S.characters(live));
+        },
+        /** The battle is done with it: as it was lent, and waiting for its map. */
+        give(live) {
+            if (S.live !== live) return;
+            S.live = null;
+            const scene = live.scene, was = live.standing;
+            if (!scene._scene) return;
+            // What the battle left in it (a round in flight, a flash) has no name; what the map adds has one.
+            for (const child of scene._scene.children.slice()) if (!child.name && !was.children.has(child)) scene._scene.remove(child);
+            const group = scene.modelsGroup ? scene.modelsGroup() : null;
+            for (const [key, holder] of was.aside) {
+                if (group) group.add(holder.object);
+                scene._modelInstances.set(key, holder);
+            }
+            was.aside.clear();
+            S.parked = live;
+        },
+        /** The battle scene is leaving: the world is kept when the map it is of comes next, else let go. */
+        settle() {
+            if (S.live) { S.drop(S.live); return; }
+            const live = S.parked, next = root.SceneManager && root.SceneManager._nextScene, player = root.$gamePlayer;
+            if (live && !(next && root.Scene_Map && next instanceof root.Scene_Map && !(player && player.isTransferring()))) S.drop(live);
+        },
+        /** The world for the map's new spriteset, or null. */
+        adopt(mapId) {
+            const live = S.parked;
+            if (!live) return null;
+            const scene = live.scene, was = live.standing, map = root.$gameMap;
+            if (!scene._scene || was.mapId !== mapId || was.tilesetId !== map.tilesetId()) { S.drop(live); return null; }
+            S.parked = null;
+            scene._rrStanding = false;
+            setGlobals(was.globals);
+            return scene;
+        },
+        drop(live) {
+            if (S.live === live) S.live = null;
+            if (S.parked === live) S.parked = null;
+            for (const holder of live.standing.aside.values()) { try { R.stopModelEffects(holder); R.releaseModelHolder(holder); } catch (error) { /* gone */ } }
+            live.standing.aside.clear();
+            S.release(live);
+        },
+        /** A map's world let go, with the maps past its borders. */
+        release(live) {
+            const scene = live.scene, bodies = scene._neighborBodies;
+            if (bodies) for (const side of Object.keys(bodies)) N.removeBody(scene, side);
+            scene.destroy();
+            if (N.live === live) N.live = null;
+        }
     };
 
     R.Surround = { file: "reactor_3d_surround.js" };

@@ -2,6 +2,38 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## Linux desktop with the processor slowed six times: the player's outline (2027-01-01, runtimes 20270101.18 and .19)
+
+Weak graphics tier, 1920x1080, `Emulation.setCPUThrottlingRate` 6. Short windows, switch off and on in turn. Not run on the Iris Xe or the MSI laptop. Switch: `Reactor3D.OutlineWatch.enabled`.
+
+| Milliseconds a frame | Off | On |
+|---|---|---|
+| Reactor Room, WebGPU | 26.4 to 27.0 | 21.6 |
+| Reactor Room, WebGL2 | 26.3 to 27.2 | 23.5 |
+| Forest Road, standing in grass, WebGPU | 25.4 to 30.3 | 22.9 to 24.2 |
+| Forest Road, standing in grass, WebGL2 | 31.1 to 36.8 | 30.3 to 34.1 |
+
+- On WebGPU the outline's own share went from about 2.3 ms to 0.7. On WebGL2 in grass the difference is within the noise.
+- The outline comes up 50 to 65 ms after something stands before the player.
+- The rest of a slow frame is flat: no one function stands out. The largest parts are the scene's draw calls, shadow redraws and character animation.
+
+## Linux desktop, RTX 5070: memory from map to map, and uploads (2027-01-01, runtime 20270101.14)
+
+WebGPU, 1920x1080, 180 Hz. Not run on the Iris Xe or the MSI laptop. One run of each; eight maps in a row, about 4 seconds on each.
+
+| After the eighth map | Before | After | Switch |
+|---|---|---|---|
+| Game process | 5,442 MB | 4,083 MB | |
+| Of it, arrays and pictures held by JavaScript | 2,362 MB | 764 MB | |
+| Three's draw records | 4,349 | 935 | `WGPU.DrawRecords.enabled` |
+| Uploads a frame, North Haven standing / turning | 126 / 140 | 15 / 37 | `WGPU.Sends.enabled` |
+| Uploads a frame, starship standing / turning | 87 / 102 | 18 / 33 | the same |
+
+- F2, 95th percentile frame and map change times are the same before and after, within the noise. The uploads saved show no gain in frame time on this machine.
+- What held the maps: three keeps a record of every draw until its material goes; its inspector notes, recorded bundles and compiled programs name meshes; closures on the layered arrays held the array before them; many systems keep the last `MapScene`. So a scene that goes is emptied (`MapScene.destroy`) and the records are swept a few an update.
+- On the WebGL view the same walk (Mirror Room, North Haven, starship, Mirror Room) ends at 1,885 MB for 2,355.
+- Left as they are: the Effekseer heap (147 MB), 2048 layered textures without compression (up to 470 MB in North Haven), and about 220 MB of model pictures decoded but not yet drawn (dropping them could bring a hitch when they come into sight).
+
 ## Intel Iris Xe laptop: WebGPU shadow-grid fix, universal hitch elimination, and stress-map frame pacing (2027-01-01, runtime 20270101.9)
 
 HP EliteBook 840 G8 (i5-1145G7, Intel Iris Xe Graphics, Windows, NW.js 0.122.0, WebGPU Dawn D3D12, `template/Demo` at 1280×720 / 1440×810, Auto Quality at `g: 0, c: 0`), measured live via CDP `Profiler` + per-frame timing across four stress scenarios. Full breakdown in [editor/changelog/0.99.9.md](../editor/changelog/0.99.9.md).
