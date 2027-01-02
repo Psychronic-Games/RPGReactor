@@ -347,13 +347,20 @@ A sun is directional: its position and radius set how far its light reaches, and
 
 Pictures and the timer are under the filter. Windows, messages and menus are not. While **Screen Layers** is open, the editor's 2D and 3D map views preview the filter live (use the eye button on **Screen Filter** to toggle the preview). A battle on its own screen is drawn without it, and a battle fought on the map keeps it.
 
-## Fireflies and smoke
+## Particles
 
-**Tools > Particles** (also a slot of the Build bar's Objects group) puts fireflies and smoke on a 3D map. Turn on the 3D view, pick **Fireflies** or **Smoke**, then click the map. A click on a roof or a model places it there, so smoke can stand on a chimney.
+**Tools > Particles** (also a slot of the Build bar's Objects group) puts particles on a 3D map: fireflies, smoke, steam, fire, embers, sparkles, floating dust, rain, snow, falling leaves, petals, bubbles, or a picture of your own. Turn on the 3D view, pick one, then click the map. A click on a roof or a model places it there, so smoke can stand on a chimney.
 
 - Every emitter wears a ring while the tool is open. Click a ring to select it, drag it to move it, press Delete to remove it. Hold Shift while placing to place several.
-- **Amount**, **Size**, **Spread**, **Rise**, **Speed**, **Opacity**, **Color** and **Height** change it while it plays. Untick **On** to keep it without showing it.
-- Fireflies glow in the dark by themselves. Smoke is lit by the map's ambient light, its sun and nearby point lights.
+- The settings change it while it plays. **Color**, **Change color** (a second color it turns to), **Amount**, **Size**, **Opacity** and **Height** are at the top. Untick **On** to keep it without showing it. **Reset** brings back the type's own settings.
+- **Movement:** whether it rises, falls or floats in place, how far, how wide and in what shape it spreads, its speed, how long each particle lives, its sway, and the wind (in tiles over a particle's life; a negative number blows west or north).
+- **Look:** size at the start and end of a life, size variety, stretch, spin, random angle, twinkle. **Glow** adds its light to what is behind it. **Lit by the map** makes it follow the map's ambient light, its sun and nearby point lights.
+
+### Your own pictures
+
+Pick **Your Picture**, or select any particles and click **Picture**. Choose an image from `img/particles`, or **Import from computer…** to copy one there. A PNG with a transparent background works best. The picture shows its own colors while **Color** is white; any other color tints it.
+
+Under **Picture Frames**, **Sharp pixels** keeps pixel art crisp. For a sheet of several frames, set its **Columns** and **Rows**: it plays at **Frames a second**, and at 0 each particle keeps one frame, so one sheet can hold several different leaves. If the image is missing when the game runs, the type's own shape is drawn and the game goes on.
 
 Particles are drawn on 3D maps only, and are kept in the map's `MapNNN.r3d.json` file.
 
@@ -611,6 +618,7 @@ A class without `rrEquipSlots` has one slot per type, with Dual Wield turning th
 | Pieces | `MapNNN.r3d.json` › `pieces` | Build bar |
 | Structures | `3d/Structures/*.json`; stamps in `MapNNN.r3d.json` › `structures` | Database › Structures; Blueprint slot |
 | Materials | `img/materials/*.png` | Build bar swatches |
+| Particle pictures | `img/particles/*.png` | Tools > Particles |
 | Water, rivers | `MapNNN.r3d.json` › `water` | Build bar › Terrain › Pour, River |
 | Past the border, neighbors, maps above and below | `MapNNN.r3d.json` › `surround` | Build bar › Terrain › Beyond the Border |
 | Foliage, wind | `MapNNN.r3d.json` › `foliage` | Build bar › Foliage |

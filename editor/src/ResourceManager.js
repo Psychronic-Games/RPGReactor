@@ -17,6 +17,8 @@ class ResourceManager {
             // The 3D builder's materials: walls, floors, grounds, roads and rocks wear them (`<Name>_normal`, `<Name>_rough` go with one).
             image('materials', 'Materials', 'img/materials'),
             image('parallaxes', 'Parallaxes', 'img/parallaxes'),
+            // The Particles tool's own pictures.
+            image('particles', 'Particles', 'img/particles'),
             image('pictures', 'Pictures', 'img/pictures'),
             image('sv-actors', 'SV Actors', 'img/sv_actors'),
             image('sv-enemies', 'SV Enemies', 'img/sv_enemies'),
@@ -1564,8 +1566,14 @@ class ResourceManager {
      * "+ Your own picture"): its name, or null when nothing was chosen. A name already taken gets a number.
      * Its normal and roughness maps (`<name>_normal`, `<name>_rough` beside it) come along when they are there.
      */
-    importMaterialPicture() {
-        const folder = this.folders.find(entry => entry.id === 'materials');
+    importMaterialPicture() { return this.importPicture('materials', 'Material', ['_normal', '_rough']); }
+
+    /** One picture chosen from the computer, copied into img/particles: its name as the Particles tool keeps it, or null. */
+    importParticlePicture() { return this.importPicture('particles', 'Particle'); }
+
+    /** What the two above share: `fallback` names a picture whose own name has no usable letter, `maps` are the endings of the files that come along. */
+    importPicture(folderId, fallback, maps = []) {
+        const folder = this.folders.find(entry => entry.id === folderId);
         const ownership = this.projectController?.captureProjectOwnership?.();
         if (!folder || !ownership?.projectPath) return Promise.resolve(null);
         return new Promise((resolve, reject) => {
@@ -1581,7 +1589,7 @@ class ResourceManager {
                 if (!file || !file.path) { done(null); return; }
                 try {
                     const path = this.path, fs = this.fs, extension = path.extname(file.name);
-                    const stem = path.basename(file.name, extension).replace(/[^\w\- ]+/g, '').trim() || 'Material';
+                    const stem = path.basename(file.name, extension).replace(/[^\w\- ]+/g, '').trim() || fallback;
                     const base = { fs, path, assetFiles: this.assetFiles, encryptedAssets: this.encryptedAssets, projectRoot: ownership.projectPath, folder,
                         project: this.project?.(), system: this.projectController.databaseManager?.data?.system || {}, writeAtomic: window.RRWriteFileAtomicSync,
                         verifyOwnership: () => this.projectController.verifyProjectOwnership(ownership, { requireWrite: true }) };
@@ -1595,13 +1603,14 @@ class ResourceManager {
                     if (!result || result.collision) throw new Error(this.text('Could not find a free name for {name}.', { name: stem }));
                     // Its maps, named after it, when they sit beside the picture.
                     const directory = path.dirname(file.path);
-                    for (const suffix of ['_normal', '_rough']) {
+                    for (const suffix of maps) {
                         const companion = ['.png', '.jpg', '.jpeg', '.webp', '.jxl'].map(ext => path.join(directory, path.basename(file.name, extension) + suffix + ext)).find(candidate => fs.existsSync(candidate));
                         if (!companion) continue;
                         try { ResourceManager.importBytes(Object.assign({}, base, { sourceName: name + suffix + path.extname(companion).toLowerCase(), sourceBytes: this.readImportFile(companion) })); }
                         catch (error) { console.warn('A material map could not be copied.', error); }
                     }
-                    done(name);
+                    // A particle's picture is named as img/ names are: .png left off, any other ending kept.
+                    done(folderId === 'particles' && extension.toLowerCase() !== '.png' ? name + extension.toLowerCase() : name);
                 } catch (error) { done(null, error); }
             });
             document.body.appendChild(input);

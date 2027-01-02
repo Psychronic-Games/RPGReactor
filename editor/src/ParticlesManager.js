@@ -1,8 +1,8 @@
 /**
  * ParticlesManager - the visual Particles tool for 3D maps.
  *
- * Pick Fireflies or Smoke, click the map, and adjust it while it plays in
- * the 3D view. A click on a roof, a wall or a model lands there, so smoke
+ * Pick a type (fireflies, smoke, fire, rain... or a picture of one's own),
+ * click the map, and adjust it while it plays in the 3D view. A click on a roof, a wall or a model lands there, so smoke
  * stands on the chimney that was clicked. Every emitter wears a ring while
  * the tool is up: click one to select it, drag it to move it.
  *
@@ -14,11 +14,25 @@
 class ParticlesManager {
     /** How near a ring's middle a press must be to take it, in screen pixels. */
     static GRIP = 26;
-    /** The panel's sliders: field, label key, lowest, highest, step. Amount's highest is its type's own. */
-    static FIELDS = [
-        ['amount', 'part.amount', 1, 0, 1], ['size', 'part.size', 0.05, 4, 0.05], ['area', 'part.area', 0, 15, 0.1],
-        ['rise', 'part.rise', 0, 15, 0.1], ['speed', 'part.speed', 0, 3, 0.05], ['opacity', 'part.opacity', 0, 1, 0.05],
-        ['height', 'lit.height', -5, 30, 0.05]
+    /** The panel's sliders: field: label key, lowest, highest, step. Amount's highest is its type's own. */
+    static SLIDERS = {
+        amount: ['part.amount', 1, 0, 1], size: ['part.size', 0.05, 4, 0.05], opacity: ['part.opacity', 0, 1, 0.05], height: ['lit.height', -5, 30, 0.05],
+        area: ['part.area', 0, 25, 0.1], rise: ['part.rise', 0, 20, 0.1], speed: ['part.speed', 0, 3, 0.05], life: ['part.life', 0.2, 20, 0.1],
+        sway: ['part.sway', 0, 3, 0.05], windX: ['part.windX', -15, 15, 0.1], windY: ['part.windY', -15, 15, 0.1],
+        sizeStart: ['part.sizeStart', 0, 3, 0.05], sizeEnd: ['part.sizeEnd', 0, 3, 0.05], vary: ['part.vary', 0, 1, 0.05], stretch: ['part.stretch', 0.1, 20, 0.1],
+        spin: ['part.spin', 0, 2, 0.05], twinkle: ['part.twinkle', 0, 1, 0.05],
+        columns: ['part.columns', 1, 16, 1], rows: ['part.rows', 1, 16, 1], frameRate: ['part.frameRate', 0, 30, 1]
+    };
+    static CHECKS = { glow: 'part.glow', lit: 'part.lit', tilt: 'part.tilt', pixel: 'part.pixel' };
+    static CHOICES = {
+        motion: ['part.motion', { up: 'part.up', down: 'part.down', float: 'part.float' }],
+        shape: ['part.shape', { circle: 'part.circle', square: 'part.square', ring: 'part.ring' }]
+    };
+    /** What is under each of the panel's folds; what is not stands above them. */
+    static FOLDS = [
+        ['movement', 'part.movement', ['motion', 'rise', 'area', 'shape', 'speed', 'life', 'sway', 'windX', 'windY']],
+        ['look', 'part.look', ['sizeStart', 'sizeEnd', 'vary', 'stretch', 'spin', 'tilt', 'twinkle', 'glow', 'lit']],
+        ['frames', 'part.frames', ['pixel', 'columns', 'rows', 'frameRate']]
     ];
 
     constructor(projectController) {
@@ -26,6 +40,8 @@ class ParticlesManager {
         this.active = false;
         this.selectedId = null;
         this.placing = null;
+        this._image = '';
+        this._open = new Set(['movement']);
         this._undo = [];
         this._redo = [];
         this._rings = new Map();
@@ -137,8 +153,10 @@ class ParticlesManager {
     //-------------------------------------------------------------------------
     // Editing
 
-    arm(type) {
+    /** The next click places `type`, wearing `image` if one is given; null puts it down. */
+    arm(type, image = '') {
         this.placing = type || null;
+        this._image = this.placing ? image : '';
         if (this._bound) this._bound.style.cursor = this.placing ? 'crosshair' : '';
         for (const chip of this._chips || []) {
             const on = chip.dataset.type === this.placing;
@@ -149,11 +167,11 @@ class ParticlesManager {
         this._syncStatus();
     }
 
-    place(type, at) {
+    place(type, at, image = '') {
         const map = this.map(), own = RRMapParticles.TYPES[type];
         if (!map || !own || !at) return null;
         this.pushUndo();
-        const made = RRMapParticles.add(map, { type, x: at.x, y: at.y, height: Math.round(((at.height || 0) + own.height) * 100) / 100 });
+        const made = RRMapParticles.add(map, { type, image, x: at.x, y: at.y, height: Math.round(((at.height || 0) + own.height) * 100) / 100 });
         this.selectedId = made ? made.id : null;
         this._changed();
         return made;
@@ -175,6 +193,79 @@ class ParticlesManager {
         const copy = RRMapParticles.duplicate(this.map(), this.selectedId);
         if (copy) this.selectedId = copy.id;
         this._changed();
+    }
+
+    /** The selected one's settings as its type starts with them; it stays where it is and keeps its picture. */
+    resetSelected() {
+        const entry = RRMapParticles.normalize(this.selected());
+        if (!entry) return;
+        const keep = {};
+        for (const key of ['x', 'y', 'height', 'on', 'image', 'columns', 'rows', 'frameRate', 'pixel']) keep[key] = entry[key];
+        this._commit(Object.assign(RRMapParticles.normalize({ type: entry.type }), entry.image ? ParticlesManager.wear(entry.type) : null, keep));
+    }
+
+    //-------------------------------------------------------------------------
+    // Pictures (img/particles)
+
+    /** What changes with a type's own shape gone for a picture: the picture shows its own colours and proportions. */
+    static wear(type) {
+        const own = RRMapParticles.TYPES[type], look = { color: '#ffffff', colorEnd: '' };
+        if (own.stretch !== 1) Object.assign(look, { stretch: 1, size: 0.3 });
+        return look;
+    }
+
+    _folder() {
+        const project = this.projectController?.currentProject?.path;
+        return project ? require('path').join(project, 'img', 'particles') : '';
+    }
+
+    _imageUrl(name) {
+        const folder = name && typeof RRAssetFiles !== 'undefined' ? this._folder() : '';
+        return folder ? RRAssetFiles.imageUrlFor(folder, name) : '';
+    }
+
+    /** Before each drawn frame of the 3D view, tool up or not: where the map's particles find their pictures. */
+    supply3D() {
+        const particles = typeof Reactor3D !== 'undefined' ? Reactor3D.Particles : null;
+        if (!particles || particles === this._supplied) return;
+        this._supplied = particles;
+        particles.imageUrl = name => this._imageUrl(name);
+        particles.onImage = () => this._redraw();
+    }
+
+    /** One of the project's particle pictures, or one brought in from the computer, handed to `use` by name. */
+    chooseImage(current, use) {
+        const folder = this._folder(), picker = window.reactor?.databaseEditorUI;
+        if (!folder || typeof RRAssetFiles === 'undefined') return;
+        let files = [];
+        try { files = RRAssetFiles.listImageReferences(folder); } catch (error) { files = []; }
+        if (!files.length || !picker?.showImagePicker) { this._importImage(use); return; }
+        picker.showImagePicker(this._k('part.choose'), files, name => { if (name) use(name); }, name => RRAssetFiles.imageUrlFor(folder, name),
+            current || undefined, { selectButtonLabel: this._k('part.use'), importButtonLabel: this._k('part.import'), onImport: () => this._importImage(use) });
+    }
+
+    async _importImage(use) {
+        const map = this.map();
+        try {
+            const name = await window.reactor?.resourceManager?.importParticlePicture?.();
+            // The file dialog can stay open while another map is.
+            if (name && this.active && this.map() === map) use(name);
+        } catch (error) {
+            const message = String(error && error.message || error);
+            if (typeof RRDialog !== 'undefined') RRDialog.alert(message, { title: this._k('part.title'), kind: 'error' });
+            else console.error(message);
+        }
+    }
+
+    /** The selected one wears `name`, or its type's own shape again for "". */
+    setImage(id, name) {
+        const entry = id === this.selectedId ? RRMapParticles.normalize(this.selected()) : null;
+        if (!entry || entry.image === name) return;
+        const own = RRMapParticles.TYPES[entry.type], patch = { image: name, columns: 1, rows: 1 };
+        if (!entry.image) Object.assign(patch, ParticlesManager.wear(entry.type));
+        else if (!name) for (const key of Object.keys(ParticlesManager.wear(entry.type))) patch[key] = own[key];
+        if (name) this._open.add('frames');
+        this._commit(patch);
     }
 
     /** A control being dragged: one undo step for the whole drag, and the panel left alone so it keeps its focus. */
@@ -258,9 +349,9 @@ class ParticlesManager {
         if (this.placing) {
             const at = this.pointAt(event.clientX, event.clientY);
             if (at) {
-                const type = this.placing;
+                const type = this.placing, image = this._image;
                 if (!event.shiftKey) this.arm(null);
-                this.place(type, at);
+                this.place(type, at, image);
             }
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -387,6 +478,17 @@ class ParticlesManager {
 
     static ICONS = {
         fireflies: '<circle cx="7" cy="8" r="2"/><circle cx="17" cy="6" r="1.5"/><circle cx="15" cy="15" r="2.2"/><circle cx="6" cy="17" r="1.3"/>',
+        steam: '<path d="M6 20c2-2-2-4 0-6s2-3 0-5M12 20c2-2-2-4 0-6s2-3 0-5M18 20c2-2-2-4 0-6s2-3 0-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+        fire: '<path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-2 2-5 1-9z"/>',
+        embers: '<circle cx="8" cy="18" r="2"/><circle cx="14" cy="14" r="1.7"/><circle cx="9" cy="10" r="1.3"/><circle cx="16" cy="7" r="1.1"/><circle cx="11" cy="4" r=".8"/>',
+        sparkles: '<path d="M10 3l1.8 6.2L18 11l-6.2 1.8L10 19l-1.8-6.2L2 11l6.2-1.8zM18 14l.9 3.1L22 18l-3.1.9L18 22l-.9-3.1L14 18l3.1-.9z"/>',
+        dust: '<circle cx="5" cy="7" r="1"/><circle cx="12" cy="5" r=".8"/><circle cx="18" cy="9" r="1.1"/><circle cx="9" cy="13" r="1.2"/><circle cx="16" cy="16" r=".9"/><circle cx="6" cy="18" r=".8"/><circle cx="12" cy="19" r="1"/>',
+        rain: '<path d="M7 3l-2 7M14 3l-2 7M20 5l-2 7M9 13l-2 7M16 14l-2 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+        snow: '<path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+        leaves: '<path d="M20 3C9 3 4 8 4 14c0 2 .6 3.5 1.5 4.5L3 21l1 1 2.8-2.4C8 20 9 20 10 20 16 20 20 14 20 3zM7.5 17C10 13 13 10 16 8c-2.5 3-5 6-7.3 9z"/>',
+        petals: '<path d="M12 21C6 17 5 9 9 4l3 2.5L15 4c4 5 3 13-3 17z"/>',
+        bubbles: '<g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="9" cy="14" r="6"/><circle cx="18" cy="7" r="3.5"/></g><circle cx="7" cy="12" r="1.2"/>',
+        picture: '<path d="M3 5h18v14H3zM5 7v8l4-4 4 4 2-2 4 4V7z" fill-rule="evenodd"/><circle cx="15.5" cy="10" r="1.5"/>',
         smoke: '<path d="M8 21c-3-2-1-5 1-6s2-3 0-5 0-6 4-7M15 21c-2-2 0-4 1-5s1-3 0-4 0-4 2-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
     };
 
@@ -412,7 +514,12 @@ class ParticlesManager {
             chip.style.cursor = 'pointer';
             chip.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">${ParticlesManager.ICONS[type]}</svg>`;
             chip.appendChild(this._el('span', '', this._k('part.' + type)));
-            chip.addEventListener('click', () => this.arm(this.placing === type ? null : type));
+            chip.addEventListener('click', () => {
+                if (this.placing === type) this.arm(null);
+                // A picture first, then where it goes.
+                else if (type === 'picture') this.chooseImage('', name => this.arm('picture', name));
+                else this.arm(type);
+            });
             tray.appendChild(chip);
             return chip;
         });
@@ -475,32 +582,38 @@ class ParticlesManager {
     }
 
     _row(label, control) {
-        const row = this._el('label', 'lit-row');
-        row.append(this._el('span', '', label), control);
+        const row = this._el('label', 'lit-row'), name = this._el('span', '', label);
+        // The column is narrow: the whole label on pointing at it.
+        name.title = label;
+        row.append(name, control);
+        // A tick box keeps its own size in the wide column.
+        if (control.type === 'checkbox') control.style.justifySelf = 'start';
         return row;
     }
 
     _buildProps(entry) {
         const { section, body } = this._section(this._k('part.' + entry.type));
-        const on = this._el('input', 'lit-input');
-        on.type = 'checkbox';
-        on.checked = entry.on;
-        on.addEventListener('change', () => this._commit({ on: on.checked }));
-        body.appendChild(this._row(this._k('lit.on'), on));
-        let colour;
-        if (typeof RRColourPopover !== 'undefined') colour = RRColourPopover.swatch(entry.color, value => this._live({ color: value }), value => this._commit({ color: value }));
-        else {
-            colour = this._el('input', 'lit-input');
-            colour.type = 'color';
-            colour.value = entry.color;
-            colour.addEventListener('change', () => this._commit({ color: colour.value }));
-        }
-        body.appendChild(this._row(this._k('lit.color'), colour));
-        for (const [key, label, min, max, step] of ParticlesManager.FIELDS) {
-            body.appendChild(this._row(this._k(label), this._slider(key, entry[key], min, max || RRMapParticles.TYPES[entry.type].max, step)));
+        body.append(this._row(this._k('lit.on'), this._check('on', entry.on)), this._imageRow(entry), this._row(this._k('lit.color'), this._colour('color', entry.color)));
+        // A second colour, while there is one.
+        const shifts = this._el('input', 'lit-input');
+        shifts.type = 'checkbox';
+        shifts.checked = !!entry.colorEnd;
+        shifts.addEventListener('change', () => this._commit({ colorEnd: shifts.checked ? RRMapParticles.TYPES[entry.type].colorEnd || entry.color : '' }));
+        body.appendChild(this._row(this._k('part.shifts'), shifts));
+        if (entry.colorEnd) body.appendChild(this._row(this._k('part.colorEnd'), this._colour('colorEnd', entry.colorEnd)));
+        for (const key of ['amount', 'size', 'opacity', 'height']) body.appendChild(this._field(key, entry));
+        for (const [id, title, keys] of ParticlesManager.FOLDS) {
+            if (id === 'frames' && !entry.image) continue;
+            const fold = this._el('details', 'lit-group'), inner = this._el('div', 'lit-group-body');
+            fold.open = this._open.has(id);
+            fold.addEventListener('toggle', () => { if (fold.isConnected) this._open[fold.open ? 'add' : 'delete'](id); });
+            for (const key of keys) inner.appendChild(this._field(key, entry));
+            if (id === 'frames') inner.appendChild(this._el('div', 'lit-note', this._k('part.framesNote')));
+            fold.append(this._el('summary', 'lit-group-title', this._k(title)), inner);
+            body.appendChild(fold);
         }
         const footer = this._el('div', 'lit-section-footer');
-        for (const [label, act] of [['lit.duplicate', () => this.duplicateSelected()], ['lit.delete', () => this.removeSelected()]]) {
+        for (const [label, act] of [['part.reset', () => this.resetSelected()], ['lit.duplicate', () => this.duplicateSelected()], ['lit.delete', () => this.removeSelected()]]) {
             const button = this._el('button', '', this._k(label));
             button.type = 'button';
             button.addEventListener('click', act);
@@ -508,6 +621,76 @@ class ParticlesManager {
         }
         section.appendChild(footer);
         return section;
+    }
+
+    /** One setting's row: a slider, a tick box or a list, as the tables above have it. */
+    _field(key, entry) {
+        const { SLIDERS, CHECKS, CHOICES } = ParticlesManager;
+        if (CHECKS[key]) return this._row(this._k(CHECKS[key]), this._check(key, entry[key]));
+        if (CHOICES[key]) {
+            const [label, names] = CHOICES[key], select = this._el('select', 'lit-select');
+            for (const value of Object.keys(names)) {
+                const option = this._el('option', '', this._k(names[value]));
+                option.value = value;
+                select.appendChild(option);
+            }
+            select.value = entry[key];
+            select.addEventListener('change', () => this._commit({ [key]: select.value }));
+            return this._row(this._k(label), select);
+        }
+        const [label, min, max, step] = SLIDERS[key];
+        // What falls is given how far it falls.
+        return this._row(this._k(key === 'rise' && entry.motion === 'down' ? 'part.fall' : label), this._slider(key, entry[key], min, max || RRMapParticles.TYPES[entry.type].max, step));
+    }
+
+    _check(key, value) {
+        const box = this._el('input', 'lit-input');
+        box.type = 'checkbox';
+        box.checked = value;
+        box.addEventListener('change', () => this._commit({ [key]: box.checked }));
+        return box;
+    }
+
+    _colour(key, value) {
+        if (typeof RRColourPopover !== 'undefined') return RRColourPopover.swatch(value, next => this._live({ [key]: next }), next => this._commit({ [key]: next }));
+        const input = this._el('input', 'lit-input');
+        input.type = 'color';
+        input.value = value;
+        input.addEventListener('change', () => this._commit({ [key]: input.value }));
+        return input;
+    }
+
+    /** The picture it wears, with a small view of it: a click picks another, × goes back to the type's own shape. */
+    _imageRow(entry) {
+        const row = this._el('div', 'lit-row'), wrap = this._el('div'), pick = this._el('button', 'lit-select');
+        wrap.style.cssText = 'display: flex; gap: 4px; min-width: 0;';
+        pick.type = 'button';
+        pick.style.cssText = 'display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; cursor: pointer; text-align: start;';
+        const url = this._imageUrl(entry.image);
+        if (url) {
+            const view = this._el('img');
+            view.src = url;
+            view.alt = '';
+            view.style.cssText = 'width: 22px; height: 22px; object-fit: contain; flex: none;' + (entry.pixel ? ' image-rendering: pixelated;' : '');
+            pick.appendChild(view);
+        }
+        const name = this._el('span', '', entry.image || this._k('part.choose'));
+        name.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+        name.title = entry.image;
+        pick.appendChild(name);
+        pick.addEventListener('click', () => this.chooseImage(entry.image, chosen => this.setImage(entry.id, chosen)));
+        wrap.appendChild(pick);
+        if (entry.image) {
+            const clear = this._el('button', 'lit-select', '×');
+            clear.type = 'button';
+            clear.style.cssText = 'width: 26px; flex: none; cursor: pointer;';
+            clear.title = this._k('part.ownShape');
+            clear.setAttribute('aria-label', this._k('part.ownShape'));
+            clear.addEventListener('click', () => this.setImage(entry.id, ''));
+            wrap.appendChild(clear);
+        }
+        row.append(this._el('span', '', this._k('part.image')), wrap);
+        return row;
     }
 
     _slider(key, value, min, max, step) {

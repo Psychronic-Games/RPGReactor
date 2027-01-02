@@ -7738,6 +7738,7 @@ class MapEditor3D {
         this.pickPropLods();
         this.projectController?.mediaSurfacePreviewManager?.updateThree?.();
         // The map's fireflies and smoke, on the game's clock.
+        window.reactor?.particlesManager?.supply3D?.();
         this.mapScene.updateParticles?.(this.currentMap(), this.camera, now / (1000 / 60), Infinity);
         window.reactor?.particlesManager?.sync3D?.(this.mapScene);
         // Lights are map content: feed the compositor on every drawn frame,
