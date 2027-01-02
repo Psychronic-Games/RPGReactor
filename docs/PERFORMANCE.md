@@ -2,6 +2,22 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## Distant trees on WebGL2, and impostors (2027-01-01, runtime 20270101.19)
+
+Triangles drawn in the main view, WebGL2, weak graphics tier, 1920x1080. Counts only, no frame times. Worst of four directions on each map.
+
+| View | All triangles | In objects under 200 pixels across |
+|---|---|---|
+| North Haven (80,80), facing 90 | 1,913,000 | 944,000 |
+| Lake, map 12 (60,60), facing 270 | 1,355,000 | 536,000 |
+| Forest Road (60,40), facing 90 | 1,508,000 | 520,000 |
+| Ironwing Airfield (256,256), facing 0 | 579,000 | 47,000 |
+
+- Nearly all of it is trees: 15,630 triangles each at any distance. Views with few far trees have almost nothing to save.
+- Lighter levels of the tree are ready (11,966, 8,876 and 3,166), but WebGL2 does not use them for repeated props: `GeometryDetail.begin` leaves instanced meshes out. WebGPU's `updatePersistent` takes them; its counts are not measured.
+- Next: levels for instanced props on WebGL2, then the same counts on WebGPU, then frame times on the Iris Xe.
+- Impostors (pictures of a model from many angles, drawn in its place far away) only if trees still cost much after that. They take graphics memory, can pop or shimmer, and need their own lighting, fog and shadows.
+
 ## Linux desktop with the processor slowed six times: the player's outline (2027-01-01, runtimes 20270101.18 and .19)
 
 Weak graphics tier, 1920x1080, `Emulation.setCPUThrottlingRate` 6. Short windows, switch off and on in turn. Not run on the Iris Xe or the MSI laptop. Switch: `Reactor3D.OutlineWatch.enabled`.
