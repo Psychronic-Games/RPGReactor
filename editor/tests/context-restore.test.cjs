@@ -139,7 +139,7 @@ test('weapons the battlers carry are put in the rebuilt room', () => {
         createRoom: async () => { ss._reactorRoom = room('new'); }
     };
     vm.runInNewContext(cut('P.updateCarried=ss=>', 'P.cancelStates=') + cut('P.rebuildRoom=function', 'if(root.Reactor3D?.contextRestoredHandlers)'),
-        { P, BattleManager: {}, $gameTroop: { _troopId: 1 } });
+        { P, BattleManager: {}, $gameTroop: { _troopId: 1 }, Reactor3D });
     P.updateCarried(ss);
     assert.ok(ss._reactorRoom.models.has('weapon'), 'control: carried in the first room');
     P.rebuildRoom(scene);

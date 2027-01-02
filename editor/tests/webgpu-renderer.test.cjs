@@ -481,7 +481,6 @@ test('WebGPU integration invariants across core runtime files', () => {
     assert.match(coreSrc, /if \(this\._nwArgvSet === undefined\)/, 'Utils.isOptionValid caches nw.App.argv once per process instead of running synchronous IPC on gameplay ticks');
     assert.match(wgpuSrc, /_globalWarmedRtPipes: new Set\(\)/, 'WebGPU Warmup tracks off-thread rgba8unorm render-target pipelines so PlanarMirror never triggers synchronous DXC stalls');
     assert.match(wgpuSrc, /WGPU\.PlanarMirror && WGPU\.PlanarMirror\._capturing[\s\S]*?_rtWarmQueue\.push/, 'WebGPU renderObject gates uncompiled PlanarMirror rgba8unorm meshes onto async compileAsync');
-    assert.match(objMapSrc, /Game_Map\._startingStamp/, 'Game_Map.isAnyEventStarting caches per-tick authored-event scan invalidated on start/clearStartingFlag');
     assert.match(wgpuSrc, /Silhouette:\s*\{[\s\S]*?stencilFunc = T\.NotEqualStencilFunc/, 'WebGPU Silhouette draws stencil-masked X-Ray character silhouettes behind solid scenery without self-occlusion');
     assert.match(r3dSrc, /const useSpringArm = resolved\.mode === "thirdPerson" && !resolved\.eye && Reactor3D\.OCCLUSION_STYLE !== "cutaway";/, 'Third-person camera uses Spring-Arm collision in default silhouette mode');
 

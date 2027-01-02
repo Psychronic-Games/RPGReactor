@@ -271,7 +271,20 @@ test('the crossing update shows the picture the passes hold instead of drawing t
     assert.equal(keeps.call(spriteset, { viewport: { isShared: () => false, drawnAt: viewport.drawnAt } }), false, 'a copied canvas holds nothing');
     Reactor3D.Neighbors.KEEP_PICTURE = 0;
     assert.equal(keeps.call(spriteset, { viewport }), false, '0 switches it off');
-    assert.match(sprites, /const adopted = Reactor3D\.Neighbors && Reactor3D\.Neighbors\.adopt\(\$gameMap\.mapId\(\)\);\n\s+if \(adopted\) this\._reactor3dAdoptedAt = Graphics\.frameCount;/);
+    // The map entered over a border notes the frame it took the standing world over; a map entered any other way does not.
+    const create = sprites.match(/Spriteset_Map\.prototype\.createReactor3D = function\(\) \{[\s\S]*?\n\};/);
+    const enter = world => {
+        const viewport = { setScene() {}, setVisible() {} }, scene = { scene: () => ({}) };
+        const R3 = { setGameCanvasTransparent() {}, shouldRender3D: () => true, acquireViewport: () => viewport, createCamera: () => ({}),
+            Neighbors: { adopt: () => (world ? scene : null) }, MapScene: function() { return scene; } };
+        const Spriteset_Map = new Function('Graphics', 'Reactor3D', '$gameMap', '$dataMap', 'console',
+            'function Spriteset_Map() {}\n' + create[0] + '\nreturn Spriteset_Map;')({ frameCount: 100 }, R3, { mapId: () => 2 }, {}, { warn() {}, error() {}, log() {} });
+        const entered = Object.assign(new Spriteset_Map(), { _tilemap: { bitmaps: [] }, isReactor3DTilesetReady: () => true, isReactor3DArrivalTime: () => false });
+        try { entered.createReactor3D(); } catch (error) { /* what follows the world being taken over is not asked here */ }
+        return entered._reactor3dAdoptedAt;
+    };
+    assert.equal(enter(true), 100);
+    assert.equal(enter(false), undefined);
     assert.match(runtimeSource('reactor_3d.js'), /\(this\._slotDrawn \|\| \(this\._slotDrawn = \{\}\)\)\[slot\] = frame;/, 'each pass says when it drew');
     // And the scene start over a border does not update (and draw) the spriteset made in the same update.
     const scenes = runtimeSource('reactor_scenes.js');

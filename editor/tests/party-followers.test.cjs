@@ -756,7 +756,7 @@ test('two floors: a place on the floor above is come to by the stairs, never by 
     const demo = fs.existsSync(path.join(baseline, 'Map005.r3d.json')) ? baseline : path.join(repo, 'template', 'Demo', 'data');
     if (!fs.existsSync(path.join(demo, 'Map005.r3d.json'))) return t.skip('the Demo is not in this checkout');
     let stairs = null;
-    const w = followerWorld({ data: demo, mapId: 5, start: [1, 1], party: [1, 2, 3, 4], prepare: map => {
+    const w = followerWorld({ data: demo, mapId: 5, start: [1, 1], party: [1, 2, 3, 4], system: { reactorParty: {} }, prepare: map => {
         map.reactor3d.pieces = map.reactor3d.pieces.filter(piece => piece.kind !== 'rock');
         map.events = [null];
         const all = map.reactor3d.pieces.filter(piece => piece.kind === 'stair');

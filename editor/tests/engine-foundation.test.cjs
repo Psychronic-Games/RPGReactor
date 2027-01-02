@@ -33,6 +33,8 @@ test("Source invariant: every gameplay shader compile in runtime/reactor_3d*.js 
             const line = lines[i];
             const trimmed = line.trim();
             if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+            // (WebGPU's compileAsync builds off the main thread: the freeze this guards against is WebGL's.)
+            if (file === "reactor_3d_webgpu.js" && /\bcompileAsync\s*\(/.test(line)) continue;
             if (!/\bcompileGuarded\s*\(|\brenderer\.compile(?:Async)?\s*\(/.test(line)) continue;
             // Inspect surrounding context (-24..+6 lines) for an explicit ShaderWarmup gate or documented exempt context
             const ctx = lines.slice(Math.max(0, i - 24), Math.min(lines.length, i + 6)).join("\n");

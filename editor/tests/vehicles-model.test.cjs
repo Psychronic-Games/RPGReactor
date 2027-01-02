@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { realWorld } = require('./helpers/fight-real-world.cjs');
+const { blendedRoots } = require('./helpers/frame-pacing.cjs');
 
 const repo = path.resolve(__dirname, '..', '..');
 const fixtures = path.join(__dirname, 'fixtures', 'vehicles');
@@ -1837,7 +1838,11 @@ test('the ride kept on the holders: the pair is sampled every frame, a ride that
     // The ridden pair is marked sampled, so what is laid over the motion each frame is laid over theirs.
     V.drive(first, riderHolder, 1);
     first.sampled = false; riderHolder.sampled = false;
+    // (Parked, its last pass left it out of the frames drawn between updates: a ridden motorcycle stood still in them.)
+    first.blendPose = false; first.poseHeld = true;
     assert.equal(R.animationDue(first, first.character, first.object, null), true);
+    assert.ok(blendedRoots([first]).includes(first.object), 'ridden, it is drawn between updates');
+    assert.equal(first.poseHeld, false);
     assert.equal(R.animationDue(riderHolder, riderHolder.character, riderHolder.object, null), true);
     assert.deepEqual([first.sampled, riderHolder.sampled], [true, true]);
     // The ride moves to another vehicle: the first one's animation is given nothing any more, with a ride still on.

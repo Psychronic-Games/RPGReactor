@@ -470,7 +470,7 @@ const tankFile = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/Oth
 const unitComment = c => (c.code === 108 || c.code === 408) && /<unit/i.test(String(c.parameters[0]));
 
 function northHaven(events, start = [80, 58], size = 0) {
-    const w = realWorld({ data: demoData, mapId: 5, start, events, prepare: map => {
+    const w = realWorld({ data: demoData, mapId: 5, start, events, party: [1, 2, 3, 4], prepare: map => {
         map.reactor3d.pieces = map.reactor3d.pieces.filter(piece => piece.kind !== 'rock');
         for (const e of map.events) {
             if (!e || e.id >= 300) continue;

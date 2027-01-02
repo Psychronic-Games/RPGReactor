@@ -126,37 +126,15 @@ const EXEMPT = [
     ['reactor_3d.js', 'material.polygonOffset = opaqueCore.polygonOffset = true;', 'initial billboard material setup before draw'],
     ['reactor_3d_models.js', 'if (m.transparent) { m.opacity = 1; m.forceSinglePass = first.forceSinglePass; }', 'initial LayeredParts merged material setup'],
     ['reactor_3d_models.js', 'm.map = layered.blank("map");', 'initial LayeredParts blank map setup'],
-    ['reactor_3d_webgpu.js', 'mat.side = src.side;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.transparent = !!src.transparent;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.opacity = src.opacity !== undefined ? src.opacity : 1;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.alphaTest = 0;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.depthTest = src.depthTest !== undefined ? src.depthTest : true;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.depthWrite = src.depthWrite !== undefined ? src.depthWrite : true;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.blending = src.blending !== undefined ? src.blending : T.NormalBlending;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.vertexColors = false;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'if (src.color && mat.color) mat.color.copy(src.color);', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_effects.js', 'material.blending = THREE.CustomBlending;', 'a floor animation\'s quad: set as the material is made, before its first draw'],
-    ['reactor_3d_webgpu.js', 'if (src.map) mat.map = src.map;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.polygonOffset = true;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.blending = T.AdditiveBlending;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.blending = T.CustomBlending;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.transparent = true;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.depthWrite = false;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.depthTest = true;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'mat.side = T.DoubleSide;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'if (!mat.map && typeof R.roundLightTexture === "function") mat.map = R.roundLightTexture();', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'if (!mat.map) mat.map = this._white1x1;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'if (hasUv && !mat.map) mat.map = this._white1x1;', 'initial WebGPU NodeMaterial conversion'],
-    ['reactor_3d_webgpu.js', 'if (!mat.__rrIsSky && src.color && mat.color) mat.color.copy(src.color);', 'WebGPU NodeMaterial live color sync from source material'],
-    ['reactor_3d_webgpu.js', 'mat.opacity = u.uOpacity.value;', 'WebGPU NodeMaterial opacity sync from uniform'],
-    ['reactor_3d_webgpu.js', 'if (m.__rrNeedsUv && !m.map && WGPU.Materials._white1x1) m.map = WGPU.Materials._white1x1;', 'WebGPU NodeMaterial missing-map fallback'],
-    ['reactor_3d_webgpu.js', 'object.material = upC;', 'WebGPU mesh material upgrade to NodeMaterial'],
-    ['reactor_3d_webgpu.js', 'object.material = up;', 'WebGPU mesh material upgrade to NodeMaterial'],
-    ['reactor_3d_webgpu.js', 'material.map = WGPU.Materials._white1x1;', 'WebGPU NodeMaterial missing-map fallback']
+    ['reactor_3d_effects.js', 'material.blending = THREE.CustomBlending;', 'a floor animation\'s quad: set as the material is made, before its first draw']
 ];
 
+// Files whose materials are never a model's: the WebGPU renderer reads the stamps and writes only its own copies; the
+// particles draw with their own. Nothing in them is listed line by line.
+const OWN_MATERIALS = new Set(['reactor_3d_webgpu.js', 'reactor_3d_particles.js']);
+
 function sources() {
-    return fs.readdirSync(runtime).filter(name => name.endsWith('.js')).sort().map(name => [name, fs.readFileSync(path.join(runtime, name), 'utf8')]);
+    return fs.readdirSync(runtime).filter(name => name.endsWith('.js') && !OWN_MATERIALS.has(name)).sort().map(name => [name, fs.readFileSync(path.join(runtime, name), 'utf8')]);
 }
 
 /** The writers in `text` that neither stamp nor are exempt: [{ file, line, kind, text }]. `used` collects the exemptions met. */

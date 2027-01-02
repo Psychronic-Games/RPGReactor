@@ -263,19 +263,16 @@ Game_Map.prototype._authoredEventsList = function() {
     memo = reactorEventLists.get(events);
     if (memo && memo.authored) return memo.authored;
     const base = typeof Reactor3D !== "undefined" && Reactor3D.PROP_EVENT_BASE || 10000;
-    const stock = Game_Map._stockIsStarting;
     const authored = [], props = [];
-    let customStarting = false;
     for (let i = 0; i < list.length; i++) {
         const ev = list[i];
         if (ev._eventId < base) {
             authored.push(ev);
-            if (ev.isStarting !== stock) customStarting = true;
         } else {
             props.push(ev);
         }
     }
-    if (memo) { memo.authored = authored; memo.props = props; memo.customStarting = customStarting; }
+    if (memo) { memo.authored = authored; memo.props = props; }
     return authored;
 };
 
@@ -294,7 +291,6 @@ Game_Map.prototype._propEventsList = function() {
  */
 Game_Map.prototype.refreshEventList = function() {
     if (this._events) reactorEventLists.delete(this._events);
-    Game_Map._startingStamp = ((Game_Map._startingStamp || 0) + 1) | 0;
     // VisuStella's Events and Movement Core keeps a list of its own over this one, made once per map: an enemy
     // spawned for a battle was never in it, so it was not updated and its first step held the battle for ever.
     if (typeof this.clearEventCache === "function") this.clearEventCache();
@@ -1156,25 +1152,13 @@ Game_Map.prototype.setupAutorunCommonEvent = function() {
 };
 
 Game_Map.prototype.isAnyEventStarting = function() {
-    const events = this._authoredEventsList();
-    const memo = this._events ? reactorEventLists.get(this._events) : null;
-    const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : -1;
-    const stamp = Game_Map._startingStamp | 0;
-    if (memo && !memo.customStarting && frame >= 0 && memo.startFrame === frame && memo.startStamp === stamp) {
-        return memo.anyStarting;
-    }
-    const stock = Game_Map._stockIsStarting;
-    let result = false;
+    // (Asked afresh every time: an event can start between two questions of one frame, and plugins set `_starting` themselves.)
+    const events = this._authoredEventsList(), stock = Game_Map._stockIsStarting;
     for (let i = 0, n = events.length; i < n; i++) {
         const event = events[i];
-        if (event.isStarting === stock ? event._starting : event.isStarting()) { result = true; break; }
+        if (event.isStarting === stock ? event._starting : event.isStarting()) return true;
     }
-    if (memo && !memo.customStarting && frame >= 0) {
-        memo.startFrame = frame;
-        memo.startStamp = stamp;
-        memo.anyStarting = result;
-    }
-    return result;
+    return false;
 };
 
 //-----------------------------------------------------------------------------
@@ -5158,7 +5142,6 @@ Game_Map._stockIsStarting = Game_Event.prototype.isStarting;
 
 Game_Event.prototype.clearStartingFlag = function() {
     this._starting = false;
-    Game_Map._startingStamp = ((Game_Map._startingStamp || 0) + 1) | 0;
 };
 
 Game_Event.prototype.isTriggerIn = function(triggers) {
@@ -5169,7 +5152,6 @@ Game_Event.prototype.start = function() {
     const list = this.list();
     if (list && list.length > 1) {
         this._starting = true;
-        Game_Map._startingStamp = ((Game_Map._startingStamp || 0) + 1) | 0;
         if (this.isTriggerIn([0, 1, 2])) {
             this.lock();
         }

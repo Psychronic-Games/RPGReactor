@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2027-01-02)
 
-- **Development:** **0.99.9**, runtime **20270102.2**. 3D runs on WebGPU by default, with WebGL2 as the fallback.
+- **Development:** **0.99.9**, runtime **20270102.3**. 3D runs on WebGPU by default, with WebGL2 as the fallback.
 - **Latest:** pull requests #181, #182 and #183 are merged (battle event sources, Damage Breakdown, more particles). The editor builds 3D shaders in the background (`MapEditor3D.buildShadersInBackground`). Builder panels lost their explaining text; help goes in [AUTHORING.md](AUTHORING.md).
 - **Renderers differ:** WebGPU casts shadows from the sun and spotlights only, so a lamp's light passes through walls there.
 - **Next:** lighter levels for distant repeated props on WebGL2 (`GeometryDetail.begin` skips instanced meshes), then count the same views on WebGPU. Counts: [PERFORMANCE.md](PERFORMANCE.md).

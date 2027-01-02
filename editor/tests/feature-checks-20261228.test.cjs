@@ -4,6 +4,7 @@
 //   mirrors on WebGPU      the renderer is given back its target after the reflection is drawn
 //   an interface layer     closed by its button: stays closed through the menu, opens when asked for again
 //   a video layer          goes on from where it was after the menu
+const { fakeRenderer } = require('./helpers/fake-renderer.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -76,12 +77,12 @@ test('a room with a mirror: after the reflection the renderer has its own target
     const T = global.THREE;
     const R = require(path.join(repoRoot, 'runtime', 'reactor_3d.js'));
     const sn = R.WebGPU.SceneNodes, mirror = R.WebGPU.PlanarMirror;
-    const names = ['_ready', 'mirrorOn0', 'mirrorOn1', 'mirrorMat0', 'mirrorMat1', 'mirrorPlane0', 'mirrorPlane1'];
+    const names = ['_ready', 'mirrors', 'mirrorGain'];
     const before = Object.fromEntries(names.map(name => [name, sn[name]])), panels = R.mirrorPanels, had = Object.assign({}, mirror);
     try {
         if (!T.RenderTarget) T.RenderTarget = T.WebGLRenderTarget;
-        Object.assign(sn, { _ready: true, mirrorOn0: { value: 0 }, mirrorOn1: { value: 0 }, mirrorMat0: { value: new T.Matrix4() }, mirrorMat1: { value: new T.Matrix4() },
-            mirrorPlane0: { value: new T.Vector4() }, mirrorPlane1: { value: new T.Vector4() } });
+        const slot = () => ({ on: { value: 0 }, mat: { value: new T.Matrix4() }, plane: { value: new T.Vector4() }, rect: { value: new T.Vector4() } });
+        Object.assign(sn, { _ready: true, mirrors: [slot(), slot(), slot(), slot()], mirrorGain: { value: 1 } });
         Object.assign(mirror, { _enabled: true, _capturing: false });
         const glass = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial());
         glass.updateMatrixWorld(true);
@@ -92,25 +93,27 @@ test('a room with a mirror: after the reflection the renderer has its own target
         camera.position.set(0, 0, 5);
         camera.updateMatrixWorld(true);
         global.SceneManager = { _scene: { _spriteset: { _reactor3d: { scene: { scene: () => scene, mirrorCandidates: () => [glass] } } } } };
-        const screen = { screen: true }, own = () => {};
-        const renderer = { target: screen, draw: own, drawn: [], getRenderTarget() { return this.target; }, setRenderTarget(target) { this.target = target; },
-            getRenderObjectFunction() { return this.draw; }, setRenderObjectFunction(draw) { this.draw = draw; }, render() { this.drawn.push(this.target); } };
+        const screen = { screen: true }, own = () => {}, copies = [];
+        const backend = { get: texture => ({ texture }), device: { createCommandEncoder: () => ({ copyTextureToTexture: (...copy) => copies.push(copy), finish: () => ({}) }), queue: { submit() {} } } };
+        const renderer = fakeRenderer(T, { target: screen, backend });
+        renderer.setRenderObjectFunction(own);
         for (let frame = 1; frame <= 2; frame++) {
+            const before = renderer.drawn.length;
             mirror.update(renderer, scene, camera);
-            assert.equal(renderer.drawn.length, frame, 'the reflection is drawn every frame');
-            assert.notEqual(renderer.drawn[frame - 1], screen, 'into a picture of its own');
-            assert.equal(renderer.target, screen, 'the scene is drawn to the screen again');
-            assert.equal(renderer.draw, own);
+            assert.ok(renderer.drawn.length > before, 'the reflection is drawn every frame');
+            assert.ok(renderer.drawn.every(draw => draw.target && draw.target !== screen), 'into a picture of its own');
+            assert.equal(renderer.getRenderTarget(), screen, 'the scene is drawn to the screen again');
+            assert.equal(renderer.getRenderObjectFunction(), own);
             assert.equal(mirror._capturing, false);
-            assert.equal(sn.mirrorOn0.value, 1);
+            assert.ok(mirror.active(), 'and the glass shows it');
         }
         // Seen through the player's own eyes the party is hidden, but the glass shows it; a far crowd it leaves out.
         const party = new T.Object3D(), crowd = new T.Object3D(), seen = [];
         party.visible = false;
         Object.assign(global.SceneManager._scene._spriteset._reactor3d.scene, { mirrorOnlyHidden: () => [party], mirrorHidden: () => [crowd] });
-        renderer.render = () => { seen.push([party.visible, crowd.visible]); };
+        renderer.onRender = () => { seen.push([party.visible, crowd.visible]); };
         mirror.update(renderer, scene, camera);
-        assert.deepEqual(seen, [[true, false]]);
+        assert.ok(seen.length && seen.every(([shown, left]) => shown && !left), 'the party in the glass, the crowd not');
         assert.deepEqual([party.visible, crowd.visible], [false, true], 'and both are as they were for the eye itself');
     } finally {
         Object.assign(sn, before);

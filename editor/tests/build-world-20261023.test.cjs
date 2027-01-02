@@ -271,7 +271,18 @@ test('a neighbor\'s events by the shared side stand before the crossing, and the
     }
     const surround = read('runtime/reactor_3d_surround.js');
     assert.match(surround, /const \[rideNow, convoy\] = N\.rideNow\(cross\);\s*N\.carryParty\(old\.scene, scene, cross\.ride, rideNow, convoy, \{ x: -cross\.offset\.x, z: -cross\.offset\.z \}\);\s*N\.keepAhead\(scene\);/);
-    assert.match(surround, /if \(depth === 1 && !body\.ahead && body\.record && body\.record\.state === "ready" && N\.upkeep\(frame\)\) \{/, 'beside the map played only, once');
+    // Asked for once, and only for a world beside the map played.
+    const saved = { aheadEvents: N.aheadEvents, settle: N.settle, still: N.still, request: N.request, spend: N.spend };
+    let asked = 0;
+    Object.assign(N, { aheadEvents: () => { asked++; return []; }, settle() {}, still() {}, spend: () => false, request: () => ({ state: 'loading' }) });
+    try {
+        const body = () => ({ mapId: 5, settle: 0, masks: -1, record: { state: 'ready', map: null }, scene: {} });
+        const beside = body(), beyond = body();
+        for (let frame = 1001; frame < 1010; frame++) N.keep(beside, 1, frame);
+        assert.equal(asked, 1, 'once for the world beside the map played');
+        for (let frame = 1011; frame < 1020; frame++) N.keep(beyond, 2, frame);
+        assert.equal(asked, 1, 'never for one further out');
+    } finally { Object.assign(N, saved); }
     assert.match(read('runtime/reactor_vehicles.js'), /V\.addVisitingVehicles = mapId => visitingVehicles\(\{ _mapId: mapId \}\);/);
 });
 

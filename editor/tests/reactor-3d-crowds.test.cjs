@@ -4,6 +4,7 @@
  * nearest, and dense geometry takes its levels on any GPU once a scene is heavy, in the
  * mirrors' pictures too.
  */
+const { blendedRoots } = require('./helpers/frame-pacing.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
@@ -144,9 +145,10 @@ test('a body small on screen or out of view keeps the update\'s pose between upd
     global.$gamePlayer = {};
     try { Reactor3D.animationDue(player, global.$gamePlayer, place(0, 0, -150), camera); } finally { delete global.$gamePlayer; }
     assert.equal(player.blendPose, true, 'the player\'s own body always is');
-    const core = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_core.js'), 'utf8');
-    const capture = core.slice(core.indexOf('    capturePoses() {'), core.indexOf('    readPose(node, into, k) {'));
-    assert.match(capture, /if \(holder\.blendPose === false \|\| holder\.matricesHeld \|\| root\.__rrCullHide\) continue;/, 'left out of the blend, and out of its bone walks');
+    const [nearHolder, farHolder] = [near, far].map(holder => Object.assign(holder, { object: body().root }));
+    const blended = blendedRoots([nearHolder, farHolder]);
+    assert.ok(blended.includes(nearHolder.object), 'the near one is drawn between updates');
+    assert.ok(!blended.includes(farHolder.object), 'the far one is not');
 });
 
 test('a body behind the eye that shows in a mirror keeps walking there; out of every mirror its pose is held', () => {

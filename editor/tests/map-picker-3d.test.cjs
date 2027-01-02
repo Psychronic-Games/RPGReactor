@@ -34,14 +34,24 @@ test('outside the editor there is no 3D view, and the picker keeps its flat one'
     assert.match(picker, /if \(stand3d\) stand3d\.dispose\(\);/, 'the standing world is let go with the picker');
 });
 
-test('the script loads before the picker, and the room view is handed the map\'s material images', () => {
+test('the script loads before the picker, and the room view is handed the map\'s material images', async () => {
     const html = fs.readFileSync(path.join(root, 'editor/index.html'), 'utf8');
     assert.ok(html.indexOf('src/utils/MapPicker3D.js') > 0 && html.indexOf('src/utils/MapPicker3D.js') < html.indexOf('src/event/commands/TransferPlayerEditor.js'));
     const rooms = fs.readFileSync(path.join(root, 'editor/src/battle/BattlePresentationEditor.js'), 'utf8');
     assert.match(rooms, /materials:map=>pc\.mapEditor3D\.loadMaterials\(map\)/);
-    const view = fs.readFileSync(path.join(root, 'runtime/reactor_battle_room.js'), 'utf8');
-    assert.match(view, /typeof this\.assets\.materials === 'function' \? await this\.assets\.materials\(this\.map\) : null/);
-    assert.match(view, /loadMaterial: name => materials\[name\] \|\| null/);
+    // The world of the room is made with the images it was handed, and with nothing for a name it was not.
+    const road = { road: true };
+    let options = null;
+    const engine = { parallaxGroundLayers: () => [], roomFor: () => null, MapScene: function(map, sheets, made) { options = made; throw new Error('far enough'); } };
+    const held = { Reactor3D: global.Reactor3D, THREE: global.THREE };
+    Object.assign(global, { Reactor3D: engine, THREE: {} });
+    try {
+        const View = require(path.join(root, 'runtime/reactor_battle_room.js'));
+        const room = new View({ width: 4, height: 4, data: [] }, { id: 1, flags: [], tilesetNames: [] }, {}, { image: async () => null, materials: async () => ({ Road: road }) });
+        await assert.rejects(room.build(), /far enough/);
+    } finally { Object.assign(global, held); }
+    assert.equal(options.loadMaterial('Road'), road);
+    assert.equal(options.loadMaterial('Nothing'), null);
 });
 
 test('the hint is written out in every language', () => {

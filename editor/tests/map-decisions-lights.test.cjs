@@ -93,7 +93,13 @@ test('3a: a carried light sits on its carrier in 3D, and where it was on a flat 
     assert.deepEqual([world[0].x + 0.5, world[0].y + 1], [7.5, 9.5], '3D: on the carrier');
     assert.deepEqual([world[1].x, world[1].y, flat[1].x, flat[1].y], [2.5, 2.5, 2.5, 2.5], 'a placed light stays where it was');
     const scene = read('runtime/reactor_3d.js');
-    assert.match(scene, /const x = light\.x \+ 0\.5;\s*const y = standsOn \+ lift \+ height;\s*const z = facade \? facade\.z : light\.y \+ 1;/);
+    // What the shaders are handed: the torch stands over the middle of its carrier, at its own height.
+    const drawn = Object.create(Reactor3D.MapScene.prototype), facadeAt = Reactor3D.facadeAt, surfaceHeightAt = Reactor3D.surfaceHeightAt;
+    drawn.lightBodies = () => ({ place() {}, trim() {} });
+    Reactor3D.facadeAt = () => null; Reactor3D.surfaceHeightAt = () => 0;
+    try { drawn.syncVolumeLights([{ type: 'point', x: world[0].x, y: world[0].y, height: 2, radius: 3, intensity: 1 }], { x: 7, y: 9 }); }
+    finally { Reactor3D.facadeAt = facadeAt; Reactor3D.surfaceHeightAt = surfaceHeightAt; }
+    assert.deepEqual(Array.from(Reactor3D.lightUniforms().rrLightPos.value.slice(0, 3)), [7.5, 2, 9.5], 'and is lit from there');
     assert.match(scene, /ground\.z = character\._realY \+ 0\.5;/);
     // The editor's preview and handles use one base, which is the game's.
     assert.match(manager, /return event \? \{ x: event\.x \+ \(world \? 0 : 0\.5\), y: event\.y \+ \(world \? -0\.5 : 0\.5\) \} : \{ x: 0, y: 0 \};/);
