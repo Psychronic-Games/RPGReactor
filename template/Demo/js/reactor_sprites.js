@@ -3064,7 +3064,8 @@ Sprite_Animation.prototype.reactor3DScale = function() {
  * by default): an animation ticked for it (`rrFitTarget`) is sized to the
  * height of the enemy it plays on, over the project's Reference Height and
  * between its Smallest and Largest (System.json `rrAnimationFit`). On actors
- * only when the project says so: their side-view pictures are all one size.
+ * only when the project says so, over a reference of their own if it has one
+ * (`actorReference`): their side-view pictures are all one size.
  * An animation shown at the center of the screen has nobody to fit.
  */
 Sprite_Animation.FIT_DEFAULTS = { reference: 128, min: 50, max: 400, actors: false };
@@ -3074,7 +3075,11 @@ Sprite_Animation.fitSettings = function() {
     const base = Sprite_Animation.FIT_DEFAULTS;
     const read = key => (Number(own[key]) >= 1 ? Number(own[key]) : base[key]);
     const min = read("min");
-    return { reference: read("reference"), min, max: Math.max(min, read("max")), actors: own.actors === true };
+    const reference = read("reference");
+    return {
+        reference, min, max: Math.max(min, read("max")), actors: own.actors === true,
+        actorReference: Number(own.actorReference) >= 1 ? Number(own.actorReference) : reference
+    };
 };
 
 /** Whether this animation is one the engine fits. A plugin that sizes animations itself asks this, to leave it alone. */
@@ -3103,8 +3108,10 @@ Sprite_Animation.prototype.reactorFitScale = function() {
     let total = 0;
     let count = 0;
     for (const target of this._targets || []) {
-        if (!(target instanceof Sprite_Enemy || (fit.actors && target instanceof Sprite_Actor))) continue;
-        const height = this.reactorFitHeight(target);
+        const actor = fit.actors && target instanceof Sprite_Actor;
+        if (!actor && !(target instanceof Sprite_Enemy)) continue;
+        // Measured on the enemies' reference, so that actors and enemies average together.
+        const height = this.reactorFitHeight(target) * (actor ? fit.reference / fit.actorReference : 1);
         if (height > 0) { total += height; count++; }
     }
     if (!count) return 1;

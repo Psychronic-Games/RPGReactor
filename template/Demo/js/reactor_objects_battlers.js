@@ -477,14 +477,27 @@ Game_BattlerBase.prototype.updateBuffTurns = function() {
 };
 
 Game_BattlerBase.prototype.die = function() {
+    // Killed by a state or a script, with HP left: this is the blow.
+    ReactorEvents.noteFatal(this, this._hp, 0);
     this._hp = 0;
+    if (ReactorEvents._dying.has(this)) {
+        // The same death asked for again: the outer one tells of it, once.
+        this.clearStates();
+        this.clearBuffs();
+        return;
+    }
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("preDeath", { battler: this });
     }
     if (this._hp > 0) return;
-    this.clearStates();
-    this.clearBuffs();
-    ReactorEvents.emit("battlerDied", { battler: this });
+    ReactorEvents._dying.add(this);
+    try {
+        this.clearStates();
+        this.clearBuffs();
+    } finally {
+        ReactorEvents._dying.delete(this);
+    }
+    ReactorEvents.emit("battlerDied", { battler: this, source: ReactorEvents.causeOfDeath(this) });
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("postDeath", { battler: this });
     }
@@ -494,7 +507,7 @@ Game_BattlerBase.prototype.revive = function() {
     if (this._hp === 0) {
         this._hp = 1;
     }
-    ReactorEvents.emit("battlerRevived", { battler: this });
+    ReactorEvents.emit("battlerRevived", { battler: this, source: ReactorEvents.cause });
 };
 
 Game_BattlerBase.prototype.states = function() {
@@ -1653,7 +1666,10 @@ Game_Battler.prototype.addState = function(stateId) {
         if (renewed && firstLanding) {
             this._result.pushRenewedState(stateId);
         }
-        ReactorEvents.emit("stateAdded", { battler: this, stateId, renewed });
+        if (stateId === this.deathStateId() && ReactorEvents._dying.has(this)) return;
+        const source = stateId === this.deathStateId() ? ReactorEvents.causeOfDeath(this) : ReactorEvents.cause;
+        ReactorEvents.emit("stateAdded", { battler: this, stateId, renewed, source });
+        if (stateId === this.deathStateId()) ReactorEvents._fatal.delete(this);
     } else if ($dataStates[stateId] && !this.isStateAffected(stateId)) {
         // Asked for and not there: resisted, restricted, or the battler is
         // dead. A state it already has is not blocked -- a fallen battler's
@@ -1694,7 +1710,7 @@ Game_Battler.prototype.removeState = function(stateId) {
         this.eraseState(stateId);
         this.refresh();
         this._result.pushRemovedState(stateId);
-        ReactorEvents.emit("stateRemoved", { battler: this, stateId });
+        ReactorEvents.emit("stateRemoved", { battler: this, stateId, source: ReactorEvents.cause });
     }
 };
 
@@ -1910,28 +1926,29 @@ Game_Battler.prototype.gainHp = function(value) {
     const before = this.hp;
     this._result.hpDamage = -value;
     this._result.hpAffected = true;
+    ReactorEvents.noteFatal(this, before, before + value);
     this.setHp(this.hp + value);
-    ReactorEvents.emit("hpChanged", { battler: this, delta: value, before, after: this.hp });
+    ReactorEvents.emit("hpChanged", { battler: this, delta: value, before, after: this.hp, source: ReactorEvents.cause });
 };
 
 Game_Battler.prototype.gainMp = function(value) {
     const before = this.mp;
     this._result.mpDamage = -value;
     this.setMp(this.mp + value);
-    ReactorEvents.emit("mpChanged", { battler: this, delta: value, before, after: this.mp });
+    ReactorEvents.emit("mpChanged", { battler: this, delta: value, before, after: this.mp, source: ReactorEvents.cause });
 };
 
 Game_Battler.prototype.gainTp = function(value) {
     const before = this.tp;
     this._result.tpDamage = -value;
     this.setTp(this.tp + value);
-    ReactorEvents.emit("tpChanged", { battler: this, delta: value, before, after: this.tp, silent: false });
+    ReactorEvents.emit("tpChanged", { battler: this, delta: value, before, after: this.tp, silent: false, source: ReactorEvents.cause });
 };
 
 Game_Battler.prototype.gainSilentTp = function(value) {
     const before = this.tp;
     this.setTp(this.tp + value);
-    ReactorEvents.emit("tpChanged", { battler: this, delta: value, before, after: this.tp, silent: true });
+    ReactorEvents.emit("tpChanged", { battler: this, delta: value, before, after: this.tp, silent: true, source: ReactorEvents.cause });
 };
 
 Game_Battler.prototype.initTp = function() {

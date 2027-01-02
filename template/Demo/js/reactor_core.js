@@ -3439,6 +3439,62 @@ ReactorEvents.emit = function(name, payload) {
 };
 
 /**
+ * What the engine is doing right now, for the `source` field of the events
+ * that say a battler changed: an object { kind, subject, action, item, parent },
+ * or null when nothing that is known is going on. `parent` is the cause this
+ * one happens inside of, or null.
+ */
+ReactorEvents.cause = null;
+
+/**
+ * What took each battler's last HP, kept until it is dead or healed: a plugin
+ * may hold the death back until the whole action is over, when `cause` has
+ * moved on. Kept here and not on the battler, so it never reaches a save.
+ */
+ReactorEvents._fatal = new WeakMap();
+
+/**
+ * Battlers in the middle of dying. Wiping a battler's states can refresh it
+ * (a plugin's own code for a state's end does), and with no HP left that asks
+ * for its death again, inside the first one. That is still one death.
+ */
+ReactorEvents._dying = new WeakSet();
+
+/** Called as a battler's HP goes from `before` to `after`, before it can die of it. */
+ReactorEvents.noteFatal = function(battler, before, after) {
+    if (after > 0) this._fatal.delete(battler);
+    else if (before > 0) this._fatal.set(battler, this.cause);
+};
+
+/** Why this battler is dying, or has just died. */
+ReactorEvents.causeOfDeath = function(battler) {
+    return this._fatal.has(battler) ? this._fatal.get(battler) : this.cause;
+};
+
+/**
+ * Runs `work` and returns what it returns. Until it is done, `cause` says why
+ * things change. Always put back, also when `work` throws.
+ *
+ * @param {object} cause kind, and the subject, action and item where there are any.
+ * @param {function()} work Runs at once; what it starts for later is not covered.
+ */
+ReactorEvents.during = function(cause, work) {
+    const parent = this.cause;
+    this.cause = {
+        kind: cause.kind,
+        subject: cause.subject || null,
+        action: cause.action || null,
+        item: cause.item || null,
+        parent
+    };
+    try {
+        return work();
+    } finally {
+        this.cause = parent;
+    }
+};
+
+/**
  * How many listeners `name` has right now.
  *
  * @param {string} name

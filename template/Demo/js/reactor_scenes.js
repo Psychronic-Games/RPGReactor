@@ -350,6 +350,9 @@ Scene_Boot.prototype.start = function() {
     Window_Base.installClosedWindowRest();
     // ...and an enemy that thinks ahead does so over whichever plugin runs the turns.
     if (typeof ReactorForesight !== "undefined") ReactorForesight.install();
+    // ...and the event feed says why a battler changed, and whose turn it is, whichever plugin decides it.
+    if (typeof ReactorBattleFeed !== "undefined") ReactorBattleFeed.install();
+    if (typeof ReactorDamageBreakdown !== "undefined") ReactorDamageBreakdown.install();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();

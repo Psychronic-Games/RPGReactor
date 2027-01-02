@@ -47,7 +47,8 @@ if (ReactorFeatures.on("quests")) {
 | `enemyLevels` | Basic | `rrFeatures.enemyLevels` (off) | `DataManager.bridgeEnemyLevels` leaves the enemies as they are, so a level comes only from a plugin, such as a `<Level: x>` note tag | **Level** hidden on Enemies | YEP_EnemyLevels. VisuMZ_0_CoreEngine and VisuMZ_3_EnemyLevels are not listed: they read the **Level** set here. |
 | `enemyForesight` | Basic | `rrFeatures.enemyForesight` (off) | `ReactorForesight` does nothing, so every enemy picks its action by its patterns and ratings as before | **Thinks Ahead %** hidden on Enemies | (none) |
 | `hitAnimations` | Basic | `rrFeatures.hitAnimations` (off) | `ReactorHitAnimations` plays no animation by the result of a hit, rolls no critical early, and adds nothing to a battle's preload | **Hit Animations** section hidden on Skills, Items, Weapons, Enemies and **System 1**, and the **Elements** page hidden | (none) |
-| `hitFrames` | Basic | `rrFeatures.hitFrames` (off) | `ReactorHitFrames` reads no `rrHitFrames`, so hits land when the battle system lands them, and `rrSequenceHits` has no effect | **Hit Frames** box hidden on Animations; the choice for VisuStella action sequences hidden under the tick | (none) |
+| `hitFrames` | Basic | `rrFeatures.hitFrames` (off) | `ReactorHitFrames` reads no `rrHitFrames`, so hits land when the battle system lands them, and `rrSequenceHits` has no effect | **Hit Frames** box hidden on Animations, and the line comparing hits with hit frames on Skills and Items; the choice for VisuStella action sequences hidden under the tick | (none) |
+| `damageBreakdown` | Basic | `rrFeatures.damageBreakdown` (off) | `ReactorDamageBreakdown.install` does nothing, so no damage method is watched. It does nothing outside a playtest either | (the tick is the only switch) | (none) |
 | `mapBattles` | Advanced | `rrFeatures.mapBattles` (on) | `ReactorFight.resolveMode` and `modeInForce` return `classic` | Combat card (`RRTactics.createSection`) hidden on every page | SRPG_core*, AlphaABS*, Alpha_ABS*, QABS, MOG_ChronoEngine |
 | `equipSlotLayouts` | Advanced | `rrFeatures.equipSlotLayouts` (on) | `Game_BattlerBase.slotLayout` returns null and `Game_Actor.fitEquipSlots` sees no layouts, so a Slot Type that picked a layout is Normal | **Types › Slot Layouts** section hidden; the Slot Type trait offers Normal and Dual Wield (a saved choice is kept, by number); `RREquipSlots.layouts` / `layoutFor` find none | VisuMZ_1_ItemsEquipsCore, YEP_EquipCore |
 | `higherLimits` | Advanced | `rrHigherLimits` (off) | `Game_Party.rrHigherLimits` (maxItems, maxGold, the shop's digits) | (the tick is the only switch) | VisuMZ_0_CoreEngine, YEP_CoreEngine, YEP_BaseParamControl |
@@ -55,6 +56,20 @@ if (ReactorFeatures.on("quests")) {
 | `skipTitle` | Advanced | `rrSkipTitle` (off) | The title screen shows as in MZ (`Scene_Boot` reads the flag) | (the tick is the only switch) | \*SkipTitle\*, \*TitleSkip\* |
 
 In the plugin lists, `*` matches anything: `Galv_QuestLog*` matches every plugin whose name starts with `Galv_QuestLog`.
+
+
+## Damage Breakdown
+
+Turn on **Damage Breakdown** to see, in a playtest or a battle test, how each hit came to its number. A panel at the right of the game lists the steps of the newest hit and names the five before it:
+
+- the chances to hit, evade and land a critical;
+- the formula and its result, then each step that changed the value: element, the target's damage and recovery rates, critical, variance, guard, rounding;
+- **Changed in the calculation**, **after the variance**, **before it landed**, **as it landed** or **as it was taken**: what plugins made of it, with the plugins that touched that method. When several did, the one responsible can't be told: the last four loaded are named and the rest counted. A plugin that changes several things at once shows as one step. Without a name, the engine did it, such as the rate of a timed hit;
+- what the target really lost or gained, and any other HP or MP that moved during the hit, such as a drain.
+
+Steps that changed nothing are left out. **Ctrl+F10** hides and shows the panel, and the game remembers it. The panel takes no clicks, and its words are English. In the console, `ReactorDamageBreakdown.print(5)` writes the last five, and `ReactorDamageBreakdown.records` holds the last 50.
+
+It only watches: the damage is worked out once, by the game's own rules, as it is without the panel. Players never see it.
 
 ## Where the settings are stored
 

@@ -149,10 +149,29 @@ test("it multiplies the 3D map's factor, and a plugin that wraps that factor can
     assert.equal(plugin('effect({}, [new Sprite_Enemy(256)])'), 2);
 });
 
+test('actors can have a reference height of their own; until then they use the enemies\'', () => {
+    const of = rrAnimationFit => game({ rrAnimationFit: { actors: true, ...rrAnimationFit } });
+    assert.equal(of({ reference: 200 })('effect({ rrFitTarget: true }, [new Sprite_Actor(200)])'), 1, 'a project from before keeps its sizes');
+    const own = of({ reference: 200, actorReference: 64 });
+    assert.equal(own('effect({ rrFitTarget: true }, [new Sprite_Actor(64)])'), 1);
+    assert.equal(own('sheet({ rrFitTarget: true }, [new Sprite_Actor(128)])'), 2);
+    assert.equal(own('effect({ rrFitTarget: true }, [new Sprite_Enemy(200)])'), 1, 'enemies keep theirs');
+    assert.equal(own('effect({ rrFitTarget: true }, [new Sprite_Actor(6400)])'), 4, 'the limits are shared');
+    assert.equal(own('effect({ rrFitTarget: true, displayType: 1 }, [new Sprite_Enemy(200), new Sprite_Actor(192)])'), 2, 'the average of x1 and x3');
+    assert.equal(game({ rrAnimationFit: { actorReference: 64 } })('effect({ rrFitTarget: true }, [new Sprite_Actor(256)])'), 1, 'actors not fitted');
+    const system = {};
+    assert.equal(Fit.store(system, 'actorReference', '128'), false);
+    Fit.store(system, 'actorReference', '64');
+    Fit.store(system, 'reference', '200');
+    assert.deepEqual(system, { rrAnimationFit: { actorReference: 64, reference: 200 } });
+    Fit.store(system, 'actorReference', '');
+    assert.deepEqual(system, { rrAnimationFit: { reference: 200 } }, 'emptied, it follows Reference Height again');
+});
+
 test('the editor and the game agree on defaults, stored settings and the size given', () => {
     const plain = value => JSON.parse(JSON.stringify(value));
     assert.deepEqual(plain(game()('Sprite_Animation.FIT_DEFAULTS')), Fit.DEFAULTS);
-    for (const rrAnimationFit of [undefined, {}, { reference: 96 }, { min: 200, max: 100 }, { reference: 0, min: 'x' }, { actors: true }]) {
+    for (const rrAnimationFit of [undefined, {}, { reference: 96 }, { min: 200, max: 100 }, { reference: 0, min: 'x' }, { actors: true }, { actors: true, actorReference: 48 }, { reference: 90, actorReference: 0 }]) {
         const system = { rrFeatures: { animationFit: true }, ...(rrAnimationFit ? { rrAnimationFit } : {}) };
         const run = game(system);
         assert.deepEqual(plain(run('Sprite_Animation.fitSettings()')), Fit.settings(system));
@@ -196,14 +215,24 @@ test("the feature's row shows the settings while it is on, and an edit is saved"
     assert.doesNotMatch(page.rowHtml(feature, {}, []), /rr-fit-setting/);
     assert.match(page.rowHtml(feature, system, []), /data-setting="min" value="60"/);
     assert.doesNotMatch(page.rowHtml(ReactorFeatures.get('quests'), system, []), /rr-fit-setting/);
-    const field = (setting, value) => ({ dataset: { setting }, value, addEventListener(type, heard) { this.edit = heard; } });
-    const fields = [field('reference', '128'), field('min', '60'), field('max', '400')];
+    assert.match(page.rowHtml(feature, system, []), /display: none;[^>]*title="An actor this tall/, 'only while actors are fitted');
+    assert.match(page.rowHtml(feature, { ...system, rrAnimationFit: { actors: true } }, []), /display: flex;[^>]*title="An actor this tall/);
+    assert.match(page.rowHtml(feature, system, []), /Battle screen only/);
+    const field = (setting, value) => ({ dataset: { setting }, value, label: { style: {} }, closest() { return this.label; }, addEventListener(type, heard) { this.edit = heard; } });
+    const fields = [field('reference', '128'), field('min', '60'), field('max', '400'), field('actors'), field('actorReference', '128')];
     page.wire({ querySelectorAll: query => (query === '.rr-fit-setting' ? fields : []) }, system);
     fields[1].value = '500';
     fields[1].edit();
     assert.equal(databaseManager.mutationGeneration, 1);
     assert.deepEqual(system.rrAnimationFit, { min: 500 });
     assert.equal(fields[2].value, '500', 'a Largest under Smallest shows what is in force');
+    fields[0].value = '200';
+    fields[0].edit();
+    assert.equal(fields[4].value, '200', 'the actors\' follows');
+    assert.equal(fields[4].label.style.display, 'none');
+    fields[3].checked = true;
+    fields[3].edit();
+    assert.equal(fields[4].label.style.display, 'flex');
 });
 
 test('the preview draws an effect at the size its target gives it', () => {

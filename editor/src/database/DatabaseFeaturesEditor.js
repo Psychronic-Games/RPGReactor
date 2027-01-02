@@ -82,7 +82,7 @@ class DatabaseFeaturesEditor {
                 <input type="checkbox" class="system-checkbox rr-feature-toggle" data-feature="${feature.id}"${enabled ? ' checked' : ''}>
                 <span>${tt(feature.label)}</span>
             </label>
-            <div style="font-size: 11px; color: var(--color-text-muted); margin: 2px 0 0 26px;">${tt(feature.description)}</div>
+            <div style="font-size: 11px; color: var(--color-text-muted); margin: 2px 0 0 26px;">${tt(feature.description)}${feature.battleScreen ? ` ${tt('Battle screen only: not on maps, nor in battles fought on the map.')}` : ''}</div>
             ${feature.choice && enabled ? `<label style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0 26px; font-size: 12px; color: var(--color-text);">
                 <span>${rrEscapeHtml(tt(feature.choice.label))}</span>
                 <select class="rr-select rr-feature-choice" data-feature="${feature.id}" style="min-width: 0; max-width: 100%; font-size: 12px;">${feature.choice.values.map(([value, label]) =>

@@ -11,6 +11,7 @@ const vm = require('node:vm');
 const editorRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(editorRoot, '..');
 const Features = require('../src/ReactorFeatures.js');
+globalThis.ActionRepeats = require('../src/database/ActionRepeats.js');
 const RRHitFrames = require('../src/database/HitFramesField.js');
 
 const read = rel => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -374,4 +375,38 @@ test('the setting is stored only while it is not the default', () => {
     assert.ok(Features.choose('hitFrames', 'sequence', system));
     assert.deepEqual(system, {});
     assert.equal(Features.choiceOf('hitFrames', { rrSequenceHits: 'nonsense' }), 'sequence');
+});
+
+test('a skill whose hits and hit frames differ in number has something to say, and only then', () => {
+    const core = { parameters: {} };
+    const marked = { displayType: 0, rrHitFrames: [6, 14] };
+    const differs = (record, more = {}) => RRHitFrames.countDiffers({ kind: 'skill', animation: marked, core, ...more, record: { id: 5, scope: 1, occasion: 1, repeats: 3, note: '', effects: [], ...record } });
+    assert.deepEqual(differs({}), { min: 3, max: 3, frames: 2 });
+    assert.deepEqual(differs({ repeats: 1 }), { min: 1, max: 1, frames: 2 });
+    assert.deepEqual(differs({ repeats: 2, repeatsMax: 4 }), { min: 2, max: 4, frames: 2 });
+    assert.equal(differs({ repeats: 2 }), null);
+    assert.equal(differs({ repeats: 1, repeatsMax: 2 }), null, 'a range that ends on the last frame');
+    for (const animation of [undefined, {}, { rrHitFrames: [] }]) assert.equal(differs({}, { animation }), null, 'Normal Attack, or no hit frames');
+    for (const scope of [0, 3, 6, 19, 22]) assert.equal(differs({ scope }), null, 'no target, or a swing for each hit');
+    for (const occasion of [2, 3]) assert.equal(differs({ occasion }), null, 'not used in battle');
+    // Without Battle Core an animation shown on each target apart plays again for each hit.
+    assert.equal(differs({}, { core: null }), null);
+    assert.equal(differs({}, { core: null, animation: { frames: [], position: 1, rrHitFrames: [1, 2] } }), null);
+    assert.ok(differs({}, { core: null, animation: { displayType: 1, rrHitFrames: [6, 14] } }));
+    assert.ok(differs({}, { core: null, animation: { frames: [], position: 3, rrHitFrames: [1, 2] } }));
+});
+
+test('an action sequence of the record\'s own says itself when its hits fall', () => {
+    const marked = { displayType: 0, rrHitFrames: [6, 14] };
+    const automatic = { parameters: { 'ActionSequence:struct': JSON.stringify({ 'AutoNotetag:eval': 'true' }) } };
+    const differs = (record, more = {}) => RRHitFrames.countDiffers({ kind: 'skill', animation: marked, core: { parameters: {} }, ...more, record: { id: 5, scope: 1, occasion: 1, repeats: 3, note: '', effects: [], ...record } });
+    const event = { effects: [{ code: 44, dataId: 1 }] };
+    assert.equal(differs({ note: '<Custom Action Sequence>' }), null);
+    assert.ok(differs(event), 'a common event alone is no sequence');
+    assert.equal(differs(event, { core: automatic }), null);
+    assert.equal(differs({ note: '<Common Event: Slash>' }, { core: automatic }), null);
+    assert.ok(differs({ ...event, note: '<Auto Action Sequence>' }, { core: automatic }));
+    assert.equal(differs({}, { presentation: { skills: { 5: { mode: 'sequence', sequenceId: 1 } } } }), null);
+    assert.equal(differs({}, { presentation: { skills: { 5: { mode: 'phases', phases: { execute: { mode: 'sequence', sequenceId: 1 } } } } } }), null);
+    assert.ok(differs({}, { presentation: { skills: { 5: { mode: 'existing' } }, items: { 5: { mode: 'sequence', sequenceId: 1 } } } }));
 });

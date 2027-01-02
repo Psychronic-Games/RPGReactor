@@ -34,7 +34,7 @@ function createRuntime() {
     const log = [];
     vm.runInContext(`
         var Utils = { isOptionValid: () => false };
-        var ReactorEvents = { emit() {} };
+        var ReactorEvents = { emit() {}, _dying: new WeakSet(), noteFatal() {}, causeOfDeath: () => null };
         var ImageManager = { loadFace() {}, loadPicture() {} };
         var $dataSystem = { switches: ['', 'S1'], variables: ['', 'V1', 'V2'], rrCommonEventHooks: {} };
         var $dataCommonEvents = [null];

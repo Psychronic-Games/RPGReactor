@@ -38,7 +38,7 @@ function battlerFor({ states = [], refuse = null } = {}) {
     const emitted = [];
     const context = {
         Game_Battler: function() {},
-        ReactorEvents: { emit: (name, payload) => emitted.push({ name, payload }) },
+        ReactorEvents: { _fatal: new WeakMap(), _dying: new WeakSet(), causeOfDeath: () => null, emit: (name, payload) => emitted.push({ name, payload }) },
         console,
     };
     vm.runInNewContext(methodSource('Game_Battler', 'addState'), context);
@@ -54,6 +54,7 @@ function battlerFor({ states = [], refuse = null } = {}) {
         pushBlockedState: id => battler.blocked.push(id),
     };
     battler.isStateAddable = () => true;
+    battler.deathStateId = () => 1;
     battler.isStateAffected = id => battler._states.includes(id);
     battler.addNewState = id => {
         battler.calls.addNewState.push(id);

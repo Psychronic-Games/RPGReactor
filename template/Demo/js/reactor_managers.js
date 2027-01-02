@@ -5886,6 +5886,7 @@ BattleManager.endAction = function() {
         ReactorCommonEventHooks.run("postAction", { subject: this._subject, action: this._action });
     }
     ReactorEvents.emit("actionEnd", { subject: this._subject });
+    if (typeof ReactorBattleFeed !== "undefined") ReactorBattleFeed.actionEndSent = true;
     this._logWindow.endAction(this._subject);
     this._phase = "turn";
     if (this._subject.numActions() === 0) {
@@ -6211,6 +6212,7 @@ PluginManager._commands = {};
 
 PluginManager.setup = function(plugins) {
     if (typeof Game_Map !== "undefined" && Game_Map.keepStockEventUpdates) Game_Map.keepStockEventUpdates();
+    if (typeof ReactorDamageBreakdown !== "undefined") ReactorDamageBreakdown.note();
     for (const plugin of plugins) {
         const pluginName = Utils.extractFileName(plugin.name);
         // The built-in implementation replaces the former opt-in plugin. Keep
@@ -6248,6 +6250,7 @@ PluginManager.loadScript = function(filename) {
     script.addEventListener("load", () => {
         const paint = typeof Tilemap !== "undefined" && Tilemap.ChunkPaint;
         if (paint && paint.note) paint.note(paint.scriptName(url));
+        if (typeof ReactorDamageBreakdown !== "undefined") ReactorDamageBreakdown.note(Utils.extractFileName(filename));
     });
     document.body.appendChild(script);
 };
