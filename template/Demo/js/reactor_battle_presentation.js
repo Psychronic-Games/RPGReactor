@@ -1357,9 +1357,10 @@
             this._reactorRoomLoading=false;
             if(config?.type==='room'&&config.mapId>0){this._reactorRoomLoading=true;this._reactorRoomToken={};const token=this._reactorRoomToken;
                 P.createRoom(this,config,token).catch(P.warn).finally(()=>{if(this._reactorRoomToken===token)this._reactorRoomLoading=false;});}
+            else P.dropAhead();
         };
         Scene_Battle.prototype.isReady=function(){return !this._reactorRoomLoading&&ready.call(this);};
-        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.dropCarried(this._spriteset);P.cancelStates(this._spriteset,true);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
+        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.dropCarried(this._spriteset);P.cancelStates(this._spriteset,true);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();if(typeof Reactor3D!=='undefined')Reactor3D.StandingMap?.settle();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
         const updateSprites=Spriteset_Battle.prototype.update;
         Spriteset_Battle.prototype.update=function(){updateSprites.call(this);P.updateStates(this);if(this._reactorRoom){P.updateCarried(this);P.updateRoom(this);}else for(const update of this._rrSequenceVisualUpdates||[])update();};
         PluginManager.registerCommand('RPGReactor','BattleSequenceSkip',()=>{const player=BattleManager._reactorSequence;if(player){player.skip();while(player.adapter.pendingImpact)player.adapter.resolveNext();}});
@@ -1470,16 +1471,76 @@
         out.cameraSource='custom';
         return out;
     };
+    /**
+     * A 3D Battle Room is begun while the map's transition into the battle still plays (Scene_Map.launchBattle): the
+     * fighters, what they carry and their programs, and for a room on a map of its own that map's world too, a few
+     * milliseconds a frame. The battle takes it as far as it has come (createRoom). It had all been made after the
+     * transition, behind a black screen. (WebGPU: WebGL has no way to ready programs beside the map.)
+     */
+    P.ahead=null;
+    P.beginAhead=function(){
+        P.dropAhead();
+        const R=root.Reactor3D;if(!R?.isWebGPU?.()||!R.isLoaded?.()||!R.acquireViewport?.()?.isWebGPU?.()||R.battleRoomShared===false)return;
+        const config=P.resolveRoom(P.settings?.troops?.[$gameTroop?._troopId]);
+        if(config?.type!=='room'||!(config.mapId>0)||config.projection==='2d')return;
+        const ahead=P.ahead={key:P.aheadKey(config),room:null,work:null,failed:false};
+        ahead.work=P.buildAhead(ahead,config).catch(error=>{ahead.failed=true;P.warn(error);});
+    };
+    P.aheadKey=config=>[$gameTroop._troopId,config.mapId,!!config.here].join(':');
+    P.dropAhead=function(){const ahead=P.ahead;P.ahead=null;if(ahead){ahead.failed=true;ahead.room?.dispose();}};
+    P.buildAhead=async function(ahead,config){
+        // (After the frame that starts the transition, which has the picture of the map to cut up.)
+        await new Promise(done=>setTimeout(done,30));if(ahead.failed)return;
+        const R=root.Reactor3D,map=config.here?$dataMap:await P.roomMap(config.mapId);if(ahead.failed)return;
+        const room=ahead.room=new ReactorBattleRoomView(map,$dataTilesets[map.tilesetId],JSON.parse(JSON.stringify(config)),P.assets);
+        room.ahead=true;
+        if(config.here)room.shelf();else await room.build();
+        const carried=[];
+        for(const [group,members] of [['actor',$gameParty.battleMembers()],['enemy',$gameTroop.members()]])for(let i=0;i<members.length;i++){
+            await room.breathe();if(room.disposed)return;
+            const spec=P.battlerModel(members[i]);
+            if(spec)await room.addModel(group+':'+i,spec,{...B.position(room.settings,group==='actor'?'actors':'enemies',i),layer:group==='actor'?1:0});
+            if(P.settings?.carryWeapons!==false&&!members[i].isDead?.())for(let hand=0;hand<2;hand++){const want=P.carryStep(members[i],hand),held=want&&R.databaseModelSpec('weapons',want.weaponId);if(held)carried.push(held);}
+        }
+        for(let i=0;i<carried.length;i++){await room.breathe();if(room.disposed)return;await room.addModel('ahead:'+i,carried[i],{x:0,y:0,z:0});}
+        // (Once the battle has it, its own warming does the rest: warmArrival.)
+        while(!room.hurry&&!room.disposed&&!R.WebGPU.Warmup.ahead(room.renderer,room.scene,room.camera))await room.breathe();
+    };
+    /** The room begun for this battle, finished as far as it goes, or null. */
+    P.takeAhead=async function(config){
+        const ahead=P.ahead;if(!ahead)return null;
+        if(!ahead.room||ahead.key!==P.aheadKey(config)){P.dropAhead();return null;}
+        P.ahead=null;ahead.room.hurry=true;await ahead.work;
+        if(ahead.failed||ahead.room.disposed){ahead.room.dispose();return null;}
+        const room=ahead.room;room.settings=JSON.parse(JSON.stringify(config));
+        // What no fighter turns out to carry is not seen.
+        for(const [key,record] of room.models)if(key.startsWith('ahead:')&&record.object)record.object.visible=false;
+        return room;
+    };
+    P.battlerModel=battler=>battler.isActor()?Reactor3D.actorSlotSpec(battler.actorId(),'battler'):Reactor3D.databaseModelSpec('enemies',battler.enemyId());
+    P.roomMap=async function(mapId){
+        const name='data/Map'+String(mapId).padStart(3,'0'),map=await P.json(name+'.json');
+        map.reactor3d=await P.json(name+'.r3d.json',true)||{};return map;
+    };
     P.createRoom=async function(scene,config,token){
+        const begun=await P.takeAhead(config);
+        if(scene._reactorRoomToken!==token){begun?.dispose();return;}
         const reuseCurrent=Boolean(config.here&&typeof $dataMap!=='undefined'&&$dataMap&&typeof $gameMap!=='undefined'&&$gameMap&&$gameMap.mapId()===config.mapId);
         let map;
         if(reuseCurrent){const base=Reactor3D?.PROP_EVENT_BASE||10000;map={...$dataMap,events:($dataMap.events||[]).map(e=>e&&(e.id>=base||e._reactorProp)?null:e)};}
-        else{map=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.json');map.reactor3d=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.r3d.json',true)||{};}
+        else map=begun?begun.map:await P.roomMap(config.mapId);
         Reactor3D.ensureLoaded();const until=Date.now()+20000;while(!Reactor3D.isLoaded()){if(Date.now()>until)throw Error('3D libraries did not load');await new Promise(r=>setTimeout(r,30));}
-        if(scene._reactorRoomToken!==token)return;
-        const room=new ReactorBattleRoomView(map,$dataTilesets[map.tilesetId],JSON.parse(JSON.stringify(config)),P.assets);
+        if(scene._reactorRoomToken!==token){begun?.dispose();return;}
+        // Fought on the map being played: in its own world, as it stands (Reactor3D.StandingMap), where there is one.
+        const standing=reuseCurrent&&config.projection!=='2d'&&Reactor3D.battleRoomShared!==false&&Reactor3D.StandingMap?Reactor3D.StandingMap.take():null;
+        if(standing)map=$dataMap;
+        const room=begun||new ReactorBattleRoomView(map,$dataTilesets[map.tilesetId],JSON.parse(JSON.stringify(config)),P.assets);
+        const built=!!begun&&!!begun.world;room.ahead=false;
+        room.map=map;room.standing=standing;
         P.preloadBattleModels();
-        try{await room.build();if(scene._reactorRoomToken!==token){room.dispose();return;}
+        // (A world built beside the map's: its reflections start now, as a new map's do.)
+        if(built&&Reactor3D.Reflections){room.hostReflections=Reactor3D.Reflections.wanted;Reactor3D.Reflections.reset();Reactor3D.Reflections.wanted=!!room.shines;}
+        try{if(!built)await room.build();if(scene._reactorRoomToken!==token){room.dispose();return;}
             if(Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();Reactor3D.ShaderWarmup.unseenUntil=Math.max(Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
             const ss=scene._spriteset;room.resize(Graphics.width,Graphics.height);
             // A room on the game's context is shown by its view's pass sprite, held in a container that stays at the
@@ -1506,7 +1567,7 @@
                         const key=(actor?'actor:':'enemy:')+index;
                         bSprite._reactorRoomKey=key;
                         if(!bSprite._reactorRoomPosition)bSprite._reactorRoomPosition={...B.position(room.settings,actor?'actors':'enemies',index),layer:actor?1:0};
-                        const spec=actor?Reactor3D.actorSlotSpec(battler.actorId(),'battler'):Reactor3D.databaseModelSpec('enemies',battler.enemyId());
+                        const spec=P.battlerModel(battler);
                         if(spec)battlerLoads.push(Promise.resolve(room.addModel(key,spec,bSprite._reactorRoomPosition)).catch(()=>{}));
                     }
                     if(battlerLoads.length){
@@ -1565,6 +1626,8 @@
         if(typeof root!=='undefined'&&root.Reactor3D?.ShaderWarmup){const now=typeof performance!=='undefined'?performance.now():Date.now();root.Reactor3D.ShaderWarmup.unseenUntil=Math.max(root.Reactor3D.ShaderWarmup.unseenUntil||0,now+2500);}
         scene._reactorRoomToken={};const token=scene._reactorRoomToken;
         old.dispose();ss._reactorRoom=null;
+        // (A standing world draws wrong on the new context too: this room is built on its own.)
+        {const S=Reactor3D.StandingMap;if(S?.parked)S.drop(S.parked);}
         const sprite=ss._reactorRoomSprite;sprite?.removeFromParent();sprite?._rrPass?.destroy();sprite?.destroy();ss._reactorRoomSprite=null;
         P.createRoom(scene,config,token).catch(P.warn);
     };

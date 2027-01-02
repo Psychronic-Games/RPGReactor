@@ -808,8 +808,8 @@ test('flat shadows blend over a colour-bearing opaque core', () => {
         'the colour pass does not cut partially transparent footing shadows');
     assert.match(source, /const opaqueCore = group\.billboard[\s\S]*new THREE\.MeshBasicMaterial/,
         'flat geometry receives the same opaque colour core as billboards');
-    assert.deepEqual(source.match(/\w+\.colorWrite = false/g), ['depth.colorWrite = false'],
-        'no colorless prepass may punch the destination out from under a shadow; the one that writes no colour is the shadow caster, drawing into the atlas');
+    assert.deepEqual(source.match(/\w+\.colorWrite = false/g), ['depth.colorWrite = false', 'maskMat.colorWrite = false'],
+        'no colorless prepass may punch the destination out from under a shadow; only the shadow caster and post-render silhouette stencil mask write no colour');
 });
 
 test('multi-cell foliage gap fill stays faint and owns no opaque depth', () => {

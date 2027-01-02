@@ -688,6 +688,9 @@
         const glow = (layer.glow || 0) > 0;
         if (glow) material.__reactorGlowTip = true;
         material.userData.rrFoliage = own;
+        material.userData.rrBladeKind = layer.kind;
+        // (Not listed: a material's own data is copied as text when it is cloned.)
+        Object.defineProperty(material.userData, "rrBladePlace", { value: place || null, enumerable: false });
         material.onBeforeCompile = function(shader) {
             const shared = R.foliageUniforms();
             for (const key of Object.keys(shared)) shader.uniforms[key] = shared[key];
@@ -789,6 +792,18 @@
         return lodNow;
     };
 
+    /**
+     * The plants' clock, once a screen refresh: every pass of a frame has them in one place, or what is drawn of them
+     * twice (their marks for the outline, `bladeMark`) falls beside the first.
+     */
+    let ticked = false;
+    const untick = () => { ticked = false; };
+    function tick() {
+        if (ticked) return;
+        R.foliageUniforms().rrFolTime.value = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
+        if (typeof requestAnimationFrame === "function") { ticked = true; requestAnimationFrame(untick); }
+    }
+
     /** Before a chunk draws: its share of clumps for the eye's distance, the eye and the clock set once a frame. */
     function beforeChunk(renderer, scene, camera) {
         const u = R.foliageUniforms(), group = this.parent;
@@ -804,7 +819,7 @@
             u.rrFolView.value.copy(eye.world).applyMatrix4(eye.inverse);
             const lod = lodOf();
             u.rrFolLod.value.set(lod.near, lod.far, lod.scale, 0.06);
-            u.rrFolTime.value = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
+            tick();
         }
         const info = this.userData.rrFoliageChunk;
         if (!info) return;
@@ -822,7 +837,7 @@
      * blades' chunks are hidden past the fade: the bushes stood still then, and jumped when grass came back.
      */
     function beforeBush() {
-        R.foliageUniforms().rrFolTime.value = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
+        tick();
     }
 
     const templates = {};
@@ -871,6 +886,54 @@
             owner[name].__rrFoliage = true;
         }
     }
+
+    /**
+     * The blades that may stand between the eye and the player, each chunk handed to `mark`: grass is no cover, and the
+     * outline of a player behind something is not drawn through it (XRaySilhouette, WGPU.Silhouette). Bushes are cover.
+     */
+    R.bladesBefore = function(scene, camera, px, pz, mark) {
+        const eye = camera.matrixWorld.elements, ex = eye[12], ez = eye[14], room = 1.5;
+        for (const group of liveGroups) {
+            let top = group, shown = true;
+            while (top.parent) { shown = shown && top.visible; top = top.parent; }
+            if (!shown || top !== scene) continue;
+            const at = group.matrixWorld.elements;
+            for (const mesh of group.children) {
+                const info = mesh.visible ? mesh.userData.rrFoliageChunk : null;
+                if (!info) continue;
+                // Whether the line from the eye to the player crosses the chunk's tiles.
+                let from = 0, to = 1;
+                for (const [a, b, low, high] of [[ex, px, info.x0 + at[12] - room, info.x1 + at[12] + room], [ez, pz, info.z0 + at[14] - room, info.z1 + at[14] + room]]) {
+                    const d = b - a;
+                    if (Math.abs(d) < 1e-6) { if (a < low || a > high) to = -1; continue; }
+                    const t0 = (low - a) / d, t1 = (high - a) / d;
+                    from = Math.max(from, Math.min(t0, t1)); to = Math.min(to, Math.max(t0, t1));
+                }
+                if (from <= to) mark(mesh);
+            }
+        }
+    };
+
+    /** Before a chunk's mark draws: its own map's eye again (a neighboring map's plants may have drawn last). */
+    R.beforeBladeMark = function(blades, renderer, scene, camera) {
+        beforeChunk.call(blades, renderer, scene, camera);
+    };
+
+    /** WebGL2: `mask` (XRaySilhouette's) with a layer's blades bent and thinned as the layer's own material has them. */
+    const bladeMarks = new WeakMap();
+    R.bladeMark = function(material, mask) {
+        let mat = bladeMarks.get(material);
+        if (mat) return mat;
+        mat = mask.clone();
+        const kind = material.userData.rrBladeKind, place = material.userData.rrBladePlace, own = material.userData.rrFoliage;
+        mat.onBeforeCompile = function(shader) {
+            Object.assign(shader.uniforms, R.foliageUniforms(), place || {}, own);
+            shader.vertexShader = FOLIAGE_VERTEX + "\n" + shader.vertexShader.replace("#include <begin_vertex>", foliageBody(kind));
+        };
+        mat.customProgramCacheKey = () => "reactor3d-foliage-mark-" + kind;
+        bladeMarks.set(material, mat);
+        return mat;
+    };
 
     /** One chunk of one layer, as an instanced mesh; null when nothing grows there. */
     R.MapScene.prototype.foliageChunkMesh = function(mapData, layer, index, cx, cy) {

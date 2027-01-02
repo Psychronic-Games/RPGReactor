@@ -2669,6 +2669,15 @@ Reactor3D.previewPieces = function(pieces, mapData, at) {
 };
 
 Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
+    const steps = this.pieceGeometrySteps(pieces, mapData, indexed);
+    for (;;) { const step = steps.next(); if (step.done) return step.value; }
+};
+
+/**
+ * pieceGeometry, resting after each piece: a maker with little time (layQueuedPieces) stops there and goes on
+ * in a later frame. One chunk's worth of a material held a frame for up to 16 ms on a fast machine.
+ */
+Reactor3D.pieceGeometrySteps = function* (pieces, mapData, indexed) {
     const rocks = pieces.filter(piece => piece.kind === "rock");
     const out = { positions: [], uvs: [], colors: [], normals: rocks.length ? null : [], indices: indexed && !rocks.length ? [] : null };
     const index = mapData ? this.pieceIndex(mapData) : null;
@@ -2726,6 +2735,7 @@ Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
                 if (piece.rise) out.positions[i + 1] = bottom + (out.positions[i + 1] - bottom) * piece.rise;
             }
         }
+        yield;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(out.positions), 3));
@@ -3924,15 +3934,16 @@ Reactor3D._packMaterialDetail = function(normal, rough, maxSize) {
     const canFlip = !!(typeof context.save === "function" && typeof context.translate === "function" && typeof context.scale === "function" && typeof context.restore === "function");
     // Flip bottom-up on the 2D canvas when supported so getImageData rows already match Three.js DataTexture row order.
     const read = image => {
+        const src = (image && image.__rrBitmap) || image;
         context.clearRect(0, 0, w, h);
         if (canFlip) {
             context.save();
             context.translate(0, h);
             context.scale(1, -1);
-            context.drawImage(image, 0, 0, w, h);
+            context.drawImage(src, 0, 0, w, h);
             context.restore();
         } else {
-            context.drawImage(image, 0, 0, w, h);
+            context.drawImage(src, 0, 0, w, h);
         }
         return context.getImageData(0, 0, w, h).data;
     };
@@ -4018,8 +4029,10 @@ Reactor3D.MapScene.prototype.materialDetail = function(name, load) {
     if (detail.maps) {
         const bitmaps = [normal, rough].filter(Boolean);
         const imageOf = bitmap => (bitmap ? bitmap.image || bitmap.canvas || null : null);
-        const pack = () => {
-            if (this._build !== build || !bitmaps.every(b => !(b.isReady && !b.isReady()) && imageOf(b))) return;
+        let detailPacked = false;
+        const runPack = () => {
+            if (detailPacked || this._build !== build || !bitmaps.every(b => !(b.isReady && !b.isReady()) && imageOf(b))) return;
+            detailPacked = true;
             let texture = null;
             try {
                 texture = Reactor3D.packMaterialDetail(imageOf(normal), imageOf(rough), Reactor3D.MATERIAL_DETAIL_SIZE[Reactor3D.isWeakGpu() ? "weak" : "full"]);
@@ -4036,6 +4049,29 @@ Reactor3D.MapScene.prototype.materialDetail = function(name, load) {
             if (!Reactor3D._activeDetails) Reactor3D._activeDetails = new Set();
             Reactor3D._activeDetails.add(detail);
             if (this._layeredPieces) { this._layeredPieces.detailDirty = true; if (this._drawBatches) this._drawBatches.tick = -1; }
+        };
+        const pack = () => {
+            if (detailPacked || this._build !== build || !bitmaps.every(b => !(b.isReady && !b.isReady()) && imageOf(b))) return;
+            const nowP = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const unseenP = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowP);
+            if (!unseenP && typeof requestAnimationFrame === "function") {
+                const q = Reactor3D._groundPackQueue || (Reactor3D._groundPackQueue = []);
+                q.push(runPack);
+                if (q.length === 1) {
+                    const pumpDet = () => {
+                        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+                        const FB = Reactor3D.FrameBudget;
+                        if (FB && !FB.canRun("groundPack", 0.5)) { if (q.length) requestAnimationFrame(pumpDet); return; }
+                        const task = q.shift();
+                        if (task) task();
+                        if (FB) FB.spend("groundPack", (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+                        if (q.length) requestAnimationFrame(pumpDet);
+                    };
+                    requestAnimationFrame(pumpDet);
+                }
+            } else {
+                runPack();
+            }
         };
         for (const bitmap of bitmaps) if (bitmap.isReady && !bitmap.isReady() && typeof bitmap.addLoadListener === "function") bitmap.addLoadListener(pack);
         pack();
@@ -5074,6 +5110,13 @@ self.onmessage = async (ev) => {
         return true;
     },
 
+    // (Named here, not written where the arrays are made: a function made there holds the array made before it, and that
+    // one the one before: every array of every map visited stayed in memory, 2027-01-01.)
+    _albedoSent(texture) { if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && texture.image) texture.image.data = null; },
+    _detailSent(texture) { if (texture.image) texture.image.data = null; },
+    /** An array let go of: a program kept for later maps may still know it, never its pixels. */
+    _arrayGone(event) { if (event.target.image) event.target.image.data = null; },
+
     syncTextures(mapScene) {
         const lp = mapScene._layeredPieces;
         if (!lp || !lp.list.length) return;
@@ -5121,7 +5164,8 @@ self.onmessage = async (ev) => {
             arr.minFilter = THREE.LinearMipmapLinearFilter;
             arr.generateMipmaps = true;
             arr.flipY = false;
-            arr.onUpdate = () => { if (!(Reactor3D.isWebGPU && Reactor3D.isWebGPU()) && arr.image) arr.image.data = null; };
+            arr.onUpdate = this._albedoSent;
+            arr.addEventListener("dispose", this._arrayGone);
             arr.needsUpdate = true;
             lp.albedo = arr;
             lp.albedoCount = count;
@@ -5153,19 +5197,24 @@ self.onmessage = async (ev) => {
                     if (cached && cached.size === detSize && cached.bytes && cached.bytes.byteLength === layerBytes) {
                         data.set(cached.bytes, off);
                     } else {
-                        if (!ctx) {
-                            const canvas = this._canvas(detSize);
-                            ctx = canvas.getContext("2d", { willReadFrequently: true });
+                        // Pure-CPU downscale of Uint8Array detail map (~1 ms vs 40+ ms DOM canvas putImageData/getImageData stall!).
+                        const sw = img.width, sh = img.height, sData = img.data;
+                        const out = this.CACHE_LAYERS ? new Uint8Array(layerBytes) : null;
+                        const dst = out || data;
+                        const dstBase = out ? 0 : off;
+                        const sxScale = sw / detSize, syScale = sh / detSize;
+                        for (let y = 0; y < detSize; y++) {
+                            const sy = Math.min(sh - 1, Math.floor((y + 0.5) * syScale));
+                            const sRow = sy * sw * 4, dRow = dstBase + y * detSize * 4;
+                            for (let x = 0; x < detSize; x++) {
+                                const sx = Math.min(sw - 1, Math.floor((x + 0.5) * sxScale));
+                                const si = sRow + sx * 4, di = dRow + x * 4;
+                                dst[di] = sData[si]; dst[di + 1] = sData[si + 1]; dst[di + 2] = sData[si + 2]; dst[di + 3] = sData[si + 3];
+                            }
                         }
-                        const tmp = document.createElement("canvas");
-                        tmp.width = img.width; tmp.height = img.height;
-                        tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
-                        ctx.clearRect(0, 0, detSize, detSize);
-                        ctx.drawImage(tmp, 0, 0, detSize, detSize);
-                        const pixels = ctx.getImageData(0, 0, detSize, detSize).data;
-                        data.set(pixels, off);
-                        if (this.CACHE_LAYERS) {
-                            this._detailCache.set(img, { size: detSize, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                        if (out) {
+                            data.set(out, off);
+                            this._detailCache.set(img, { size: detSize, bytes: out });
                         }
                     }
                     anyDetail = true;
@@ -5183,7 +5232,8 @@ self.onmessage = async (ev) => {
                 arr.minFilter = THREE.LinearMipmapLinearFilter;
                 arr.generateMipmaps = true;
                 arr.flipY = false;
-                arr.onUpdate = () => { if (arr.image) arr.image.data = null; };
+                arr.onUpdate = this._detailSent;
+                arr.addEventListener("dispose", this._arrayGone);
                 arr.needsUpdate = true;
                 lp.detail = arr;
                 lp.uniforms.rrPieceDetails.value = arr;
@@ -5468,9 +5518,11 @@ Reactor3D.DrawBatches = {
         if (renderer) this.watch(renderer);
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()), started = clock();
         const unseenWarm = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > started);
+        const weakGpuB = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
         const FB = Reactor3D.FrameBudget;
-        if (!unseenWarm && FB && !FB.canRun("drawBatches", 0.5)) return;
-        const ownMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
+        if (!unseenWarm && FB && !FB.canRun("drawBatches", weakGpuB ? 1.2 : 0.5)) return;
+        const liveMs = weakGpuB ? Math.min(this.BUILD_MS, 1.2) : this.BUILD_MS;
+        const ownMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : liveMs;
         const buildMs = !unseenWarm && FB ? FB.budgetFor("drawBatches", ownMs) : ownMs;
         const shared = { started, buildMs, made: 0 };
         for (const mapScene of this._scenes) this.flushScene(mapScene, shared);
@@ -6124,10 +6176,12 @@ Reactor3D.MapScene.prototype.layQueuedPieces = function(budget) {
     const start = clock();
     const limit = budget || 0;
     let laidAny = false;
+    // The index every piece asks of its neighbors, a part at a time too.
+    if (limit > 0 && queue.mapData && !Reactor3D.stepPieceIndex(queue.mapData, limit)) return false;
     while (queue.active || queue.chunks.length) {
         if (!queue.active) {
             const [key, byMaterial] = queue.chunks.shift();
-            if (limit > 0 && byMaterial && byMaterial.size > 1) {
+            if (limit > 0 && byMaterial && byMaterial.size) {
                 queue.active = { key, lists: Array.from(byMaterial.values()), index: 0 };
             } else {
                 this.layPieceChunk(key, byMaterial, queue.mapData, queue.load);
@@ -6138,8 +6192,15 @@ Reactor3D.MapScene.prototype.layQueuedPieces = function(budget) {
         }
         const act = queue.active;
         while (act.index < act.lists.length) {
-            const list = act.lists[act.index++];
-            this.addPieceChunkMesh(act.key, list[0].material, Reactor3D.pieceSurface(list[0]), Reactor3D.pieceGeometry(list, queue.mapData, true), queue.load);
+            const list = act.lists[act.index];
+            const making = act.making || (act.making = Reactor3D.pieceGeometrySteps(list, queue.mapData, true));
+            let made = making.next();
+            while (!made.done) {
+                if (limit > 0 && clock() - start >= limit) return false;
+                made = making.next();
+            }
+            act.making = null; act.index++;
+            this.addPieceChunkMesh(act.key, list[0].material, Reactor3D.pieceSurface(list[0]), made.value, queue.load);
             laidAny = true;
             if ((act.index < act.lists.length || queue.chunks.length) && clock() - start >= limit) {
                 if (act.index >= act.lists.length) queue.active = null;
@@ -7761,6 +7822,7 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
     // Draw bottom-up directly on the 2D canvas when supported so getImageData matches Three.js DataArrayTexture row order
     // (keeping normal map green upright) and packs via native TypedArray.set instead of JS per-pixel row flips.
     const read = image => {
+        const src = (image && image.__rrBitmap) || image;
         if (!canvas) {
             canvas = document.createElement("canvas"); canvas.width = side; canvas.height = side;
             context = canvas.getContext("2d", { willReadFrequently: true });
@@ -7771,10 +7833,10 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
             context.save();
             context.translate(0, side);
             context.scale(1, -1);
-            context.drawImage(image, 0, 0, side, side);
+            context.drawImage(src, 0, 0, side, side);
             context.restore();
         } else {
-            context.drawImage(image, 0, 0, side, side);
+            context.drawImage(src, 0, 0, side, side);
         }
         return context.getImageData(0, 0, side, side).data;
     };
@@ -7909,8 +7971,10 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
         const normal = companion(name + Reactor3D.MATERIAL_NORMAL), rough = companion(name + Reactor3D.MATERIAL_ROUGH);
         if (normal || rough) {
             if (!shared.detail) { shared.detail = layers(false, sharing); for (const user of shared.users) user.detail = shared.detail; }
+            let detailPacked = false;
             const pack = () => {
-                if (![normal, rough].filter(Boolean).every(ready)) return;
+                if (detailPacked || ![normal, rough].filter(Boolean).every(ready)) return;
+                detailPacked = true;
                 try {
                     const n = normal ? read(imageOf(normal)).slice() : null, r = rough ? read(imageOf(rough)).slice() : null;
                     storeDetail(shared.detail, layer, n, r);

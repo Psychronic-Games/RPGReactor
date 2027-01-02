@@ -4447,6 +4447,9 @@
 
     Window_ReactorUIList.prototype.drawActorPanelParts = function(actor, rect, bitmap, behind) {
         const node=this._uiNode, ctx=bitmap.context;
+        // One for the window, so a picture still loading redraws it once however many parts show it (`whenReady` keeps
+        // each function once): made per part, a party's panel was painted dozens of times over as a battle began.
+        const redraw=this._uiRedraw ||= ()=>{if(!this.destroyed&&this.contents)this.refresh();};
         bitmap.fontSize=this.contents.fontSize;
         const elements=ReactorUI.actorPanelLayout(node,rect.width,rect.height,bitmap.fontSize);
         const active=ReactorUI.isActiveActor(actor);
@@ -4496,11 +4499,11 @@
             } else {
                 const data=element.gauge?ReactorUI.actorGaugeData(actor,element.gauge,element):null;
                 const numberText=!data?'':element.valueFormat==='percent'?String(Math.round(data.rate*100)):element.valueFormat==='current'?String(data.value):data.value+'/'+data.max;
-                if(element.kind==='gauge' && element.meterImage && ReactorUI.drawImageMeter(bitmap,r,element.meterImage,data.rate,()=>{if(!this.destroyed&&this.contents)this.refresh();},element.meterRows,data.rate)) {
+                if(element.kind==='gauge' && element.meterImage && ReactorUI.drawImageMeter(bitmap,r,element.meterImage,data.rate,redraw,element.meterRows,data.rate)) {
                     // drawn from the picture
                 } else if(element.kind==='gauge') {
                     ReactorUI.drawActorGauge(ctx,r,element,data.rate,[data.color,data.color2,ColorManager.gaugeBackColor()]);
-                } else if(element.kind==='value' && element.numberImage && ReactorUI.drawImageNumber(bitmap,r,element.numberImage,numberText,element.align,()=>{if(!this.destroyed&&this.contents)this.refresh();})) {
+                } else if(element.kind==='value' && element.numberImage && ReactorUI.drawImageNumber(bitmap,r,element.numberImage,numberText,element.align,redraw)) {
                     // drawn from the digit sheet
                 } else {
                     let label=element.kind==='value'?(element.valueFormat==='percent'?Math.round(data.rate*100)+'%':element.valueFormat==='current'?String(data.value):data.value+' / '+data.max)
@@ -4510,7 +4513,7 @@
                     // drawTextEx on the list itself resets the authored font.
                     const renderer=ReactorUI.gaugeLabelRenderer({bitmap,textHeight:()=>r.height,
                         setupLabelFont:()=>{this.resetFontSettings(); bitmap.fontSize=element.fontSize; if(element.color) bitmap.textColor=element.color;},
-                        redraw:()=>{if(!this.destroyed&&this.contents)this.refresh();}});
+                        redraw});
                     const measured=renderer.textSizeEx(label).width;
                     const x=r.x+(element.align==='right'?Math.max(0,r.width-measured):element.align==='center'?Math.max(0,(r.width-measured)/2):0);
                     renderer.drawTextEx(label,x,r.y,r.width);

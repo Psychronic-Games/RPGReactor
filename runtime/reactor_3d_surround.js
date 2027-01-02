@@ -991,7 +991,7 @@
 
         const rings = R.surroundRings(D, styles.includes("cliffs"));
         const ids = rings.map(() => new Int32Array(n).fill(-1));
-        const positions = [], uvs = [], fade = [], rayOf = [], ringOf = [];
+        const positions = [], uvs = [], fade = [];
         const c = { d: 0, D, x: 0, z: 0, h0: 0, hC: 0, slope: 0, level: sea, mean, low };
         // `origin`: where this map lies in the world it is one map of, so the hills of two maps side by side are the same hills.
         const originX = options.origin ? Number(options.origin.x) || 0 : 0, originZ = options.origin ? Number(options.origin.z) || 0 : 0;
@@ -1031,7 +1031,6 @@
                 positions.push(x, k === 0 ? heights[i] : heightAt(i, ring.d), z);
                 uvs.push(x / W, 1 - z / H);
                 fade.push(surround.haze * smooth(D * 0.45, D * 0.98, ring.d));
-                rayOf.push(i); ringOf.push(k);
             }
         }
         const index = [];
@@ -1111,16 +1110,21 @@
     /** Smooth normals from the triangles (each weighted by its area). */
     R.surroundNormals = function(positions, index) {
         const normals = new Float32Array(positions.length);
-        for (let t = 0; t < index.length; t += 3) {
+        for (let t = 0, len = index.length; t < len; t += 3) {
             const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
-            const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
-            const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+            const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
+            const ux = positions[b] - ax, uy = positions[b + 1] - ay, uz = positions[b + 2] - az;
+            const vx = positions[c] - ax, vy = positions[c + 1] - ay, vz = positions[c + 2] - az;
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            for (const i of [a, b, c]) { normals[i] += nx; normals[i + 1] += ny; normals[i + 2] += nz; }
+            normals[a] += nx; normals[a + 1] += ny; normals[a + 2] += nz;
+            normals[b] += nx; normals[b + 1] += ny; normals[b + 2] += nz;
+            normals[c] += nx; normals[c + 1] += ny; normals[c + 2] += nz;
         }
-        for (let i = 0; i < normals.length; i += 3) {
-            const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
-            normals[i] /= l; normals[i + 1] /= l; normals[i + 2] /= l;
+        for (let i = 0, nlen = normals.length; i < nlen; i += 3) {
+            const nx = normals[i], ny = normals[i + 1], nz = normals[i + 2];
+            const l = Math.hypot(nx, ny, nz) || 1;
+            const inv = 1 / l;
+            normals[i] = nx * inv; normals[i + 1] = ny * inv; normals[i + 2] = nz * inv;
         }
         return normals;
     };
@@ -1208,6 +1212,10 @@
         const sky = this._sky, texture = sky && sky.material && sky.material.map, image = texture && texture.image;
         if (!image || !(image.width > 0) || typeof document === "undefined") return null;
         if (this._surroundHorizon && this._surroundHorizon.image === image) return this._surroundHorizon.colour;
+        if (image.__rrSurroundHorizonColour) {
+            this._surroundHorizon = { image, colour: image.__rrSurroundHorizonColour };
+            return image.__rrSurroundHorizonColour;
+        }
         const sampleFrom = src => {
             const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(32, 32) : document.createElement("canvas");
             canvas.width = 32; canvas.height = 32;
@@ -1230,10 +1238,14 @@
             this._surroundHorizon = entry;
             setTimeout(() => {
                 if (this._surroundHorizon !== entry) return;
+                if (image.__rrSurroundHorizonColour) { entry.colour = image.__rrSurroundHorizonColour; return; }
                 try {
-                    createImageBitmap(image, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" }).then(bmp => {
+                    const src = image.__rrBitmap || image;
+                    createImageBitmap(src, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" }).then(bmp => {
                         try {
-                            if (this._surroundHorizon === entry) entry.colour = sampleFrom(bmp);
+                            const colour = sampleFrom(bmp);
+                            image.__rrSurroundHorizonColour = colour;
+                            if (this._surroundHorizon === entry) entry.colour = colour;
                         } catch (_) { /* ignore */ }
                         finally { if (bmp && bmp.close) bmp.close(); }
                     }, () => { /* keep null on failure */ });
@@ -1242,7 +1254,8 @@
             return null;
         }
         let colour = null;
-        try { colour = sampleFrom(image); } catch (error) { colour = null; }
+        try { colour = sampleFrom(image.__rrBitmap || image); } catch (error) { colour = null; }
+        if (colour) image.__rrSurroundHorizonColour = colour;
         this._surroundHorizon = { image, colour };
         return colour;
     };
@@ -1259,20 +1272,17 @@
     };
 
     /** Lay the map's surroundings (again): nothing for a map without them, or before its floor is there. */
-    R.MapScene.prototype.addSurround = function(mapData) {
+    R.MapScene.prototype.addSurround = function(mapData, prebuilt) {
         this.removeSurround();
         if (!mapData || !this._scene) return false;
         const said = R.surroundOf(mapData);
         if (!said) return false;
         const floor = floorMeshOf(this);
         if (!floor) return false;
-        // A side that leads into another map whose world does not stand (it is further out than worlds are built:
-        // Neighbors.DEPTH) is land that goes on, not the mountains or cliffs chosen for that side: those rise from
-        // the border's own tiles, a road at the border with them, and from two maps off the way into North Haven
-        // was a mountain with the trail running straight up its face (owner, 2026-11-14). The style is the side's
-        // own again where no map is named.
         const surround = R.surroundPastNeighbors(said, this._surroundNone || null);
-        const built = R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
+        // (Worked out ahead: only good for the neighbors it was worked out for. One that came to stand since would have
+        // this land laid over it, and the party walks through that down onto the real map.)
+        const built = (prebuilt && prebuilt.none === (this._surroundNone || null) && prebuilt.built) || R.surroundGeometry(mapData, surround, { floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP, weak: !!(R.isWeakGpu && R.isWeakGpu()),
             none: this._surroundNone || null, origin: this._surroundOrigin || null, seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(this, surround) : null });
         if (!built || !built.ground.index.length) return false;
         const g = built.ground;
@@ -1857,6 +1867,17 @@
         };
     };
 
+    /** Where a world's own land is not laid: along each side a neighbor's world stands on; null with none standing. */
+    N.noneOf = function(scene, mapData) {
+        const bodies = scene._neighborBodies, none = {};
+        for (const side in bodies || {}) {
+            const body = bodies[side], map = (body.record && body.record.map) || body.mapData;
+            const mine = map && mapData ? N.shared(mapData, map, side, body.offset).mine : null;
+            if (mine) none[side] = mine;
+        }
+        return Object.keys(none).length ? none : null;
+    };
+
     /**
      * Build the world of the map past `side` beside this one. `host` is a view with no game behind it (the
      * editor's): the neighbor's tileset `flags` and the scene `settings` that view builds its own maps with
@@ -2134,7 +2155,10 @@
                 if (!event || event.id >= R.PROP_EVENT_BASE || N.sideDistance(map, event.x, event.y, facing) > N.EVENTS_AHEAD) continue;
                 let character = null;
                 try { character = new root.Game_Event(body.mapId, event.id); } catch (error) { continue; }
-                if (character && R.characterModelSpec(character)) out.push(character);
+                if (character && R.characterModelSpec(character)) {
+                    character._rrAhead = true;
+                    out.push(character);
+                }
             }
             return out;
         });
@@ -2211,7 +2235,7 @@
         if (pq && (pq.active || (pq.chunks && pq.chunks.length > 0) || (pq.rocks && pq.rocks.length > 0))) return true;
         if (scene._waterQueue) return true;
         if (R.ModelJoins && R.ModelJoins.queue && R.ModelJoins.queue.length > 0) return true;
-        if (R.DrawBatches && typeof R.DrawBatches.hasMore === "function" && R.DrawBatches.hasMore()) return true;
+        if (R.DrawBatches && typeof R.DrawBatches.hasMore === "function" && R.DrawBatches.hasMore(scene._scene)) return true;
         if (R.WebGPU && R.WebGPU.Warmup && R.WebGPU.Warmup._busy) return true;
         // When riding/driving/flying a vehicle, never let background fade/shader warmup/LOD starve
         // neighboring-map staging so fast border crossings stay seamless.
@@ -2268,6 +2292,40 @@
     N.keep = function(body, depth, frame) {
         if (body.scene._sky && body.scene._sky.visible) body.scene._sky.visible = false;
         if (!body.record) { const record = N.request(body.mapId); if (record.state === "ready") body.record = record; }
+        // Beside the map played: stand border events (bosses, guards, parked vehicles within EVENTS_AHEAD)
+        // as soon as the neighbor's ground is ready — never wait for distant rocks/water/pieces across the
+        // entire neighbor map to finish staging, otherwise border NPCs blink in only after crossing!
+        if (depth === 1 && !body.ahead && body.record && body.record.state === "ready"
+            && (!body.scene || !body.scene._deferredRoom) && N.upkeep(frame)) {
+            body.ahead = N.aheadEvents(body);
+            if (body.ahead.length) {
+                if (body.props) {
+                    for (const character of body.ahead) body.props.push(character);
+                    body._aheadInProps = true;
+                }
+                body._aheadSettle = N.SETTLE;
+                body.settle = Math.max(body.settle, N.SETTLE);
+                if (body.stilled) N.still(body, false);
+            }
+        }
+        // Sync border-ahead events immediately even while distant pieces/water are still staging.
+        if (depth === 1 && body.stage && body.ahead && body.ahead.length && (body._aheadSettle | 0) > 0
+            && body.record && body.record.map && body.scene && body.scene.syncCharacterModels
+            && (!body.scene._deferredRoom) && (N._dark || N.spend(frame, true))) {
+            N.within(body.record.map, body.scene._neighborGlobals, () => {
+                body.scene._neighborAt = body.at || null;
+                body.scene.syncCharacterModels(body.ahead);
+                const heldA = body.scene._modelInstances;
+                let waitA = 0;
+                if (heldA) {
+                    for (const character of body.ahead) {
+                        const hA = heldA.get(R.modelInstanceKey(character));
+                        if (hA) { hA.ahead = true; if (!hA.object) waitA++; } else waitA++;
+                    }
+                }
+                body._aheadSettle = waitA ? body._aheadSettle - 1 : Math.min(body._aheadSettle - 1, 2);
+            });
+        }
         if (body.stage) { if ((N._dark || !N.mainBusy(N.live && N.live.scene)) && N.spend(frame, depth === 1)) N.stage(body); return; }
         // Beside the map played: what its own combine of the light draws with is compiled ahead (Reactor3D.HalfLight),
         // so crossing into it compiles nothing.
@@ -2279,14 +2337,21 @@
             if (R.WaterLight && R.WaterLight.prepare) R.WaterLight.prepare(map, root.$dataMap);
             if (R.HalfHaze && R.HalfHaze.expect && ((Array.isArray(sidecar.lights) && sidecar.lights.length) || (Array.isArray(sidecar.water) && sidecar.water.length))) R.HalfHaze.expect();
         }
-        // Beside the map played: its events by the shared side are stood too, once (a world that came nearer by a crossing
-        // included). Only those within reach are made, and their models join as the others do (Reactor3D.ModelJoins).
-        if (depth === 1 && !body.ahead && body.record && body.record.state === "ready" && N.upkeep(frame)) {
-            body.ahead = N.aheadEvents(body);
-            if (body.ahead.length) {
-                if (!body.props) N.settle(body);
-                if (body.props) for (const character of body.ahead) body.props.push(character);
-                body.settle = Math.max(body.settle, N.SETTLE);
+        if (depth === 1 && body.ahead && body.ahead.length && !body._aheadInProps) {
+            if (!body.props) { body.props = []; body._propScan = 0; }
+            for (const character of body.ahead) body.props.push(character);
+            body._aheadInProps = true;
+            body.settle = Math.max(body.settle, N.SETTLE);
+            if (body.stilled) N.still(body, false);
+        }
+        // If a neighbor map had small props deferred while the player was far away on the opposite side of the
+        // current map, wake settle periodically once the player approaches within 68 tiles of its border so
+        // border props stream in smoothly ahead of crossing instead of popping in after transfer.
+        if (depth === 1 && body.settle <= 0 && body.scene && body.scene._hasDeferredFar
+            && body.props && body.props.length && (((frame + (body.mapId | 0)) & 15) === 0)) {
+            const pN = root.$gamePlayer, mN = root.$dataMap;
+            if (pN && mN && N.sideDistance(mN, pN._realX, pN._realY, body.side) <= 68) {
+                body.settle = 2;
                 if (body.stilled) N.still(body, false);
             }
         }
@@ -2670,6 +2735,7 @@
         N.stats.adopted++;
         const adoptFrame = root.Graphics ? root.Graphics.frameCount : 0;
         scene._rrAdoptQuietUntil = adoptFrame + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         if (adoptFrame > 0) N._builtAt = Math.max(N._builtAt || 0, adoptFrame + 4);
         return scene;
     };
@@ -2924,7 +2990,7 @@
         }
         // It was built with no land past its borders (nothing of it shows through an opening): laid now
         // (deferred off the crossing frame in live play so the 4 mountain rings do not stall the crossing frame).
-        scene._surroundNone = null;
+        scene._surroundNone = N.noneOf(scene, root.$dataMap);
         if (root.$dataMap && scene.addSurround) {
             if (root.Graphics && root.Graphics.frameCount > 0) {
                 scene._rrPendingSurround = root.$dataMap;
@@ -2983,6 +3049,7 @@
         N.leftMap = null;
         L.stats.adopted = (L.stats.adopted || 0) + 1;
         scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         return scene;
     };
 
@@ -3335,15 +3402,44 @@
             L.applyClip(scene, 0, 0, 0, true, null);
             scene._rrLvlClipSig = "main";
         }
-        // Flush deferred surround mountain ring from L.adopt on a quiet frame after crossing.
+        // Flush deferred surround mountain ring from L.adopt / O.adopt across two quiet frames
+        // (frame 1 computes surround geometry; frame 2 uploads & attaches meshes) respecting FrameBudget.
         if (scene._rrPendingSurround && scene.addSurround) {
             const fNow = root.Graphics ? root.Graphics.frameCount : 0;
-            if (fNow > (scene._rrPendingSurroundAt || 0) + 24 && (!N.mainBusy(scene) || fNow > (scene._rrPendingSurroundAt || 0) + 60)) {
+            const FB = R.FrameBudget;
+            const overdue = fNow > (scene._rrPendingSurroundAt || 0) + 75;
+            const budgetOk = overdue || !FB || typeof FB.canRun !== "function" || FB.canRun("surround", 3.0);
+            if (fNow > (scene._rrPendingSurroundAt || 0) + 24 && (!N.mainBusy(scene) || overdue) && budgetOk) {
                 const pendingMap = scene._rrPendingSurround;
-                scene._rrPendingSurround = null;
-                N._builtAt = fNow;
-                scene._rrAdoptQuietUntil = Math.max(scene._rrAdoptQuietUntil || 0, fNow);
-                try { scene.addSurround(pendingMap); } catch (error) { /* the map stands without it */ }
+                if (!scene._rrPendingSurroundBuilt) {
+                    const saidP = R.surroundOf(pendingMap);
+                    if (!saidP) {
+                        scene._rrPendingSurround = null;
+                    } else {
+                        try {
+                            const noneP = scene._surroundNone || null, surroundP = R.surroundPastNeighbors(saidP, noneP);
+                            const builtP = R.surroundGeometry(pendingMap, surroundP, {
+                                floorY: R.PARALLAX_GROUND_DROP - R.PARALLAX_LAYER_STEP,
+                                weak: !!(R.isWeakGpu && R.isWeakGpu()),
+                                none: noneP,
+                                origin: scene._surroundOrigin || null,
+                                seamStyles: R.surroundSeamStyles ? R.surroundSeamStyles(scene, surroundP) : null
+                            });
+                            scene._rrPendingSurroundBuilt = { none: noneP, built: builtP };
+                            N._builtAt = fNow;
+                        } catch (error) {
+                            scene._rrPendingSurround = null;
+                            scene._rrPendingSurroundBuilt = null;
+                        }
+                    }
+                } else {
+                    const prebuilt = scene._rrPendingSurroundBuilt;
+                    scene._rrPendingSurround = null;
+                    scene._rrPendingSurroundBuilt = null;
+                    N._builtAt = fNow;
+                    scene._rrAdoptQuietUntil = Math.max(scene._rrAdoptQuietUntil || 0, fNow);
+                    try { scene.addSurround(pendingMap, prebuilt); } catch (error) { /* the map stands without it */ }
+                }
             }
         }
         const bothSides = !!(levels.above && levels.below);
@@ -3713,7 +3809,8 @@
         const THREE = root.THREE, player = root.$gamePlayer, animations = root.$dataAnimations;
         const live = O._liveEffectKeys || (O._liveEffectKeys = new Set());
         live.clear();
-        if (O.PORTAL_EFFECTS && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
+        // (None in a battle on the map: the battle draws no Effekseer effect of the map's.)
+        if (O.PORTAL_EFFECTS && !(R.StandingMap && R.StandingMap.live) && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
             for (const mesh of O.group.children) {
                 const end = mesh.userData.rrEnd, id = end && end.to && !end.plain ? end.portalAnimation : 0;
                 if (!(id > 0) || !animations[id]) continue;
@@ -4228,7 +4325,7 @@
         }
         // It was built with no land past its borders: defer surround rings off the crossing frame in live play
         // (matching L.adopt) so mountain rings never stall portal transitions.
-        scene._surroundNone = null;
+        scene._surroundNone = N.noneOf(scene, root.$dataMap);
         if (root.$dataMap && scene.addSurround) {
             if (root.Graphics && root.Graphics.frameCount > 0) {
                 scene._rrPendingSurround = root.$dataMap;
@@ -4238,6 +4335,7 @@
             }
         }
         scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
+        if (scene._scene) scene._scene.__rrAdopted = true;
         // Drop any far neighbors hanging off the map we just left through the tunnel so hidden opening worlds
         // never retain nested chains of previous maps in VRAM.
         if (old.scene._neighborBodies) {
@@ -4277,6 +4375,127 @@
         N.leftMap = null;
         O.stats.adopted = (O.stats.adopted || 0) + 1;
         return scene;
+    };
+
+    // ----------------------------------------------------------------------------------------------------------
+    // A battle on the map it starts on (a Battle Room "here", ReactorBattlePresentation.createRoom) is fought in the
+    // world that already stands: the maps past the borders, the tunnels and what is seen through them, the land, the
+    // plants and the props, none of it built a second time. `take` lends it to the battle, `update` keeps it going,
+    // `give` takes it back, `settle` keeps it for the map the battle returns to or lets it go, and `adopt` hands it
+    // to that map's spriteset. (The battle had built a bare copy of the map: no neighbors, and tunnels that led to
+    // nothing. Owner, 2027-01-01.)
+    // ----------------------------------------------------------------------------------------------------------
+    const S = R.StandingMap = {
+        enabled: true,
+        /** The map's state (`Spriteset_Map._reactor3d`) lent to a battle now, and the one waiting for its map to come back. */
+        live: null, parked: null,
+        /** Lend the world of the map played, or null where there is none whole to lend. */
+        take() {
+            const live = N.live, scene = live && live.scene, map = root.$gameMap;
+            if (!S.enabled || S.live || S.parked || !scene || !scene._scene || live.arrival || N.crossing || !map || !root.$dataMap) return null;
+            if (!live.viewport || live.viewport !== R._viewport) return null;
+            S.live = live;
+            live.standing = { mapId: map.mapId(), tilesetId: map.tilesetId(), globals: globalsOf(), children: new Set(scene._scene.children), aside: S.setAside(scene) };
+            // The map's spriteset goes as the battle starts, and leaves its world standing (releaseReactor3D).
+            scene._rrStanding = true;
+            if (scene._clearCharacterBillboards) scene._clearCharacterBillboards();
+            if (scene.updateDestination) scene.updateDestination(null);
+            return live;
+        },
+        /** Whether a model of the map is a prop that only stands there: the battle leaves it where it is. */
+        still(key, holder) {
+            return /^e\d+$/.test(key) && Number(key.slice(1)) >= R.PROP_EVENT_BASE
+                && !(holder.rules && holder.rules.length) && !(holder.effects && holder.effects.length);
+        },
+        /** The party, the events and the props that move or glow come out of the world: the battle stands its own. */
+        setAside(scene) {
+            const held = scene._modelInstances, aside = new Map();
+            for (const [key, holder] of Array.from(held ? held.entries() : [])) {
+                if (S.still(key, holder)) continue;
+                held.delete(key);
+                // (One still loading is asked for again when the map is back.)
+                if (!holder.object) { holder._rrRemoved = true; continue; }
+                if (holder._rrInStaticCell && R.StaticPropCells) R.StaticPropCells.eject(holder, null);
+                if (holder.rrStillParts) { if (R.StillInstances) R.StillInstances.releaseRecord(holder.rrStillParts); R.StillParts.release(holder.rrStillParts); }
+                if (holder.object.parent) holder.object.parent.remove(holder.object);
+                aside.set(key, holder);
+            }
+            return aside;
+        },
+        /** The props the battle stands itself (their sidecar ids): those of the map that move or glow. */
+        ownProps(live) {
+            const ids = new Set();
+            for (const key of live.standing.aside.keys()) { const id = Number(key.slice(1)) - R.PROP_EVENT_BASE; if (key.charAt(0) === "e" && id > 0) ids.add(id); }
+            return ids;
+        },
+        /** The characters of the props that only stand, for the world's own syncing (its detail by distance). */
+        characters(live) {
+            const list = live.standing.list || (live.standing.list = []);
+            list.length = 0;
+            for (const event of root.$gameMap.events()) {
+                if (event && event._eventId >= R.PROP_EVENT_BASE && !live.standing.aside.has("e" + event._eventId)) list.push(event);
+            }
+            return list;
+        },
+        /** An update of the battle: what stands around it goes on as on the map, seen from the battle's camera. */
+        update(live, camera) {
+            const scene = live.scene, frame = root.Graphics ? root.Graphics.frameCount : 0;
+            if (S.live !== live || !scene._scene || live.standing.frame === frame) return;
+            live.standing.frame = frame;
+            N.update(live, []);
+            O.update(live);
+            if (scene.updateWater) scene.updateWater(frame);
+            if (scene.updateRipples) scene.updateRipples(frame, []);
+            if (scene.updateParticles) scene.updateParticles(root.$dataMap, camera, frame);
+            if (scene.syncCharacterModels) scene.syncCharacterModels(S.characters(live));
+        },
+        /** The battle is done with it: as it was lent, and waiting for its map. */
+        give(live) {
+            if (S.live !== live) return;
+            S.live = null;
+            const scene = live.scene, was = live.standing;
+            if (!scene._scene) return;
+            // What the battle left in it (a round in flight, a flash) has no name; what the map adds has one.
+            for (const child of scene._scene.children.slice()) if (!child.name && !was.children.has(child)) scene._scene.remove(child);
+            const group = scene.modelsGroup ? scene.modelsGroup() : null;
+            for (const [key, holder] of was.aside) {
+                if (group) group.add(holder.object);
+                scene._modelInstances.set(key, holder);
+            }
+            was.aside.clear();
+            S.parked = live;
+        },
+        /** The battle scene is leaving: the world is kept when the map it is of comes next, else let go. */
+        settle() {
+            if (S.live) { S.drop(S.live); return; }
+            const live = S.parked, next = root.SceneManager && root.SceneManager._nextScene, player = root.$gamePlayer;
+            if (live && !(next && root.Scene_Map && next instanceof root.Scene_Map && !(player && player.isTransferring()))) S.drop(live);
+        },
+        /** The world for the map's new spriteset, or null. */
+        adopt(mapId) {
+            const live = S.parked;
+            if (!live) return null;
+            const scene = live.scene, was = live.standing, map = root.$gameMap;
+            if (!scene._scene || was.mapId !== mapId || was.tilesetId !== map.tilesetId()) { S.drop(live); return null; }
+            S.parked = null;
+            scene._rrStanding = false;
+            setGlobals(was.globals);
+            return scene;
+        },
+        drop(live) {
+            if (S.live === live) S.live = null;
+            if (S.parked === live) S.parked = null;
+            for (const holder of live.standing.aside.values()) { try { R.stopModelEffects(holder); R.releaseModelHolder(holder); } catch (error) { /* gone */ } }
+            live.standing.aside.clear();
+            S.release(live);
+        },
+        /** A map's world let go, with the maps past its borders. */
+        release(live) {
+            const scene = live.scene, bodies = scene._neighborBodies;
+            if (bodies) for (const side of Object.keys(bodies)) N.removeBody(scene, side);
+            scene.destroy();
+            if (N.live === live) N.live = null;
+        }
     };
 
     R.Surround = { file: "reactor_3d_surround.js" };

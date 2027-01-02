@@ -711,6 +711,9 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     const scene = Object.create(R.MapScene.prototype);
     const camera = new THREE.PerspectiveCamera(); camera.position.set(10, 8, 12); camera.updateMatrixWorld();
     const shared = R.cutawayUniforms();
+    const prevOcc = R.OCCLUSION_STYLE;
+    R.OCCLUSION_STYLE = 'cutaway';
+    try {
     scene.updateCutaway(camera, house, { _realX: 2, _realY: 2 });
     assert.ok(Math.abs(shared.rrCutTop.value - (R.PIECE_STOREY - R.CUTAWAY_DROP)) < 1e-9, 'downstairs: cut under the upper floor and under the door headers');
     // A camera under that ceiling (first person, a low orbit) keeps it:
@@ -734,6 +737,7 @@ test('inside a building the roof and the wall in the camera\'s way are cut aroun
     assert.equal(shared.rrCutRadius.value, R.CUTAWAY_RADIUS, 'but a wall in the way still opens');
     scene.updateCutaway(null, house, null);
     assert.equal(shared.rrCutRadius.value, 0, 'no player, no cut: the editor');
+    } finally { R.OCCLUSION_STYLE = prevOcc; }
     const materialSource = runtime.slice(runtime.indexOf('Reactor3D.MapScene.prototype.pieceMaterial'), runtime.indexOf('Reactor3D.MapScene.prototype.layPieceChunks'));
     assert.match(materialSource, /material\.__reactorPieces = true;/);
 });

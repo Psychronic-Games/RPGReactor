@@ -1409,6 +1409,132 @@ Reactor3D.EffectMeasure = {
     }
 };
 
+/**
+ * An effect's picture on its way to a WebGPU view, without the game waiting for it.
+ *
+ * Effekseer draws in a WebGL context of its own, and handing that picture to WebGPU waits for the graphics process
+ * to finish and read it back: 2 to 3 ms a picture whatever its size, of the game's own thread. The Demo's reactor
+ * core has two such pictures, sent again on every refresh the camera moved: 30% of the main thread with the core in
+ * view, and the dips of the first room (RTX 5070, 2027-01-01). A worker does the waiting here (0.5 ms a picture is
+ * left), and the picture arrives some 7 ms later. Until then the last one is shown, moved with its anchor.
+ *
+ * Only where the plain copy proves slow (`SLOW_MS`, from the first copies): a machine that hands pictures over
+ * without a wait keeps doing so.
+ */
+Reactor3D.EffectCopy = {
+    enabled: true,
+    SLOW_MS: 0.6,
+    SAMPLES: 8,
+    /** Pictures of one play on their way at once. */
+    IN_FLIGHT: 2,
+    /** A camera that moves between two steps of the effect has a new picture this often at most (ms). */
+    MOVED_EVERY: 14,
+    /** A picture not back after this long (ms): the worker is given up, and copies are made as before. */
+    LOST_MS: 2000,
+    _jobs: new Map(),
+    _serial: 0,
+    _costs: [],
+
+    /** The plain copy, timed until its cost is known. */
+    sample(renderer, texture) {
+        if (!this.enabled || this._slow !== undefined) return;
+        const from = performance.now();
+        renderer.initTexture(texture);
+        this._costs.push(performance.now() - from);
+        if (this._costs.length < this.SAMPLES) return;
+        const sorted = this._costs.sort((a, b) => a - b);
+        this._slow = sorted[sorted.length >> 1] > this.SLOW_MS;
+        this._costs = [];
+    },
+
+    ready() {
+        return this.enabled && this._slow === true && !this._failed && typeof Worker !== 'undefined'
+            && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function';
+    },
+
+    /** Whether this play takes a new picture now. */
+    due(play, stepped) {
+        const now = performance.now();
+        if (play._copies > 0 && now - play._copyAt > this.LOST_MS) { this.fail(); return true; }
+        if ((play._copies || 0) >= this.IN_FLIGHT) return false;
+        return stepped || now - (play._copyAt || 0) >= this.MOVED_EVERY;
+    },
+
+    /** Send the box just drawn on `overlay` (`crop`, top row first) to the play's texture; false when it cannot go. */
+    send(renderer, play, overlay, crop, shown) {
+        try {
+            if (!this._worker) {
+                this._worker = new Worker(Reactor3D.workerUrl('reactor_effect_copy_worker.js'), { name: 'Reactor effect copy' });
+                this._worker.onmessage = event => this.receive(event.data);
+                this._worker.onerror = this._worker.onmessageerror = () => this.fail();
+            }
+            const id = ++this._serial, texture = play.quad.texture;
+            const width = play.scratch.width, height = play.scratch.height;
+            this._jobs.set(id, { renderer, play, texture, shown, w: crop.w, h: crop.h });
+            play._copies = (play._copies || 0) + 1;
+            play._copyAt = performance.now();
+            createImageBitmap(overlay, crop.x, crop.y, crop.w, crop.h).then(bitmap => {
+                if (!this._worker || !this._jobs.has(id)) { bitmap.close(); return; }
+                this._worker.postMessage({ id, bitmap, width, height }, [bitmap]);
+            }).catch(() => this.fail());
+            return true;
+        } catch (error) { this.fail(); return false; }
+    },
+
+    receive(message) {
+        const job = this._jobs.get(message.id);
+        this._jobs.delete(message.id);
+        if (message.error) return this.fail();
+        if (!job) return;
+        const { renderer, play, texture, shown } = job, { lit, width, height } = message;
+        play._copies--;
+        // Ended, given another texture, or overtaken by a picture copied since.
+        const wanted = !play.done && play.quad && play.quad.texture === texture && !(message.id < play._copyShown);
+        if (wanted && message.empty) {
+            play._copyShown = message.id;
+            play._shown = { ...shown, sw: 0, sh: 0 };
+        } else if (wanted) {
+            try {
+                const held = renderer.backend.get(texture).texture;
+                // (No texture: let go of since, with its play or the graphics device.)
+                if (held) {
+                    if (!/^rgba8unorm/.test(held.format) || held.width < width || held.height < height) return this.fail();
+                    renderer.backend.device.queue.writeTexture({ texture: held }, message.pixels, { bytesPerRow: width * 4 }, [width, height]);
+                    play._copyShown = message.id;
+                    play._shown = this.litPart(shown, lit, job);
+                }
+            } catch (error) { return this.fail(); }
+        }
+        if (message.pixels) this._worker?.postMessage({ done: message.pixels.buffer }, [message.pixels.buffer]);
+    },
+
+    /** `shown` cut to the part of its picture (`size`, pixels) that came back (`lit`, from the bottom row up). */
+    litPart(shown, lit, size) {
+        return { ...shown, x0: shown.x0 + shown.sw * lit.x / size.w, y0: shown.y0 + shown.sh * lit.y / size.h,
+            sw: shown.sw * lit.w / size.w, sh: shown.sh * lit.h / size.h,
+            u: shown.u * lit.w / size.w, v: shown.v * lit.h / size.h };
+    },
+
+    /** A copy made the plain way takes the place of any on its way. */
+    overtake(play) {
+        play._shown = null;
+        play._copyShown = this._serial + 1;
+    },
+
+    /** Where a picture belongs now: moved and sized with its anchor since it was drawn. */
+    place(shown, x, y, w, min, size) {
+        const k = shown.w / w;
+        min.set(x + (shown.x0 - shown.x) * k, y + (shown.y0 - shown.y) * k);
+        size.set(shown.sw * k, shown.sh * k);
+    },
+
+    fail() {
+        this._failed = true;
+        this._worker?.terminate(); this._worker = null;
+        for (const job of this._jobs.values()) job.play._copies = 0;
+        this._jobs.clear();
+    }
+};
 
 Reactor3D.EffekseerScene = {
     /** The most pixels one effect draws and copies per frame, as a fraction of the screen. */
@@ -1538,6 +1664,8 @@ Reactor3D.EffekseerScene = {
         const reused = fit >= 0 ? pool.splice(fit, 1)[0] : null;
         if (reused) {
             reused.texture = texture;
+            // (The new texture has had no picture yet: the first is copied whole, `EffekseerScene.render`.)
+            reused._texInited = false;
             const uniforms = reused.material.uniforms;
             uniforms.map.value = texture;
             uniforms.resolution.value.set(1, 1);
@@ -2188,6 +2316,12 @@ Reactor3D.EffekseerScene = {
                         && Math.abs(lp[11] - camEl[0]) < 0.02 && Math.abs(lp[12] - camEl[5]) < 0.02) {
                         samePose = true;
                     }
+                    // Read back by a worker where the copy makes the game wait (EffectCopy). A play's first picture, and one
+                    // that outgrew its canvas, are copied here: nothing could stand in for them.
+                    const C = Reactor3D.EffectCopy;
+                    const apart = isWgpu && !floor && C.ready() && !!play.quad._texInited
+                        && play.scratch.width >= Math.min(screenW, drawW) && play.scratch.height >= Math.min(screenH, drawH);
+                    if (!samePose && apart && !C.due(play, simFrame !== lp[0])) samePose = true;
                     if (!samePose) {
                         efx._makeContextCurrent?.();
                         // Drawn on the overlay's own buffer: the frame's overlay pass clears it.
@@ -2216,30 +2350,39 @@ Reactor3D.EffekseerScene = {
                         efx.endDraw();
                         if (typeof Graphics !== "undefined" && Graphics.settleEffekseerState) Graphics.settleEffekseerState();
                         gl.disable(gl.SCISSOR_TEST);
-                        // Grow-only bucketed scratch canvas + uvScale (64px buckets on weak-GPU WebGPU to avoid
-                        // uploading 2-3x excess dead pixels per frame; 256px otherwise): eliminates per-frame GPUTexture
-                        // & GPUBindGroup destruction/recreation when walking and orbiting around anchored effects!
-                        const scratch = play.scratch;
-                        const bucket = weakWgpu ? 64 : 256;
-                        const needW = Math.min(screenW, Math.max(bucket, Math.ceil(drawW / bucket) * bucket));
-                        const needH = Math.min(screenH, Math.max(bucket, Math.ceil(drawH / bucket) * bucket));
-                        let resized = false;
-                        if (scratch.width < needW || scratch.height < needH) {
-                            scratch.width = Math.max(scratch.width, needW);
-                            scratch.height = Math.max(scratch.height, needH);
-                            if (play.animation && play.animation.effectName) {
-                                const sizes = this._scratchSizes || (this._scratchSizes = new Map());
-                                sizes.set(play.animation.effectName, { w: scratch.width, h: scratch.height });
+                        const anchorAt = { x: (clip.x / clip.w + 1) * 0.5, y: (clip.y / clip.w + 1) * 0.5 };
+                        const crop = { x: drawX, y: overlay.height - drawY - drawH, w: drawW, h: drawH };
+                        const sent = apart && C.send(renderer, play, overlay, crop, {
+                            x0: (drawX / s) / screenW, y0: (drawY / s) / screenH, sw: (drawW / s) / screenW, sh: (drawH / s) / screenH,
+                            x: anchorAt.x, y: anchorAt.y, w: clip.w, u: drawW / play.scratch.width, v: drawH / play.scratch.height });
+                        let picture = overlay, resized = false;
+                        if (!sent) {
+                            // Grow-only bucketed scratch canvas + uvScale (64px buckets on weak-GPU WebGPU to avoid
+                            // uploading 2-3x excess dead pixels per frame; 256px otherwise): eliminates per-frame GPUTexture
+                            // & GPUBindGroup destruction/recreation when walking and orbiting around anchored effects!
+                            const scratch = play.scratch;
+                            const bucket = weakWgpu ? 64 : 256;
+                            const needW = Math.min(screenW, Math.max(bucket, Math.ceil(drawW / bucket) * bucket));
+                            const needH = Math.min(screenH, Math.max(bucket, Math.ceil(drawH / bucket) * bucket));
+                            if (scratch.width < needW || scratch.height < needH) {
+                                scratch.width = Math.max(scratch.width, needW);
+                                scratch.height = Math.max(scratch.height, needH);
+                                if (play.animation && play.animation.effectName) {
+                                    const sizes = this._scratchSizes || (this._scratchSizes = new Map());
+                                    sizes.set(play.animation.effectName, { w: scratch.width, h: scratch.height });
+                                }
+                                play.quad.texture.dispose();
+                                resized = true;
                             }
-                            play.quad.texture.dispose();
-                            resized = true;
+                            // Draw at bottom-left of scratch so flipY=true texture maps v=[0..drawH/H] via uvScale identically on WebGL2 & WebGPU.
+                            const dstY = scratch.height - drawH;
+                            const ctx = scratch.getContext("2d");
+                            ctx.clearRect(0, 0, scratch.width, scratch.height);
+                            ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, dstY, drawW, drawH);
+                            play.quad.material.uniforms.uvScale.value.set(drawW / scratch.width, drawH / scratch.height);
+                            picture = scratch; crop.x = 0; crop.y = dstY;
+                            C.overtake(play);
                         }
-                        // Draw at bottom-left of scratch so flipY=true texture maps v=[0..drawH/H] via uvScale identically on WebGL2 & WebGPU.
-                        const dstY = scratch.height - drawH;
-                        const ctx = scratch.getContext("2d");
-                        ctx.clearRect(0, 0, scratch.width, scratch.height);
-                        ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, dstY, drawW, drawH);
-                        play.quad.material.uniforms.uvScale.value.set(drawW / scratch.width, drawH / scratch.height);
                         lp[0] = simFrame; lp[1] = drawX; lp[2] = drawY; lp[3] = drawW; lp[4] = drawH;
                         lp[5] = play.world.x; lp[6] = play.world.y; lp[7] = play.world.z;
                         lp[8] = camEl[12]; lp[9] = camEl[13]; lp[10] = camEl[14];
@@ -2249,17 +2392,18 @@ Reactor3D.EffekseerScene = {
                             const anchor = floor ? floor.anchor : { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
                             const pxPerUnit = floor ? floor.unit : camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
                             const limit = floor ? floor.limit : play.radius || 1, upY = floor ? 1 : camera.matrixWorld.elements[5];
-                            const crop = { x: 0, y: dstY, w: drawW, h: drawH };
-                            const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, limit, upY, crop);
+                            const queued = Reactor3D.EffectMeasure.request(play, picture, rect, screenW, screenH, anchor, pxPerUnit, limit, upY, crop);
                             if (!queued) {
-                                const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, limit, upY, crop);
+                                const lit = this.measure(play.track, picture, rect, screenW, screenH, anchor, pxPerUnit, limit, upY, crop);
                                 this.noteLit(play, play.frames, lit, !!rect.clipped);
                             }
                         }
-                        play.quad.texture.needsUpdate = true;
-                        if (resized || !play.quad._texInited) {
-                            play.quad._texInited = true;
-                            renderer.initTexture(play.quad.texture);
+                        if (!sent) {
+                            play.quad.texture.needsUpdate = true;
+                            if (resized || !play.quad._texInited) {
+                                play.quad._texInited = true;
+                                renderer.initTexture(play.quad.texture);
+                            } else if (isWgpu) C.sample(renderer, play.quad.texture);
                         }
                     }
                     play.frames = nextFrames;
@@ -2283,6 +2427,10 @@ Reactor3D.EffekseerScene = {
                 // scale was 1 and plain once a weak GPU drew these smaller.
                 uniforms.rectMin.value.set((drawX / s) / screenW, (drawY / s) / screenH);
                 uniforms.rectSize.value.set((drawW / s) / screenW, (drawH / s) / screenH);
+                if (play._shown) {
+                    uniforms.uvScale.value.set(play._shown.u, play._shown.v);
+                    Reactor3D.EffectCopy.place(play._shown, (clip.x / clip.w + 1) * 0.5, (clip.y / clip.w + 1) * 0.5, clip.w, uniforms.rectMin.value, uniforms.rectSize.value);
+                }
                 const stillEmpty = !floor && !!(play.track && play.track.misses >= this.EMPTY_AFTER);
                 play.ready = !stillEmpty;
                 play.quad.mesh.visible = !stillEmpty && (this._pass === "all" || this._pass === "world" || this._pass === "below");

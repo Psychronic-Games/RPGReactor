@@ -1276,6 +1276,7 @@ Scene_Map.prototype.launchBattle = function() {
     // 1-second encounter transition begins so GLB fetches and worker parses overlap with the shatter animation!
     if (typeof ReactorBattlePresentation !== "undefined" && typeof ReactorBattlePresentation.preloadBattleModels === "function") {
         try { ReactorBattlePresentation.preloadBattleModels(true); } catch (_) {}
+        try { ReactorBattlePresentation.beginAhead?.(); } catch (error) { console.warn("The battle's room could not be begun ahead.", error); }
     }
     this.startEncounterEffect();
     this._mapNameWindow.hide();
