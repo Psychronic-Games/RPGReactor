@@ -342,7 +342,7 @@ They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, at
 Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Database › Animations** then has a **Hit Frames** box above the timings. It takes frame numbers, such as `6, 14, 22`, counted as the timings below it are. **Hit Here**, beside the preview's buttons, marks the frame the preview shows, playing or paused, and a second click on that frame takes the mark off; an effect's scrubber shows the marks in red. A skill, item or weapon showing the animation lands its hits on those frames.
 
 - A target's first hit lands on the first frame, its second on the second. Hits past the last one land on the last one; frames left over do nothing. The number of hits, their targets and their damage are the skill's own.
-- When the animation plays on several targets, each target is hit on the same frames of it.
+- When the animation plays on several targets, each target has the same frames. Their hits follow each other from that frame on, one or so in each drawn frame, so that a skill on many targets does not freeze the picture: with eight enemies the last is hit some 7 to 18 frames after the first, later on a slow computer. It is the same without Hit Frames. Leave that much of the animation after its last hit frame.
 - When the animation plays again for each hit (Attack Times, random targets), each hit lands on the first frame of its own.
 - An animation with an empty box keeps its timing exactly.
 - An action whose animation plays once still ends when it did before, so an early hit does not start the next action early.
