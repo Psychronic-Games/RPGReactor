@@ -9121,15 +9121,13 @@
             _inPass: false,
             _maskMat: null,
             _xrayMat: null,
+            _xrayColorNode: null,
+            _maskClothDepthNode: null,
             _silScene: null,
             _proxies: new WeakMap(),
             _reversed: null,
-            _ensure(renderer) {
+            _makeMaskMat(rev, clothTex, hasDepth) {
                 const T = root.THREE, TSL = T && T.TSL;
-                if (!T || !TSL) return false;
-                const rev = !!(renderer && renderer.reversedDepthBuffer === true);
-                if (this._maskMat && this._xrayMat && this._reversed === rev) return true;
-                this._reversed = rev;
                 const maskMat = new T.MeshBasicNodeMaterial();
                 maskMat.colorWrite = false;
                 maskMat.depthWrite = false;
@@ -9144,14 +9142,37 @@
                 maskMat.transparent = false;
                 maskMat.side = T.DoubleSide;
                 maskMat.polygonOffset = true;
-                maskMat.polygonOffsetFactor = rev ? 2 : -2;
-                maskMat.polygonOffsetUnits = rev ? 16 : -16;
+                maskMat.polygonOffsetFactor = rev ? 4 : -4;
+                maskMat.polygonOffsetUnits = rev ? 32 : -32;
                 maskMat.fog = false;
                 maskMat.toneMapped = false;
                 maskMat.colorNode = TSL.vec4(0.0, 0.0, 0.0, 1.0);
+                if (clothTex && WGPU.Materials && typeof WGPU.Materials._getClothPosNode === "function") {
+                    maskMat._rrClothTex = clothTex;
+                    maskMat.positionNode = WGPU.Materials._getClothPosNode();
+                    if (hasDepth) {
+                        if (!this._maskClothDepthNode) {
+                            const { Fn, vec4, float, int, clamp, max, attribute } = TSL;
+                            const mClothTexD = TSL.materialReference("_rrClothTex", "texture");
+                            const eps = rev ? float(0.00005) : float(-0.00005);
+                            this._maskClothDepthNode = Fn(() => {
+                                const vCover = TSL.varying(attribute("rrCloth4", "vec4").z);
+                                const vView = TSL.varying(TSL.positionView);
+                                const depthScale = mClothTexD.load(TSL.ivec2(int(36), int(0))).x;
+                                const shift = vCover.greaterThan(float(0.0)).and(depthScale.greaterThan(float(0.0)))
+                                    .select(vCover.mul(depthScale).mul(1.15), float(0.0));
+                                const rrDeep = TSL.cameraProjectionMatrix.mul(vec4(vView.xy, vView.z.sub(shift), float(1.0)));
+                                return clamp(rrDeep.z.div(max(rrDeep.w, float(1e-5))).add(eps), float(0.0), float(1.0));
+                            })();
+                        }
+                        maskMat.depthNode = this._maskClothDepthNode;
+                    }
+                }
                 maskMat.__rrSilhouette = true;
-                this._maskMat = maskMat;
-
+                return maskMat;
+            },
+            _makeXrayMat(rev, clothTex) {
+                const T = root.THREE;
                 const xrayMat = new T.MeshBasicNodeMaterial();
                 xrayMat.colorWrite = true;
                 xrayMat.depthWrite = false;
@@ -9171,15 +9192,29 @@
                 xrayMat.polygonOffsetUnits = rev ? 16 : -16;
                 xrayMat.fog = false;
                 xrayMat.toneMapped = false;
+                xrayMat.colorNode = this._xrayColorNode;
+                if (clothTex && WGPU.Materials && typeof WGPU.Materials._getClothPosNode === "function") {
+                    xrayMat._rrClothTex = clothTex;
+                    xrayMat.positionNode = WGPU.Materials._getClothPosNode();
+                }
+                xrayMat.__rrSilhouette = true;
+                return xrayMat;
+            },
+            _ensure(renderer) {
+                const T = root.THREE, TSL = T && T.TSL;
+                if (!T || !TSL) return false;
+                const rev = !!(renderer && renderer.reversedDepthBuffer === true);
+                if (this._maskMat && this._xrayMat && this._reversed === rev) return true;
+                this._reversed = rev;
+                this._maskClothDepthNode = null;
                 const vDir = TSL.normalize(TSL.cameraPosition.sub(TSL.positionWorld));
                 const nW = TSL.normalize(TSL.normalWorld);
                 const fresnel = TSL.pow(TSL.float(1.0).sub(TSL.clamp(TSL.abs(TSL.dot(nW, vDir)), TSL.float(0.0), TSL.float(1.0))), TSL.float(2.0));
                 const col = TSL.mix(TSL.vec3(0.24, 0.56, 0.96), TSL.vec3(0.82, 0.95, 1.0), fresnel);
                 const alpha = TSL.mix(TSL.float(0.30), TSL.float(0.78), fresnel);
-                xrayMat.colorNode = TSL.vec4(col, alpha);
-                xrayMat.__rrSilhouette = true;
-                this._xrayMat = xrayMat;
-
+                this._xrayColorNode = TSL.vec4(col, alpha);
+                this._maskMat = this._makeMaskMat(rev, null, false);
+                this._xrayMat = this._makeXrayMat(rev, null);
                 if (!this._silScene) { this._silScene = new T.Scene(); this._silScene.matrixWorldAutoUpdate = false; }
                 return true;
             },
@@ -9195,31 +9230,28 @@
                 if (r3.camera && r3.camera.eye) return;
                 if (!this._ensure(renderer)) return;
                 const T = root.THREE;
+                const rev = !!this._reversed;
                 const silList = this._silScene.children;
                 silList.length = 0;
                 const playerHolder = ms._modelInstances.get("p");
                 const playerObj = playerHolder && playerHolder.object;
                 if (!playerObj || !playerObj.visible || !playerObj.parent) return;
-                const camP = camera.position;
                 const pe = playerObj.matrixWorld ? playerObj.matrixWorld.elements : null;
-                const px = pe ? pe[12] : playerObj.position.x, py = (pe ? pe[13] : playerObj.position.y) + 1.0, pz = pe ? pe[14] : playerObj.position.z;
+                const px = pe ? pe[12] : playerObj.position.x, pz = pe ? pe[14] : playerObj.position.z;
                 const addHolder = (rootObj, drawXray) => {
-                    const re = rootObj.matrixWorld ? rootObj.matrixWorld.elements : null;
-                    const rx = re ? re[12] : rootObj.position.x, ry = (re ? re[13] : rootObj.position.y) + 1.0, rz = re ? re[14] : rootObj.position.z;
-                    const dxC = camP.x - rx, dyC = camP.y - ry, dzC = camP.z - rz;
-                    const dLen = Math.hypot(dxC, dyC, dzC) || 1;
-                    // Pull the invisible stencil mask 0.25 tiles toward the camera so GPU cloth-push capes and
-                    // layered armor ALWAYS pass LessEqualDepth when unoccluded, while real obstacles (>0.35 tiles
-                    // away) still cleanly block the mask and reveal the exact 1:1 X-Ray silhouette behind them!
-                    const pull = Math.min(0.25, dLen * 0.12) / dLen;
-                    const pullX = dxC * pull, pullY = dyC * pull, pullZ = dzC * pull;
                     rootObj.traverse(node => {
                         if (!node || !node.isMesh || !node.visible || node.isInstancedMesh || !node.geometry) return;
                         if ((node.layers.mask & 1) === 0) return;
                         if (node.userData && (node.userData.rrHaze || node.userData.reactorEffectQuad)) return;
+                        const srcMat = Array.isArray(node.material) ? node.material[0] : node.material;
+                        const clothTex = (srcMat && srcMat._rrClothTex) || null;
+                        const hasDepth = !!(srcMat && srcMat.depthNode);
+                        const skipXray = !drawXray || !!(srcMat && srcMat.transparent && !srcMat.depthWrite);
                         let pair = this._proxies.get(node);
-                        if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh
-                            || pair.mask.material !== this._maskMat || (drawXray && (!pair.xray || pair.xray.material !== this._xrayMat))) {
+                        const needRebuild = !pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh
+                            || pair.rev !== rev || pair.clothTex !== clothTex || pair.hasDepth !== hasDepth
+                            || (!skipXray && !pair.xray);
+                        if (needRebuild) {
                             const mk = (mat, order) => {
                                 const m = node.isSkinnedMesh ? new T.SkinnedMesh(node.geometry, mat) : new T.Mesh(node.geometry, mat);
                                 m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
@@ -9227,15 +9259,16 @@
                                 m.__rrNoWaitPipe = true;
                                 return m;
                             };
-                            pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat, 1), xray: drawXray ? mk(this._xrayMat, 2) : null };
+                            const mMat = clothTex ? this._makeMaskMat(rev, clothTex, hasDepth) : this._maskMat;
+                            const xMat = skipXray ? null : (clothTex ? this._makeXrayMat(rev, clothTex) : this._xrayMat);
+                            pair = {
+                                geo: node.geometry, skinned: !!node.isSkinnedMesh, rev, clothTex, hasDepth,
+                                mask: mk(mMat, 1), xray: xMat ? mk(xMat, 2) : null
+                            };
                             this._proxies.set(node, pair);
                         }
-                        const syncProxy = (dst, applyPull) => {
+                        const syncProxy = dst => {
                             dst.matrixWorld.copy(node.matrixWorld);
-                            if (applyPull) {
-                                const me = dst.matrixWorld.elements;
-                                me[12] += pullX; me[13] += pullY; me[14] += pullZ;
-                            }
                             if (node.isSkinnedMesh && node.skeleton) {
                                 dst.skeleton = node.skeleton;
                                 dst.bindMatrix.copy(node.bindMatrix);
@@ -9244,10 +9277,10 @@
                             dst.morphTargetInfluences = node.morphTargetInfluences;
                             dst.morphTargetDictionary = node.morphTargetDictionary;
                         };
-                        syncProxy(pair.mask, true);
+                        syncProxy(pair.mask);
                         silList.push(pair.mask);
-                        if (drawXray && pair.xray) {
-                            syncProxy(pair.xray, false);
+                        if (!skipXray && pair.xray) {
+                            syncProxy(pair.xray);
                             silList.push(pair.xray);
                         }
                     });

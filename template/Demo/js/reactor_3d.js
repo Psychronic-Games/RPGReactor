@@ -6763,7 +6763,7 @@ Reactor3D.XRaySilhouette = {
             colorWrite: false, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth,
             stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: 1,
             stencilZPass: THREE.ReplaceStencilOp, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp,
-            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16,
+            polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -32,
             side: THREE.DoubleSide
         });
         this._xrayMat = new THREE.ShaderMaterial({
@@ -6823,36 +6823,27 @@ Reactor3D.XRaySilhouette = {
         const playerHolder = ms._modelInstances.get("p");
         const playerObj = playerHolder && playerHolder.object;
         if (!playerObj || !playerObj.visible || !playerObj.parent) return;
-        const camP = camera.position;
         const pe = playerObj.matrixWorld ? playerObj.matrixWorld.elements : null;
         const px = pe ? pe[12] : playerObj.position.x, pz = pe ? pe[14] : playerObj.position.z;
         const addHolder = (rootObj, drawXray) => {
-            const re = rootObj.matrixWorld ? rootObj.matrixWorld.elements : null;
-            const rx = re ? re[12] : rootObj.position.x, ry = (re ? re[13] : rootObj.position.y) + 1.0, rz = re ? re[14] : rootObj.position.z;
-            const dxC = camP.x - rx, dyC = camP.y - ry, dzC = camP.z - rz;
-            const dLen = Math.hypot(dxC, dyC, dzC) || 1;
-            const pull = Math.min(0.25, dLen * 0.12) / dLen;
-            const pullX = dxC * pull, pullY = dyC * pull, pullZ = dzC * pull;
             rootObj.traverse(node => {
                 if (!node || !node.isMesh || !node.visible || node.isInstancedMesh || !node.geometry) return;
                 if ((node.layers.mask & 1) === 0) return;
                 if (node.userData && (node.userData.rrHaze || node.userData.reactorEffectQuad)) return;
+                const srcMat = Array.isArray(node.material) ? node.material[0] : node.material;
+                const skipXray = !drawXray || !!(srcMat && srcMat.transparent && !srcMat.depthWrite);
                 let pair = this._proxies.get(node);
-                if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh || (drawXray && !pair.xray)) {
+                if (!pair || pair.geo !== node.geometry || pair.skinned !== !!node.isSkinnedMesh || (!skipXray && !pair.xray)) {
                     const mk = mat => {
                         const m = node.isSkinnedMesh ? new THREE.SkinnedMesh(node.geometry, mat) : new THREE.Mesh(node.geometry, mat);
                         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
                         return m;
                     };
-                    pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat), xray: drawXray ? mk(this._xrayMat) : null };
+                    pair = { geo: node.geometry, skinned: !!node.isSkinnedMesh, mask: mk(this._maskMat), xray: skipXray ? null : mk(this._xrayMat) };
                     this._proxies.set(node, pair);
                 }
-                const syncProxy = (dst, applyPull) => {
+                const syncProxy = dst => {
                     dst.matrixWorld.copy(node.matrixWorld);
-                    if (applyPull) {
-                        const me = dst.matrixWorld.elements;
-                        me[12] += pullX; me[13] += pullY; me[14] += pullZ;
-                    }
                     if (node.isSkinnedMesh && node.skeleton) {
                         dst.skeleton = node.skeleton;
                         dst.bindMatrix.copy(node.bindMatrix);
@@ -6861,10 +6852,10 @@ Reactor3D.XRaySilhouette = {
                     dst.morphTargetInfluences = node.morphTargetInfluences;
                     dst.morphTargetDictionary = node.morphTargetDictionary;
                 };
-                syncProxy(pair.mask, true);
+                syncProxy(pair.mask);
                 maskList.push(pair.mask);
-                if (drawXray && pair.xray) {
-                    syncProxy(pair.xray, false);
+                if (!skipXray && pair.xray) {
+                    syncProxy(pair.xray);
                     xrayList.push(pair.xray);
                 }
             });
